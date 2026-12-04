@@ -18,26 +18,27 @@ public class BossFight : ModuleRules
 			"StateTreeModule",
 			"GameplayStateTreeModule",
 			"UMG",
-			"Slate"
+			"Slate",
+			"GameplayAbilities",
+			"GameplayTags",
+			"GameplayTasks",
+			"MotionWarping",
+			"GameplayCameras",
+			"ModelViewViewModel",
+			"CommonUI",
+			"CommonInput"
 		});
 
 		PrivateDependencyModuleNames.AddRange(new string[] { });
 
 		PublicIncludePaths.AddRange(new string[] {
 			"BossFight",
-			"BossFight/Variant_Platforming",
-			"BossFight/Variant_Platforming/Animation",
 			"BossFight/Variant_Combat",
 			"BossFight/Variant_Combat/AI",
 			"BossFight/Variant_Combat/Animation",
 			"BossFight/Variant_Combat/Gameplay",
 			"BossFight/Variant_Combat/Interfaces",
-			"BossFight/Variant_Combat/UI",
-			"BossFight/Variant_SideScrolling",
-			"BossFight/Variant_SideScrolling/AI",
-			"BossFight/Variant_SideScrolling/Gameplay",
-			"BossFight/Variant_SideScrolling/Interfaces",
-			"BossFight/Variant_SideScrolling/UI"
+			"BossFight/Variant_Combat/UI"
 		});
 
 		// Uncomment if you are using Slate UI
