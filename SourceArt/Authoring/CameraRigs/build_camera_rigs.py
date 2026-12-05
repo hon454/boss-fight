@@ -1,0 +1,109 @@
+# Rebuilds the player camera asset and its rigs with UBFCameraAuthoringLibrary.
+# Run through unreal-mcp execute_python:
+#   exec(open(r'G:/BossFight/SourceArt/Authoring/CameraRigs/build_camera_rigs.py', encoding='utf-8').read())
+#   await build_camera_rigs(call_tool)
+import json
+
+import unreal
+
+CAMERA_FOLDER = '/Game/_BossFight/Player/Camera'
+CAMERA_SETTINGS = '/Game/_BossFight/Player/Data/DA_Camera'
+LOCK_ON_TARGETS = 'LockOnTargets'
+NODE = '/Script/GameplayCameras.'
+
+FIELD_OF_VIEW = 90.0
+FREE_BOOM_OFFSET = {'x': -400.0, 'y': 0.0, 'z': 60.0}
+LOCK_ON_BOOM_OFFSET = {'x': -400.0, 'y': 60.0, 'z': 100.0}
+LOCK_ON_IDEAL_FRAMING = {'x': 0.5, 'y': 0.45}
+LOCK_ON_DEAD_ZONE = {'Left': 0.02, 'Top': 0.02, 'Right': 0.02, 'Bottom': 0.02}
+LOCK_ON_REFRAME_DAMPING = 30.0
+LOCK_ON_REENGAGE_SECONDS = 0.1
+ENTER_BLEND_SECONDS = 0.6
+
+Lib = unreal.BFCameraAuthoringLibrary
+
+
+def _recreate(name, asset_class, factory):
+    path = CAMERA_FOLDER + '/' + name
+    if unreal.EditorAssetLibrary.does_asset_exist(path):
+        if not unreal.EditorAssetLibrary.delete_asset(path):
+            raise RuntimeError('could not delete ' + path)
+    tools = unreal.AssetToolsHelpers.get_asset_tools()
+    asset = tools.create_asset(name, CAMERA_FOLDER, asset_class, factory)
+    if not asset:
+        raise RuntimeError('could not create ' + path)
+    return asset
+
+
+def _node(outer, class_name, array_property='None'):
+    node = Lib.new_instanced_object(outer, NODE + class_name, array_property)
+    if not node:
+        raise RuntimeError('could not create ' + class_name)
+    return node
+
+
+async def _set(call_tool, obj, values):
+    await call_tool('EditorToolset.ObjectToolset.SetProperties', instance={'refPath': obj.get_path_name()}, values=json.dumps(values))
+
+
+async def _build_rig(call_tool, name, boom_offset, with_framing):
+    rig = _recreate(name, unreal.CameraRigAsset, unreal.CameraRigAssetFactory())
+    root = _node(rig, 'ArrayCameraNode')
+    Lib.set_object_reference(rig, 'RootNode', root)
+
+    fov = _node(root, 'FieldOfViewCameraNode', 'Children')
+    _node(root, 'AttachToPlayerPawnCameraNode', 'Children')
+    boom = _node(root, 'BoomArmCameraNode', 'Children')
+    _node(root, 'CollisionPushCameraNode', 'Children')
+    await _set(call_tool, fov, {'FieldOfView': {'Value': FIELD_OF_VIEW}})
+    await _set(call_tool, boom, {'BoomOffset': {'Value': boom_offset}})
+
+    if with_framing:
+        framing = _node(root, 'PanningFramingCameraNode', 'Children')
+        await _set(call_tool, framing, {
+            'IdealFramingLocation': {'Value': LOCK_ON_IDEAL_FRAMING},
+            'DeadZone': {'Value': LOCK_ON_DEAD_ZONE},
+            'ReframeDampingFactor': {'Value': LOCK_ON_REFRAME_DAMPING},
+            'ReengageTime': {'Value': LOCK_ON_REENGAGE_SECONDS},
+        })
+        if not Lib.add_struct_array_data_parameter(rig, LOCK_ON_TARGETS, framing, 'TargetInfos', '/Script/GameplayCameras.CameraActorTargetInfo'):
+            raise RuntimeError('could not add ' + LOCK_ON_TARGETS)
+
+    transition = _node(rig, 'CameraRigTransition', 'EnterTransitions')
+    blend = _node(transition, 'SmoothBlendCameraNode')
+    Lib.set_object_reference(transition, 'Blend', blend)
+    await _set(call_tool, blend, {'BlendTime': {'Value': ENTER_BLEND_SECONDS}})
+
+    Lib.build_camera_object(rig)
+    return rig
+
+
+async def build_camera_rigs(call_tool):
+    settings = unreal.load_asset(CAMERA_SETTINGS) if unreal.EditorAssetLibrary.does_asset_exist(CAMERA_SETTINGS) else None
+    if settings:
+        await call_tool('EditorToolset.ObjectToolset.SetProperties', instance={'refPath': settings.get_path_name()}, values=json.dumps({'CameraAsset': None}))
+
+    free_rig = await _build_rig(call_tool, 'CR_Free', FREE_BOOM_OFFSET, False)
+    lock_on_rig = await _build_rig(call_tool, 'CR_LockOn', LOCK_ON_BOOM_OFFSET, True)
+
+    camera = _recreate('CA_Player', unreal.CameraAsset, unreal.CameraAssetFactory())
+    director = Lib.new_instanced_object(camera, '/Script/BossFight.BFCameraDirector', 'None')
+    Lib.set_object_reference(camera, 'CameraDirector', director)
+    await _set(call_tool, director, {
+        'FreeRig': {'refPath': free_rig.get_path_name()},
+        'LockOnRig': {'refPath': lock_on_rig.get_path_name()},
+        'LockOnTargetsParameterName': LOCK_ON_TARGETS,
+    })
+    Lib.build_camera_object(camera)
+
+    if settings:
+        await call_tool('EditorToolset.ObjectToolset.SetProperties', instance={'refPath': settings.get_path_name()}, values=json.dumps({'CameraAsset': {'refPath': camera.get_path_name()}}))
+
+    saved = [unreal.EditorAssetLibrary.save_loaded_asset(asset, False) for asset in (free_rig, lock_on_rig, camera)]
+    if settings:
+        saved.append(unreal.EditorAssetLibrary.save_loaded_asset(settings, False))
+    return {
+        'saved': saved,
+        'lock_on_parameter': Lib.has_parameter_definition(lock_on_rig, LOCK_ON_TARGETS),
+        'director': director.get_path_name(),
+    }

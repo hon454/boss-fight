@@ -1,0 +1,104 @@
+#include "Camera/BFCameraRequestComponent.h"
+
+#include "BossFight.h"
+#include "Camera/BFCameraSettings.h"
+#include "Engine/World.h"
+#include "GameFramework/GameplayCameraActor.h"
+#include "GameFramework/GameplayCameraComponent.h"
+#include "GameFramework/Pawn.h"
+#include "GameFramework/PlayerController.h"
+
+void UBFCameraRequestComponent::ActivateForPlayer(APlayerController* PlayerController)
+{
+	UWorld* World = GetWorld();
+	if (!PlayerController || !World || !Settings || !Settings->CameraAsset)
+	{
+		return;
+	}
+
+	if (AActor* Previous = CameraActor.Get())
+	{
+		Previous->Destroy();
+	}
+
+	AGameplayCameraActor* NewCameraActor = World->SpawnActorDeferred<AGameplayCameraActor>(AGameplayCameraActor::StaticClass(), FTransform::Identity, GetOwner());
+	UGameplayCameraComponent* CameraComponent = NewCameraActor->GetCameraComponent();
+	CameraComponent->CameraReference.SetCameraAsset(Settings->CameraAsset);
+	CameraComponent->bSetControlRotationWhenViewTarget = false;
+	NewCameraActor->FinishSpawning(FTransform::Identity);
+	CameraComponent->ActivateCameraForPlayerController(PlayerController);
+	CameraActor = NewCameraActor;
+	UE_LOG(LogBossFight, Log, TEXT("BFCameraRequest activated %s for %s"), *GetNameSafe(NewCameraActor), *GetNameSafe(PlayerController));
+}
+
+void UBFCameraRequestComponent::RequestFreeRig()
+{
+	RequestedRig = EBFCameraRig::Free;
+	UE_LOG(LogBossFight, Log, TEXT("BFCameraRequest free rig frame=%llu"), GFrameCounter);
+}
+
+void UBFCameraRequestComponent::RequestLockOn(AActor* Target, FName PointName)
+{
+	if (!Target)
+	{
+		ClearLockOn();
+		return;
+	}
+	LockOnTarget = Target;
+	LockOnPointName = PointName;
+	RequestedRig = EBFCameraRig::LockOn;
+	UE_LOG(LogBossFight, Log, TEXT("BFCameraRequest lock-on frame=%llu target=%s point=%s"), GFrameCounter, *GetNameSafe(Target), *PointName.ToString());
+}
+
+void UBFCameraRequestComponent::ClearLockOn()
+{
+	LockOnTarget.Reset();
+	LockOnPointName = NAME_None;
+	RequestFreeRig();
+}
+
+void UBFCameraRequestComponent::AddStickLookInput(const FVector2D& Axis, float DeltaSeconds)
+{
+	if (Settings)
+	{
+		AddLookDegrees(Axis.X * Settings->StickYawRate * DeltaSeconds, Axis.Y * Settings->StickPitchRate * DeltaSeconds);
+	}
+}
+
+void UBFCameraRequestComponent::AddMouseLookInput(const FVector2D& Axis)
+{
+	if (Settings)
+	{
+		AddLookDegrees(Axis.X * Settings->MouseYawDegreesPerUnit, Axis.Y * Settings->MousePitchDegreesPerUnit);
+	}
+}
+
+void UBFCameraRequestComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
+{
+	if (AActor* Existing = CameraActor.Get())
+	{
+		Existing->Destroy();
+	}
+	Super::EndPlay(EndPlayReason);
+}
+
+void UBFCameraRequestComponent::AddLookDegrees(float YawDegrees, float PitchDegrees)
+{
+	APlayerController* PlayerController = GetOwningPlayerController();
+	if (!PlayerController || RequestedRig == EBFCameraRig::LockOn)
+	{
+		return;
+	}
+
+	FRotator Rotation = PlayerController->GetControlRotation();
+	Rotation.Yaw = FRotator::NormalizeAxis(Rotation.Yaw + YawDegrees);
+	Rotation.Pitch = FMath::Clamp(FRotator::NormalizeAxis(Rotation.Pitch + PitchDegrees), Settings->PitchMin, Settings->PitchMax);
+	Rotation.Roll = 0.f;
+	PlayerController->SetControlRotation(Rotation);
+}
+
+APlayerController* UBFCameraRequestComponent::GetOwningPlayerController() const
+{
+	const APawn* Pawn = Cast<APawn>(GetOwner());
+	return Pawn ? Cast<APlayerController>(Pawn->GetController()) : nullptr;
+}

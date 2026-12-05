@@ -1,26 +1,55 @@
 #include "Character/BFPlayerCharacter.h"
 
 #include "AbilitySystem/BFCombatAttributeSet.h"
+#include "Camera/BFCameraRequestComponent.h"
+#include "AbilitySystem/BFGameplayTags.h"
 #include "AbilitySystem/BFPlayerAttributeSet.h"
+#include "Character/BFPlayerMovementRules.h"
+#include "Character/BFPlayerMovementSettings.h"
+#include "Combat/BFLockOnComponent.h"
 #include "EnhancedInputComponent.h"
 #include "EnhancedInputSubsystems.h"
 #include "Engine/LocalPlayer.h"
+#include "Engine/World.h"
+#include "GameFramework/CharacterMovementComponent.h"
+#include "GameplayEffect.h"
 #include "GameFramework/PlayerController.h"
 #include "Input/BFInputBinding.h"
+#include "InputActionValue.h"
 
 ABFPlayerCharacter::ABFPlayerCharacter(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 {
 	CombatAttributes = CreateDefaultSubobject<UBFCombatAttributeSet>(TEXT("CombatAttributes"));
 	PlayerAttributes = CreateDefaultSubobject<UBFPlayerAttributeSet>(TEXT("PlayerAttributes"));
+	CameraRequest = CreateDefaultSubobject<UBFCameraRequestComponent>(TEXT("CameraRequest"));
+	LockOn = CreateDefaultSubobject<UBFLockOnComponent>(TEXT("LockOn"));
+
+	bUseControllerRotationYaw = false;
+	bUseControllerRotationPitch = false;
+	bUseControllerRotationRoll = false;
+	GetCharacterMovement()->bOrientRotationToMovement = true;
+}
+
+void ABFPlayerCharacter::BeginPlay()
+{
+	Super::BeginPlay();
+
+	GetBFAbilitySystemComponent()->GetGameplayAttributeValueChangeDelegate(UBFPlayerAttributeSet::GetStaminaAttribute()).AddUObject(this, &ThisClass::OnStaminaChanged);
 }
 
 void ABFPlayerCharacter::NotifyControllerChanged()
 {
 	Super::NotifyControllerChanged();
 
-	const APlayerController* PlayerController = Cast<APlayerController>(Controller);
-	if (!PlayerController || !DefaultMappingContext)
+	APlayerController* PlayerController = Cast<APlayerController>(Controller);
+	if (!PlayerController || !PlayerController->IsLocalController())
+	{
+		return;
+	}
+
+	CameraRequest->ActivateForPlayer(PlayerController);
+	if (!DefaultMappingContext)
 	{
 		return;
 	}
@@ -42,14 +71,206 @@ void ABFPlayerCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInputC
 	}
 
 	BFInputBinding::BindAbilityInputTags(*EnhancedInput, *InputConfig, this, &ThisClass::InputTagPressed, &ThisClass::InputTagReleased);
+
+	if (const UInputAction* MoveAction = InputConfig->FindNativeInputAction(BFGameplayTags::InputTag_Move))
+	{
+		EnhancedInput->BindAction(MoveAction, ETriggerEvent::Triggered, this, &ThisClass::Move);
+		EnhancedInput->BindAction(MoveAction, ETriggerEvent::Completed, this, &ThisClass::StopMove);
+	}
+	if (const UInputAction* LookStickAction = InputConfig->FindNativeInputAction(BFGameplayTags::InputTag_Look_Stick))
+	{
+		EnhancedInput->BindAction(LookStickAction, ETriggerEvent::Triggered, this, &ThisClass::LookStick);
+	}
+	if (const UInputAction* LookMouseAction = InputConfig->FindNativeInputAction(BFGameplayTags::InputTag_Look_Mouse))
+	{
+		EnhancedInput->BindAction(LookMouseAction, ETriggerEvent::Triggered, this, &ThisClass::LookMouse);
+	}
+	if (const UInputAction* LockOnAction = InputConfig->FindNativeInputAction(BFGameplayTags::InputTag_LockOn))
+	{
+		EnhancedInput->BindAction(LockOnAction, ETriggerEvent::Started, this, &ThisClass::ToggleLockOn);
+	}
+}
+
+void ABFPlayerCharacter::Tick(float DeltaSeconds)
+{
+	Super::Tick(DeltaSeconds);
+
+	UpdateSprintRequest();
+	UpdateMovementMode();
+}
+
+FVector ABFPlayerCharacter::GetMoveInputWorldDirection() const
+{
+	if (!BFPlayerMovementRules::HasMoveInput(MoveInput))
+	{
+		return FVector::ZeroVector;
+	}
+
+	const FRotator YawRotation(0.f, GetControlRotation().Yaw, 0.f);
+	const FVector Forward = FRotationMatrix(YawRotation).GetUnitAxis(EAxis::X);
+	const FVector Right = FRotationMatrix(YawRotation).GetUnitAxis(EAxis::Y);
+	return (Forward * MoveInput.Y + Right * MoveInput.X).GetSafeNormal2D();
 }
 
 void ABFPlayerCharacter::InputTagPressed(FGameplayTag InputTag)
 {
+	if (InputTag.MatchesTagExact(BFGameplayTags::InputTag_Dodge))
+	{
+		DodgeButton.Press(GetWorld()->GetRealTimeSeconds());
+		return;
+	}
 	GetBFAbilitySystemComponent()->AbilityInputTagPressed(InputTag);
 }
 
 void ABFPlayerCharacter::InputTagReleased(FGameplayTag InputTag)
 {
+	if (InputTag.MatchesTagExact(BFGameplayTags::InputTag_Dodge))
+	{
+		const double LongPressSeconds = InputConfig ? InputConfig->DodgeLongPressSeconds : 0.0;
+		if (DodgeButton.Release(GetWorld()->GetRealTimeSeconds(), LongPressSeconds))
+		{
+			const FGameplayTag DodgeTag = BFPlayerMovementRules::SelectDodgeInputTag(BFPlayerMovementRules::HasMoveInput(MoveInput));
+			GetBFAbilitySystemComponent()->AbilityInputTagPressed(DodgeTag);
+			GetBFAbilitySystemComponent()->AbilityInputTagReleased(DodgeTag);
+		}
+		return;
+	}
 	GetBFAbilitySystemComponent()->AbilityInputTagReleased(InputTag);
+}
+
+void ABFPlayerCharacter::Move(const FInputActionValue& Value)
+{
+	MoveInput = Value.Get<FVector2D>();
+	if (HasStateTag(BFGameplayTags::State_Dodge))
+	{
+		return;
+	}
+	AddMovementInput(GetMoveInputWorldDirection());
+}
+
+void ABFPlayerCharacter::StopMove(const FInputActionValue& Value)
+{
+	MoveInput = FVector2D::ZeroVector;
+}
+
+void ABFPlayerCharacter::LookStick(const FInputActionValue& Value)
+{
+	CameraRequest->AddStickLookInput(Value.Get<FVector2D>(), GetWorld()->GetDeltaSeconds());
+}
+
+void ABFPlayerCharacter::LookMouse(const FInputActionValue& Value)
+{
+	CameraRequest->AddMouseLookInput(Value.Get<FVector2D>());
+}
+
+void ABFPlayerCharacter::ToggleLockOn(const FInputActionValue& Value)
+{
+	LockOn->ToggleLockOn();
+}
+
+void ABFPlayerCharacter::UpdateSprintRequest()
+{
+	if (!InputConfig)
+	{
+		return;
+	}
+
+	DodgeButton.Update(GetWorld()->GetRealTimeSeconds(), InputConfig->DodgeLongPressSeconds);
+	bSprintExhausted = BFPlayerMovementRules::IsSprintExhausted(bSprintExhausted, DodgeButton.IsPressed(), GetStamina());
+	const bool bWantsSprint = BFPlayerMovementRules::ShouldSprint(DodgeButton.IsLongHolding(), BFPlayerMovementRules::HasMoveInput(MoveInput), bSprintExhausted);
+
+	if (!bWantsSprint)
+	{
+		SetSprintInputHeld(false);
+		return;
+	}
+
+	if (!HasStateTag(BFGameplayTags::State_Sprint) && !HasStateTag(BFGameplayTags::State_Dodge))
+	{
+		bSprintInputHeld = true;
+		GetBFAbilitySystemComponent()->AbilityInputTagPressed(BFGameplayTags::InputTag_Dodge_Sprint);
+	}
+}
+
+void ABFPlayerCharacter::SetSprintInputHeld(bool bHeld)
+{
+	if (bSprintInputHeld == bHeld)
+	{
+		return;
+	}
+	bSprintInputHeld = bHeld;
+	if (bHeld)
+	{
+		GetBFAbilitySystemComponent()->AbilityInputTagPressed(BFGameplayTags::InputTag_Dodge_Sprint);
+	}
+	else
+	{
+		GetBFAbilitySystemComponent()->AbilityInputTagReleased(BFGameplayTags::InputTag_Dodge_Sprint);
+	}
+}
+
+void ABFPlayerCharacter::UpdateMovementMode()
+{
+	UCharacterMovementComponent* Movement = GetCharacterMovement();
+	if (!MovementSettings || !Movement)
+	{
+		return;
+	}
+
+	const bool bLockedOn = HasStateTag(BFGameplayTags::State_LockOn);
+	const bool bSprinting = HasStateTag(BFGameplayTags::State_Sprint);
+	const bool bDodging = HasStateTag(BFGameplayTags::State_Dodge);
+	const bool bWalkInput = BFPlayerMovementRules::IsWalkInput(MoveInput, MovementSettings->WalkInputThreshold);
+
+	if (bSprinting)
+	{
+		Movement->MaxWalkSpeed = MovementSettings->SprintSpeed;
+	}
+	else if (bLockedOn)
+	{
+		Movement->MaxWalkSpeed = bWalkInput ? MovementSettings->LockOnWalkSpeed : MovementSettings->LockOnRunSpeed;
+	}
+	else
+	{
+		Movement->MaxWalkSpeed = bWalkInput ? MovementSettings->WalkSpeed : MovementSettings->RunSpeed;
+	}
+
+	const bool bFaceTarget = bLockedOn && !bSprinting && !bDodging;
+	Movement->bUseControllerDesiredRotation = bFaceTarget;
+	Movement->bOrientRotationToMovement = !bFaceTarget && !bDodging;
+	Movement->RotationRate = FRotator(0.f, MovementSettings->RotationRateYaw, 0.f);
+}
+
+bool ABFPlayerCharacter::HasStateTag(const FGameplayTag& Tag) const
+{
+	return GetBFAbilitySystemComponent()->HasMatchingGameplayTag(Tag);
+}
+
+float ABFPlayerCharacter::GetStamina() const
+{
+	return GetBFAbilitySystemComponent()->GetNumericAttribute(UBFPlayerAttributeSet::GetStaminaAttribute());
+}
+
+void ABFPlayerCharacter::OnStaminaChanged(const FOnAttributeChangeData& Change)
+{
+	if (Change.NewValue < Change.OldValue)
+	{
+		RestartStaminaRegenDelay();
+	}
+}
+
+void ABFPlayerCharacter::RestartStaminaRegenDelay()
+{
+	if (!StaminaRegenDelayEffect)
+	{
+		return;
+	}
+
+	UBFAbilitySystemComponent* ASC = GetBFAbilitySystemComponent();
+	const FActiveGameplayEffectHandle Previous = StaminaRegenDelayHandle;
+	StaminaRegenDelayHandle = ASC->ApplyGameplayEffectToSelf(StaminaRegenDelayEffect->GetDefaultObject<UGameplayEffect>(), 1.f, ASC->MakeEffectContext());
+	if (Previous.IsValid())
+	{
+		ASC->RemoveActiveGameplayEffect(Previous);
+	}
 }

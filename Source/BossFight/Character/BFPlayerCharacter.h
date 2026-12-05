@@ -1,12 +1,19 @@
 #pragma once
 
+#include "ActiveGameplayEffectHandle.h"
 #include "Character/BFCharacterBase.h"
+#include "Input/BFPressDurationClassifier.h"
 #include "BFPlayerCharacter.generated.h"
 
+class UBFCameraRequestComponent;
+class UBFLockOnComponent;
 class UBFCombatAttributeSet;
 class UBFPlayerAttributeSet;
+class UBFPlayerMovementSettings;
 class UBFInputConfig;
 class UInputMappingContext;
+struct FInputActionValue;
+struct FOnAttributeChangeData;
 
 UCLASS()
 class BOSSFIGHT_API ABFPlayerCharacter : public ABFCharacterBase
@@ -18,6 +25,12 @@ public:
 
 	virtual void NotifyControllerChanged() override;
 	virtual void SetupPlayerInputComponent(UInputComponent* PlayerInputComponent) override;
+	virtual void Tick(float DeltaSeconds) override;
+
+	FVector2D GetMoveInput() const { return MoveInput; }
+	FVector GetMoveInputWorldDirection() const;
+	UBFCameraRequestComponent* GetCameraRequest() const { return CameraRequest; }
+	UBFLockOnComponent* GetLockOn() const { return LockOn; }
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Input")
 	TObjectPtr<UInputMappingContext> DefaultMappingContext;
@@ -25,13 +38,47 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Input")
 	TObjectPtr<const UBFInputConfig> InputConfig;
 
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Movement")
+	TObjectPtr<const UBFPlayerMovementSettings> MovementSettings;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Stamina")
+	TSubclassOf<UGameplayEffect> StaminaRegenDelayEffect;
+
+protected:
+	virtual void BeginPlay() override;
+
 private:
 	void InputTagPressed(FGameplayTag InputTag);
 	void InputTagReleased(FGameplayTag InputTag);
+	void Move(const FInputActionValue& Value);
+	void StopMove(const FInputActionValue& Value);
+	void LookStick(const FInputActionValue& Value);
+	void LookMouse(const FInputActionValue& Value);
+	void ToggleLockOn(const FInputActionValue& Value);
+
+	void UpdateSprintRequest();
+	void UpdateMovementMode();
+	void SetSprintInputHeld(bool bHeld);
+	bool HasStateTag(const FGameplayTag& Tag) const;
+	float GetStamina() const;
+	void OnStaminaChanged(const FOnAttributeChangeData& Change);
+	void RestartStaminaRegenDelay();
+
+	UPROPERTY(VisibleAnywhere, Category = "Camera")
+	TObjectPtr<UBFCameraRequestComponent> CameraRequest;
+
+	UPROPERTY(VisibleAnywhere, Category = "Lock-On")
+	TObjectPtr<UBFLockOnComponent> LockOn;
 
 	UPROPERTY(VisibleAnywhere, Category = "Abilities")
 	TObjectPtr<UBFCombatAttributeSet> CombatAttributes;
 
 	UPROPERTY(VisibleAnywhere, Category = "Abilities")
 	TObjectPtr<UBFPlayerAttributeSet> PlayerAttributes;
+
+	FActiveGameplayEffectHandle StaminaRegenDelayHandle;
+	FBFPressDurationClassifier DodgeButton;
+	FVector2D MoveInput = FVector2D::ZeroVector;
+	bool bSprintExhausted = false;
+	bool bSprintInputHeld = false;
 };

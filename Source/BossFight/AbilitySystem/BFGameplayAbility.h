@@ -10,4 +10,9 @@ class BOSSFIGHT_API UBFGameplayAbility : public UGameplayAbility
 
 public:
 	UBFGameplayAbility();
+
+	virtual bool CheckCost(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo, FGameplayTagContainer* OptionalRelevantTags = nullptr) const override;
+
+protected:
+	static bool AreSpentAttributesAboveZero(const UGameplayEffect* Effect, const FGameplayAbilityActorInfo* ActorInfo);
 };

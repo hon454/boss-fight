@@ -1,0 +1,141 @@
+# Builds the Stamina GameplayEffects and wires them to the dodge abilities, the sprint and BP_PlayerCharacter.
+# Run through unreal-mcp execute_python after build_player_dodge.py:
+#   exec(open(r'G:/BossFight/SourceArt/Authoring/PlayerAbilities/build_player_stamina.py', encoding='utf-8').read())
+#   result = await build_player_stamina(call_tool)
+# The values are provisional. The user tunes them at the first game-feel check.
+# Spending Stamina restarts GE_Player_StaminaRegenDelay from ABFPlayerCharacter. While it is active the target
+# carries State.StaminaRegenDelay and GE_Player_StaminaRegen is inhibited by its ongoing tag requirement.
+import json
+
+import unreal
+
+DATA_FOLDER = '/Game/_BossFight/Player/Data'
+ABILITY_FOLDER = '/Game/_BossFight/Player/Abilities'
+PLAYER = '/Game/_BossFight/Player/BP_PlayerCharacter'
+STAMINA = '/Script/BossFight.BFPlayerAttributeSet:Stamina'
+STAMINA_OWNER = '/Script/BossFight.BFPlayerAttributeSet'
+REGEN_DELAY_TAG = 'State.StaminaRegenDelay'
+
+DODGE_ROLL_COST = 20.0
+BACKSTEP_COST = 12.0
+SPRINT_DRAIN_PER_SECOND = 15.0
+REGEN_DELAY_SECONDS = 1.0
+REGEN_PER_SECOND = 45.0
+PERIOD_SECONDS = 0.1
+
+COSTS = [
+    ('GE_Player_DodgeRollCost', 'GA_Player_DodgeRoll', DODGE_ROLL_COST),
+    ('GE_Player_BackstepCost', 'GA_Player_Backstep', BACKSTEP_COST),
+]
+
+
+def _stamina_modifier(magnitude):
+    return {
+        'attribute': {'attributeName': 'Stamina', 'attribute': STAMINA, 'attributeOwner': {'refPath': STAMINA_OWNER}},
+        'modifierOp': 'AddBase',
+        'modifierMagnitude': {'magnitudeCalculationType': 'ScalableFloat', 'scalableFloatMagnitude': {'value': magnitude}},
+    }
+
+
+def _scalable(value):
+    return {'magnitudeCalculationType': 'ScalableFloat', 'scalableFloatMagnitude': {'value': value}}
+
+
+def _effect_blueprint(name):
+    path = '%s/%s' % (DATA_FOLDER, name)
+    if unreal.EditorAssetLibrary.does_asset_exist(path):
+        return unreal.load_asset(path)
+    factory = unreal.BlueprintFactory()
+    factory.set_editor_property('parent_class', unreal.GameplayEffect)
+    blueprint = unreal.AssetToolsHelpers.get_asset_tools().create_asset(name, DATA_FOLDER, unreal.Blueprint, factory)
+    if not blueprint:
+        raise RuntimeError('could not create ' + path)
+    return blueprint
+
+
+def _cdo(folder, name):
+    return '%s/%s.Default__%s_C' % (folder, name, name)
+
+
+def _class(folder, name):
+    return '%s/%s.%s_C' % (folder, name, name)
+
+
+async def _set(call_tool, path, values):
+    await call_tool('EditorToolset.ObjectToolset.SetProperties', instance={'refPath': path}, values=json.dumps(values))
+
+
+async def _get(call_tool, path, names):
+    return json.loads(await call_tool('EditorToolset.ObjectToolset.GetProperties', instance={'refPath': path}, properties=names))
+
+
+async def _compile_and_save(call_tool, blueprint, saved):
+    await call_tool('BlueprintToolsets.BlueprintToolset.CompileBlueprint', blueprint={'refPath': blueprint.get_path_name()})
+    saved.append(unreal.EditorAssetLibrary.save_loaded_asset(blueprint, False))
+
+
+async def _effect(call_tool, name, values, saved):
+    blueprint = _effect_blueprint(name)
+    values = dict(values)
+    await _set(call_tool, _cdo(DATA_FOLDER, name), {'GEComponents': [], 'Modifiers': [], 'DurationPolicy': values.pop('DurationPolicy')})
+    await _set(call_tool, _cdo(DATA_FOLDER, name), values)
+    await _compile_and_save(call_tool, blueprint, saved)
+
+
+async def build_player_stamina(call_tool):
+    saved = []
+    for effect, ability, cost in COSTS:
+        await _effect(call_tool, effect, {
+            'DurationPolicy': 'Instant',
+            'Modifiers': [_stamina_modifier(-cost)],
+        }, saved)
+        await _set(call_tool, _cdo(ABILITY_FOLDER, ability), {'CostGameplayEffectClass': {'refPath': _class(DATA_FOLDER, effect)}})
+        await _compile_and_save(call_tool, unreal.load_asset('%s/%s' % (ABILITY_FOLDER, ability)), saved)
+
+    await _effect(call_tool, 'GE_Player_SprintDrain', {
+        'DurationPolicy': 'Infinite',
+        'Period': {'value': PERIOD_SECONDS},
+        'bExecutePeriodicEffectOnApplication': True,
+        'Modifiers': [_stamina_modifier(-SPRINT_DRAIN_PER_SECOND * PERIOD_SECONDS)],
+    }, saved)
+    await _set(call_tool, _cdo(ABILITY_FOLDER, 'GA_Player_Sprint'), {'StaminaDrainEffect': {'refPath': _class(DATA_FOLDER, 'GE_Player_SprintDrain')}})
+    await _compile_and_save(call_tool, unreal.load_asset('%s/GA_Player_Sprint' % ABILITY_FOLDER), saved)
+
+    await _effect(call_tool, 'GE_Player_StaminaRegenDelay', {
+        'DurationPolicy': 'HasDuration',
+        'DurationMagnitude': _scalable(REGEN_DELAY_SECONDS),
+        'GEComponents': [{
+            'refPath': '/Script/GameplayAbilities.TargetTagsGameplayEffectComponent',
+            'InheritableGrantedTagsContainer': {'added': {'gameplayTags': [{'tagName': REGEN_DELAY_TAG}]}},
+        }],
+    }, saved)
+
+    await _effect(call_tool, 'GE_Player_StaminaRegen', {
+        'DurationPolicy': 'Infinite',
+        'Period': {'value': PERIOD_SECONDS},
+        'bExecutePeriodicEffectOnApplication': False,
+        'PeriodicInhibitionPolicy': 'ExecuteAndResetPeriod',
+        'Modifiers': [_stamina_modifier(REGEN_PER_SECOND * PERIOD_SECONDS)],
+        'GEComponents': [{
+            'refPath': '/Script/GameplayAbilities.TargetTagRequirementsGameplayEffectComponent',
+            'OngoingTagRequirements': {'ignoreTags': {'gameplayTags': [{'tagName': REGEN_DELAY_TAG}]}},
+        }],
+    }, saved)
+
+    player_cdo = '%s.Default__BP_PlayerCharacter_C' % PLAYER
+    regen_class = _class(DATA_FOLDER, 'GE_Player_StaminaRegen')
+    startup = (await _get(call_tool, player_cdo, ['StartupEffects']))['StartupEffects']
+    kept = [effect for effect in startup if effect and effect.get('refPath') != regen_class]
+    await _set(call_tool, player_cdo, {
+        'StartupEffects': kept + [{'refPath': regen_class}],
+        'StaminaRegenDelayEffect': {'refPath': _class(DATA_FOLDER, 'GE_Player_StaminaRegenDelay')},
+    })
+    await _compile_and_save(call_tool, unreal.load_asset(PLAYER), saved)
+
+    report = {'saved': saved}
+    for name in ['GE_Player_DodgeRollCost', 'GE_Player_BackstepCost', 'GE_Player_SprintDrain', 'GE_Player_StaminaRegenDelay', 'GE_Player_StaminaRegen']:
+        report[name] = await _get(call_tool, _cdo(DATA_FOLDER, name), ['DurationPolicy', 'Period', 'PeriodicInhibitionPolicy', 'bExecutePeriodicEffectOnApplication', 'DurationMagnitude', 'Modifiers', 'GEComponents'])
+    report['abilities'] = {ability: await _get(call_tool, _cdo(ABILITY_FOLDER, ability), ['CostGameplayEffectClass']) for _, ability, _ in COSTS}
+    report['sprint'] = await _get(call_tool, _cdo(ABILITY_FOLDER, 'GA_Player_Sprint'), ['StaminaDrainEffect'])
+    report['player'] = await _get(call_tool, player_cdo, ['StartupEffects', 'StaminaRegenDelayEffect'])
+    return report

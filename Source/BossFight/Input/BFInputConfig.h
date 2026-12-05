@@ -24,6 +24,14 @@ class BOSSFIGHT_API UBFInputConfig : public UDataAsset
 	GENERATED_BODY()
 
 public:
+	const UInputAction* FindNativeInputAction(const FGameplayTag& InputTag) const;
+
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Input", meta = (TitleProperty = "InputTag"))
 	TArray<FBFInputTagMapping> AbilityInputMappings;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Input", meta = (TitleProperty = "InputTag"))
+	TArray<FBFInputTagMapping> NativeInputMappings;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Input", meta = (ClampMin = 0.0, Units = "s"))
+	float DodgeLongPressSeconds = 0.f;
 };
