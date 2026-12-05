@@ -7,8 +7,10 @@
 #include "Character/BFPlayerMovementRules.h"
 #include "Character/BFPlayerMovementSettings.h"
 #include "Combat/BFLockOnComponent.h"
+#include "Components/SkeletalMeshComponent.h"
 #include "EnhancedInputComponent.h"
 #include "EnhancedInputSubsystems.h"
+#include "Engine/CollisionProfile.h"
 #include "Engine/LocalPlayer.h"
 #include "Engine/World.h"
 #include "GameFramework/CharacterMovementComponent.h"
@@ -17,6 +19,22 @@
 #include "Input/BFInputBinding.h"
 #include "InputActionValue.h"
 
+namespace
+{
+	const FName WeaponSocketName(TEXT("weapon_r"));
+	const FName ShieldSocketName(TEXT("shield_l"));
+
+	USkeletalMeshComponent* CreateEquipmentMesh(ACharacter& Owner, FName ComponentName, FName SocketName)
+	{
+		USkeletalMeshComponent* EquipmentMesh = Owner.CreateDefaultSubobject<USkeletalMeshComponent>(ComponentName);
+		EquipmentMesh->SetupAttachment(Owner.GetMesh(), SocketName);
+		EquipmentMesh->SetCollisionProfileName(UCollisionProfile::NoCollision_ProfileName);
+		EquipmentMesh->SetGenerateOverlapEvents(false);
+		EquipmentMesh->SetCanEverAffectNavigation(false);
+		return EquipmentMesh;
+	}
+}
+
 ABFPlayerCharacter::ABFPlayerCharacter(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 {
@@ -24,6 +42,8 @@ ABFPlayerCharacter::ABFPlayerCharacter(const FObjectInitializer& ObjectInitializ
 	PlayerAttributes = CreateDefaultSubobject<UBFPlayerAttributeSet>(TEXT("PlayerAttributes"));
 	CameraRequest = CreateDefaultSubobject<UBFCameraRequestComponent>(TEXT("CameraRequest"));
 	LockOn = CreateDefaultSubobject<UBFLockOnComponent>(TEXT("LockOn"));
+	WeaponMesh = CreateEquipmentMesh(*this, TEXT("WeaponMesh"), WeaponSocketName);
+	ShieldMesh = CreateEquipmentMesh(*this, TEXT("ShieldMesh"), ShieldSocketName);
 
 	bUseControllerRotationYaw = false;
 	bUseControllerRotationPitch = false;

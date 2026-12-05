@@ -6,6 +6,7 @@
 #include "BFPlayerCharacter.generated.h"
 
 class UBFCameraRequestComponent;
+class USkeletalMeshComponent;
 class UBFLockOnComponent;
 class UBFCombatAttributeSet;
 class UBFPlayerAttributeSet;
@@ -31,6 +32,8 @@ public:
 	FVector GetMoveInputWorldDirection() const;
 	UBFCameraRequestComponent* GetCameraRequest() const { return CameraRequest; }
 	UBFLockOnComponent* GetLockOn() const { return LockOn; }
+	USkeletalMeshComponent* GetWeaponMesh() const { return WeaponMesh; }
+	USkeletalMeshComponent* GetShieldMesh() const { return ShieldMesh; }
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Input")
 	TObjectPtr<UInputMappingContext> DefaultMappingContext;
@@ -69,6 +72,12 @@ private:
 
 	UPROPERTY(VisibleAnywhere, Category = "Lock-On")
 	TObjectPtr<UBFLockOnComponent> LockOn;
+
+	UPROPERTY(VisibleAnywhere, Category = "Equipment")
+	TObjectPtr<USkeletalMeshComponent> WeaponMesh;
+
+	UPROPERTY(VisibleAnywhere, Category = "Equipment")
+	TObjectPtr<USkeletalMeshComponent> ShieldMesh;
 
 	UPROPERTY(VisibleAnywhere, Category = "Abilities")
 	TObjectPtr<UBFCombatAttributeSet> CombatAttributes;
