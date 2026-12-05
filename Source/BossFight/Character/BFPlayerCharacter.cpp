@@ -235,6 +235,11 @@ void ABFPlayerCharacter::UpdateMovementMode()
 		Movement->MaxWalkSpeed = bWalkInput ? MovementSettings->WalkSpeed : MovementSettings->RunSpeed;
 	}
 
+	Movement->MaxAcceleration = MovementSettings->MaxAcceleration;
+	Movement->BrakingDecelerationWalking = bDodging ? MovementSettings->DodgeBrakingDeceleration : MovementSettings->BrakingDecelerationWalking;
+	Movement->bUseSeparateBrakingFriction = true;
+	Movement->BrakingFriction = bDodging ? MovementSettings->DodgeBrakingFriction : MovementSettings->BrakingFriction;
+
 	const bool bFaceTarget = bLockedOn && !bSprinting && !bDodging;
 	Movement->bUseControllerDesiredRotation = bFaceTarget;
 	Movement->bOrientRotationToMovement = !bFaceTarget && !bDodging;
