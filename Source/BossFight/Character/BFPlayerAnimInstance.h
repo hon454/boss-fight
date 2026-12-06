@@ -27,4 +27,13 @@ public:
 
 	UPROPERTY(BlueprintReadOnly, Category = "Locomotion")
 	bool bIsStrafing = false;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Locomotion")
+	float LockOnClipDirection = 0.f;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Locomotion")
+	float OrientationWarpAngle = 0.f;
+
+private:
+	void UpdateLockOnStrafeClip(const APawn* Pawn);
 };

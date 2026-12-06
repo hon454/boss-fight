@@ -117,6 +117,7 @@ void ABFPlayerCharacter::Tick(float DeltaSeconds)
 
 	UpdateSprintRequest();
 	UpdateMovementMode();
+	UpdateDodgeTurn(DeltaSeconds);
 }
 
 FVector ABFPlayerCharacter::GetMoveInputWorldDirection() const
@@ -130,6 +131,11 @@ FVector ABFPlayerCharacter::GetMoveInputWorldDirection() const
 	const FVector Forward = FRotationMatrix(YawRotation).GetUnitAxis(EAxis::X);
 	const FVector Right = FRotationMatrix(YawRotation).GetUnitAxis(EAxis::Y);
 	return (Forward * MoveInput.Y + Right * MoveInput.X).GetSafeNormal2D();
+}
+
+void ABFPlayerCharacter::TurnDuringDodge(float Yaw)
+{
+	DodgeTurnYaw = Yaw;
 }
 
 void ABFPlayerCharacter::InputTagPressed(FGameplayTag InputTag)
@@ -264,6 +270,24 @@ void ABFPlayerCharacter::UpdateMovementMode()
 	Movement->bUseControllerDesiredRotation = bFaceTarget;
 	Movement->bOrientRotationToMovement = !bFaceTarget && !bDodging;
 	Movement->RotationRate = FRotator(0.f, MovementSettings->RotationRateYaw, 0.f);
+}
+
+void ABFPlayerCharacter::UpdateDodgeTurn(float DeltaSeconds)
+{
+	if (!DodgeTurnYaw.IsSet())
+	{
+		return;
+	}
+	if (!HasStateTag(BFGameplayTags::State_Dodge) || !MovementSettings)
+	{
+		DodgeTurnYaw.Reset();
+		return;
+	}
+
+	const float TurnRate = MovementSettings->LockOnDodgeRollTurnRateYaw;
+	const float CurrentYaw = GetActorRotation().Yaw;
+	const float NewYaw = TurnRate > 0.f ? FMath::FixedTurn(CurrentYaw, DodgeTurnYaw.GetValue(), TurnRate * DeltaSeconds) : DodgeTurnYaw.GetValue();
+	SetActorRotation(FRotator(0.f, NewYaw, 0.f));
 }
 
 bool ABFPlayerCharacter::HasStateTag(const FGameplayTag& Tag) const

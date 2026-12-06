@@ -1,8 +1,12 @@
 # Builds the Dodge Roll and Backstep montages and abilities and grants them to BP_PlayerCharacter.
+# The Dodge Roll has five montages: Roll_F without lock-on, and one per lock-on direction (EBFDodgeRollDirection).
+# The lock-on direction ranges and the body turn rate go to DA_PlayerMovement.
+# A montage whose source clip is not the listed clip is deleted and made again.
 # Run through unreal-mcp execute_python after duplicate_player_clips.py:
 #   exec(open(r'G:/BossFight/SourceArt/Authoring/PlayerAnimation/build_player_dodge.py', encoding='utf-8').read())
 #   result = await build_player_dodge(call_tool)
 # I-Frames start on the first frame.
+# Clips play at rate 1.0 and keep their root motion distance (Roll about 450 cm, Dodge_03_B about 350 cm).
 # AnimMontageFactory stores the clip length without the clip RateScale, and PostLoad corrects it, so each
 # montage is reloaded once after it is saved.
 import json
@@ -12,30 +16,44 @@ import unreal
 ANIMATION_FOLDER = '/Game/_BossFight/Player/Animation'
 ABILITY_FOLDER = '/Game/_BossFight/Player/Abilities'
 PLAYER = '/Game/_BossFight/Player/BP_PlayerCharacter'
+MOVEMENT_DATA = '/Game/_BossFight/Player/Data/DA_PlayerMovement'
 NOTIFY_TRACK = 'IFrames'
 IFRAMES_TAG = 'State.IFrames'
 
 BLEND_IN_SECONDS = 0.1
 BLEND_OUT_SECONDS = 0.2
+DODGE_ROLL_IFRAMES_SECONDS = 0.43
+BACKSTEP_IFRAMES_SECONDS = 0.25
+
+LOCK_ON_DODGE_ROLL_FORWARD_LIMIT = 45.0
+LOCK_ON_DODGE_ROLL_SIDE_LIMIT = 135.0
+LOCK_ON_DODGE_ROLL_TURN_RATE_YAW = 720.0
+
+DODGE_ROLL_MONTAGES = {
+    'FORWARD': {'montage': 'AM_Player_DodgeRoll_F', 'clip': 'AS_Player_Roll_F', 'iframes_seconds': DODGE_ROLL_IFRAMES_SECONDS},
+    'RIGHT': {'montage': 'AM_Player_DodgeRoll_R', 'clip': 'AS_Player_Roll_R', 'iframes_seconds': DODGE_ROLL_IFRAMES_SECONDS},
+    'LEFT': {'montage': 'AM_Player_DodgeRoll_L', 'clip': 'AS_Player_Roll_L', 'iframes_seconds': DODGE_ROLL_IFRAMES_SECONDS},
+    'BACK_RIGHT': {'montage': 'AM_Player_DodgeRoll_BR', 'clip': 'AS_Player_Roll_BR', 'iframes_seconds': DODGE_ROLL_IFRAMES_SECONDS},
+    'BACK_LEFT': {'montage': 'AM_Player_DodgeRoll_BL', 'clip': 'AS_Player_Roll_BL', 'iframes_seconds': DODGE_ROLL_IFRAMES_SECONDS},
+}
+BACKSTEP_MONTAGE = {'montage': 'AM_Player_Backstep', 'clip': 'AS_Player_Dodge_03_B', 'iframes_seconds': BACKSTEP_IFRAMES_SECONDS}
 
 DODGES = [
     {
-        'montage': 'AM_Player_DodgeRoll',
-        'clip': 'AS_Player_Roll',
+        'montage': DODGE_ROLL_MONTAGES['FORWARD'],
+        'lock_on_montages': DODGE_ROLL_MONTAGES,
         'ability': 'GA_Player_DodgeRoll',
         'ability_tag': 'Ability.Player.Dodge.DodgeRoll',
         'input_tag': 'InputTag.Dodge.DodgeRoll',
         'turn_to_move_input': True,
-        'iframes_seconds': 0.43,
     },
     {
-        'montage': 'AM_Player_Backstep',
-        'clip': 'AS_Player_StepBack',
+        'montage': BACKSTEP_MONTAGE,
+        'lock_on_montages': {},
         'ability': 'GA_Player_Backstep',
         'ability_tag': 'Ability.Player.Dodge.Backstep',
         'input_tag': 'InputTag.Dodge.Backstep',
         'turn_to_move_input': False,
-        'iframes_seconds': 0.25,
     },
 ]
 
@@ -44,11 +62,24 @@ async def _set(call_tool, path, values):
     await call_tool('EditorToolset.ObjectToolset.SetProperties', instance={'refPath': path}, values=json.dumps(values))
 
 
+def _source_clip_name(montage):
+    for track in montage.get_editor_property('slot_anim_tracks'):
+        for segment in track.get_editor_property('anim_track').get_editor_property('anim_segments'):
+            reference = segment.get_editor_property('anim_reference')
+            if reference:
+                return reference.get_name()
+    return None
+
+
 def _montage(entry):
     path = '%s/%s' % (ANIMATION_FOLDER, entry['montage'])
-    if unreal.EditorAssetLibrary.does_asset_exist(path):
-        montage = unreal.load_asset(path)
-    else:
+    montage = unreal.load_asset(path) if unreal.EditorAssetLibrary.does_asset_exist(path) else None
+    if montage and _source_clip_name(montage) != entry['clip']:
+        if not unreal.EditorAssetLibrary.delete_asset(path):
+            raise RuntimeError('could not delete ' + path)
+        montage = None
+        unreal.SystemLibrary.collect_garbage()
+    if not montage:
         factory = unreal.AnimMontageFactory()
         factory.set_editor_property('source_animation', unreal.load_asset('%s/%s' % (ANIMATION_FOLDER, entry['clip'])))
         montage = unreal.AssetToolsHelpers.get_asset_tools().create_asset(entry['montage'], ANIMATION_FOLDER, unreal.AnimMontage, factory)
@@ -91,15 +122,48 @@ def _reload_so_post_load_applies_clip_rate_scale(montage):
     return montage
 
 
+def _report(montage):
+    events = unreal.AnimationLibrary.get_animation_notify_events(montage)
+    iframes = [e for e in events if e.get_editor_property('notify_state_class') and e.get_editor_property('notify_state_class').get_class() == unreal.BFAnimNotifyState_GrantTag.static_class()]
+    return {
+        'clip': _source_clip_name(montage),
+        'length': montage.get_play_length(),
+        'blend': (montage.get_editor_property('blend_in').get_editor_property('blend_time'), montage.get_editor_property('blend_out').get_editor_property('blend_time')),
+        'iframes': [(unreal.AnimationLibrary.get_anim_notify_event_trigger_time(e), unreal.AnimationLibrary.get_anim_notify_event_duration(e)) for e in iframes],
+        'slots': [str(track.get_editor_property('slot_name')) for track in montage.get_editor_property('slot_anim_tracks')],
+    }
+
+
+async def _build_montage(call_tool, entry, saved, report):
+    montage, state = _montage(entry)
+    await _set(call_tool, state.get_path_name(), {'GrantedTag': {'tagName': IFRAMES_TAG}})
+    saved.append(unreal.EditorAssetLibrary.save_loaded_asset(montage, False))
+    montage = _reload_so_post_load_applies_clip_rate_scale(montage)
+    report[entry['montage']] = _report(montage)
+    return montage
+
+
+async def apply_dodge_roll_settings(call_tool):
+    data = unreal.load_asset(MOVEMENT_DATA)
+    await _set(call_tool, data.get_path_name(), {
+        'LockOnDodgeRollForwardLimit': LOCK_ON_DODGE_ROLL_FORWARD_LIMIT,
+        'LockOnDodgeRollSideLimit': LOCK_ON_DODGE_ROLL_SIDE_LIMIT,
+        'LockOnDodgeRollTurnRateYaw': LOCK_ON_DODGE_ROLL_TURN_RATE_YAW,
+    })
+    saved = unreal.EditorAssetLibrary.save_loaded_asset(data, False)
+    return {'saved': saved, 'values': {name: data.get_editor_property(name) for name in ('lock_on_dodge_roll_forward_limit', 'lock_on_dodge_roll_side_limit', 'lock_on_dodge_roll_turn_rate_yaw')}}
+
+
 async def build_player_dodge(call_tool):
     saved = []
     grants = []
-    report = {}
+    report = {'settings': await apply_dodge_roll_settings(call_tool)}
     for entry in DODGES:
-        montage, state = _montage(entry)
-        await _set(call_tool, state.get_path_name(), {'GrantedTag': {'tagName': IFRAMES_TAG}})
-        saved.append(unreal.EditorAssetLibrary.save_loaded_asset(montage, False))
-        montage = _reload_so_post_load_applies_clip_rate_scale(montage)
+        montage = await _build_montage(call_tool, entry['montage'], saved, report)
+        lock_on = {}
+        for direction, lock_on_entry in entry['lock_on_montages'].items():
+            lock_on_montage = montage if lock_on_entry is entry['montage'] else await _build_montage(call_tool, lock_on_entry, saved, report)
+            lock_on[getattr(unreal.BFDodgeRollDirection, direction)] = lock_on_montage
 
         blueprint = _ability_blueprint(entry)
         cdo = '%s/%s.Default__%s_C' % (ABILITY_FOLDER, entry['ability'], entry['ability'])
@@ -108,16 +172,14 @@ async def build_player_dodge(call_tool):
             'bTurnToMoveInput': entry['turn_to_move_input'],
             'AbilityTags': {'gameplayTags': [{'tagName': entry['ability_tag']}]},
         })
+        unreal.find_object(None, cdo).set_editor_property('lock_on_dodge_roll_montages', lock_on)
         await call_tool('BlueprintToolsets.BlueprintToolset.CompileBlueprint', blueprint={'refPath': blueprint.get_path_name()})
         saved.append(unreal.EditorAssetLibrary.save_loaded_asset(blueprint, False))
         grants.append({'ability': {'refPath': '%s/%s.%s_C' % (ABILITY_FOLDER, entry['ability'], entry['ability'])}, 'inputTag': {'tagName': entry['input_tag']}})
-
-        event = unreal.AnimationLibrary.get_animation_notify_events(montage)
-        iframes = [e for e in event if e.get_editor_property('notify_state_class') and e.get_editor_property('notify_state_class').get_class() == unreal.BFAnimNotifyState_GrantTag.static_class()]
-        report[entry['montage']] = {
-            'blend': (montage.get_editor_property('blend_in').get_editor_property('blend_time'), montage.get_editor_property('blend_out').get_editor_property('blend_time')),
-            'iframes': [(unreal.AnimationLibrary.get_anim_notify_event_trigger_time(e), unreal.AnimationLibrary.get_anim_notify_event_duration(e)) for e in iframes],
-            'slots': [str(track.get_editor_property('slot_name')) for track in montage.get_editor_property('slot_anim_tracks')],
+        cdo_object = unreal.find_object(None, cdo)
+        report[entry['ability']] = {
+            'dodge_montage': cdo_object.get_editor_property('dodge_montage').get_name(),
+            'lock_on': {str(k): v.get_name() for k, v in cdo_object.get_editor_property('lock_on_dodge_roll_montages').items()},
         }
 
     player_cdo = '%s.Default__BP_PlayerCharacter_C' % PLAYER

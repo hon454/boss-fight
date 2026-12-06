@@ -1,13 +1,19 @@
 # Rebuilds the player locomotion blend spaces and the ABP_Player anim graph from the duplicated clips.
 # The anim graph has no state machine: two blend space players, a blend by bool on IsStrafing, the default slot.
+# The lock-on branch plays one of four directional loops and Orientation Warping turns the lower body to the move direction.
+# UBFPlayerAnimInstance picks the clip direction and the warp angle; the graph only reads them.
 # Run duplicate_player_clips.py first, then through unreal-mcp execute_python:
 #   exec(open(r'G:/BossFight/SourceArt/Authoring/PlayerAnimation/build_player_locomotion.py', encoding='utf-8').read())
 #   result = await build_player_locomotion(call_tool)
 #   result = await build_player_anim_blueprint(call_tool)
-# Sample speeds are the stride speeds of the ball bone during playback, sequence rate scale included.
-# The side clips turn the root toward travel and the back clips play a forward cycle in reverse with the root turned the other
-# way. The narrow 105/110 pair keeps the hip flip between them short instead of blending through 90..135.
-# Lock-on samples sit at the side clips' stride speed.
+#   result = await apply_player_movement(call_tool)
+# Sample speeds are the root speeds of the Essential Sword & Shield Animation loops.
+# The loops keep their root track with Force Root Lock, so the capsule carries the character at the same speed.
+# The dash plays Run_01 faster through the blend space sample rate scale, so its speed is the clip speed times that rate.
+# Lock-on samples use the four cardinal loops at the free walk and run speeds. The BR and BL loops are side steps
+# with the body turned back, so they are not used (spec 2026-12-06-player-animation-on-essential, AC4).
+# MESH_Z puts the lowest idle boot vertex on the floor. It is read from posed PIE vertices (GeometryScript
+# copy_mesh_from_component), not from bone positions: the skinned toe sits several cm below the ball bone.
 # A speed axis ends at the top sample rounded up: the axis max is a float, and a sample above it is dropped as out of bounds.
 import json
 import math
@@ -18,41 +24,48 @@ CLIP_FOLDER = '/Game/_BossFight/Player/Animation'
 SKELETON = '/Game/_BossFight/Player/Mesh/SKEL_DarkKnight'
 MESH = '/Game/_BossFight/Player/Mesh/SK_DarkKnight'
 
-WALK_SPEED = 83.3
-RUN_SPEED = 446.2
-SPRINT_SPEED = 570.8
-LOCK_ON_WALK_SPEED = 83.3
-LOCK_ON_RUN_SPEED = 402.8
+WALK_SPEED = 92.0
+RUN_SPEED = 306.0
+DASH_CLIP_SPEED = 381.0
+DASH_RATE_SCALE = 1.2
+SPRINT_SPEED = DASH_CLIP_SPEED * DASH_RATE_SCALE
+LOCK_ON_WALK_SPEED = WALK_SPEED
+LOCK_ON_RUN_SPEED = RUN_SPEED
 
 SPEED_SMOOTHING_SECONDS = 0.15
 DIRECTION_SMOOTHING_SECONDS = 0.15
 STRAFE_BLEND_SECONDS = 0.2
 
 ANIM_BLUEPRINT = 'ABP_Player'
+ORIENTATION_ANGLE_PIN = 3
 BLUEPRINT_TOOLS = 'BlueprintToolsets.BlueprintToolset.'
 
 LOCOMOTION = [
-    ('Idle', 0.0),
-    ('WalkForward', WALK_SPEED),
-    ('RunForward', RUN_SPEED),
-    ('Sprint', SPRINT_SPEED),
+    ('Idle', 0.0, 1.0),
+    ('Walk_Loop_F', WALK_SPEED, 1.0),
+    ('Jog_Loop_F', RUN_SPEED, 1.0),
+    ('Run_01', SPRINT_SPEED, DASH_RATE_SCALE),
 ]
 
 DIRECTIONS = [
-    (-180.0, 'WalkBackwards', 'RunBack'),
-    (-135.0, 'WalkBackLeft', 'RunBackLeft'),
-    (-110.0, 'WalkBackLeft', 'RunBackLeft'),
-    (-105.0, 'WalkLeft', 'RunLeft'),
-    (-90.0, 'WalkLeft', 'RunLeft'),
-    (-45.0, 'WalkForwardLeft', 'RunForwardLeft'),
-    (0.0, 'WalkForward', 'RunForward'),
-    (45.0, 'WalkForwardRight', 'RunForwardRight'),
-    (90.0, 'WalkRight', 'RunRight'),
-    (105.0, 'WalkRight', 'RunRight'),
-    (110.0, 'WalkBackRight', 'RunBackRight'),
-    (135.0, 'WalkBackRight', 'RunBackRight'),
-    (180.0, 'WalkBackwards', 'RunBack'),
+    (-180.0, 'B'),
+    (-90.0, 'L'),
+    (0.0, 'F'),
+    (90.0, 'R'),
+    (180.0, 'B'),
 ]
+
+LOCK_ON_STRAFE_SIDE_CLIP_ANGLE = 60.0
+LOCK_ON_STRAFE_BACK_CLIP_ANGLE = 120.0
+LOCK_ON_STRAFE_CLIP_HYSTERESIS = 10.0
+
+ORIENTATION_WARPING = {
+    'Mode': 'Manual',
+    'SpineBones': [{'BoneName': bone} for bone in ('spine_01', 'spine_02', 'spine_03', 'spine_04', 'spine_05')],
+    'IKFootRootBone': {'BoneName': 'ik_foot_root'},
+    'IKFootBones': [{'BoneName': 'ik_foot_l'}, {'BoneName': 'ik_foot_r'}],
+    'DistributedBoneOrientationAlpha': 1.0,
+}
 
 
 def _clip(name):
@@ -85,8 +98,8 @@ def _smoothing(seconds):
     return {'InterpolationTime': seconds, 'DampingRatio': 1.0, 'MaxSpeed': 0.0, 'InterpolationType': 'BSIT_SpringDamper'}
 
 
-def _sample(clip, x, y=0.0):
-    return {'Animation': _clip(clip), 'SampleValue': {'X': x, 'Y': y, 'Z': 0.0}, 'RateScale': 1.0}
+def _sample(clip, x, y=0.0, rate_scale=1.0):
+    return {'Animation': _clip(clip), 'SampleValue': {'X': x, 'Y': y, 'Z': 0.0}, 'RateScale': rate_scale}
 
 
 def _out_of_bounds(blend_space):
@@ -111,12 +124,12 @@ async def build_player_locomotion(call_tool):
         'InterpolationParam': [_smoothing(SPEED_SMOOTHING_SECONDS), _smoothing(0.0), _smoothing(0.0)],
     })
     await _set(call_tool, locomotion, {'SampleData': []})
-    await _set(call_tool, locomotion, {'SampleData': [_sample(clip, speed) for clip, speed in LOCOMOTION]})
+    await _set(call_tool, locomotion, {'SampleData': [_sample(clip, speed, 0.0, rate) for clip, speed, rate in LOCOMOTION]})
 
     lock_on = _find_or_create('BS_LockOnLocomotion', unreal.BlendSpaceFactoryNew())
-    samples = [_sample('Idle', direction, 0.0) for direction, _, _ in DIRECTIONS]
-    samples += [_sample(walk, direction, LOCK_ON_WALK_SPEED) for direction, walk, _ in DIRECTIONS]
-    samples += [_sample(run, direction, LOCK_ON_RUN_SPEED) for direction, _, run in DIRECTIONS]
+    samples = [_sample('Idle', direction, 0.0) for direction, _ in DIRECTIONS]
+    samples += [_sample('Walk_Loop_' + suffix, direction, LOCK_ON_WALK_SPEED) for direction, suffix in DIRECTIONS]
+    samples += [_sample('Jog_Loop_' + suffix, direction, LOCK_ON_RUN_SPEED) for direction, suffix in DIRECTIONS]
     await _set(call_tool, lock_on, {
         'BlendParameters': [_axis('Direction', -180.0, 180.0, 8, True), _axis('Speed', 0.0, _axis_max(LOCK_ON_RUN_SPEED), 4, False), _axis('None', 0.0, 100.0, 4, False)],
         'InterpolationParam': [_smoothing(DIRECTION_SMOOTHING_SECONDS), _smoothing(SPEED_SMOOTHING_SECONDS), _smoothing(0.0)],
@@ -182,16 +195,26 @@ async def build_player_anim_blueprint(call_tool):
     slot = await _create(call_tool, graph, "Animation|Montage|Slot'DefaultSlot'", -150, 0)
     ground_speed = await _create(call_tool, graph, 'Variables|Locomotion|GetGroundSpeed', -1000, -200)
     lock_on_speed = await _create(call_tool, graph, 'Variables|Locomotion|GetGroundSpeed', -1000, 250)
-    direction = await _create(call_tool, graph, 'Variables|Locomotion|GetDirection', -1000, 150)
+    clip_direction = await _create(call_tool, graph, 'Variables|Locomotion|GetLockOnClipDirection', -1000, 150)
+    warp_angle = await _create(call_tool, graph, 'Variables|Locomotion|GetOrientationWarpAngle', -700, 450)
+    to_component = await _create(call_tool, graph, 'Animation|ConvertSpaces|LocalToComponent', -500, 150)
+    warping = await _create(call_tool, graph, 'Animation|SkeletalControls|OrientationWarping', -400, 250)
+    to_local = await _create(call_tool, graph, 'Animation|ConvertSpaces|ComponentToLocal', -300, 150)
     is_strafing = await _create(call_tool, graph, 'Variables|Locomotion|GetIsStrafing', -600, 400)
 
     await _set(call_tool, unreal.find_object(None, locomotion['refPath']), {'Node': {'BlendSpace': {'refPath': CLIP_FOLDER + '/BS_Locomotion.BS_Locomotion'}}})
     await _set(call_tool, unreal.find_object(None, lock_on['refPath']), {'Node': {'BlendSpace': {'refPath': CLIP_FOLDER + '/BS_LockOnLocomotion.BS_LockOnLocomotion'}}})
 
     await _connect(call_tool, ground_speed, 0, locomotion, 0)
-    await _connect(call_tool, direction, 0, lock_on, 0)
+    await _set(call_tool, unreal.find_object(None, warping['refPath']), {'Node': ORIENTATION_WARPING})
+
+    await _connect(call_tool, clip_direction, 0, lock_on, 0)
     await _connect(call_tool, lock_on_speed, 0, lock_on, 1)
-    await _connect(call_tool, lock_on, 0, strafe, 0)
+    await _connect(call_tool, lock_on, 0, to_component, 0)
+    await _connect(call_tool, to_component, 0, warping, 0)
+    await _connect(call_tool, warp_angle, 0, warping, ORIENTATION_ANGLE_PIN)
+    await _connect(call_tool, warping, 0, to_local, 0)
+    await _connect(call_tool, to_local, 0, strafe, 0)
     await _connect(call_tool, locomotion, 0, strafe, 1)
     await _connect(call_tool, is_strafing, 0, strafe, 4)
     await _connect(call_tool, strafe, 0, slot, 0)
@@ -202,3 +225,32 @@ async def build_player_anim_blueprint(call_tool):
     compiled = await call_tool(BLUEPRINT_TOOLS + 'CompileBlueprint', blueprint={'refPath': blueprint.get_path_name()}, bWarningsAsErrors=True)
     saved = unreal.EditorAssetLibrary.save_loaded_asset(blueprint, False)
     return {'compiled': compiled, 'saved': saved, 'root_motion_mode': str(unreal.get_default_object(blueprint.generated_class()).get_editor_property('root_motion_mode'))}
+
+
+MOVEMENT_DATA = '/Game/_BossFight/Player/Data/DA_PlayerMovement'
+PLAYER = '/Game/_BossFight/Player/BP_PlayerCharacter'
+MESH_Z = -89.5
+
+
+async def apply_player_movement(call_tool):
+    data = unreal.load_asset(MOVEMENT_DATA)
+    await _set(call_tool, data, {
+        'WalkSpeed': WALK_SPEED,
+        'RunSpeed': RUN_SPEED,
+        'SprintSpeed': SPRINT_SPEED,
+        'LockOnWalkSpeed': LOCK_ON_WALK_SPEED,
+        'LockOnRunSpeed': LOCK_ON_RUN_SPEED,
+        'LockOnStrafeSideClipAngle': LOCK_ON_STRAFE_SIDE_CLIP_ANGLE,
+        'LockOnStrafeBackClipAngle': LOCK_ON_STRAFE_BACK_CLIP_ANGLE,
+        'LockOnStrafeClipHysteresis': LOCK_ON_STRAFE_CLIP_HYSTERESIS,
+    })
+    player = unreal.load_asset(PLAYER)
+    mesh = unreal.get_default_object(player.generated_class()).get_editor_property('mesh')
+    location = mesh.get_editor_property('relative_location')
+    await _set(call_tool, mesh, {'RelativeLocation': {'X': location.x, 'Y': location.y, 'Z': MESH_Z}})
+    await call_tool(BLUEPRINT_TOOLS + 'CompileBlueprint', blueprint={'refPath': player.get_path_name()})
+    saved = [unreal.EditorAssetLibrary.save_loaded_asset(asset, False) for asset in (data, player)]
+    mesh = unreal.get_default_object(player.generated_class()).get_editor_property('mesh')
+    return {'saved': saved, 'mesh_location': str(mesh.get_editor_property('relative_location')),
+            'speeds': {name: data.get_editor_property(name) for name in ('walk_speed', 'run_speed', 'sprint_speed', 'lock_on_walk_speed', 'lock_on_run_speed',
+                                                                         'lock_on_strafe_side_clip_angle', 'lock_on_strafe_back_clip_angle', 'lock_on_strafe_clip_hysteresis')}}

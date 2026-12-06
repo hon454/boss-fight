@@ -1,6 +1,7 @@
 #pragma once
 
 #include "AbilitySystem/BFGameplayAbility.h"
+#include "Character/BFDodgeRollDirection.h"
 #include "BFDodgeAbility.generated.h"
 
 class UAnimMontage;
@@ -22,7 +23,12 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Dodge")
 	bool bTurnToMoveInput = false;
 
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Dodge")
+	TMap<EBFDodgeRollDirection, TObjectPtr<UAnimMontage>> LockOnDodgeRollMontages;
+
 private:
+	UAnimMontage* PrepareDodge(AActor& Avatar) const;
+	UAnimMontage* PrepareLockOnDodgeRoll(class ABFPlayerCharacter& Player) const;
 	void TurnToMoveInput(AActor& Avatar) const;
 
 	UFUNCTION()

@@ -1,61 +1,92 @@
-# Duplicates the pack clips the player uses into _BossFight and swaps their skeleton to SKEL_DarkKnight.
+# Duplicates the Essential Sword & Shield Animation clips the player uses into _BossFight and swaps their
+# skeleton to SKEL_DarkKnight. Run add_player_bones.py first so the shield_l and weapon_r tracks survive the swap.
 # Run through unreal-mcp execute_python:
 #   exec(open(r'G:/BossFight/SourceArt/Authoring/PlayerAnimation/duplicate_player_clips.py', encoding='utf-8').read())
 #   result = duplicate_player_clips()
 #   report = await compare_player_clips(call_tool)
 # Content/Fab is read only. An existing duplicate is kept and only its skeleton is checked.
-# The pack leaves sync markers off A_RunBack and A_RunBackLeft and puts the L marker of A_WalkBackwards
-# on its last frame. Those duplicates take the markers of a sibling clip with the same foot phase.
+# Each duplicate carries a BFSource metadata tag with its source path. An asset at a target path without
+# the tag is an older clip of another pack: references to it move to the new duplicate and it is deleted.
 import asyncio
 import math
 
 import unreal
 
-PACK_ROOT = '/Game/Fab/ActionSoulsAnimations/Animation/UE5/Root'
+PACK_ROOT = '/Game/Fab/EssentialAnimation/SwordShield/Animation/UE5/Sequence/SSH'
 CLIP_FOLDER = '/Game/_BossFight/Player/Animation'
 SKELETON = '/Game/_BossFight/Player/Mesh/SKEL_DarkKnight'
 MESH = '/Game/_BossFight/Player/Mesh/SK_DarkKnight'
+SOURCE_TAG = 'BFSource'
 
 CLIPS = [
-    ('Idles', 'A_Idle'),
-    ('Locomotion', 'A_WalkForward'),
-    ('Locomotion', 'A_WalkForwardLeft'),
-    ('Locomotion', 'A_WalkForwardRight'),
-    ('Locomotion', 'A_WalkLeft'),
-    ('Locomotion', 'A_WalkRight'),
-    ('Locomotion', 'A_WalkBackLeft'),
-    ('Locomotion', 'A_WalkBackRight'),
-    ('Locomotion', 'A_WalkBackwards'),
-    ('Locomotion', 'A_RunForward'),
-    ('Locomotion', 'A_RunForwardLeft'),
-    ('Locomotion', 'A_RunForwardRight'),
-    ('Locomotion', 'A_RunLeft'),
-    ('Locomotion', 'A_RunRight'),
-    ('Locomotion', 'A_RunBackLeft'),
-    ('Locomotion', 'A_RunBackRight'),
-    ('Locomotion', 'A_RunBack'),
-    ('Locomotion', 'A_Sprint'),
-    ('Dodge', 'A_Roll'),
-    ('Dodge', 'A_StepBack'),
+    ('Idle', 'Idle'),
+    ('Walk_Loop', 'Walk_Loop_F'),
+    ('Walk_Loop', 'Walk_Loop_B'),
+    ('Walk_Loop', 'Walk_Loop_L'),
+    ('Walk_Loop', 'Walk_Loop_R'),
+    ('Jog_Loop', 'Jog_Loop_F'),
+    ('Jog_Loop', 'Jog_Loop_B'),
+    ('Jog_Loop', 'Jog_Loop_L'),
+    ('Jog_Loop', 'Jog_Loop_R'),
+    ('Run', 'Run_01'),
+    ('Roll', 'Roll_F'),
+    ('Roll', 'Roll_L'),
+    ('Roll', 'Roll_R'),
+    ('Roll', 'Roll_BL'),
+    ('Roll', 'Roll_BR'),
+    ('Dodge', 'Dodge_03_B'),
 ]
 
-SYNC_MARKER_TRACK = 'FootSyncMarkers'
-SYNC_MARKER_SOURCES = {
-    'A_RunBack': 'A_RunBackRight',
-    'A_RunBackLeft': 'A_RunBackRight',
-    'A_WalkBackwards': 'A_WalkBackLeft',
-}
-
+SHIELD_COMPARE_CLIPS = ['Idle', 'Jog_Loop_F', 'Roll_F']
+SHIELD_CHAIN = ['root', 'pelvis', 'spine_01', 'spine_02', 'spine_03', 'spine_04', 'spine_05',
+                'clavicle_l', 'upperarm_l', 'lowerarm_l', 'shield_l']
 COMPARE_SAMPLES = 5
 SAMPLE_RATE = 30.0
 
 
 def source_path(folder, clip):
-    return '%s/%s/%s' % (PACK_ROOT, folder, clip)
+    return '%s/%s/UE5_SSH_%s_Seq' % (PACK_ROOT, folder, clip)
 
 
 def duplicate_path(clip):
-    return '%s/AS_Player_%s' % (CLIP_FOLDER, clip[len('A_'):])
+    return '%s/AS_Player_%s' % (CLIP_FOLDER, clip)
+
+
+def _is_ours(path, source):
+    asset = unreal.load_asset(path)
+    return unreal.EditorAssetLibrary.get_metadata_tag(asset, SOURCE_TAG) == source
+
+
+def _fix_redirector(path):
+    registry = unreal.AssetRegistryHelpers.get_asset_registry()
+    folder, name = path.rsplit('/', 1)
+    for data in registry.get_assets_by_path(folder, False):
+        if str(data.asset_name) == name and data.is_redirector():
+            unreal.get_editor_subsystem(unreal.EditorAssetSubsystem).fixup_redirectors([path], True)
+
+
+def _duplicate(source, target):
+    assets = unreal.EditorAssetLibrary
+    if not assets.does_asset_exist(target):
+        if not assets.duplicate_asset(source, target):
+            raise RuntimeError('could not duplicate ' + source)
+        return unreal.load_asset(target), True
+    if _is_ours(target, source):
+        return unreal.load_asset(target), False
+    staging = target + '_New'
+    if assets.does_asset_exist(staging):
+        assets.delete_asset(staging)
+    if not assets.duplicate_asset(source, staging):
+        raise RuntimeError('could not duplicate ' + source)
+    old = unreal.load_asset(target)
+    new = unreal.load_asset(staging)
+    assets.set_metadata_tag(new, SOURCE_TAG, source)
+    if not assets.consolidate_assets(new, [old]):
+        raise RuntimeError('could not move references from ' + target)
+    _fix_redirector(target)
+    if not assets.rename_asset(staging, target):
+        raise RuntimeError('could not rename %s to %s' % (staging, target))
+    return unreal.load_asset(target), True
 
 
 def duplicate_player_clips():
@@ -66,47 +97,21 @@ def duplicate_player_clips():
 
     result = {}
     for folder, clip in CLIPS:
+        source = source_path(folder, clip)
         target = duplicate_path(clip)
-        created = False
-        if not assets.does_asset_exist(target):
-            if not assets.duplicate_asset(source_path(folder, clip), target):
-                raise RuntimeError('could not duplicate ' + clip)
-            created = True
-        sequence = unreal.load_asset(target)
+        sequence, created = _duplicate(source, target)
         swapped = False
         if sequence.get_editor_property('skeleton') != skeleton:
             if not unreal.BFAnimationAuthoringLibrary.replace_skeleton(sequence, skeleton):
                 raise RuntimeError('could not replace the skeleton of ' + target)
             swapped = True
+        if assets.get_metadata_tag(sequence, SOURCE_TAG) != source:
+            assets.set_metadata_tag(sequence, SOURCE_TAG, source)
+            created = True
         if created or swapped:
             assets.save_loaded_asset(sequence, False)
-        result[target] = {'created': created, 'swapped': swapped, 'skeleton': sequence.get_editor_property('skeleton').get_path_name()}
-    result['sync_markers'] = copy_sync_markers()
-    return result
-
-
-def _markers(sequence):
-    return [(str(marker.marker_name), marker.time) for marker in unreal.AnimationLibrary.get_animation_sync_markers(sequence)]
-
-
-def copy_sync_markers():
-    anim = unreal.AnimationLibrary
-    result = {}
-    for clip, source_clip in SYNC_MARKER_SOURCES.items():
-        target = unreal.load_asset(duplicate_path(clip))
-        source = unreal.load_asset(duplicate_path(source_clip))
-        if abs(target.get_play_length() - source.get_play_length()) > 1e-3:
-            raise RuntimeError('%s and %s differ in length' % (clip, source_clip))
-        wanted = _markers(source)
-        if sorted(_markers(target)) != sorted(wanted):
-            for name in {name for name, _ in _markers(target)}:
-                anim.remove_animation_sync_markers_by_name(target, name)
-            if SYNC_MARKER_TRACK not in [str(name) for name in anim.get_animation_notify_track_names(target)]:
-                anim.add_animation_notify_track(target, SYNC_MARKER_TRACK)
-            for name, time in wanted:
-                anim.add_animation_sync_marker(target, name, time, SYNC_MARKER_TRACK)
-            unreal.EditorAssetLibrary.save_loaded_asset(target, False)
-        result[duplicate_path(clip)] = _markers(target)
+        result[target] = {'created': created, 'swapped': swapped,
+                          'skeleton': sequence.get_editor_property('skeleton').get_path_name()}
     return result
 
 
@@ -120,31 +125,55 @@ def _rotation_difference_degrees(a, b):
     return math.degrees(2.0 * math.acos(min(1.0, dot)))
 
 
+def _component_space(pose):
+    transform = unreal.Transform()
+    for local in pose:
+        transform = local * transform
+    return transform
+
+
 async def compare_player_clips(call_tool):
-    bones = await call_tool('EditorToolset.SkeletalMeshToolset.GetBoneNames', mesh={'refPath': unreal.load_asset(MESH).get_path_name()})
+    bones = await call_tool('EditorToolset.SkeletalMeshToolset.GetBoneNames',
+                            mesh={'refPath': unreal.load_asset(MESH).get_path_name()})
     names = [unreal.Name(bone) for bone in bones]
+    weapon = names.index(unreal.Name('weapon_r'))
+    chain = [unreal.Name(bone) for bone in SHIELD_CHAIN]
     report = {'bones': len(names), 'clips': {}}
     for folder, clip in CLIPS:
         source = unreal.load_asset(source_path(folder, clip))
         duplicate = unreal.load_asset(duplicate_path(clip))
-        worst_translation = 0.0
-        worst_rotation = 0.0
-        worst_scale = 0.0
+        worst = {'translation_cm': 0.0, 'rotation_deg': 0.0, 'scale': 0.0, 'bone': ''}
+        weapon_translation = 0.0
+        shield = {'translation_cm': 0.0, 'rotation_deg': 0.0}
         times = _sample_times(source.get_play_length())
         for time in times:
             source_pose = unreal.AnimationLibrary.get_bone_poses_for_time(source, names, time, False)
             duplicate_pose = unreal.AnimationLibrary.get_bone_poses_for_time(duplicate, names, time, False)
-            for a, b in zip(source_pose, duplicate_pose):
-                worst_translation = max(worst_translation, (a.translation - b.translation).length())
-                worst_rotation = max(worst_rotation, _rotation_difference_degrees(a.rotation, b.rotation))
-                worst_scale = max(worst_scale, (a.scale3d - b.scale3d).length())
+            for index, (a, b) in enumerate(zip(source_pose, duplicate_pose)):
+                translation = (a.translation - b.translation).length()
+                if index == weapon:
+                    weapon_translation = max(weapon_translation, translation)
+                    continue
+                rotation = _rotation_difference_degrees(a.rotation, b.rotation)
+                if translation > worst['translation_cm'] or rotation > worst['rotation_deg']:
+                    worst['bone'] = str(names[index])
+                worst['translation_cm'] = max(worst['translation_cm'], translation)
+                worst['rotation_deg'] = max(worst['rotation_deg'], rotation)
+                worst['scale'] = max(worst['scale'], (a.scale3d - b.scale3d).length())
+            if clip in SHIELD_COMPARE_CLIPS:
+                a = _component_space(unreal.AnimationLibrary.get_bone_poses_for_time(source, chain, time, False))
+                b = _component_space(unreal.AnimationLibrary.get_bone_poses_for_time(duplicate, chain, time, False))
+                shield['translation_cm'] = max(shield['translation_cm'], (a.translation - b.translation).length())
+                shield['rotation_deg'] = max(shield['rotation_deg'], _rotation_difference_degrees(a.rotation, b.rotation))
             await asyncio.sleep(0)
-        report['clips'][clip] = {
+        entry = {
             'length': source.get_play_length(),
             'duplicate_length': duplicate.get_play_length(),
             'times': [round(time, 4) for time in times],
-            'max_translation_cm': worst_translation,
-            'max_rotation_deg': worst_rotation,
-            'max_scale': worst_scale,
+            'max_except_weapon_r': worst,
+            'weapon_r_translation_cm': weapon_translation,
         }
+        if clip in SHIELD_COMPARE_CLIPS:
+            entry['shield_l_component_space'] = shield
+        report['clips'][clip] = entry
     return report

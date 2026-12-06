@@ -44,4 +44,22 @@ public:
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Rotation", meta = (ClampMin = 0.0, Units = "deg/s"))
 	float RotationRateYaw = 0.f;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Dodge Roll", meta = (ClampMin = 0.0, ClampMax = 180.0, Units = "deg"))
+	float LockOnDodgeRollForwardLimit = 0.f;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Dodge Roll", meta = (ClampMin = 0.0, ClampMax = 180.0, Units = "deg"))
+	float LockOnDodgeRollSideLimit = 0.f;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Dodge Roll", meta = (ClampMin = 0.0, Units = "deg/s"))
+	float LockOnDodgeRollTurnRateYaw = 0.f;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Lock-On Strafe", meta = (ClampMin = 0.0, ClampMax = 180.0, Units = "deg"))
+	float LockOnStrafeSideClipAngle = 0.f;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Lock-On Strafe", meta = (ClampMin = 0.0, ClampMax = 180.0, Units = "deg"))
+	float LockOnStrafeBackClipAngle = 0.f;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Lock-On Strafe", meta = (ClampMin = 0.0, ClampMax = 45.0, Units = "deg"))
+	float LockOnStrafeClipHysteresis = 0.f;
 };

@@ -3,6 +3,9 @@
 #include "AbilitySystemComponent.h"
 #include "AbilitySystemGlobals.h"
 #include "AbilitySystem/BFGameplayTags.h"
+#include "Character/BFPlayerCharacter.h"
+#include "Character/BFPlayerMovementRules.h"
+#include "Character/BFPlayerMovementSettings.h"
 #include "GameFramework/Pawn.h"
 
 UBFPlayerAnimInstance::UBFPlayerAnimInstance()
@@ -33,4 +36,22 @@ void UBFPlayerAnimInstance::NativeUpdateAnimation(float DeltaSeconds)
 	bIsSprinting = ASC && ASC->HasMatchingGameplayTag(BFGameplayTags::State_Sprint);
 	const bool bIsDodging = ASC && ASC->HasMatchingGameplayTag(BFGameplayTags::State_Dodge);
 	bIsStrafing = bIsLockedOn && !bIsSprinting && !bIsDodging;
+
+	UpdateLockOnStrafeClip(Pawn);
+}
+
+void UBFPlayerAnimInstance::UpdateLockOnStrafeClip(const APawn* Pawn)
+{
+	const ABFPlayerCharacter* Player = Cast<ABFPlayerCharacter>(Pawn);
+	const UBFPlayerMovementSettings* Settings = Player ? Player->MovementSettings.Get() : nullptr;
+	if (!Settings)
+	{
+		LockOnClipDirection = Direction;
+		OrientationWarpAngle = 0.f;
+		return;
+	}
+
+	LockOnClipDirection = BFPlayerMovementRules::SelectLockOnStrafeClipDirection(Direction, LockOnClipDirection,
+		Settings->LockOnStrafeSideClipAngle, Settings->LockOnStrafeBackClipAngle, Settings->LockOnStrafeClipHysteresis);
+	OrientationWarpAngle = BFPlayerMovementRules::GetOrientationWarpAngle(Direction, LockOnClipDirection);
 }

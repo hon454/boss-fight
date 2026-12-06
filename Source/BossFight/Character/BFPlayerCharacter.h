@@ -30,6 +30,7 @@ public:
 
 	FVector2D GetMoveInput() const { return MoveInput; }
 	FVector GetMoveInputWorldDirection() const;
+	void TurnDuringDodge(float Yaw);
 	UBFCameraRequestComponent* GetCameraRequest() const { return CameraRequest; }
 	UBFLockOnComponent* GetLockOn() const { return LockOn; }
 	USkeletalMeshComponent* GetWeaponMesh() const { return WeaponMesh; }
@@ -61,6 +62,7 @@ private:
 
 	void UpdateSprintRequest();
 	void UpdateMovementMode();
+	void UpdateDodgeTurn(float DeltaSeconds);
 	void SetSprintInputHeld(bool bHeld);
 	bool HasStateTag(const FGameplayTag& Tag) const;
 	float GetStamina() const;
@@ -88,6 +90,7 @@ private:
 	FActiveGameplayEffectHandle StaminaRegenDelayHandle;
 	FBFPressDurationClassifier DodgeButton;
 	FVector2D MoveInput = FVector2D::ZeroVector;
+	TOptional<float> DodgeTurnYaw;
 	bool bSprintExhausted = false;
 	bool bSprintInputHeld = false;
 };
