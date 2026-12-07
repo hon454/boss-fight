@@ -9,10 +9,6 @@ class BOSSFIGHT_API UBFPlayerAttributeSet : public UBFAttributeSet
 	GENERATED_BODY()
 
 public:
-	BF_ATTRIBUTE_ACCESSORS(UBFPlayerAttributeSet, Vigor);
-	BF_ATTRIBUTE_ACCESSORS(UBFPlayerAttributeSet, Endurance);
-	BF_ATTRIBUTE_ACCESSORS(UBFPlayerAttributeSet, Strength);
-	BF_ATTRIBUTE_ACCESSORS(UBFPlayerAttributeSet, Dexterity);
 	BF_ATTRIBUTE_ACCESSORS(UBFPlayerAttributeSet, Stamina);
 	BF_ATTRIBUTE_ACCESSORS(UBFPlayerAttributeSet, MaxStamina);
 
@@ -24,18 +20,6 @@ public:
 
 private:
 	void ClampAttribute(const FGameplayAttribute& Attribute, float& NewValue) const;
-
-	UPROPERTY(BlueprintReadOnly, Category = "Player", meta = (AllowPrivateAccess = true))
-	FGameplayAttributeData Vigor;
-
-	UPROPERTY(BlueprintReadOnly, Category = "Player", meta = (AllowPrivateAccess = true))
-	FGameplayAttributeData Endurance;
-
-	UPROPERTY(BlueprintReadOnly, Category = "Player", meta = (AllowPrivateAccess = true))
-	FGameplayAttributeData Strength;
-
-	UPROPERTY(BlueprintReadOnly, Category = "Player", meta = (AllowPrivateAccess = true))
-	FGameplayAttributeData Dexterity;
 
 	UPROPERTY(BlueprintReadOnly, Category = "Player", meta = (AllowPrivateAccess = true))
 	FGameplayAttributeData Stamina;

@@ -29,13 +29,8 @@ bool FBFPlayerAttributesTest::RunTest(const FString& Parameters)
 	TestNotNull(TEXT("Player has the player set"), ASC->GetSet<UBFPlayerAttributeSet>());
 	TestNull(TEXT("Player has no boss set"), ASC->GetSet<UBFBossAttributeSet>());
 
-	UCurveTable* Curves = MakeScalingCurveTable();
-	const FRealCurve& VigorCurve = GetCurve(*Curves, VigorToMaxHPRow);
-	const FRealCurve& EnduranceCurve = GetCurve(*Curves, EnduranceToMaxStaminaRow);
 	const UGameplayEffect* InitEffect = MakePlayerInitEffect();
-	const UGameplayEffect* ScalingEffect = MakePlayerScalingEffect(Curves);
-
-	const UGameplayEffect* Effects[] = { InitEffect, ScalingEffect };
+	const UGameplayEffect* Effects[] = { InitEffect };
 	Player->InitializeAttributes(Effects);
 
 	auto Value = [ASC](const FGameplayAttribute& Attribute) { return ASC->GetNumericAttribute(Attribute); };
@@ -45,33 +40,19 @@ bool FBFPlayerAttributesTest::RunTest(const FString& Parameters)
 		TestEqual(FString::Printf(TEXT("%s comes from the init effect"), *Info.Attribute.GetName()), Value(Info.Attribute), GetOverrideValue(*InitEffect, Info.Attribute));
 	}
 
-	const float Vigor = Value(UBFPlayerAttributeSet::GetVigorAttribute());
-	const float Endurance = Value(UBFPlayerAttributeSet::GetEnduranceAttribute());
-	TestEqual(TEXT("MaxHP is the Vigor curve value"), Value(UBFCombatAttributeSet::GetMaxHPAttribute()), VigorCurve.Eval(Vigor));
-	TestEqual(TEXT("MaxStamina is the Endurance curve value"), Value(UBFPlayerAttributeSet::GetMaxStaminaAttribute()), EnduranceCurve.Eval(Endurance));
 	TestEqual(TEXT("HP starts at MaxHP"), Value(UBFCombatAttributeSet::GetHPAttribute()), Value(UBFCombatAttributeSet::GetMaxHPAttribute()));
 	TestEqual(TEXT("Stamina starts at MaxStamina"), Value(UBFPlayerAttributeSet::GetStaminaAttribute()), Value(UBFPlayerAttributeSet::GetMaxStaminaAttribute()));
 
-	float MinVigor = 0.f;
-	float MaxVigor = 0.f;
-	VigorCurve.GetTimeRange(MinVigor, MaxVigor);
-	float MinEndurance = 0.f;
-	float MaxEndurance = 0.f;
-	EnduranceCurve.GetTimeRange(MinEndurance, MaxEndurance);
-
 	const float HPBeforeRaise = Value(UBFCombatAttributeSet::GetHPAttribute());
-	ASC->SetNumericAttributeBase(UBFPlayerAttributeSet::GetVigorAttribute(), MaxVigor);
-	ASC->SetNumericAttributeBase(UBFPlayerAttributeSet::GetEnduranceAttribute(), MaxEndurance);
-	TestEqual(TEXT("MaxHP follows a raised Vigor"), Value(UBFCombatAttributeSet::GetMaxHPAttribute()), VigorCurve.Eval(MaxVigor));
-	TestEqual(TEXT("MaxStamina follows a raised Endurance"), Value(UBFPlayerAttributeSet::GetMaxStaminaAttribute()), EnduranceCurve.Eval(MaxEndurance));
+	const float RaisedMaxHP = HPBeforeRaise * 2.f;
+	ASC->SetNumericAttributeBase(UBFCombatAttributeSet::GetMaxHPAttribute(), RaisedMaxHP);
 	TestEqual(TEXT("Raising MaxHP leaves HP unchanged"), Value(UBFCombatAttributeSet::GetHPAttribute()), HPBeforeRaise);
 
-	ASC->SetNumericAttributeBase(UBFPlayerAttributeSet::GetVigorAttribute(), MinVigor);
-	ASC->SetNumericAttributeBase(UBFPlayerAttributeSet::GetEnduranceAttribute(), MinEndurance);
-	TestEqual(TEXT("MaxHP follows a lowered Vigor"), Value(UBFCombatAttributeSet::GetMaxHPAttribute()), VigorCurve.Eval(MinVigor));
-	TestEqual(TEXT("MaxStamina follows a lowered Endurance"), Value(UBFPlayerAttributeSet::GetMaxStaminaAttribute()), EnduranceCurve.Eval(MinEndurance));
-	TestEqual(TEXT("HP is pulled down to a lowered MaxHP"), Value(UBFCombatAttributeSet::GetHPAttribute()), Value(UBFCombatAttributeSet::GetMaxHPAttribute()));
-	TestEqual(TEXT("Stamina is pulled down to a lowered MaxStamina"), Value(UBFPlayerAttributeSet::GetStaminaAttribute()), Value(UBFPlayerAttributeSet::GetMaxStaminaAttribute()));
+	const float LoweredMax = 10.f;
+	ASC->SetNumericAttributeBase(UBFCombatAttributeSet::GetMaxHPAttribute(), LoweredMax);
+	ASC->SetNumericAttributeBase(UBFPlayerAttributeSet::GetMaxStaminaAttribute(), LoweredMax);
+	TestEqual(TEXT("HP is pulled down to a lowered MaxHP"), Value(UBFCombatAttributeSet::GetHPAttribute()), LoweredMax);
+	TestEqual(TEXT("Stamina is pulled down to a lowered MaxStamina"), Value(UBFPlayerAttributeSet::GetStaminaAttribute()), LoweredMax);
 
 	const float MaxHP = Value(UBFCombatAttributeSet::GetMaxHPAttribute());
 	const float MaxStamina = Value(UBFPlayerAttributeSet::GetMaxStaminaAttribute());

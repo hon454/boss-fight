@@ -7,8 +7,8 @@
 #include "AbilitySystem/BFPlayerAttributeSet.h"
 #include "Character/BFBossCharacter.h"
 #include "Character/BFPlayerCharacter.h"
-#include "Engine/CurveTable.h"
 #include "GameplayEffect.h"
+#include "Tests/BFTestAttributeData.h"
 #include "Tests/BFTestWorld.h"
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFAttributeAssetTest, "BossFight.GASSkeleton.AttributeAssets",
@@ -17,10 +17,8 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFAttributeAssetTest, "BossFight.GASSkeleton.A
 namespace BFAttributeAssetTestData
 {
 	const TCHAR* PlayerCharacterClassPath = TEXT("/Game/_BossFight/Player/BP_PlayerCharacter.BP_PlayerCharacter_C");
-	const TCHAR* PlayerScalingCurvesPath = TEXT("/Game/_BossFight/Player/Data/CT_Player_AttributeScaling.CT_Player_AttributeScaling");
+	const TCHAR* PlayerInitEffectPath = TEXT("/Game/_BossFight/Player/Data/GE_Player_InitAttributes.GE_Player_InitAttributes_C");
 	const TCHAR* DragonInitEffectPath = TEXT("/Game/_BossFight/Dragon/Data/GE_Dragon_InitAttributes.GE_Dragon_InitAttributes_C");
-	const FName AssetVigorToMaxHPRow(TEXT("Vigor.MaxHP"));
-	const FName AssetEnduranceToMaxStaminaRow(TEXT("Endurance.MaxStamina"));
 }
 
 bool FBFAttributeAssetTest::RunTest(const FString& Parameters)
@@ -28,9 +26,9 @@ bool FBFAttributeAssetTest::RunTest(const FString& Parameters)
 	using namespace BFAttributeAssetTestData;
 
 	UClass* PlayerClass = LoadClass<ABFPlayerCharacter>(nullptr, PlayerCharacterClassPath);
-	const UCurveTable* Curves = LoadObject<UCurveTable>(nullptr, PlayerScalingCurvesPath);
+	UClass* PlayerInitClass = LoadClass<UGameplayEffect>(nullptr, PlayerInitEffectPath);
 	UClass* DragonInitClass = LoadClass<UGameplayEffect>(nullptr, DragonInitEffectPath);
-	if (!TestNotNull(TEXT("Player blueprint loads"), PlayerClass) || !TestNotNull(TEXT("Scaling curve table loads"), Curves) || !TestNotNull(TEXT("Dragon init effect loads"), DragonInitClass))
+	if (!TestNotNull(TEXT("Player blueprint loads"), PlayerClass) || !TestNotNull(TEXT("Player init effect loads"), PlayerInitClass) || !TestNotNull(TEXT("Dragon init effect loads"), DragonInitClass))
 	{
 		return false;
 	}
@@ -45,19 +43,15 @@ bool FBFAttributeAssetTest::RunTest(const FString& Parameters)
 	}
 
 	const UAbilitySystemComponent* PlayerASC = Player->GetAbilitySystemComponent();
-	const FRealCurve* VigorCurve = Curves->FindCurve(AssetVigorToMaxHPRow, TEXT("AttributeAssets"));
-	const FRealCurve* EnduranceCurve = Curves->FindCurve(AssetEnduranceToMaxStaminaRow, TEXT("AttributeAssets"));
-	if (TestNotNull(TEXT("Vigor row exists"), VigorCurve) && TestNotNull(TEXT("Endurance row exists"), EnduranceCurve))
-	{
-		const float Vigor = PlayerASC->GetNumericAttribute(UBFPlayerAttributeSet::GetVigorAttribute());
-		const float Endurance = PlayerASC->GetNumericAttribute(UBFPlayerAttributeSet::GetEnduranceAttribute());
-		TestTrue(TEXT("Vigor is set by the init asset"), Vigor > 0.f);
-		TestTrue(TEXT("Endurance is set by the init asset"), Endurance > 0.f);
-		TestEqual(TEXT("MaxHP is the asset curve value for Vigor"), PlayerASC->GetNumericAttribute(UBFCombatAttributeSet::GetMaxHPAttribute()), VigorCurve->Eval(Vigor));
-		TestEqual(TEXT("MaxStamina is the asset curve value for Endurance"), PlayerASC->GetNumericAttribute(UBFPlayerAttributeSet::GetMaxStaminaAttribute()), EnduranceCurve->Eval(Endurance));
-		TestEqual(TEXT("HP starts at MaxHP"), PlayerASC->GetNumericAttribute(UBFCombatAttributeSet::GetHPAttribute()), PlayerASC->GetNumericAttribute(UBFCombatAttributeSet::GetMaxHPAttribute()));
-		TestEqual(TEXT("Stamina starts at MaxStamina"), PlayerASC->GetNumericAttribute(UBFPlayerAttributeSet::GetStaminaAttribute()), PlayerASC->GetNumericAttribute(UBFPlayerAttributeSet::GetMaxStaminaAttribute()));
-	}
+	const UGameplayEffect* PlayerInit = PlayerInitClass->GetDefaultObject<UGameplayEffect>();
+	const float InitMaxHP = BFTestAttributeData::GetOverrideValue(*PlayerInit, UBFCombatAttributeSet::GetMaxHPAttribute());
+	const float InitMaxStamina = BFTestAttributeData::GetOverrideValue(*PlayerInit, UBFPlayerAttributeSet::GetMaxStaminaAttribute());
+	TestTrue(TEXT("Init asset sets MaxHP above zero"), InitMaxHP > 0.f);
+	TestTrue(TEXT("Init asset sets MaxStamina above zero"), InitMaxStamina > 0.f);
+	TestEqual(TEXT("MaxHP is the init asset value"), PlayerASC->GetNumericAttribute(UBFCombatAttributeSet::GetMaxHPAttribute()), InitMaxHP);
+	TestEqual(TEXT("MaxStamina is the init asset value"), PlayerASC->GetNumericAttribute(UBFPlayerAttributeSet::GetMaxStaminaAttribute()), InitMaxStamina);
+	TestEqual(TEXT("HP starts at MaxHP"), PlayerASC->GetNumericAttribute(UBFCombatAttributeSet::GetHPAttribute()), PlayerASC->GetNumericAttribute(UBFCombatAttributeSet::GetMaxHPAttribute()));
+	TestEqual(TEXT("Stamina starts at MaxStamina"), PlayerASC->GetNumericAttribute(UBFPlayerAttributeSet::GetStaminaAttribute()), PlayerASC->GetNumericAttribute(UBFPlayerAttributeSet::GetMaxStaminaAttribute()));
 
 	ABFBossCharacter* Boss = World.Spawn<ABFBossCharacter>();
 	if (!TestNotNull(TEXT("Boss spawns"), Boss))
