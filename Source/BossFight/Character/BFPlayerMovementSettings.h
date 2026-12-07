@@ -1,7 +1,25 @@
 #pragma once
 
+#include "Character/BFLocomotionGait.h"
 #include "Engine/DataAsset.h"
 #include "BFPlayerMovementSettings.generated.h"
+
+class UAnimSequence;
+
+USTRUCT(BlueprintType)
+struct FBFLocomotionStopSettings
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Stop")
+	TObjectPtr<UAnimSequence> Clip;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Stop", meta = (ClampMin = 0.0, Units = "cm/s^2"))
+	float BrakingDeceleration = 0.f;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Stop", meta = (ClampMin = 0.0))
+	float BrakingFriction = 0.f;
+};
 
 UCLASS(BlueprintType, Const)
 class BOSSFIGHT_API UBFPlayerMovementSettings : public UDataAsset
@@ -62,4 +80,39 @@ public:
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Lock-On Strafe", meta = (ClampMin = 0.0, ClampMax = 45.0, Units = "deg"))
 	float LockOnStrafeClipHysteresis = 0.f;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Locomotion", meta = (ClampMin = 0.0, Units = "cm/s"))
+	float MoveSpeedThreshold = 0.f;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Locomotion", meta = (ClampMin = 0.0, ClampMax = 1.0))
+	float MoveStartPosition = 0.f;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Locomotion", meta = (ClampMin = 0.0, Units = "s"))
+	float IdleToMoveBlendSeconds = 0.f;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Locomotion", meta = (ClampMin = 0.0, Units = "s"))
+	float MoveToIdleBlendSeconds = 0.f;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Stop", meta = (ClampMin = 0.0, Units = "cm/s"))
+	float StopSpeedThreshold = 0.f;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Stop", meta = (ClampMin = 0.0, Units = "s"))
+	float MoveToStopBlendSeconds = 0.f;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Stop", meta = (ClampMin = 0.0, Units = "s"))
+	float StopToMoveBlendSeconds = 0.f;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Stop", meta = (ClampMin = 0.0, Units = "s"))
+	float StopToIdleBlendSeconds = 0.f;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Stop")
+	FBFLocomotionStopSettings WalkStop;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Stop")
+	FBFLocomotionStopSettings RunStop;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Stop")
+	FBFLocomotionStopSettings SprintStop;
+
+	const FBFLocomotionStopSettings& GetStopSettings(EBFLocomotionGait Gait) const;
 };

@@ -29,7 +29,7 @@ public class BossFight : ModuleRules
 			"CommonInput"
 		});
 
-		PrivateDependencyModuleNames.AddRange(new string[] { });
+		PrivateDependencyModuleNames.AddRange(new string[] { "AnimGraphRuntime", "AnimationLocomotionLibraryRuntime" });
 
 		PublicIncludePaths.AddRange(new string[] {
 			"BossFight",

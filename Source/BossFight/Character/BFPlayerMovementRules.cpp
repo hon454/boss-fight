@@ -14,6 +14,60 @@ namespace BFPlayerMovementRules
 		return HasMoveInput(MoveInput) && MoveInput.Size() < WalkInputThreshold;
 	}
 
+	bool ShouldWalk(bool bWalkHeld, const FVector2D& MoveInput, float WalkInputThreshold)
+	{
+		return HasMoveInput(MoveInput) && (bWalkHeld || IsWalkInput(MoveInput, WalkInputThreshold));
+	}
+
+	bool IsMoving(float GroundSpeed, float MoveSpeedThreshold)
+	{
+		return GroundSpeed > MoveSpeedThreshold;
+	}
+
+	FBFLocomotionTransitions SelectLocomotionTransitions(const FBFLocomotionTransitionInput& Input)
+	{
+		FBFLocomotionTransitions Transitions;
+		Transitions.bShouldEnterMove = Input.bHasMoveIntent && IsMoving(Input.GroundSpeed, Input.MoveSpeedThreshold);
+		Transitions.bShouldEnterStop = !Input.bHasMoveIntent && Input.bCanStop && IsMoving(Input.GroundSpeed, Input.StopSpeedThreshold);
+		Transitions.bShouldEnterIdle = !Transitions.bShouldEnterMove && !Transitions.bShouldEnterStop;
+		Transitions.bShouldLeaveStop = !Transitions.bShouldEnterMove && (Input.bStopClipFinished || !Input.bCanStop);
+		return Transitions;
+	}
+
+	EBFLocomotionGait SelectLocomotionGait(float GroundSpeed, float WalkSpeed, float RunSpeed, float SprintSpeed)
+	{
+		if (GroundSpeed <= (WalkSpeed + RunSpeed) * 0.5f)
+		{
+			return EBFLocomotionGait::Walk;
+		}
+		return GroundSpeed <= (RunSpeed + SprintSpeed) * 0.5f ? EBFLocomotionGait::Run : EBFLocomotionGait::Sprint;
+	}
+
+	bool ShouldUseStopBraking(bool bHasMoveInput, bool bWasMovingByInput, bool bLockedOn, bool bDodging)
+	{
+		return !bHasMoveInput && bWasMovingByInput && !bLockedOn && !bDodging;
+	}
+
+	FBFBraking InterpolateStopBraking(float Speed, const FBFStopBrakingPoint& Walk, const FBFStopBrakingPoint& Run, const FBFStopBrakingPoint& Sprint)
+	{
+		if (Speed <= Walk.Speed)
+		{
+			return Walk.Braking;
+		}
+		if (Speed >= Sprint.Speed)
+		{
+			return Sprint.Braking;
+		}
+
+		const FBFStopBrakingPoint& Low = Speed <= Run.Speed ? Walk : Run;
+		const FBFStopBrakingPoint& High = Speed <= Run.Speed ? Run : Sprint;
+		const float Alpha = High.Speed > Low.Speed ? (Speed - Low.Speed) / (High.Speed - Low.Speed) : 1.f;
+		FBFBraking Braking;
+		Braking.Deceleration = FMath::Lerp(Low.Braking.Deceleration, High.Braking.Deceleration, Alpha);
+		Braking.Friction = FMath::Lerp(Low.Braking.Friction, High.Braking.Friction, Alpha);
+		return Braking;
+	}
+
 	bool IsSprintExhausted(bool bWasExhausted, bool bDodgeButtonHeld, float Stamina)
 	{
 		return bDodgeButtonHeld && (bWasExhausted || Stamina <= 0.f);

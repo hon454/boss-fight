@@ -2,6 +2,7 @@
 
 #include "ActiveGameplayEffectHandle.h"
 #include "Character/BFCharacterBase.h"
+#include "Character/BFLocomotionGait.h"
 #include "Input/BFPressDurationClassifier.h"
 #include "BFPlayerCharacter.generated.h"
 
@@ -25,10 +26,10 @@ public:
 	ABFPlayerCharacter(const FObjectInitializer& ObjectInitializer = FObjectInitializer::Get());
 
 	virtual void NotifyControllerChanged() override;
-	virtual void SetupPlayerInputComponent(UInputComponent* PlayerInputComponent) override;
 	virtual void Tick(float DeltaSeconds) override;
 
 	FVector2D GetMoveInput() const { return MoveInput; }
+	EBFLocomotionGait GetLocomotionGait() const { return LocomotionGait; }
 	FVector GetMoveInputWorldDirection() const;
 	void TurnDuringDodge(float Yaw);
 	UBFCameraRequestComponent* GetCameraRequest() const { return CameraRequest; }
@@ -50,6 +51,7 @@ public:
 
 protected:
 	virtual void BeginPlay() override;
+	virtual void SetupPlayerInputComponent(UInputComponent* PlayerInputComponent) override;
 
 private:
 	void InputTagPressed(FGameplayTag InputTag);
@@ -59,10 +61,14 @@ private:
 	void LookStick(const FInputActionValue& Value);
 	void LookMouse(const FInputActionValue& Value);
 	void ToggleLockOn(const FInputActionValue& Value);
+	void PressWalk(const FInputActionValue& Value);
+	void ReleaseWalk(const FInputActionValue& Value);
 
 	void UpdateSprintRequest();
 	void UpdateMovementMode();
 	void UpdateDodgeTurn(float DeltaSeconds);
+	void UpdateBraking();
+	void LatchStopBraking(float Speed);
 	void SetSprintInputHeld(bool bHeld);
 	bool HasStateTag(const FGameplayTag& Tag) const;
 	float GetStamina() const;
@@ -91,6 +97,12 @@ private:
 	FBFPressDurationClassifier DodgeButton;
 	FVector2D MoveInput = FVector2D::ZeroVector;
 	TOptional<float> DodgeTurnYaw;
+	EBFLocomotionGait LocomotionGait = EBFLocomotionGait::Run;
+	float StopBrakingDeceleration = 0.f;
+	float StopBrakingFriction = 0.f;
+	bool bWasMovingByInput = false;
+	bool bWasStopBraking = false;
 	bool bSprintExhausted = false;
 	bool bSprintInputHeld = false;
+	bool bWalkHeld = false;
 };

@@ -22,12 +22,10 @@ public:
 	FName GetPointName() const { return PointName; }
 
 	virtual void TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;
+	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Lock-On")
 	TObjectPtr<const UBFLockOnSettings> Settings;
-
-protected:
-	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 
 private:
 	bool TryAcquire();

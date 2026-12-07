@@ -32,11 +32,10 @@ public:
 	AActor* GetLockOnTarget() const { return LockOnTarget.Get(); }
 	FName GetLockOnPointName() const { return LockOnPointName; }
 
+	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
+
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Camera")
 	TObjectPtr<const UBFCameraSettings> Settings;
-
-protected:
-	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 
 private:
 	void AddLookDegrees(float YawDegrees, float PitchDegrees);

@@ -36,7 +36,7 @@ bool FBFInputConfigAssetTest::RunTest(const FString& Parameters)
 		return false;
 	}
 
-	const FGameplayTag NativeTags[] = { BFGameplayTags::InputTag_Move, BFGameplayTags::InputTag_Look_Stick, BFGameplayTags::InputTag_Look_Mouse, BFGameplayTags::InputTag_LockOn };
+	const FGameplayTag NativeTags[] = { BFGameplayTags::InputTag_Move, BFGameplayTags::InputTag_Look_Stick, BFGameplayTags::InputTag_Look_Mouse, BFGameplayTags::InputTag_LockOn, BFGameplayTags::InputTag_Walk };
 	for (const FGameplayTag& Tag : NativeTags)
 	{
 		TestNotNull(FString::Printf(TEXT("%s has an input action"), *Tag.ToString()), Config->FindNativeInputAction(Tag));

@@ -1,7 +1,12 @@
 #pragma once
 
 #include "Animation/AnimInstance.h"
+#include "Animation/AnimNodeReference.h"
+#include "Animation/AnimExecutionContext.h"
 #include "BFPlayerAnimInstance.generated.h"
+
+class UAnimSequence;
+class UAnimSequenceBase;
 
 UCLASS()
 class BOSSFIGHT_API UBFPlayerAnimInstance : public UAnimInstance
@@ -26,6 +31,9 @@ public:
 	bool bIsSprinting = false;
 
 	UPROPERTY(BlueprintReadOnly, Category = "Locomotion")
+	bool bIsDodging = false;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Locomotion")
 	bool bIsStrafing = false;
 
 	UPROPERTY(BlueprintReadOnly, Category = "Locomotion")
@@ -34,6 +42,61 @@ public:
 	UPROPERTY(BlueprintReadOnly, Category = "Locomotion")
 	float OrientationWarpAngle = 0.f;
 
+	UPROPERTY(BlueprintReadOnly, Category = "Locomotion")
+	bool bShouldEnterMove = false;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Locomotion")
+	bool bShouldEnterIdle = true;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Locomotion")
+	bool bShouldEnterStop = false;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Locomotion")
+	bool bShouldLeaveStop = false;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Locomotion")
+	bool bHasMoveIntent = false;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Locomotion")
+	FName LocomotionStateName;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Locomotion")
+	float AppliedMoveStartPosition = 0.f;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Locomotion")
+	float StopDistanceRemaining = 0.f;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Locomotion")
+	bool bStopClipFinished = false;
+
+	UPROPERTY(BlueprintReadOnly, Transient, Category = "Locomotion")
+	TObjectPtr<const UAnimSequenceBase> AppliedStopClip;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Locomotion")
+	float AppliedStopTime = 0.f;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Locomotion")
+	int32 MoveEntryCount = 0;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Locomotion")
+	int32 StopEntryCount = 0;
+
+	UFUNCTION(BlueprintCallable, Category = "Locomotion", meta = (BlueprintThreadSafe))
+	void OnMoveBecomeRelevant(const FAnimUpdateContext& Context, const FAnimNodeReference& Node);
+
+	UFUNCTION(BlueprintCallable, Category = "Locomotion", meta = (BlueprintThreadSafe))
+	void OnStopBecomeRelevant(const FAnimUpdateContext& Context, const FAnimNodeReference& Node);
+
+	UFUNCTION(BlueprintCallable, Category = "Locomotion", meta = (BlueprintThreadSafe))
+	void OnStopUpdate(const FAnimUpdateContext& Context, const FAnimNodeReference& Node);
+
 private:
 	void UpdateLockOnStrafeClip(const APawn* Pawn);
+	void UpdateLocomotionState(const APawn* Pawn);
+
+	UPROPERTY(Transient)
+	TObjectPtr<UAnimSequence> StopClip;
+
+	float MoveStartPosition = 0.f;
+	float StopToIdleBlendSeconds = 0.f;
 };

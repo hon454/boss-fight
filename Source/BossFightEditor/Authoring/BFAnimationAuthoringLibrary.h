@@ -1,0 +1,62 @@
+#pragma once
+
+#include "Kismet/BlueprintFunctionLibrary.h"
+#include "BFAnimationAuthoringLibrary.generated.h"
+
+class UAnimationAsset;
+class UAnimationModifier;
+class UAnimSequence;
+class UEdGraph;
+class UEdGraphNode;
+class USkeleton;
+
+UENUM(BlueprintType)
+enum class EBFAnimNodeFunction : uint8
+{
+	InitialUpdate,
+	BecomeRelevant,
+	Update
+};
+
+UCLASS(NotBlueprintable, HideDropdown)
+class UBFAnimationAuthoringLibrary : public UBlueprintFunctionLibrary
+{
+	GENERATED_BODY()
+
+public:
+	UFUNCTION(BlueprintCallable, Category = "BossFight|Authoring")
+	static bool ReplaceSkeleton(UAnimationAsset* Asset, USkeleton* NewSkeleton);
+
+	UFUNCTION(BlueprintCallable, Category = "BossFight|Authoring")
+	static UEdGraph* GetStateMachineGraph(UEdGraphNode* StateMachineNode);
+
+	UFUNCTION(BlueprintCallable, Category = "BossFight|Authoring")
+	static UEdGraphNode* AddState(UEdGraph* StateMachineGraph, const FString& StateName, FVector2D Position);
+
+	UFUNCTION(BlueprintCallable, Category = "BossFight|Authoring")
+	static bool ConnectEntry(UEdGraph* StateMachineGraph, UEdGraphNode* State);
+
+	UFUNCTION(BlueprintCallable, Category = "BossFight|Authoring")
+	static UEdGraphNode* AddTransition(UEdGraphNode* FromState, UEdGraphNode* ToState, float CrossfadeDuration);
+
+	UFUNCTION(BlueprintCallable, Category = "BossFight|Authoring")
+	static bool BindTransitionRuleToBool(UEdGraphNode* Transition, FName BoolName);
+
+	UFUNCTION(BlueprintCallable, Category = "BossFight|Authoring")
+	static UEdGraph* GetBoundGraph(UEdGraphNode* StateOrTransition);
+
+	UFUNCTION(BlueprintCallable, Category = "BossFight|Authoring")
+	static bool SetStateAlwaysResetOnEntry(UEdGraphNode* State, bool bAlwaysResetOnEntry);
+
+	UFUNCTION(BlueprintCallable, Category = "BossFight|Authoring")
+	static bool BindNodeFunction(UEdGraphNode* AnimGraphNode, EBFAnimNodeFunction Function, FName FunctionName);
+
+	UFUNCTION(BlueprintCallable, Category = "BossFight|Authoring")
+	static bool SetNodePropertyAlwaysDynamic(UEdGraphNode* AnimGraphNode, FName PropertyName, bool bAlwaysDynamic);
+
+	UFUNCTION(BlueprintCallable, Category = "BossFight|Authoring")
+	static TArray<FString> DescribeStateMachine(UEdGraph* StateMachineGraph);
+
+	UFUNCTION(BlueprintCallable, Category = "BossFight|Authoring")
+	static bool ApplyAnimationModifier(UAnimationModifier* Modifier, UAnimSequence* Sequence);
+};

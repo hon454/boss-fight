@@ -1,0 +1,302 @@
+#include "Authoring/BFAnimationAuthoringLibrary.h"
+
+#include "AnimGraphNode_Base.h"
+#include "AnimGraphNode_StateMachineBase.h"
+#include "AnimGraphNode_TransitionResult.h"
+#include "AnimStateEntryNode.h"
+#include "AnimStateNode.h"
+#include "AnimStateTransitionNode.h"
+#include "Animation/AnimationAsset.h"
+#include "Animation/AnimSequence.h"
+#include "Animation/Skeleton.h"
+#include "AnimationModifier.h"
+#include "AnimationStateMachineGraph.h"
+#include "AnimationStateMachineSchema.h"
+#include "BossFightEditor.h"
+#include "EdGraph/EdGraph.h"
+#include "EdGraph/EdGraphSchema.h"
+#include "Engine/Blueprint.h"
+#include "K2Node_VariableGet.h"
+#include "Kismet2/BlueprintEditorUtils.h"
+
+namespace
+{
+	void MarkStructurallyModified(const UEdGraphNode* Node)
+	{
+		if (UBlueprint* Blueprint = Node ? FBlueprintEditorUtils::FindBlueprintForNode(Node) : nullptr)
+		{
+			FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(Blueprint);
+		}
+	}
+
+	UAnimGraphNode_TransitionResult* FindTransitionResult(const UEdGraph* RuleGraph)
+	{
+		if (!RuleGraph)
+		{
+			return nullptr;
+		}
+		for (UEdGraphNode* Node : RuleGraph->Nodes)
+		{
+			if (UAnimGraphNode_TransitionResult* Result = Cast<UAnimGraphNode_TransitionResult>(Node))
+			{
+				return Result;
+			}
+		}
+		return nullptr;
+	}
+
+	FString DescribeRule(const UAnimStateTransitionNode* Transition)
+	{
+		const UAnimGraphNode_TransitionResult* Result = FindTransitionResult(Transition->BoundGraph);
+		const UEdGraphPin* CanEnter = Result ? Result->FindPin(TEXT("bCanEnterTransition")) : nullptr;
+		if (!CanEnter || CanEnter->LinkedTo.Num() == 0)
+		{
+			return TEXT("unbound");
+		}
+		const UK2Node_VariableGet* Getter = Cast<UK2Node_VariableGet>(CanEnter->LinkedTo[0]->GetOwningNode());
+		return Getter ? Getter->VariableReference.GetMemberName().ToString() : TEXT("other");
+	}
+
+	FMemberReference* FindNodeFunction(UAnimGraphNode_Base* Node, EBFAnimNodeFunction Function, FName& OutPropertyName)
+	{
+		switch (Function)
+		{
+		case EBFAnimNodeFunction::InitialUpdate:
+			OutPropertyName = GET_MEMBER_NAME_CHECKED(UAnimGraphNode_Base, InitialUpdateFunction);
+			return &Node->InitialUpdateFunction;
+		case EBFAnimNodeFunction::BecomeRelevant:
+			OutPropertyName = GET_MEMBER_NAME_CHECKED(UAnimGraphNode_Base, BecomeRelevantFunction);
+			return &Node->BecomeRelevantFunction;
+		case EBFAnimNodeFunction::Update:
+			OutPropertyName = GET_MEMBER_NAME_CHECKED(UAnimGraphNode_Base, UpdateFunction);
+			return &Node->UpdateFunction;
+		}
+		return nullptr;
+	}
+}
+
+bool UBFAnimationAuthoringLibrary::ReplaceSkeleton(UAnimationAsset* Asset, USkeleton* NewSkeleton)
+{
+	if (!Asset || !NewSkeleton)
+	{
+		return false;
+	}
+
+	Asset->Modify();
+	const bool bReplaced = Asset->ReplaceSkeleton(NewSkeleton);
+	if (bReplaced)
+	{
+		Asset->MarkPackageDirty();
+	}
+	UE_LOG(LogBossFightEditor, Log, TEXT("ReplaceSkeleton %s -> %s: %s"), *Asset->GetPathName(), *NewSkeleton->GetPathName(), bReplaced ? TEXT("replaced") : TEXT("failed"));
+	return bReplaced;
+}
+
+UEdGraph* UBFAnimationAuthoringLibrary::GetStateMachineGraph(UEdGraphNode* StateMachineNode)
+{
+	const UAnimGraphNode_StateMachineBase* Machine = Cast<UAnimGraphNode_StateMachineBase>(StateMachineNode);
+	return Machine ? Machine->EditorStateMachineGraph : nullptr;
+}
+
+UEdGraphNode* UBFAnimationAuthoringLibrary::AddState(UEdGraph* StateMachineGraph, const FString& StateName, FVector2D Position)
+{
+	if (!Cast<UAnimationStateMachineGraph>(StateMachineGraph) || StateName.IsEmpty())
+	{
+		return nullptr;
+	}
+
+	UAnimStateNode* State = FEdGraphSchemaAction_NewStateNode::SpawnNodeFromTemplate<UAnimStateNode>(
+		StateMachineGraph, NewObject<UAnimStateNode>(), FVector2f(Position), false);
+	if (!State || !State->BoundGraph)
+	{
+		UE_LOG(LogBossFightEditor, Warning, TEXT("AddState %s failed"), *StateName);
+		return nullptr;
+	}
+	FBlueprintEditorUtils::RenameGraph(State->BoundGraph, StateName);
+	MarkStructurallyModified(State);
+	return State;
+}
+
+bool UBFAnimationAuthoringLibrary::ConnectEntry(UEdGraph* StateMachineGraph, UEdGraphNode* State)
+{
+	const UAnimationStateMachineGraph* Machine = Cast<UAnimationStateMachineGraph>(StateMachineGraph);
+	UAnimStateNode* Target = Cast<UAnimStateNode>(State);
+	if (!Machine || !Machine->EntryNode || !Target)
+	{
+		return false;
+	}
+
+	UEdGraphPin* EntryPin = Machine->EntryNode->GetOutputPin();
+	EntryPin->BreakAllPinLinks();
+	const bool bConnected = Machine->GetSchema()->TryCreateConnection(EntryPin, Target->GetInputPin());
+	MarkStructurallyModified(Target);
+	return bConnected;
+}
+
+UEdGraphNode* UBFAnimationAuthoringLibrary::AddTransition(UEdGraphNode* FromState, UEdGraphNode* ToState, float CrossfadeDuration)
+{
+	UAnimStateNodeBase* From = Cast<UAnimStateNodeBase>(FromState);
+	UAnimStateNodeBase* To = Cast<UAnimStateNodeBase>(ToState);
+	if (!From || !To || From->GetGraph() != To->GetGraph())
+	{
+		return nullptr;
+	}
+
+	const FVector2f Position((From->NodePosX + To->NodePosX) * 0.5f, (From->NodePosY + To->NodePosY) * 0.5f);
+	UAnimStateTransitionNode* Transition = FEdGraphSchemaAction_NewStateNode::SpawnNodeFromTemplate<UAnimStateTransitionNode>(
+		From->GetGraph(), NewObject<UAnimStateTransitionNode>(), Position, false);
+	if (!Transition)
+	{
+		return nullptr;
+	}
+	Transition->CreateConnections(From, To);
+	Transition->CrossfadeDuration = CrossfadeDuration;
+	MarkStructurallyModified(Transition);
+	return Transition;
+}
+
+bool UBFAnimationAuthoringLibrary::BindTransitionRuleToBool(UEdGraphNode* Transition, FName BoolName)
+{
+	const UAnimStateTransitionNode* TransitionNode = Cast<UAnimStateTransitionNode>(Transition);
+	UEdGraph* RuleGraph = TransitionNode ? TransitionNode->BoundGraph.Get() : nullptr;
+	UAnimGraphNode_TransitionResult* Result = FindTransitionResult(RuleGraph);
+	UEdGraphPin* CanEnter = Result ? Result->FindPin(TEXT("bCanEnterTransition")) : nullptr;
+	if (!CanEnter || BoolName.IsNone())
+	{
+		return false;
+	}
+
+	FGraphNodeCreator<UK2Node_VariableGet> Creator(*RuleGraph);
+	UK2Node_VariableGet* Getter = Creator.CreateNode(false);
+	Getter->VariableReference.SetSelfMember(BoolName);
+	Getter->NodePosX = Result->NodePosX - 250;
+	Getter->NodePosY = Result->NodePosY;
+	Creator.Finalize();
+
+	UEdGraphPin* Value = Getter->GetValuePin();
+	if (!Value || Value->PinType.PinCategory != UEdGraphSchema_K2::PC_Boolean)
+	{
+		UE_LOG(LogBossFightEditor, Warning, TEXT("BindTransitionRuleToBool: %s is not a bool on the anim instance"), *BoolName.ToString());
+		RuleGraph->RemoveNode(Getter);
+		return false;
+	}
+
+	CanEnter->BreakAllPinLinks();
+	const bool bConnected = RuleGraph->GetSchema()->TryCreateConnection(Value, CanEnter);
+	MarkStructurallyModified(Result);
+	return bConnected;
+}
+
+UEdGraph* UBFAnimationAuthoringLibrary::GetBoundGraph(UEdGraphNode* StateOrTransition)
+{
+	const UAnimStateNodeBase* Node = Cast<UAnimStateNodeBase>(StateOrTransition);
+	return Node ? Node->GetBoundGraph() : nullptr;
+}
+
+bool UBFAnimationAuthoringLibrary::SetStateAlwaysResetOnEntry(UEdGraphNode* State, bool bAlwaysResetOnEntry)
+{
+	UAnimStateNode* StateNode = Cast<UAnimStateNode>(State);
+	if (!StateNode)
+	{
+		return false;
+	}
+	StateNode->Modify();
+	StateNode->bAlwaysResetOnEntry = bAlwaysResetOnEntry;
+	MarkStructurallyModified(StateNode);
+	return true;
+}
+
+bool UBFAnimationAuthoringLibrary::BindNodeFunction(UEdGraphNode* AnimGraphNode, EBFAnimNodeFunction Function, FName FunctionName)
+{
+	UAnimGraphNode_Base* Node = Cast<UAnimGraphNode_Base>(AnimGraphNode);
+	const UBlueprint* Blueprint = Node ? FBlueprintEditorUtils::FindBlueprintForNode(Node) : nullptr;
+	const UClass* InstanceClass = Blueprint ? Blueprint->ParentClass.Get() : nullptr;
+	if (!InstanceClass || !InstanceClass->FindFunctionByName(FunctionName))
+	{
+		UE_LOG(LogBossFightEditor, Warning, TEXT("BindNodeFunction: %s is not a function of the anim instance parent class"), *FunctionName.ToString());
+		return false;
+	}
+
+	FName PropertyName;
+	FMemberReference* Reference = FindNodeFunction(Node, Function, PropertyName);
+	if (!Reference)
+	{
+		return false;
+	}
+
+	Node->Modify();
+	Reference->SetSelfMember(FunctionName);
+	FPropertyChangedEvent Event(FindFProperty<FProperty>(UAnimGraphNode_Base::StaticClass(), PropertyName));
+	Node->PostEditChangeProperty(Event);
+	MarkStructurallyModified(Node);
+	return true;
+}
+
+bool UBFAnimationAuthoringLibrary::SetNodePropertyAlwaysDynamic(UEdGraphNode* AnimGraphNode, FName PropertyName, bool bAlwaysDynamic)
+{
+	UAnimGraphNode_Base* Node = Cast<UAnimGraphNode_Base>(AnimGraphNode);
+	const UScriptStruct* NodeType = Node ? Node->GetFNodeType() : nullptr;
+	if (!NodeType || !NodeType->FindPropertyByName(PropertyName))
+	{
+		UE_LOG(LogBossFightEditor, Warning, TEXT("SetNodePropertyAlwaysDynamic: %s is not a property of the node"), *PropertyName.ToString());
+		return false;
+	}
+
+	Node->Modify();
+	if (bAlwaysDynamic)
+	{
+		Node->AlwaysDynamicProperties.Add(PropertyName);
+	}
+	else
+	{
+		Node->AlwaysDynamicProperties.Remove(PropertyName);
+	}
+	MarkStructurallyModified(Node);
+	return true;
+}
+
+TArray<FString> UBFAnimationAuthoringLibrary::DescribeStateMachine(UEdGraph* StateMachineGraph)
+{
+	TArray<FString> Lines;
+	const UAnimationStateMachineGraph* Machine = Cast<UAnimationStateMachineGraph>(StateMachineGraph);
+	if (!Machine)
+	{
+		return Lines;
+	}
+
+	if (Machine->EntryNode && Machine->EntryNode->GetOutputPin()->LinkedTo.Num() > 0)
+	{
+		const UAnimStateNodeBase* First = Cast<UAnimStateNodeBase>(Machine->EntryNode->GetOutputPin()->LinkedTo[0]->GetOwningNode());
+		Lines.Add(FString::Printf(TEXT("entry -> %s"), First ? *First->GetStateName() : TEXT("?")));
+	}
+	for (const UEdGraphNode* Node : Machine->Nodes)
+	{
+		if (const UAnimStateNode* State = Cast<UAnimStateNode>(Node))
+		{
+			Lines.Add(FString::Printf(TEXT("state %s reset_on_entry=%d"), *State->GetStateName(), State->bAlwaysResetOnEntry ? 1 : 0));
+		}
+	}
+	for (const UEdGraphNode* Node : Machine->Nodes)
+	{
+		if (const UAnimStateTransitionNode* Transition = Cast<UAnimStateTransitionNode>(Node))
+		{
+			const UAnimStateNodeBase* From = Transition->GetPreviousState();
+			const UAnimStateNodeBase* To = Transition->GetNextState();
+			Lines.Add(FString::Printf(TEXT("transition %s -> %s crossfade %.3f rule %s"), From ? *From->GetStateName() : TEXT("?"),
+				To ? *To->GetStateName() : TEXT("?"), Transition->CrossfadeDuration, *DescribeRule(Transition)));
+		}
+	}
+	return Lines;
+}
+
+bool UBFAnimationAuthoringLibrary::ApplyAnimationModifier(UAnimationModifier* Modifier, UAnimSequence* Sequence)
+{
+	if (!Modifier || !Sequence)
+	{
+		return false;
+	}
+	Sequence->Modify();
+	Modifier->ApplyToAnimationSequence(Sequence);
+	Sequence->MarkPackageDirty();
+	return true;
+}

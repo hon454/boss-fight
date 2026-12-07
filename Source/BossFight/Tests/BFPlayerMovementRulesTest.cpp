@@ -29,6 +29,105 @@ bool FBFSprintRuleTest::RunTest(const FString& Parameters)
 	TestFalse(TEXT("Full stick tilt is not walk input"), IsWalkInput(Forward, 0.7f));
 	TestFalse(TEXT("No input is not walk input"), IsWalkInput(NoInput, 0.7f));
 
+	TestTrue(TEXT("Holding the walk key walks at full stick tilt"), ShouldWalk(true, Forward, 0.7f));
+	TestFalse(TEXT("Releasing the walk key at full stick tilt runs"), ShouldWalk(false, Forward, 0.7f));
+	TestTrue(TEXT("Partial stick tilt walks without the walk key"), ShouldWalk(false, FVector2D(0.f, 0.4f), 0.7f));
+	TestFalse(TEXT("Holding the walk key without movement input is not walking"), ShouldWalk(true, NoInput, 0.7f));
+
+	TestTrue(TEXT("Ground speed above the threshold is moving"), IsMoving(20.f, 10.f));
+	TestFalse(TEXT("Ground speed at the threshold is not moving"), IsMoving(10.f, 10.f));
+	TestFalse(TEXT("Standing still is not moving"), IsMoving(0.f, 10.f));
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFLocomotionTransitionTest, "BossFight.MovementAndCamera.LocomotionTransitions",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+
+bool FBFLocomotionTransitionTest::RunTest(const FString& Parameters)
+{
+	using namespace BFPlayerMovementRules;
+
+	FBFLocomotionTransitionInput Running;
+	Running.bHasMoveIntent = true;
+	Running.GroundSpeed = 430.f;
+	Running.MoveSpeedThreshold = 1.f;
+	Running.StopSpeedThreshold = 50.f;
+	Running.bCanStop = true;
+
+	const FBFLocomotionTransitions WhileRunning = SelectLocomotionTransitions(Running);
+	TestTrue(TEXT("Move intent with speed enters Move"), WhileRunning.bShouldEnterMove);
+	TestFalse(TEXT("Move intent does not enter Stop"), WhileRunning.bShouldEnterStop);
+	TestFalse(TEXT("Move intent does not leave Move for Idle"), WhileRunning.bShouldEnterIdle);
+	TestFalse(TEXT("Move intent does not leave Stop for Idle"), WhileRunning.bShouldLeaveStop);
+
+	FBFLocomotionTransitionInput Released = Running;
+	Released.bHasMoveIntent = false;
+	const FBFLocomotionTransitions AfterRelease = SelectLocomotionTransitions(Released);
+	TestTrue(TEXT("Releasing above the stop speed enters Stop"), AfterRelease.bShouldEnterStop);
+	TestFalse(TEXT("Releasing above the stop speed does not go straight to Idle"), AfterRelease.bShouldEnterIdle);
+	TestFalse(TEXT("Releasing does not enter Move"), AfterRelease.bShouldEnterMove);
+	TestFalse(TEXT("Stop is kept until its clip finishes"), AfterRelease.bShouldLeaveStop);
+
+	FBFLocomotionTransitionInput Slow = Released;
+	Slow.GroundSpeed = 50.f;
+	const FBFLocomotionTransitions AfterSlowRelease = SelectLocomotionTransitions(Slow);
+	TestFalse(TEXT("Releasing at the stop speed does not enter Stop"), AfterSlowRelease.bShouldEnterStop);
+	TestTrue(TEXT("Releasing at the stop speed goes to Idle"), AfterSlowRelease.bShouldEnterIdle);
+
+	FBFLocomotionTransitionInput LockedOn = Released;
+	LockedOn.bCanStop = false;
+	const FBFLocomotionTransitions AfterLockedOnRelease = SelectLocomotionTransitions(LockedOn);
+	TestFalse(TEXT("Releasing when stopping is not allowed does not enter Stop"), AfterLockedOnRelease.bShouldEnterStop);
+	TestTrue(TEXT("Releasing when stopping is not allowed goes to Idle"), AfterLockedOnRelease.bShouldEnterIdle);
+	TestTrue(TEXT("Stop is left for Idle when stopping is no longer allowed"), AfterLockedOnRelease.bShouldLeaveStop);
+
+	FBFLocomotionTransitionInput Finished = Released;
+	Finished.GroundSpeed = 0.f;
+	Finished.bStopClipFinished = true;
+	TestTrue(TEXT("A finished stop clip leaves Stop for Idle"), SelectLocomotionTransitions(Finished).bShouldLeaveStop);
+
+	FBFLocomotionTransitionInput Restart = Released;
+	Restart.bHasMoveIntent = true;
+	Restart.GroundSpeed = 200.f;
+	const FBFLocomotionTransitions AfterRestart = SelectLocomotionTransitions(Restart);
+	TestTrue(TEXT("Pressing again during a stop enters Move"), AfterRestart.bShouldEnterMove);
+	TestFalse(TEXT("Pressing again during a stop does not leave Stop for Idle"), AfterRestart.bShouldLeaveStop);
+
+	FBFLocomotionTransitionInput Blocked = Running;
+	Blocked.GroundSpeed = 0.f;
+	const FBFLocomotionTransitions WhileBlocked = SelectLocomotionTransitions(Blocked);
+	TestFalse(TEXT("Move intent without speed does not enter Move"), WhileBlocked.bShouldEnterMove);
+	TestTrue(TEXT("Move intent without speed leaves Move for Idle"), WhileBlocked.bShouldEnterIdle);
+
+	TestEqual(TEXT("Walk speed selects the walk gait"), SelectLocomotionGait(150.f, 150.f, 430.f, 650.f), EBFLocomotionGait::Walk);
+	TestEqual(TEXT("Up to halfway to run speed is still walking"), SelectLocomotionGait(290.f, 150.f, 430.f, 650.f), EBFLocomotionGait::Walk);
+	TestEqual(TEXT("Past halfway to run speed is running"), SelectLocomotionGait(291.f, 150.f, 430.f, 650.f), EBFLocomotionGait::Run);
+	TestEqual(TEXT("A stick easing off from run speed is still running"), SelectLocomotionGait(400.f, 150.f, 430.f, 650.f), EBFLocomotionGait::Run);
+	TestEqual(TEXT("Past halfway to sprint speed is sprinting"), SelectLocomotionGait(541.f, 150.f, 430.f, 650.f), EBFLocomotionGait::Sprint);
+
+	TestTrue(TEXT("Releasing after moving by input in free movement uses stop braking"), ShouldUseStopBraking(false, true, false, false));
+	TestFalse(TEXT("Holding movement input uses the general braking"), ShouldUseStopBraking(true, true, false, false));
+	TestFalse(TEXT("Sliding after a dodge without movement input keeps the general braking"), ShouldUseStopBraking(false, false, false, false));
+	TestFalse(TEXT("Lock-On keeps the general braking"), ShouldUseStopBraking(false, true, true, false));
+	TestFalse(TEXT("Dodging uses the dodge braking"), ShouldUseStopBraking(false, true, false, true));
+
+	const auto Point = [](float Speed, float Deceleration)
+	{
+		FBFStopBrakingPoint Result;
+		Result.Speed = Speed;
+		Result.Braking.Deceleration = Deceleration;
+		return Result;
+	};
+	const FBFStopBrakingPoint Walk = Point(150.f, 375.f);
+	const FBFStopBrakingPoint Run = Point(430.f, 1849.f);
+	const FBFStopBrakingPoint Sprint = Point(650.f, 1056.f);
+	TestEqual(TEXT("Below walk speed brakes like a walk"), InterpolateStopBraking(100.f, Walk, Run, Sprint).Deceleration, 375.f);
+	TestEqual(TEXT("At run speed brakes like a run"), InterpolateStopBraking(430.f, Walk, Run, Sprint).Deceleration, 1849.f);
+	TestEqual(TEXT("Halfway between walk and run speed blends the braking"), InterpolateStopBraking(290.f, Walk, Run, Sprint).Deceleration, 1112.f);
+	TestEqual(TEXT("Halfway between run and sprint speed blends the braking"), InterpolateStopBraking(540.f, Walk, Run, Sprint).Deceleration, 1452.5f);
+	TestEqual(TEXT("Above sprint speed brakes like a sprint"), InterpolateStopBraking(700.f, Walk, Run, Sprint).Deceleration, 1056.f);
+
 	return true;
 }
 

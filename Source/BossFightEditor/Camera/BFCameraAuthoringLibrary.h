@@ -8,7 +8,6 @@ class UBFCameraAuthoringLibrary : public UBlueprintFunctionLibrary
 {
 	GENERATED_BODY()
 
-#if WITH_EDITOR
 public:
 	UFUNCTION(BlueprintCallable, Category = "BossFight|Authoring")
 	static UObject* NewInstancedObject(UObject* Outer, const FString& ClassPath, FName RegisterInArrayProperty);
@@ -27,5 +26,4 @@ public:
 
 	UFUNCTION(BlueprintCallable, Category = "BossFight|Authoring")
 	static bool HasParameterDefinition(UObject* CameraObject, FName ParameterName);
-#endif
 };

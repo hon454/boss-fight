@@ -3,10 +3,18 @@
 # Run through unreal-mcp execute_python:
 #   exec(open(r'G:/BossFight/SourceArt/Authoring/PlayerAnimation/duplicate_player_clips.py', encoding='utf-8').read())
 #   result = duplicate_player_clips()
+#   removed = remove_retired_clips()   # after build_player_locomotion.py no longer uses them
 #   report = await compare_player_clips(call_tool)
 # Content/Fab is read only. An existing duplicate is kept and only its skeleton is checked.
 # Each duplicate carries a BFSource metadata tag with its source path. An asset at a target path without
 # the tag is an older clip of another pack: references to it move to the new duplicate and it is deleted.
+# Move loops turn on root motion with Force Root Lock. The capsule still moves on its own (the AnimBP takes root
+# motion from montages only), and Stride Warping in Graph mode reads the root speed from the clips.
+# Stop clips do the same and get a Distance curve (DistanceCurveModifier) for distance matching in the Stop state.
+# Walk_Stop_F and Jog_Stop_F settle in place after the feet stop, so their curve reaches 0 where the root stops.
+# Run_Stop_01 slides to its last frame, so its curve reaches 0 at the end. A clip that already has the curve keeps it.
+# Distance matching reads the curve with FAnimCurveBufferAccess, which needs the UniformIndexable curve codec, so stop
+# clips use CCS_UniformIndexable (Lyra keeps the same kind of asset for its distance matched clips).
 import asyncio
 import math
 
@@ -29,6 +37,9 @@ CLIPS = [
     ('Jog_Loop', 'Jog_Loop_L'),
     ('Jog_Loop', 'Jog_Loop_R'),
     ('Run', 'Run_01'),
+    ('Walk_Stop', 'Walk_Stop_F'),
+    ('Jog_Stop', 'Jog_Stop_F'),
+    ('Run', 'Run_Stop_01'),
     ('Roll', 'Roll_F'),
     ('Roll', 'Roll_L'),
     ('Roll', 'Roll_R'),
@@ -36,6 +47,13 @@ CLIPS = [
     ('Roll', 'Roll_BR'),
     ('Dodge', 'Dodge_03_B'),
 ]
+
+STOP_CLIPS = {'Walk_Stop_F': False, 'Jog_Stop_F': False, 'Run_Stop_01': True}
+ROOT_LOCKED_CLIPS = ['%s_Loop_%s' % (gait, direction) for gait in ('Walk', 'Jog') for direction in 'FBLR'] + ['Run_01'] + list(STOP_CLIPS)
+RETIRED_CLIPS = ['Run_02']
+DISTANCE_CURVE = 'Distance'
+CURVE_COMPRESSION = 'CCS_UniformIndexable'
+UNIFORM_INDEXABLE_CODEC = '/Script/Engine.AnimCurveCompressionCodec_UniformIndexable'
 
 SHIELD_COMPARE_CLIPS = ['Idle', 'Jog_Loop_F', 'Roll_F']
 SHIELD_CHAIN = ['root', 'pelvis', 'spine_01', 'spine_02', 'spine_03', 'spine_04', 'spine_05',
@@ -89,8 +107,25 @@ def _duplicate(source, target):
     return unreal.load_asset(target), True
 
 
+def _find_or_create_curve_compression():
+    path = CLIP_FOLDER + '/' + CURVE_COMPRESSION
+    if unreal.EditorAssetLibrary.does_asset_exist(path):
+        settings = unreal.load_asset(path)
+    else:
+        settings = unreal.AssetToolsHelpers.get_asset_tools().create_asset(CURVE_COMPRESSION, CLIP_FOLDER, unreal.AnimCurveCompressionSettings,
+                                                                           unreal.AnimCurveCompressionSettingsFactory())
+        if not settings:
+            raise RuntimeError('could not create ' + path)
+    codec_class = unreal.load_class(None, UNIFORM_INDEXABLE_CODEC)
+    if settings.get_editor_property('codec').get_class() != codec_class:
+        settings.set_editor_property('codec', unreal.new_object(codec_class, settings))
+        unreal.EditorAssetLibrary.save_loaded_asset(settings, False)
+    return settings
+
+
 def duplicate_player_clips():
     assets = unreal.EditorAssetLibrary
+    curve_compression = _find_or_create_curve_compression()
     skeleton = unreal.load_asset(SKELETON)
     if not skeleton:
         raise RuntimeError('missing ' + SKELETON)
@@ -108,10 +143,50 @@ def duplicate_player_clips():
         if assets.get_metadata_tag(sequence, SOURCE_TAG) != source:
             assets.set_metadata_tag(sequence, SOURCE_TAG, source)
             created = True
+        if clip in ROOT_LOCKED_CLIPS and not (sequence.get_editor_property('enable_root_motion') and sequence.get_editor_property('force_root_lock')):
+            sequence.set_editor_property('enable_root_motion', True)
+            sequence.set_editor_property('force_root_lock', True)
+            created = True
+        if clip in STOP_CLIPS and not unreal.AnimationLibrary.does_curve_exist(sequence, DISTANCE_CURVE, unreal.RawCurveTrackTypes.RCT_FLOAT):
+            modifier = unreal.new_object(unreal.DistanceCurveModifier)
+            modifier.set_editor_property('curve_name', DISTANCE_CURVE)
+            modifier.set_editor_property('stop_at_end', STOP_CLIPS[clip])
+            if not unreal.BFAnimationAuthoringLibrary.apply_animation_modifier(modifier, sequence):
+                raise RuntimeError('could not bake the distance curve of ' + target)
+            created = True
+        if clip in STOP_CLIPS and sequence.get_editor_property('curve_compression_settings') != curve_compression:
+            sequence.set_editor_property('curve_compression_settings', curve_compression)
+            created = True
         if created or swapped:
             assets.save_loaded_asset(sequence, False)
         result[target] = {'created': created, 'swapped': swapped,
-                          'skeleton': sequence.get_editor_property('skeleton').get_path_name()}
+                          'skeleton': sequence.get_editor_property('skeleton').get_path_name(),
+                          'root_motion': sequence.get_editor_property('enable_root_motion'),
+                          'root_lock': sequence.get_editor_property('force_root_lock')}
+        if clip in STOP_CLIPS:
+            result[target]['distance_curve'] = stop_distance_curve(sequence)
+            result[target]['curve_compression'] = sequence.get_editor_property('curve_compression_settings').get_name()
+    return result
+
+
+def stop_distance_curve(sequence):
+    times, values = unreal.AnimationLibrary.get_float_keys(sequence, DISTANCE_CURVE)
+    zero = next((t for t, v in zip(times, values) if v >= 0.0), None)
+    return {'start_distance': round(-values[0], 1) if values else None, 'zero_time': round(zero, 4) if zero is not None else None,
+            'length': round(sequence.get_play_length(), 4), 'keys': len(values)}
+
+
+def remove_retired_clips():
+    registry = unreal.AssetRegistryHelpers.get_asset_registry()
+    options = unreal.AssetRegistryDependencyOptions(include_soft_package_references=True, include_hard_package_references=True)
+    result = {}
+    for clip in RETIRED_CLIPS:
+        path = duplicate_path(clip)
+        if not unreal.EditorAssetLibrary.does_asset_exist(path):
+            result[clip] = 'absent'
+            continue
+        referencers = [str(r) for r in registry.get_referencers(path, options) or [] if str(r) != path and unreal.EditorAssetLibrary.does_asset_exist(str(r))]
+        result[clip] = {'referencers': referencers} if referencers else unreal.EditorAssetLibrary.delete_asset(path)
     return result
 
 

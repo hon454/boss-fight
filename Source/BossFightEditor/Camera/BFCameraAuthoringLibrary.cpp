@@ -1,8 +1,6 @@
 #include "Camera/BFCameraAuthoringLibrary.h"
 
-#if WITH_EDITOR
-
-#include "BossFight.h"
+#include "BossFightEditor.h"
 #include "Core/BaseCameraObject.h"
 #include "Core/CameraAsset.h"
 #include "Core/CameraObjectInterface.h"
@@ -14,7 +12,7 @@ UObject* UBFCameraAuthoringLibrary::NewInstancedObject(UObject* Outer, const FSt
 	UClass* Class = Outer ? FindObject<UClass>(nullptr, *ClassPath) : nullptr;
 	if (!Class)
 	{
-		UE_LOG(LogBossFight, Warning, TEXT("BFCameraAuthoring NewInstancedObject class not found: %s"), *ClassPath);
+		UE_LOG(LogBossFightEditor, Warning, TEXT("BFCameraAuthoring NewInstancedObject class not found: %s"), *ClassPath);
 		return nullptr;
 	}
 
@@ -32,7 +30,7 @@ bool UBFCameraAuthoringLibrary::SetObjectReference(UObject* Target, FName Proper
 	FObjectPropertyBase* Property = Target ? FindFProperty<FObjectPropertyBase>(Target->GetClass(), PropertyName) : nullptr;
 	if (!Property || (Value && !Value->IsA(Property->PropertyClass)))
 	{
-		UE_LOG(LogBossFight, Warning, TEXT("BFCameraAuthoring SetObjectReference failed: %s.%s"), *GetNameSafe(Target), *PropertyName.ToString());
+		UE_LOG(LogBossFightEditor, Warning, TEXT("BFCameraAuthoring SetObjectReference failed: %s.%s"), *GetNameSafe(Target), *PropertyName.ToString());
 		return false;
 	}
 
@@ -48,7 +46,7 @@ bool UBFCameraAuthoringLibrary::AddObjectToArray(UObject* Target, FName Property
 	FObjectPropertyBase* InnerProperty = ArrayProperty ? CastField<FObjectPropertyBase>(ArrayProperty->Inner) : nullptr;
 	if (!InnerProperty || !Value || !Value->IsA(InnerProperty->PropertyClass))
 	{
-		UE_LOG(LogBossFight, Warning, TEXT("BFCameraAuthoring AddObjectToArray failed: %s.%s"), *GetNameSafe(Target), *PropertyName.ToString());
+		UE_LOG(LogBossFightEditor, Warning, TEXT("BFCameraAuthoring AddObjectToArray failed: %s.%s"), *GetNameSafe(Target), *PropertyName.ToString());
 		return false;
 	}
 
@@ -66,7 +64,7 @@ bool UBFCameraAuthoringLibrary::AddStructArrayDataParameter(UObject* CameraObjec
 	const UScriptStruct* Struct = FindObject<UScriptStruct>(nullptr, *StructPath);
 	if (!BaseCameraObject || !TargetNode || !Struct)
 	{
-		UE_LOG(LogBossFight, Warning, TEXT("BFCameraAuthoring AddStructArrayDataParameter failed: %s"), *ParameterName);
+		UE_LOG(LogBossFightEditor, Warning, TEXT("BFCameraAuthoring AddStructArrayDataParameter failed: %s"), *ParameterName);
 		return false;
 	}
 
@@ -107,4 +105,3 @@ bool UBFCameraAuthoringLibrary::HasParameterDefinition(UObject* CameraObject, FN
 	return BaseCameraObject && BaseCameraObject->FindParameterDefinitionByName(ParameterName, Definition) && Definition.DataID.IsValid();
 }
 
-#endif

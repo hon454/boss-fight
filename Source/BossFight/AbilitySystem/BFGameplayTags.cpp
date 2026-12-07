@@ -8,6 +8,7 @@ namespace BFGameplayTags
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(InputTag_Look_Stick, "InputTag.Look.Stick", "Camera look axis input from a gamepad stick, a rate.");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(InputTag_Look_Mouse, "InputTag.Look.Mouse", "Camera look axis input from a mouse, a delta.");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(InputTag_LockOn, "InputTag.LockOn", "Lock-On toggle input.");
+	UE_DEFINE_GAMEPLAY_TAG_COMMENT(InputTag_Walk, "InputTag.Walk", "Walk button held on the keyboard. Moves at walk speed instead of run speed.");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(InputTag_Dodge, "InputTag.Dodge", "Dodge button. A short release becomes Dodge Roll or Backstep, a long hold becomes Sprint.");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(InputTag_Dodge_DodgeRoll, "InputTag.Dodge.DodgeRoll", "Short release of the dodge button with movement input.");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(InputTag_Dodge_Backstep, "InputTag.Dodge.Backstep", "Short release of the dodge button without movement input.");
@@ -37,7 +38,7 @@ namespace BFGameplayTags
 	TConstArrayView<FGameplayTag> GetAllTags()
 	{
 		static const FGameplayTag All[] = {
-			InputTag, InputTag_Attack_Light, InputTag_Move, InputTag_Look_Stick, InputTag_Look_Mouse, InputTag_LockOn,
+			InputTag, InputTag_Attack_Light, InputTag_Move, InputTag_Look_Stick, InputTag_Look_Mouse, InputTag_LockOn, InputTag_Walk,
 			InputTag_Dodge, InputTag_Dodge_DodgeRoll, InputTag_Dodge_Backstep, InputTag_Dodge_Sprint,
 			Ability, Ability_Player_Dodge_DodgeRoll, Ability_Player_Dodge_Backstep, Ability_Player_Movement_Sprint,
 			State, State_Sprint, State_LockOn, State_Dodge, State_IFrames, State_StaminaRegenDelay,

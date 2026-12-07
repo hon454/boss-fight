@@ -109,6 +109,11 @@ void ABFPlayerCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInputC
 	{
 		EnhancedInput->BindAction(LockOnAction, ETriggerEvent::Started, this, &ThisClass::ToggleLockOn);
 	}
+	if (const UInputAction* WalkAction = InputConfig->FindNativeInputAction(BFGameplayTags::InputTag_Walk))
+	{
+		EnhancedInput->BindAction(WalkAction, ETriggerEvent::Started, this, &ThisClass::PressWalk);
+		EnhancedInput->BindAction(WalkAction, ETriggerEvent::Completed, this, &ThisClass::ReleaseWalk);
+	}
 }
 
 void ABFPlayerCharacter::Tick(float DeltaSeconds)
@@ -177,6 +182,17 @@ void ABFPlayerCharacter::Move(const FInputActionValue& Value)
 void ABFPlayerCharacter::StopMove(const FInputActionValue& Value)
 {
 	MoveInput = FVector2D::ZeroVector;
+	UpdateBraking();
+}
+
+void ABFPlayerCharacter::PressWalk(const FInputActionValue& Value)
+{
+	bWalkHeld = true;
+}
+
+void ABFPlayerCharacter::ReleaseWalk(const FInputActionValue& Value)
+{
+	bWalkHeld = false;
 }
 
 void ABFPlayerCharacter::LookStick(const FInputActionValue& Value)
@@ -246,7 +262,7 @@ void ABFPlayerCharacter::UpdateMovementMode()
 	const bool bLockedOn = HasStateTag(BFGameplayTags::State_LockOn);
 	const bool bSprinting = HasStateTag(BFGameplayTags::State_Sprint);
 	const bool bDodging = HasStateTag(BFGameplayTags::State_Dodge);
-	const bool bWalkInput = BFPlayerMovementRules::IsWalkInput(MoveInput, MovementSettings->WalkInputThreshold);
+	const bool bWalkInput = BFPlayerMovementRules::ShouldWalk(bWalkHeld, MoveInput, MovementSettings->WalkInputThreshold);
 
 	if (bSprinting)
 	{
@@ -262,14 +278,78 @@ void ABFPlayerCharacter::UpdateMovementMode()
 	}
 
 	Movement->MaxAcceleration = MovementSettings->MaxAcceleration;
-	Movement->BrakingDecelerationWalking = bDodging ? MovementSettings->DodgeBrakingDeceleration : MovementSettings->BrakingDecelerationWalking;
-	Movement->bUseSeparateBrakingFriction = true;
-	Movement->BrakingFriction = bDodging ? MovementSettings->DodgeBrakingFriction : MovementSettings->BrakingFriction;
+	UpdateBraking();
 
 	const bool bFaceTarget = bLockedOn && !bSprinting && !bDodging;
 	Movement->bUseControllerDesiredRotation = bFaceTarget;
 	Movement->bOrientRotationToMovement = !bFaceTarget && !bDodging;
 	Movement->RotationRate = FRotator(0.f, MovementSettings->RotationRateYaw, 0.f);
+}
+
+void ABFPlayerCharacter::UpdateBraking()
+{
+	UCharacterMovementComponent* Movement = GetCharacterMovement();
+	if (!MovementSettings || !Movement)
+	{
+		return;
+	}
+
+	const bool bLockedOn = HasStateTag(BFGameplayTags::State_LockOn);
+	const bool bDodging = HasStateTag(BFGameplayTags::State_Dodge);
+	const bool bHasMoveInput = BFPlayerMovementRules::HasMoveInput(MoveInput);
+	if (bDodging)
+	{
+		bWasMovingByInput = false;
+	}
+	else if (bHasMoveInput)
+	{
+		bWasMovingByInput = true;
+	}
+
+	const bool bStopBraking = BFPlayerMovementRules::ShouldUseStopBraking(bHasMoveInput, bWasMovingByInput, bLockedOn, bDodging);
+	if (bStopBraking && !bWasStopBraking)
+	{
+		LatchStopBraking(GetVelocity().Size2D());
+	}
+	bWasStopBraking = bStopBraking;
+
+	Movement->bUseSeparateBrakingFriction = true;
+	if (bDodging)
+	{
+		Movement->BrakingDecelerationWalking = MovementSettings->DodgeBrakingDeceleration;
+		Movement->BrakingFriction = MovementSettings->DodgeBrakingFriction;
+	}
+	else if (bStopBraking)
+	{
+		Movement->BrakingDecelerationWalking = StopBrakingDeceleration;
+		Movement->BrakingFriction = StopBrakingFriction;
+	}
+	else
+	{
+		Movement->BrakingDecelerationWalking = MovementSettings->BrakingDecelerationWalking;
+		Movement->BrakingFriction = MovementSettings->BrakingFriction;
+	}
+}
+
+void ABFPlayerCharacter::LatchStopBraking(float Speed)
+{
+	const auto Point = [this](float GaitSpeed, EBFLocomotionGait Gait)
+	{
+		const FBFLocomotionStopSettings& Stop = MovementSettings->GetStopSettings(Gait);
+		FBFStopBrakingPoint Result;
+		Result.Speed = GaitSpeed;
+		Result.Braking.Deceleration = Stop.BrakingDeceleration;
+		Result.Braking.Friction = Stop.BrakingFriction;
+		return Result;
+	};
+
+	LocomotionGait = BFPlayerMovementRules::SelectLocomotionGait(Speed, MovementSettings->WalkSpeed, MovementSettings->RunSpeed, MovementSettings->SprintSpeed);
+	const FBFBraking Braking = BFPlayerMovementRules::InterpolateStopBraking(Speed,
+		Point(MovementSettings->WalkSpeed, EBFLocomotionGait::Walk),
+		Point(MovementSettings->RunSpeed, EBFLocomotionGait::Run),
+		Point(MovementSettings->SprintSpeed, EBFLocomotionGait::Sprint));
+	StopBrakingDeceleration = Braking.Deceleration;
+	StopBrakingFriction = Braking.Friction;
 }
 
 void ABFPlayerCharacter::UpdateDodgeTurn(float DeltaSeconds)
