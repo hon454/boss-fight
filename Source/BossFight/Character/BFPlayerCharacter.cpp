@@ -4,9 +4,14 @@
 #include "Camera/BFCameraRequestComponent.h"
 #include "AbilitySystem/BFGameplayTags.h"
 #include "AbilitySystem/BFPlayerAttributeSet.h"
+#include "AbilitySystem/BFStaminaRules.h"
 #include "Character/BFPlayerMovementRules.h"
 #include "Character/BFPlayerMovementSettings.h"
+#include "Combat/BFAttackRules.h"
+#include "Combat/BFCombatSettings.h"
+#include "Combat/BFHitSweepComponent.h"
 #include "Combat/BFLockOnComponent.h"
+#include "Combat/BFWeaponDefinition.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "EnhancedInputComponent.h"
 #include "EnhancedInputSubsystems.h"
@@ -17,6 +22,7 @@
 #include "GameplayEffect.h"
 #include "GameFramework/PlayerController.h"
 #include "Input/BFInputBinding.h"
+#include "Input/BFInputBufferRules.h"
 #include "InputActionValue.h"
 
 namespace
@@ -42,6 +48,7 @@ ABFPlayerCharacter::ABFPlayerCharacter(const FObjectInitializer& ObjectInitializ
 	PlayerAttributes = CreateDefaultSubobject<UBFPlayerAttributeSet>(TEXT("PlayerAttributes"));
 	CameraRequest = CreateDefaultSubobject<UBFCameraRequestComponent>(TEXT("CameraRequest"));
 	LockOn = CreateDefaultSubobject<UBFLockOnComponent>(TEXT("LockOn"));
+	HitSweep = CreateDefaultSubobject<UBFHitSweepComponent>(TEXT("HitSweep"));
 	WeaponMesh = CreateEquipmentMesh(*this, TEXT("WeaponMesh"), WeaponSocketName);
 	ShieldMesh = CreateEquipmentMesh(*this, TEXT("ShieldMesh"), ShieldSocketName);
 
@@ -49,13 +56,55 @@ ABFPlayerCharacter::ABFPlayerCharacter(const FObjectInitializer& ObjectInitializ
 	bUseControllerRotationPitch = false;
 	bUseControllerRotationRoll = false;
 	GetCharacterMovement()->bOrientRotationToMovement = true;
+
+	StaminaRegenHoldTags.AddTag(BFGameplayTags::State_Attack);
+	StaminaRegenHoldTags.AddTag(BFGameplayTags::State_Dodge);
 }
 
 void ABFPlayerCharacter::BeginPlay()
 {
 	Super::BeginPlay();
 
-	GetBFAbilitySystemComponent()->GetGameplayAttributeValueChangeDelegate(UBFPlayerAttributeSet::GetStaminaAttribute()).AddUObject(this, &ThisClass::OnStaminaChanged);
+	UBFAbilitySystemComponent* ASC = GetBFAbilitySystemComponent();
+	ASC->GetGameplayAttributeValueChangeDelegate(UBFPlayerAttributeSet::GetStaminaAttribute()).AddUObject(this, &ThisClass::OnStaminaChanged);
+	for (const FGameplayTag& Tag : StaminaRegenHoldTags)
+	{
+		ASC->RegisterGameplayTagEvent(Tag, EGameplayTagEventType::NewOrRemoved).AddUObject(this, &ThisClass::OnStaminaRegenHoldTagChanged);
+	}
+	UpdateStaminaRegenHold();
+	if (CombatSettings)
+	{
+		GetBFAbilitySystemComponent()->SetInputBufferSeconds(CombatSettings->InputBufferSeconds);
+		HitSweep->SetSubdivision(CombatSettings->SweepSubdivisionDistance, CombatSettings->MaxSweepSubdivisions);
+	}
+	if (WeaponDefinition)
+	{
+		HitSweep->SetWeapon(WeaponMesh, WeaponDefinition->SweepShape);
+	}
+	GrantWeaponAbilities();
+}
+
+void ABFPlayerCharacter::GrantWeaponAbilities()
+{
+	UBFAbilitySystemComponent* ASC = GetBFAbilitySystemComponent();
+	for (const FGameplayAbilitySpecHandle& Handle : WeaponAbilityHandles)
+	{
+		ASC->ClearAbility(Handle);
+	}
+	WeaponAbilityHandles.Reset();
+
+	if (!WeaponDefinition)
+	{
+		return;
+	}
+	for (const FBFAbilityGrant& Grant : WeaponDefinition->Abilities)
+	{
+		const FGameplayAbilitySpecHandle Handle = ASC->GrantAbility(Grant, WeaponDefinition);
+		if (Handle.IsValid())
+		{
+			WeaponAbilityHandles.Add(Handle);
+		}
+	}
 }
 
 void ABFPlayerCharacter::NotifyControllerChanged()
@@ -123,6 +172,8 @@ void ABFPlayerCharacter::Tick(float DeltaSeconds)
 	UpdateSprintRequest();
 	UpdateMovementMode();
 	UpdateDodgeTurn(DeltaSeconds);
+	UpdateMoveCancel();
+	UpdateAttackTurn(DeltaSeconds);
 }
 
 FVector ABFPlayerCharacter::GetMoveInputWorldDirection() const
@@ -172,7 +223,7 @@ void ABFPlayerCharacter::InputTagReleased(FGameplayTag InputTag)
 void ABFPlayerCharacter::Move(const FInputActionValue& Value)
 {
 	MoveInput = Value.Get<FVector2D>();
-	if (HasStateTag(BFGameplayTags::State_Dodge))
+	if (HasStateTag(BFGameplayTags::State_Dodge) || HasStateTag(BFGameplayTags::State_Attack))
 	{
 		return;
 	}
@@ -227,7 +278,7 @@ void ABFPlayerCharacter::UpdateSprintRequest()
 		return;
 	}
 
-	if (!HasStateTag(BFGameplayTags::State_Sprint) && !HasStateTag(BFGameplayTags::State_Dodge))
+	if (!HasStateTag(BFGameplayTags::State_Sprint) && !HasStateTag(BFGameplayTags::State_Dodge) && !HasStateTag(BFGameplayTags::State_Attack))
 	{
 		bSprintInputHeld = true;
 		GetBFAbilitySystemComponent()->AbilityInputTagPressed(BFGameplayTags::InputTag_Dodge_Sprint);
@@ -262,6 +313,7 @@ void ABFPlayerCharacter::UpdateMovementMode()
 	const bool bLockedOn = HasStateTag(BFGameplayTags::State_LockOn);
 	const bool bSprinting = HasStateTag(BFGameplayTags::State_Sprint);
 	const bool bDodging = HasStateTag(BFGameplayTags::State_Dodge);
+	const bool bAttacking = HasStateTag(BFGameplayTags::State_Attack);
 	const bool bWalkInput = BFPlayerMovementRules::ShouldWalk(bWalkHeld, MoveInput, MovementSettings->WalkInputThreshold);
 
 	if (bSprinting)
@@ -280,9 +332,9 @@ void ABFPlayerCharacter::UpdateMovementMode()
 	Movement->MaxAcceleration = MovementSettings->MaxAcceleration;
 	UpdateBraking();
 
-	const bool bFaceTarget = bLockedOn && !bSprinting && !bDodging;
+	const bool bFaceTarget = bLockedOn && !bSprinting && !bDodging && !bAttacking;
 	Movement->bUseControllerDesiredRotation = bFaceTarget;
-	Movement->bOrientRotationToMovement = !bFaceTarget && !bDodging;
+	Movement->bOrientRotationToMovement = !bFaceTarget && !bDodging && !bAttacking;
 	Movement->RotationRate = FRotator(0.f, MovementSettings->RotationRateYaw, 0.f);
 }
 
@@ -370,6 +422,47 @@ void ABFPlayerCharacter::UpdateDodgeTurn(float DeltaSeconds)
 	SetActorRotation(FRotator(0.f, NewYaw, 0.f));
 }
 
+void ABFPlayerCharacter::UpdateMoveCancel()
+{
+	UBFAbilitySystemComponent* ASC = GetBFAbilitySystemComponent();
+	FGameplayTagContainer OwnedTags;
+	ASC->GetOwnedGameplayTags(OwnedTags);
+	if (!BFInputBufferRules::ShouldMoveInputEndAction(BFPlayerMovementRules::HasMoveInput(MoveInput), OwnedTags, BFGameplayTags::State_CancelWindow_Move))
+	{
+		return;
+	}
+	const FGameplayTagContainer AttackTags(BFGameplayTags::Ability_Player_Attack);
+	ASC->CancelAbilities(&AttackTags);
+}
+
+void ABFPlayerCharacter::UpdateAttackTurn(float DeltaSeconds)
+{
+	if (!CombatSettings || !HasStateTag(BFGameplayTags::State_TurnWindow))
+	{
+		return;
+	}
+
+	const FVector InputDirection = GetMoveInputWorldDirection();
+	const TOptional<float> InputYaw = InputDirection.IsNearlyZero() ? TOptional<float>() : TOptional<float>(InputDirection.Rotation().Yaw);
+	const TOptional<float> FacingYaw = BFAttackRules::SelectAttackFacingYaw(GetLockOnTargetYaw(), InputYaw);
+	if (!FacingYaw.IsSet())
+	{
+		return;
+	}
+	const float NewYaw = BFAttackRules::TurnTowardAttackFacing(GetActorRotation().Yaw, FacingYaw.GetValue(), CombatSettings->AttackTurnRateYaw, DeltaSeconds);
+	SetActorRotation(FRotator(0.f, NewYaw, 0.f));
+}
+
+TOptional<float> ABFPlayerCharacter::GetLockOnTargetYaw() const
+{
+	const AActor* Target = LockOn->IsLockedOn() ? LockOn->GetTarget() : nullptr;
+	if (!Target)
+	{
+		return TOptional<float>();
+	}
+	return (Target->GetActorLocation() - GetActorLocation()).Rotation().Yaw;
+}
+
 bool ABFPlayerCharacter::HasStateTag(const FGameplayTag& Tag) const
 {
 	return GetBFAbilitySystemComponent()->HasMatchingGameplayTag(Tag);
@@ -401,5 +494,31 @@ void ABFPlayerCharacter::RestartStaminaRegenDelay()
 	if (Previous.IsValid())
 	{
 		ASC->RemoveActiveGameplayEffect(Previous);
+	}
+}
+
+void ABFPlayerCharacter::OnStaminaRegenHoldTagChanged(const FGameplayTag Tag, int32 NewCount)
+{
+	UpdateStaminaRegenHold();
+}
+
+void ABFPlayerCharacter::UpdateStaminaRegenHold()
+{
+	UBFAbilitySystemComponent* ASC = GetBFAbilitySystemComponent();
+	FGameplayTagContainer OwnedTags;
+	ASC->GetOwnedGameplayTags(OwnedTags);
+	switch (BFStaminaRules::GetRegenHoldChange(bStaminaRegenHeld, OwnedTags, StaminaRegenHoldTags))
+	{
+	case EBFStaminaRegenHoldChange::Begin:
+		bStaminaRegenHeld = true;
+		ASC->AddLooseGameplayTag(BFGameplayTags::State_StaminaRegenDelay);
+		break;
+	case EBFStaminaRegenHoldChange::End:
+		bStaminaRegenHeld = false;
+		RestartStaminaRegenDelay();
+		ASC->RemoveLooseGameplayTag(BFGameplayTags::State_StaminaRegenDelay);
+		break;
+	case EBFStaminaRegenHoldChange::None:
+		break;
 	}
 }

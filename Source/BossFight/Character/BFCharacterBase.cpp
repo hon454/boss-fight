@@ -67,3 +67,8 @@ void ABFCharacterBase::InitializeAttributes(TConstArrayView<const UGameplayEffec
 		}
 	}
 }
+
+USceneComponent* ABFCharacterBase::GetHitShakeComponent() const
+{
+	return GetMesh();
+}

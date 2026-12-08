@@ -1,7 +1,10 @@
 #include "AbilitySystem/BFAnimNotifyState_GrantTag.h"
 
+#include "AbilitySystem/BFAbilitySystemComponent.h"
 #include "AbilitySystemComponent.h"
 #include "AbilitySystemGlobals.h"
+#include "Animation/ActiveMontageInstanceScope.h"
+#include "Animation/AnimNotifyQueue.h"
 #include "BossFight.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Engine/World.h"
@@ -15,7 +18,16 @@ void UBFAnimNotifyState_GrantTag::NotifyBegin(USkeletalMeshComponent* MeshComp, 
 	{
 		return;
 	}
-	AbilitySystem->AddLooseGameplayTag(GrantedTag);
+	const UE::Anim::FAnimNotifyMontageInstanceContext* MontageContext = EventReference.GetContextData<UE::Anim::FAnimNotifyMontageInstanceContext>();
+	UBFAbilitySystemComponent* BFAbilitySystem = Cast<UBFAbilitySystemComponent>(AbilitySystem);
+	if (BFAbilitySystem && MontageContext)
+	{
+		BFAbilitySystem->OpenMontageWindow(MontageContext->MontageInstanceID, GrantedTag);
+	}
+	else
+	{
+		AbilitySystem->AddLooseGameplayTag(GrantedTag);
+	}
 	UE_LOG(LogBossFight, Log, TEXT("BFGrantTag begin tag=%s frame=%llu time=%.4f duration=%.3f"), *GrantedTag.ToString(), GFrameCounter, MeshComp->GetWorld()->GetTimeSeconds(), TotalDuration);
 }
 
@@ -24,7 +36,16 @@ void UBFAnimNotifyState_GrantTag::NotifyEnd(USkeletalMeshComponent* MeshComp, UA
 	UAbilitySystemComponent* AbilitySystem = FindAbilitySystem(MeshComp);
 	if (AbilitySystem && GrantedTag.IsValid())
 	{
-		AbilitySystem->RemoveLooseGameplayTag(GrantedTag);
+		const UE::Anim::FAnimNotifyMontageInstanceContext* MontageContext = EventReference.GetContextData<UE::Anim::FAnimNotifyMontageInstanceContext>();
+		UBFAbilitySystemComponent* BFAbilitySystem = Cast<UBFAbilitySystemComponent>(AbilitySystem);
+		if (BFAbilitySystem && MontageContext)
+		{
+			BFAbilitySystem->CloseMontageWindow(MontageContext->MontageInstanceID, GrantedTag);
+		}
+		else
+		{
+			AbilitySystem->RemoveLooseGameplayTag(GrantedTag);
+		}
 		UE_LOG(LogBossFight, Log, TEXT("BFGrantTag end tag=%s frame=%llu time=%.4f"), *GrantedTag.ToString(), GFrameCounter, MeshComp->GetWorld()->GetTimeSeconds());
 	}
 
@@ -34,6 +55,20 @@ void UBFAnimNotifyState_GrantTag::NotifyEnd(USkeletalMeshComponent* MeshComp, UA
 FString UBFAnimNotifyState_GrantTag::GetNotifyName_Implementation() const
 {
 	return GrantedTag.IsValid() ? GrantedTag.ToString() : Super::GetNotifyName_Implementation();
+}
+
+FGameplayTagContainer UBFAnimNotifyState_GrantTag::GetTagsOpenAt(const UAnimSequenceBase& Animation, float Position)
+{
+	FGameplayTagContainer Tags;
+	for (const FAnimNotifyEvent& Event : Animation.Notifies)
+	{
+		const UBFAnimNotifyState_GrantTag* GrantTag = Cast<UBFAnimNotifyState_GrantTag>(Event.NotifyStateClass);
+		if (GrantTag && GrantTag->GrantedTag.IsValid() && Event.GetTime() <= Position && Position < Event.GetEndTriggerTime())
+		{
+			Tags.AddTag(GrantTag->GrantedTag);
+		}
+	}
+	return Tags;
 }
 
 UAbilitySystemComponent* UBFAnimNotifyState_GrantTag::FindAbilitySystem(const USkeletalMeshComponent* MeshComp)

@@ -1,0 +1,348 @@
+#include "Misc/AutomationTest.h"
+
+#if WITH_EDITOR && WITH_DEV_AUTOMATION_TESTS
+
+#include "Abilities/GameplayAbility.h"
+#include "AbilitySystem/BFAbilitySystemComponent.h"
+#include "AbilitySystem/BFAnimNotifyState_GrantTag.h"
+#include "AbilitySystem/BFGameplayTags.h"
+#include "AbilitySystem/BFMeleeAttackAbility.h"
+#include "Animation/AnimMontage.h"
+#include "Character/BFPlayerCharacter.h"
+#include "Combat/BFAttackRules.h"
+#include "Combat/BFWeaponDefinition.h"
+#include "Tests/BFTestWorld.h"
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFAttackFacingYawTest, "BossFight.Attack.Rules.FacingYaw",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFAttackTurnTest, "BossFight.Attack.Rules.TurnTowardFacing",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFWeaponGrantTest, "BossFight.Attack.WeaponGrantsAbilities",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFPlayerWeaponDataTest, "BossFight.Attack.PlayerWeaponData",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFAttackMontageWindowsTest, "BossFight.Attack.MontageWindows",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFAttackWindowsOpenAtStartTest, "BossFight.Attack.MontageWindowsOpenAtStart",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+
+namespace BFMeleeAttackTestData
+{
+	const TCHAR* PlayerBlueprintPath = TEXT("/Game/_BossFight/Player/BP_PlayerCharacter.BP_PlayerCharacter_C");
+	constexpr int32 MaxComboLength = 16;
+	constexpr float WindowTolerance = 0.001f;
+
+	struct FWindow
+	{
+		float Start = 0.f;
+		float End = 0.f;
+	};
+
+	const ABFPlayerCharacter* LoadPlayerDefaults(FAutomationTestBase& Test)
+	{
+		const UClass* PlayerClass = LoadClass<ABFPlayerCharacter>(nullptr, PlayerBlueprintPath);
+		return Test.TestNotNull(TEXT("BP_PlayerCharacter loads"), PlayerClass) ? GetDefault<ABFPlayerCharacter>(PlayerClass) : nullptr;
+	}
+
+	TArray<const UBFAttackDefinition*> FollowLightCombo(const UBFAttackDefinition* FirstAttack)
+	{
+		TArray<const UBFAttackDefinition*> Combo;
+		for (const UBFAttackDefinition* Attack = FirstAttack; Attack && !Combo.Contains(Attack) && Combo.Num() < MaxComboLength; Attack = Attack->NextLightAttack)
+		{
+			Combo.Add(Attack);
+		}
+		return Combo;
+	}
+
+	TMap<FGameplayTag, TArray<FWindow>> ReadGrantTagWindows(const UAnimMontage& Montage)
+	{
+		TMap<FGameplayTag, TArray<FWindow>> Windows;
+		for (const FAnimNotifyEvent& Event : Montage.Notifies)
+		{
+			const UBFAnimNotifyState_GrantTag* GrantTag = Cast<UBFAnimNotifyState_GrantTag>(Event.NotifyStateClass);
+			if (!GrantTag)
+			{
+				continue;
+			}
+			FWindow Window;
+			Window.Start = Event.GetTriggerTime();
+			Window.End = Event.GetEndTriggerTime();
+			Windows.FindOrAdd(GrantTag->GrantedTag).Add(Window);
+		}
+		return Windows;
+	}
+
+	bool HasAttackAbility(const UBFAbilitySystemComponent& ASC)
+	{
+		for (const FGameplayAbilitySpec& Spec : ASC.GetActivatableAbilities())
+		{
+			if (Spec.Ability && Spec.Ability->IsA<UBFMeleeAttackAbility>())
+			{
+				return true;
+			}
+		}
+		return false;
+	}
+}
+
+bool FBFAttackFacingYawTest::RunTest(const FString& Parameters)
+{
+	using BFAttackRules::SelectAttackFacingYaw;
+
+	const TOptional<float> NoYaw;
+	TestEqual(TEXT("Without Lock-On the attack faces the move input"), SelectAttackFacingYaw(NoYaw, TOptional<float>(90.f)).Get(0.f), 90.f);
+	TestEqual(TEXT("With Lock-On the attack faces the target even with move input"), SelectAttackFacingYaw(TOptional<float>(-30.f), TOptional<float>(90.f)).Get(0.f), -30.f);
+	TestEqual(TEXT("With Lock-On and no move input the attack faces the target"), SelectAttackFacingYaw(TOptional<float>(-30.f), NoYaw).Get(0.f), -30.f);
+	TestFalse(TEXT("Without Lock-On and move input the body keeps its facing"), SelectAttackFacingYaw(NoYaw, NoYaw).IsSet());
+	return true;
+}
+
+bool FBFAttackTurnTest::RunTest(const FString& Parameters)
+{
+	using BFAttackRules::TurnTowardAttackFacing;
+
+	TestEqual(TEXT("A turn moves at most the rate times the frame time"), TurnTowardAttackFacing(0.f, 90.f, 720.f, 0.05f), 36.f, 0.01f);
+	TestEqual(TEXT("A turn stops on the facing"), TurnTowardAttackFacing(80.f, 90.f, 720.f, 0.05f), 90.f, 0.01f);
+	TestEqual(TEXT("A turn takes the short way across 180"), TurnTowardAttackFacing(170.f, -170.f, 720.f, 0.01f), 177.2f, 0.01f);
+	TestEqual(TEXT("A turn to the left goes left"), TurnTowardAttackFacing(0.f, -90.f, 720.f, 0.05f), -36.f, 0.01f);
+	return true;
+}
+
+bool FBFWeaponGrantTest::RunTest(const FString& Parameters)
+{
+	using namespace BFMeleeAttackTestData;
+
+	FBFTestWorld World;
+	ABFPlayerCharacter* Player = World.Spawn<ABFPlayerCharacter>();
+	if (!TestNotNull(TEXT("Player spawned"), Player))
+	{
+		return false;
+	}
+	UBFAbilitySystemComponent* ASC = Player->GetBFAbilitySystemComponent();
+	TestFalse(TEXT("Without a weapon definition the player has no attack ability"), HasAttackAbility(*ASC));
+
+	UBFWeaponDefinition* Weapon = NewObject<UBFWeaponDefinition>();
+	FBFAbilityGrant Grant;
+	Grant.Ability = UBFMeleeAttackAbility::StaticClass();
+	Grant.InputTag = BFGameplayTags::InputTag_Attack_Light;
+	Weapon->Abilities.Add(Grant);
+
+	Player->WeaponDefinition = Weapon;
+	Player->GrantWeaponAbilities();
+	const FGameplayAbilitySpec* AttackSpec = nullptr;
+	for (const FGameplayAbilitySpec& Spec : ASC->GetActivatableAbilities())
+	{
+		if (Spec.Ability && Spec.Ability->IsA<UBFMeleeAttackAbility>())
+		{
+			AttackSpec = &Spec;
+		}
+	}
+	if (TestNotNull(TEXT("The weapon definition grants its attack ability"), AttackSpec))
+	{
+		TestTrue(TEXT("The granted ability is bound to the weapon's input tag"), AttackSpec->GetDynamicSpecSourceTags().HasTagExact(BFGameplayTags::InputTag_Attack_Light));
+		TestEqual(TEXT("The granted ability's source object is the weapon definition"), AttackSpec->SourceObject.Get(), static_cast<UObject*>(Weapon));
+	}
+
+	Player->GrantWeaponAbilities();
+	int32 AttackSpecs = 0;
+	for (const FGameplayAbilitySpec& Spec : ASC->GetActivatableAbilities())
+	{
+		AttackSpecs += Spec.Ability && Spec.Ability->IsA<UBFMeleeAttackAbility>() ? 1 : 0;
+	}
+	TestEqual(TEXT("Granting again replaces the weapon abilities"), AttackSpecs, 1);
+
+	Player->WeaponDefinition = nullptr;
+	Player->GrantWeaponAbilities();
+	TestFalse(TEXT("Clearing the weapon definition removes its attack ability"), HasAttackAbility(*ASC));
+	return true;
+}
+
+bool FBFPlayerWeaponDataTest::RunTest(const FString& Parameters)
+{
+	using namespace BFMeleeAttackTestData;
+
+	const ABFPlayerCharacter* Player = LoadPlayerDefaults(*this);
+	if (!Player)
+	{
+		return false;
+	}
+
+	for (const FBFAbilityGrant& Grant : Player->StartupAbilities)
+	{
+		TestFalse(FString::Printf(TEXT("Startup ability %s is not an attack"), *GetNameSafe(Grant.Ability.Get())), Grant.Ability && Grant.Ability->IsChildOf<UBFMeleeAttackAbility>());
+	}
+
+	const UBFWeaponDefinition* Weapon = Player->WeaponDefinition;
+	if (!TestNotNull(TEXT("BP_PlayerCharacter has a weapon definition"), Weapon))
+	{
+		return false;
+	}
+
+	const FBFAbilityGrant* LightGrant = Weapon->Abilities.FindByPredicate([](const FBFAbilityGrant& Grant) { return Grant.InputTag.MatchesTagExact(BFGameplayTags::InputTag_Attack_Light); });
+	if (TestNotNull(TEXT("The weapon grants an ability on InputTag.Attack.Light"), LightGrant) && TestNotNull(TEXT("The light attack ability class is set"), LightGrant->Ability.Get()))
+	{
+		const UBFMeleeAttackAbility* Ability = Cast<UBFMeleeAttackAbility>(LightGrant->Ability->GetDefaultObject());
+		if (TestNotNull(TEXT("The light attack ability is a melee attack"), Ability))
+		{
+			TestTrue(TEXT("The light attack carries Ability.Player.Attack.Light"), Ability->GetAssetTags().HasTagExact(BFGameplayTags::Ability_Player_Attack_Light));
+			TestEqual(TEXT("The light attack reads the light combo slot"), Ability->AttackInput, EBFAttackInput::Light);
+			TestTrue(TEXT("The light attack is held during an attack"), Ability->InputBufferBlockingTags.HasTagExact(BFGameplayTags::State_Attack));
+			TestTrue(TEXT("The light attack is held during a dodge"), Ability->InputBufferBlockingTags.HasTagExact(BFGameplayTags::State_Dodge));
+			TestTrue(TEXT("The light attack opens on the attack cancel window"), Ability->InputCancelWindowTag.MatchesTagExact(BFGameplayTags::State_CancelWindow_Attack));
+			const FGameplayTag WindowTags[] = { BFGameplayTags::State_HitWindow, BFGameplayTags::State_TurnWindow, BFGameplayTags::State_CancelWindow_Attack, BFGameplayTags::State_CancelWindow_Dodge, BFGameplayTags::State_CancelWindow_Move, BFGameplayTags::State_InputWindow_Dodge };
+			for (const FGameplayTag& Tag : WindowTags)
+			{
+				TestTrue(FString::Printf(TEXT("The light attack clears %s when it ends"), *Tag.ToString()), Ability->MontageWindowTags.HasTagExact(Tag));
+			}
+		}
+	}
+
+	const TArray<const UBFAttackDefinition*> Combo = FollowLightCombo(Weapon->FindFirstAttack(BFGameplayTags::InputTag_Attack_Light));
+	TestEqual(TEXT("The light combo has three attacks"), Combo.Num(), 3);
+	if (Combo.Num() > 0)
+	{
+		TestNull(TEXT("The last light attack has no next light attack, so the combo goes back to the first"), Combo.Last()->NextLightAttack.Get());
+		TestEqual(TEXT("After the last light attack the rules pick the first"), BFAttackRules::SelectNextAttack(Combo.Last(), EBFAttackInput::Light, Combo[0]), Combo[0]);
+	}
+	for (const UBFAttackDefinition* Attack : Combo)
+	{
+		const UAnimMontage* Montage = Attack->Montage;
+		if (!TestNotNull(FString::Printf(TEXT("%s has a montage"), *Attack->GetName()), Montage))
+		{
+			continue;
+		}
+		TestTrue(FString::Printf(TEXT("%s plays forward"), *Attack->GetName()), Attack->PlayRate > 0.f);
+		TestTrue(FString::Printf(TEXT("%s starts inside its montage"), *Attack->GetName()), Attack->MontageStartSeconds >= 0.f && Attack->MontageStartSeconds < Montage->GetPlayLength());
+		TestTrue(FString::Printf(TEXT("%s costs Stamina"), *Attack->GetName()), Attack->StaminaCost > 0.f);
+		TestTrue(FString::Printf(TEXT("%s deals damage"), *Attack->GetName()), Attack->AttackMultiplier > 0.f);
+	}
+
+	TestTrue(TEXT("The sweep has a length"), !Weapon->SweepShape.Start.Equals(Weapon->SweepShape.End));
+	TestTrue(TEXT("The sweep has a radius"), Weapon->SweepShape.Radius > 0.f);
+	return true;
+}
+
+bool FBFAttackMontageWindowsTest::RunTest(const FString& Parameters)
+{
+	using namespace BFMeleeAttackTestData;
+
+	const ABFPlayerCharacter* Player = LoadPlayerDefaults(*this);
+	const UBFWeaponDefinition* Weapon = Player ? Player->WeaponDefinition.Get() : nullptr;
+	if (!TestNotNull(TEXT("BP_PlayerCharacter has a weapon definition"), Weapon))
+	{
+		return false;
+	}
+
+	TArray<const UBFAttackDefinition*> Attacks;
+	for (const TPair<FGameplayTag, TObjectPtr<const UBFAttackDefinition>>& First : Weapon->FirstAttacks)
+	{
+		for (const UBFAttackDefinition* Attack : FollowLightCombo(First.Value))
+		{
+			Attacks.AddUnique(Attack);
+		}
+	}
+	TestTrue(TEXT("The weapon has attacks"), Attacks.Num() > 0);
+
+	const FGameplayTag Hit = BFGameplayTags::State_HitWindow;
+	const FGameplayTag Turn = BFGameplayTags::State_TurnWindow;
+	const FGameplayTag CancelAttack = BFGameplayTags::State_CancelWindow_Attack;
+	const FGameplayTag CancelDodge = BFGameplayTags::State_CancelWindow_Dodge;
+	const FGameplayTag CancelMove = BFGameplayTags::State_CancelWindow_Move;
+	const FGameplayTag DodgeInput = BFGameplayTags::State_InputWindow_Dodge;
+
+	for (const UBFAttackDefinition* Attack : Attacks)
+	{
+		const UAnimMontage* Montage = Attack->Montage;
+		if (!TestNotNull(FString::Printf(TEXT("%s has a montage"), *Attack->GetName()), Montage))
+		{
+			continue;
+		}
+		const FString Name = Montage->GetName();
+		const TMap<FGameplayTag, TArray<FWindow>> Windows = ReadGrantTagWindows(*Montage);
+		bool bAllPresent = true;
+		const FGameplayTag WindowTags[] = { Hit, Turn, CancelAttack, CancelDodge, CancelMove, DodgeInput };
+		for (const FGameplayTag& Tag : WindowTags)
+		{
+			const TArray<FWindow>* Found = Windows.Find(Tag);
+			bAllPresent &= TestEqual(FString::Printf(TEXT("%s has one %s window"), *Name, *Tag.ToString()), Found ? Found->Num() : 0, 1);
+		}
+		if (!bAllPresent)
+		{
+			continue;
+		}
+
+		const FWindow& HitWindow = Windows[Hit][0];
+		const FWindow& TurnWindow = Windows[Turn][0];
+		const FWindow& AttackWindow = Windows[CancelAttack][0];
+		const FWindow& DodgeWindow = Windows[CancelDodge][0];
+		const FWindow& MoveWindow = Windows[CancelMove][0];
+		const FWindow& DodgeInputWindow = Windows[DodgeInput][0];
+		const float Length = Montage->GetPlayLength();
+
+		TestTrue(FString::Printf(TEXT("%s: the Hit Window has a length"), *Name), HitWindow.End > HitWindow.Start);
+		TestTrue(FString::Printf(TEXT("%s: the Turn Window has a length"), *Name), TurnWindow.End > TurnWindow.Start);
+		TestTrue(FString::Printf(TEXT("%s: the Turn Window ends before the Hit Window starts"), *Name), TurnWindow.End <= HitWindow.Start + WindowTolerance);
+		TestTrue(FString::Printf(TEXT("%s: the attack Cancel Window opens after the Hit Window ends"), *Name), AttackWindow.Start >= HitWindow.End - WindowTolerance);
+		TestTrue(FString::Printf(TEXT("%s: the dodge Cancel Window opens after the Hit Window ends"), *Name), DodgeWindow.Start >= HitWindow.End - WindowTolerance);
+		TestTrue(FString::Printf(TEXT("%s: the move Cancel Window opens after the dodge Cancel Window"), *Name), MoveWindow.Start > DodgeWindow.Start + WindowTolerance);
+		for (const FWindow* CancelWindow : { &AttackWindow, &DodgeWindow, &MoveWindow })
+		{
+			TestEqual(FString::Printf(TEXT("%s: a Cancel Window lasts to the montage end"), *Name), CancelWindow->End, Length, WindowTolerance);
+		}
+		TestTrue(FString::Printf(TEXT("%s: the Hit Window starts after the attack's start position"), *Name), HitWindow.Start > Attack->MontageStartSeconds);
+		TestTrue(FString::Printf(TEXT("%s: the dodge input window has a length"), *Name), DodgeInputWindow.End > DodgeInputWindow.Start);
+		TestTrue(FString::Printf(TEXT("%s: the dodge input window opens before the Hit Window starts"), *Name), DodgeInputWindow.Start < HitWindow.Start);
+		TestTrue(FString::Printf(TEXT("%s: the dodge input window closes by the time the dodge Cancel Window opens"), *Name), DodgeInputWindow.End <= DodgeWindow.Start + WindowTolerance);
+	}
+	return true;
+}
+
+
+bool FBFAttackWindowsOpenAtStartTest::RunTest(const FString& Parameters)
+{
+	using namespace BFMeleeAttackTestData;
+
+	const ABFPlayerCharacter* Player = LoadPlayerDefaults(*this);
+	const UBFWeaponDefinition* Weapon = Player ? Player->WeaponDefinition.Get() : nullptr;
+	if (!TestNotNull(TEXT("BP_PlayerCharacter has a weapon definition"), Weapon))
+	{
+		return false;
+	}
+
+	TArray<const UBFAttackDefinition*> Attacks;
+	for (const TPair<FGameplayTag, TObjectPtr<const UBFAttackDefinition>>& First : Weapon->FirstAttacks)
+	{
+		for (const UBFAttackDefinition* Attack : FollowLightCombo(First.Value))
+		{
+			Attacks.AddUnique(Attack);
+		}
+	}
+	TestTrue(TEXT("The weapon has attacks"), Attacks.Num() > 0);
+
+	for (const UBFAttackDefinition* Attack : Attacks)
+	{
+		const UAnimMontage* Montage = Attack->Montage;
+		if (!TestNotNull(FString::Printf(TEXT("%s has a montage"), *Attack->GetName()), Montage))
+		{
+			continue;
+		}
+		const FString Name = Montage->GetName();
+		const FGameplayTagContainer AtStart = UBFAnimNotifyState_GrantTag::GetTagsOpenAt(*Montage, Attack->MontageStartSeconds);
+		TestTrue(FString::Printf(TEXT("%s: the dodge input window is open at the start position %.3f"), *Name, Attack->MontageStartSeconds), AtStart.HasTagExact(BFGameplayTags::State_InputWindow_Dodge));
+		TestFalse(FString::Printf(TEXT("%s: the hit window is not open at the start position"), *Name), AtStart.HasTagExact(BFGameplayTags::State_HitWindow));
+		TestFalse(FString::Printf(TEXT("%s: no cancel window is open at the start position"), *Name),
+			AtStart.HasTagExact(BFGameplayTags::State_CancelWindow_Attack) || AtStart.HasTagExact(BFGameplayTags::State_CancelWindow_Dodge) || AtStart.HasTagExact(BFGameplayTags::State_CancelWindow_Move));
+
+		const TMap<FGameplayTag, TArray<FWindow>> Windows = ReadGrantTagWindows(*Montage);
+		const TArray<FWindow>* HitWindows = Windows.Find(BFGameplayTags::State_HitWindow);
+		if (HitWindows && HitWindows->Num() > 0)
+		{
+			const FWindow& HitWindow = (*HitWindows)[0];
+			const FGameplayTagContainer InHit = UBFAnimNotifyState_GrantTag::GetTagsOpenAt(*Montage, (HitWindow.Start + HitWindow.End) / 2.f);
+			TestTrue(FString::Printf(TEXT("%s: the hit window is open inside its range"), *Name), InHit.HasTagExact(BFGameplayTags::State_HitWindow));
+		}
+	}
+	return true;
+}
+
+#endif

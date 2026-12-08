@@ -13,6 +13,15 @@ public:
 
 	virtual bool CheckCost(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo, FGameplayTagContainer* OptionalRelevantTags = nullptr) const override;
 
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Input Buffer", meta = (Categories = "State"))
+	FGameplayTagContainer InputBufferBlockingTags;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Input Buffer", meta = (Categories = "State.CancelWindow"))
+	FGameplayTag InputCancelWindowTag;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Input Buffer", meta = (Categories = "State.InputWindow"))
+	FGameplayTag InputWindowTag;
+
 protected:
 	static bool AreSpentAttributesAboveZero(const UGameplayEffect* Effect, const FGameplayAbilityActorInfo* ActorInfo);
 };

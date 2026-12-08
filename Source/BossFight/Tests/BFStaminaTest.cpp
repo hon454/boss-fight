@@ -3,8 +3,13 @@
 #if WITH_EDITOR && WITH_DEV_AUTOMATION_TESTS
 
 #include "AbilitySystem/BFAbilitySystemComponent.h"
+#include "AbilitySystem/BFGameplayTags.h"
+#include "AbilitySystem/BFMeleeAttackAbility.h"
 #include "AbilitySystem/BFPlayerAttributeSet.h"
+#include "AbilitySystem/BFStaminaRules.h"
 #include "Character/BFPlayerCharacter.h"
+#include "Combat/BFAttackDefinition.h"
+#include "Combat/BFWeaponDefinition.h"
 #include "GameplayEffect.h"
 #include "Tests/BFTestWorld.h"
 
@@ -14,6 +19,18 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFStaminaDodgeRollCostTest, "BossFight.Movemen
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFStaminaRegenDelayTest, "BossFight.MovementAndCamera.Stamina.RegenDelay",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFStaminaRegenHoldRuleTest, "BossFight.MovementAndCamera.Stamina.RegenHoldRule",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFStaminaRegenHoldTest, "BossFight.MovementAndCamera.Stamina.RegenHold",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFStaminaAttackCostTest, "BossFight.Attack.Stamina.Cost",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFStaminaAttackInputDropTest, "BossFight.Attack.Stamina.InputDroppedAtZero",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+
 namespace BFStaminaTestData
 {
 	const TCHAR* PlayerCharacterClassPath = TEXT("/Game/_BossFight/Player/BP_PlayerCharacter.BP_PlayerCharacter_C");
@@ -21,6 +38,9 @@ namespace BFStaminaTestData
 	constexpr float TickSeconds = 1.f / 60.f;
 	constexpr float BeforeDelayMarginSeconds = 0.1f;
 	constexpr float AfterDelayMarginSeconds = 0.3f;
+	constexpr float MaxDodgeSeconds = 3.f;
+	constexpr float HeldActionSeconds = 2.f;
+	constexpr float PartialStamina = 50.f;
 
 	struct FPlayerFixture
 	{
@@ -87,6 +107,51 @@ namespace BFStaminaTestData
 			World->Tick(LEVELTICK_All, TickSeconds);
 		}
 	}
+
+	float AdvanceWhileTagged(UWorld* World, const UAbilitySystemComponent* ASC, const FGameplayTag& Tag, float MaxSeconds)
+	{
+		float Elapsed = 0.f;
+		while (ASC->HasMatchingGameplayTag(Tag) && Elapsed < MaxSeconds)
+		{
+			BeginNextFrameForTimerManager();
+			World->Tick(LEVELTICK_All, TickSeconds);
+			Elapsed += TickSeconds;
+		}
+		return Elapsed;
+	}
+
+	float GetRegenDelaySeconds(FAutomationTestBase& Test, const ABFPlayerCharacter& Player)
+	{
+		float DelaySeconds = 0.f;
+		if (Test.TestNotNull(TEXT("Player has a regen delay effect"), Player.StaminaRegenDelayEffect.Get()))
+		{
+			const UGameplayEffect* Delay = Player.StaminaRegenDelayEffect->GetDefaultObject<UGameplayEffect>();
+			Test.TestTrue(TEXT("Regen delay has a static duration"), Delay->DurationMagnitude.GetStaticMagnitudeIfPossible(1.f, DelaySeconds));
+		}
+		return DelaySeconds;
+	}
+
+	void SetStamina(UAbilitySystemComponent* ASC, float Value)
+	{
+		ASC->SetNumericAttributeBase(UBFPlayerAttributeSet::GetStaminaAttribute(), Value);
+	}
+
+	const FGameplayAbilitySpec* FindAttackSpec(const UBFAbilitySystemComponent& ASC)
+	{
+		for (const FGameplayAbilitySpec& Spec : ASC.GetActivatableAbilities())
+		{
+			if (Spec.Ability && Spec.Ability->IsA<UBFMeleeAttackAbility>())
+			{
+				return &Spec;
+			}
+		}
+		return nullptr;
+	}
+
+	const UBFAttackDefinition* FindFirstLightAttack(const ABFPlayerCharacter& Player)
+	{
+		return Player.WeaponDefinition ? Player.WeaponDefinition->FindFirstAttack(BFGameplayTags::InputTag_Attack_Light) : nullptr;
+	}
 }
 
 bool FBFStaminaDodgeRollCostTest::RunTest(const FString& Parameters)
@@ -122,14 +187,7 @@ bool FBFStaminaRegenDelayTest::RunTest(const FString& Parameters)
 	{
 		return false;
 	}
-
-	if (!TestNotNull(TEXT("Player has a regen delay effect"), Fixture.Player->StaminaRegenDelayEffect.Get()))
-	{
-		return false;
-	}
-	float DelaySeconds = 0.f;
-	const UGameplayEffect* Delay = Fixture.Player->StaminaRegenDelayEffect->GetDefaultObject<UGameplayEffect>();
-	TestTrue(TEXT("Regen delay has a static duration"), Delay->DurationMagnitude.GetStaticMagnitudeIfPossible(1.f, DelaySeconds));
+	const float DelaySeconds = GetRegenDelaySeconds(*this, *Fixture.Player);
 	if (!TestTrue(TEXT("Regen delay is longer than the test margin"), DelaySeconds > BeforeDelayMarginSeconds))
 	{
 		return false;
@@ -140,11 +198,161 @@ bool FBFStaminaRegenDelayTest::RunTest(const FString& Parameters)
 	const float Spent = GetStamina(Fixture.ASC);
 	TestEqual(TEXT("Dodge Roll spends its cost"), Spent, Full - Fixture.DodgeRollCost);
 
+	AdvanceWhileTagged(World.Get(), Fixture.ASC, BFGameplayTags::State_Dodge, MaxDodgeSeconds);
+	TestFalse(TEXT("The Dodge Roll ends"), Fixture.ASC->HasMatchingGameplayTag(BFGameplayTags::State_Dodge));
+	TestEqual(TEXT("Stamina does not regenerate during the Dodge Roll"), GetStamina(Fixture.ASC), Spent);
+
 	Advance(World.Get(), DelaySeconds - BeforeDelayMarginSeconds);
-	TestEqual(TEXT("Stamina does not regenerate before the delay"), GetStamina(Fixture.ASC), Spent);
+	TestEqual(TEXT("Stamina does not regenerate before the delay after the Dodge Roll ends"), GetStamina(Fixture.ASC), Spent);
 
 	Advance(World.Get(), BeforeDelayMarginSeconds + AfterDelayMarginSeconds);
 	TestTrue(TEXT("Stamina regenerates after the delay"), GetStamina(Fixture.ASC) > Spent);
+	return true;
+}
+
+bool FBFStaminaRegenHoldRuleTest::RunTest(const FString& Parameters)
+{
+	using BFStaminaRules::GetRegenHoldChange;
+	using BFStaminaRules::IsRegenHeld;
+
+	FGameplayTagContainer HoldTags;
+	HoldTags.AddTag(BFGameplayTags::State_Attack);
+	HoldTags.AddTag(BFGameplayTags::State_Dodge);
+
+	FGameplayTagContainer None;
+	FGameplayTagContainer Attacking(BFGameplayTags::State_Attack);
+	FGameplayTagContainer Dodging(BFGameplayTags::State_Dodge);
+	FGameplayTagContainer Sprinting(BFGameplayTags::State_Sprint);
+	FGameplayTagContainer AttackCancelWindow(BFGameplayTags::State_Attack);
+	AttackCancelWindow.AddTag(BFGameplayTags::State_CancelWindow_Attack);
+
+	TestFalse(TEXT("No action does not hold regen"), IsRegenHeld(None, HoldTags));
+	TestTrue(TEXT("An attack holds regen"), IsRegenHeld(Attacking, HoldTags));
+	TestTrue(TEXT("A Dodge Roll or Backstep holds regen"), IsRegenHeld(Dodging, HoldTags));
+	TestTrue(TEXT("An attack in its Cancel Window still holds regen"), IsRegenHeld(AttackCancelWindow, HoldTags));
+	TestFalse(TEXT("Sprint does not hold regen"), IsRegenHeld(Sprinting, HoldTags));
+	TestFalse(TEXT("Empty hold tags hold nothing"), IsRegenHeld(Attacking, FGameplayTagContainer()));
+
+	TestTrue(TEXT("Starting an action begins the hold"), GetRegenHoldChange(false, Attacking, HoldTags) == EBFStaminaRegenHoldChange::Begin);
+	TestTrue(TEXT("Ending the last action ends the hold"), GetRegenHoldChange(true, None, HoldTags) == EBFStaminaRegenHoldChange::End);
+	TestTrue(TEXT("Going from attack to Dodge Roll keeps the hold"), GetRegenHoldChange(true, Dodging, HoldTags) == EBFStaminaRegenHoldChange::None);
+	TestTrue(TEXT("No action and no hold changes nothing"), GetRegenHoldChange(false, None, HoldTags) == EBFStaminaRegenHoldChange::None);
+	return true;
+}
+
+bool FBFStaminaRegenHoldTest::RunTest(const FString& Parameters)
+{
+	using namespace BFStaminaTestData;
+
+	FBFTestWorld World;
+	FPlayerFixture Fixture;
+	if (!SpawnPlayer(*this, World, Fixture))
+	{
+		return false;
+	}
+	const float DelaySeconds = GetRegenDelaySeconds(*this, *Fixture.Player);
+	if (!TestTrue(TEXT("Regen delay is longer than the test margin"), DelaySeconds > BeforeDelayMarginSeconds))
+	{
+		return false;
+	}
+
+	SetStamina(Fixture.ASC, PartialStamina);
+	Fixture.ASC->AddLooseGameplayTag(BFGameplayTags::State_Attack);
+	Advance(World.Get(), DelaySeconds + HeldActionSeconds);
+	TestEqual(TEXT("Stamina does not regenerate while an attack is in progress"), GetStamina(Fixture.ASC), PartialStamina);
+
+	Fixture.ASC->AddLooseGameplayTag(BFGameplayTags::State_Dodge);
+	Fixture.ASC->RemoveLooseGameplayTag(BFGameplayTags::State_Attack);
+	Advance(World.Get(), DelaySeconds + HeldActionSeconds);
+	TestEqual(TEXT("Stamina does not regenerate when the attack turns into a Dodge Roll"), GetStamina(Fixture.ASC), PartialStamina);
+
+	Fixture.ASC->RemoveLooseGameplayTag(BFGameplayTags::State_Dodge);
+	Advance(World.Get(), DelaySeconds - BeforeDelayMarginSeconds);
+	TestEqual(TEXT("Stamina does not regenerate before the delay after the action ends"), GetStamina(Fixture.ASC), PartialStamina);
+
+	Advance(World.Get(), BeforeDelayMarginSeconds + AfterDelayMarginSeconds);
+	TestTrue(TEXT("Stamina regenerates after the delay"), GetStamina(Fixture.ASC) > PartialStamina);
+	return true;
+}
+
+bool FBFStaminaAttackCostTest::RunTest(const FString& Parameters)
+{
+	using namespace BFStaminaTestData;
+
+	FBFTestWorld World;
+	FPlayerFixture Fixture;
+	if (!SpawnPlayer(*this, World, Fixture))
+	{
+		return false;
+	}
+	const FGameplayAbilitySpec* AttackSpec = FindAttackSpec(*Fixture.ASC);
+	const UBFAttackDefinition* FirstAttack = FindFirstLightAttack(*Fixture.Player);
+	if (!TestNotNull(TEXT("Player is granted the Light Attack"), AttackSpec) || !TestNotNull(TEXT("The weapon has a first Light Attack"), FirstAttack))
+	{
+		return false;
+	}
+	const FGameplayAbilitySpecHandle Attack = AttackSpec->Handle;
+	TestTrue(TEXT("The first Light Attack costs Stamina"), FirstAttack->StaminaCost > 0.f);
+	TestNull(TEXT("The Light Attack spends Stamina per attack, not through the ability cost"), AttackSpec->Ability->GetCostGameplayEffect());
+
+	SetStamina(Fixture.ASC, 0.f);
+	TestFalse(TEXT("The Light Attack does not activate at zero Stamina"), Fixture.ASC->TryActivateAbility(Attack));
+	TestEqual(TEXT("Stamina stays at zero"), GetStamina(Fixture.ASC), 0.f);
+
+	const float Full = Fixture.ASC->GetNumericAttribute(UBFPlayerAttributeSet::GetMaxStaminaAttribute());
+	SetStamina(Fixture.ASC, Full);
+	TestTrue(TEXT("The Light Attack activates at full Stamina"), Fixture.ASC->TryActivateAbility(Attack));
+	TestEqual(TEXT("The first attack spends its definition's Stamina cost once"), GetStamina(Fixture.ASC), Full - FirstAttack->StaminaCost);
+	Fixture.ASC->CancelAbilityHandle(Attack);
+
+	const float BelowCost = FirstAttack->StaminaCost * 0.5f;
+	SetStamina(Fixture.ASC, BelowCost);
+	TestTrue(TEXT("The Light Attack activates with Stamina below its cost"), Fixture.ASC->TryActivateAbility(Attack));
+	TestEqual(TEXT("Stamina stops at zero"), GetStamina(Fixture.ASC), 0.f);
+	Fixture.ASC->CancelAbilityHandle(Attack);
+	return true;
+}
+
+bool FBFStaminaAttackInputDropTest::RunTest(const FString& Parameters)
+{
+	using namespace BFStaminaTestData;
+
+	FBFTestWorld World;
+	FPlayerFixture Fixture;
+	if (!SpawnPlayer(*this, World, Fixture))
+	{
+		return false;
+	}
+	const FGameplayAbilitySpec* AttackSpec = FindAttackSpec(*Fixture.ASC);
+	if (!TestNotNull(TEXT("Player is granted the Light Attack"), AttackSpec))
+	{
+		return false;
+	}
+	const FGameplayAbilitySpecHandle Attack = AttackSpec->Handle;
+	auto IsAttackActive = [&Fixture, Attack]()
+	{
+		const FGameplayAbilitySpec* Spec = Fixture.ASC->FindAbilitySpecFromHandle(Attack);
+		return Spec && Spec->IsActive();
+	};
+
+	SetStamina(Fixture.ASC, 0.f);
+	Fixture.ASC->AbilityInputTagPressed(BFGameplayTags::InputTag_Attack_Light);
+	TestFalse(TEXT("A Light Attack input at zero Stamina does not activate"), IsAttackActive());
+	TestFalse(TEXT("A Light Attack input at zero Stamina is not buffered"), Fixture.ASC->GetBufferedInput().IsSet());
+
+	Fixture.ASC->AddLooseGameplayTag(BFGameplayTags::State_Attack);
+	Fixture.ASC->AbilityInputTagPressed(BFGameplayTags::InputTag_Attack_Light);
+	TestFalse(TEXT("A blocked Light Attack input at zero Stamina is not buffered"), Fixture.ASC->GetBufferedInput().IsSet());
+
+	SetStamina(Fixture.ASC, 1.f);
+	Fixture.ASC->AbilityInputTagPressed(BFGameplayTags::InputTag_Attack_Light);
+	TestTrue(TEXT("A blocked Light Attack input with Stamina above zero is buffered"), Fixture.ASC->GetBufferedInput().IsSet());
+
+	SetStamina(Fixture.ASC, 0.f);
+	Fixture.ASC->RemoveLooseGameplayTag(BFGameplayTags::State_Attack);
+	Fixture.ASC->FlushInputBuffer();
+	TestFalse(TEXT("A buffered Light Attack input is dropped when Stamina reaches zero"), Fixture.ASC->GetBufferedInput().IsSet());
+	TestFalse(TEXT("The dropped input does not activate the Light Attack"), IsAttackActive());
 	return true;
 }
 

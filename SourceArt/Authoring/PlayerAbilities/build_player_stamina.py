@@ -1,10 +1,13 @@
-# Builds the Stamina GameplayEffects and wires them to the dodge abilities, the sprint and BP_PlayerCharacter.
-# Run through unreal-mcp execute_python after build_player_dodge.py:
+# Builds the Stamina GameplayEffects and wires them to the dodge abilities, the sprint, the Light Attack and BP_PlayerCharacter.
+# Run through unreal-mcp execute_python after build_player_dodge.py and build_player_attacks.py:
 #   exec(open(r'G:/BossFight/SourceArt/Authoring/PlayerAbilities/build_player_stamina.py', encoding='utf-8').read())
 #   result = await build_player_stamina(call_tool)
 # The values are provisional. The user tunes them at the first game-feel check.
 # Spending Stamina restarts GE_Player_StaminaRegenDelay from ABFPlayerCharacter. While it is active the target
 # carries State.StaminaRegenDelay and GE_Player_StaminaRegen is inhibited by its ongoing tag requirement.
+# While the player carries one of REGEN_HOLD_TAGS (an attack, Dodge Roll or Backstep in progress), ABFPlayerCharacter also
+# keeps State.StaminaRegenDelay, and restarts the delay when the last of them goes (spec 2026-12-08-melee-attack-foundation AC18).
+# The Light Attack spends GE_Player_AttackCost once per attack with the attack definition's StaminaCost as SetByCaller.StaminaCost.
 import json
 
 import unreal
@@ -15,6 +18,9 @@ PLAYER = '/Game/_BossFight/Player/BP_PlayerCharacter'
 STAMINA = '/Script/BossFight.BFPlayerAttributeSet:Stamina'
 STAMINA_OWNER = '/Script/BossFight.BFPlayerAttributeSet'
 REGEN_DELAY_TAG = 'State.StaminaRegenDelay'
+REGEN_HOLD_TAGS = ['State.Attack', 'State.Dodge']
+ATTACK_COST_TAG = 'SetByCaller.StaminaCost'
+ATTACK_ABILITY = 'GA_Player_AttackLight'
 
 DODGE_ROLL_COST = 20.0
 BACKSTEP_COST = 12.0
@@ -34,6 +40,14 @@ def _stamina_modifier(magnitude):
         'attribute': {'attributeName': 'Stamina', 'attribute': STAMINA, 'attributeOwner': {'refPath': STAMINA_OWNER}},
         'modifierOp': 'AddBase',
         'modifierMagnitude': {'magnitudeCalculationType': 'ScalableFloat', 'scalableFloatMagnitude': {'value': magnitude}},
+    }
+
+
+def _stamina_set_by_caller_modifier(tag):
+    return {
+        'attribute': {'attributeName': 'Stamina', 'attribute': STAMINA, 'attributeOwner': {'refPath': STAMINA_OWNER}},
+        'modifierOp': 'AddBase',
+        'modifierMagnitude': {'magnitudeCalculationType': 'SetByCaller', 'setByCallerMagnitude': {'dataTag': {'tagName': tag}}},
     }
 
 
@@ -92,6 +106,13 @@ async def build_player_stamina(call_tool):
         await _set(call_tool, _cdo(ABILITY_FOLDER, ability), {'CostGameplayEffectClass': {'refPath': _class(DATA_FOLDER, effect)}})
         await _compile_and_save(call_tool, unreal.load_asset('%s/%s' % (ABILITY_FOLDER, ability)), saved)
 
+    await _effect(call_tool, 'GE_Player_AttackCost', {
+        'DurationPolicy': 'Instant',
+        'Modifiers': [_stamina_set_by_caller_modifier(ATTACK_COST_TAG)],
+    }, saved)
+    await _set(call_tool, _cdo(ABILITY_FOLDER, ATTACK_ABILITY), {'StaminaCostEffect': {'refPath': _class(DATA_FOLDER, 'GE_Player_AttackCost')}})
+    await _compile_and_save(call_tool, unreal.load_asset('%s/%s' % (ABILITY_FOLDER, ATTACK_ABILITY)), saved)
+
     await _effect(call_tool, 'GE_Player_SprintDrain', {
         'DurationPolicy': 'Infinite',
         'Period': {'value': PERIOD_SECONDS},
@@ -129,13 +150,15 @@ async def build_player_stamina(call_tool):
     await _set(call_tool, player_cdo, {
         'StartupEffects': kept + [{'refPath': regen_class}],
         'StaminaRegenDelayEffect': {'refPath': _class(DATA_FOLDER, 'GE_Player_StaminaRegenDelay')},
+        'StaminaRegenHoldTags': {'gameplayTags': [{'tagName': tag} for tag in REGEN_HOLD_TAGS]},
     })
     await _compile_and_save(call_tool, unreal.load_asset(PLAYER), saved)
 
     report = {'saved': saved}
-    for name in ['GE_Player_DodgeRollCost', 'GE_Player_BackstepCost', 'GE_Player_SprintDrain', 'GE_Player_StaminaRegenDelay', 'GE_Player_StaminaRegen']:
+    for name in ['GE_Player_DodgeRollCost', 'GE_Player_BackstepCost', 'GE_Player_AttackCost', 'GE_Player_SprintDrain', 'GE_Player_StaminaRegenDelay', 'GE_Player_StaminaRegen']:
         report[name] = await _get(call_tool, _cdo(DATA_FOLDER, name), ['DurationPolicy', 'Period', 'PeriodicInhibitionPolicy', 'bExecutePeriodicEffectOnApplication', 'DurationMagnitude', 'Modifiers', 'GEComponents'])
     report['abilities'] = {ability: await _get(call_tool, _cdo(ABILITY_FOLDER, ability), ['CostGameplayEffectClass']) for _, ability, _ in COSTS}
+    report['attack'] = await _get(call_tool, _cdo(ABILITY_FOLDER, ATTACK_ABILITY), ['StaminaCostEffect', 'CostGameplayEffectClass'])
     report['sprint'] = await _get(call_tool, _cdo(ABILITY_FOLDER, 'GA_Player_Sprint'), ['StaminaDrainEffect'])
-    report['player'] = await _get(call_tool, player_cdo, ['StartupEffects', 'StaminaRegenDelayEffect'])
+    report['player'] = await _get(call_tool, player_cdo, ['StartupEffects', 'StaminaRegenDelayEffect', 'StaminaRegenHoldTags'])
     return report

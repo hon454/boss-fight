@@ -1,8 +1,12 @@
 #pragma once
 
 #include "AbilitySystemComponent.h"
+#include "Input/BFInputBuffer.h"
+#include "Input/BFInputBufferRules.h"
 #include "BFAbilitySystemComponent.generated.h"
 
+class UAnimSequenceBase;
+class UBFAbilitySystemComponent;
 class UBFGameplayAbility;
 
 USTRUCT(BlueprintType)
@@ -17,17 +21,69 @@ struct FBFAbilityGrant
 	FGameplayTag InputTag;
 };
 
+USTRUCT()
+struct FBFInputBufferTickFunction : public FTickFunction
+{
+	GENERATED_BODY()
+
+	UBFAbilitySystemComponent* Target = nullptr;
+
+	virtual void ExecuteTick(float DeltaTime, ELevelTick TickType, ENamedThreads::Type CurrentThread, const FGraphEventRef& MyCompletionGraphEvent) override;
+	virtual FString DiagnosticMessage() override;
+	virtual FName DiagnosticContext(bool bDetailed) override;
+};
+
+template<>
+struct TStructOpsTypeTraits<FBFInputBufferTickFunction> : public TStructOpsTypeTraitsBase2<FBFInputBufferTickFunction>
+{
+	enum
+	{
+		WithCopy = false
+	};
+};
+
 UCLASS(ClassGroup = AbilitySystem, meta = (BlueprintSpawnableComponent))
 class BOSSFIGHT_API UBFAbilitySystemComponent : public UAbilitySystemComponent
 {
 	GENERATED_BODY()
 
 public:
-	FGameplayAbilitySpecHandle GrantAbility(const FBFAbilityGrant& Grant);
+	UBFAbilitySystemComponent(const FObjectInitializer& ObjectInitializer = FObjectInitializer::Get());
+
+	FGameplayAbilitySpecHandle GrantAbility(const FBFAbilityGrant& Grant, const UObject* SourceObject = nullptr);
 
 	void AbilityInputTagPressed(const FGameplayTag& InputTag);
 	void AbilityInputTagReleased(const FGameplayTag& InputTag);
 
+	void SetInputBufferSeconds(float Seconds) { InputBufferSeconds = Seconds; }
+	float GetInputBufferSeconds() const { return InputBufferSeconds; }
+	const TOptional<FBFBufferedInput>& GetBufferedInput() const { return InputBuffer.GetStored(); }
+	double GetBufferedInputSecondsLeft() const;
+	void FlushInputBuffer();
+
+	void OpenMontageWindow(int32 MontageInstanceID, const FGameplayTag& Tag);
+	void CloseMontageWindow(int32 MontageInstanceID, const FGameplayTag& Tag);
+	void CloseMontageWindows(const FGameplayTagContainer& Tags);
+	void OpenMontageWindowsAt(const UAnimSequenceBase& Montage, float Position, int32 MontageInstanceID);
+	bool IsMontageWindowOpen(int32 MontageInstanceID, const FGameplayTag& Tag) const;
+
+protected:
+	virtual void RegisterComponentTickFunctions(bool bRegister) override;
+
 private:
 	TArray<FGameplayAbilitySpecHandle> FindSpecsBoundToInputTag(const FGameplayTag& InputTag) const;
+	FBFInputCancelPolicy GetInputCancelPolicy(TConstArrayView<FGameplayAbilitySpecHandle> Handles) const;
+	bool CanPayInputCost(TConstArrayView<FGameplayAbilitySpecHandle> Handles) const;
+	EBFBufferedInputDecision DecideInput(TConstArrayView<FGameplayAbilitySpecHandle> Handles) const;
+	void PressBoundAbilities(TConstArrayView<FGameplayAbilitySpecHandle> Handles);
+	void ReleaseBoundAbilities(TConstArrayView<FGameplayAbilitySpecHandle> Handles);
+	double GetInputBufferNow() const;
+
+	UPROPERTY()
+	FBFInputBufferTickFunction InputBufferTick;
+
+	FBFInputBuffer InputBuffer;
+	float InputBufferSeconds = 0.f;
+
+	TArray<TPair<int32, FGameplayTag>> OpenMontageWindows;
 };

@@ -4,6 +4,7 @@
 
 #include "AbilitySystem/BFGameplayTags.h"
 #include "InputAction.h"
+#include "InputMappingContext.h"
 #include "Input/BFInputConfig.h"
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFInputConfigAssetTest, "BossFight.MovementAndCamera.InputConfigAsset",
@@ -12,6 +13,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFInputConfigAssetTest, "BossFight.MovementAnd
 namespace BFInputConfigAssetTestData
 {
 	const TCHAR* InputConfigPath = TEXT("/Game/_BossFight/Input/DA_InputConfig.DA_InputConfig");
+	const TCHAR* MappingContextPath = TEXT("/Game/_BossFight/Input/IMC_Player.IMC_Player");
 
 	const UInputAction* FindAbilityInputAction(const UBFInputConfig& Config, const FGameplayTag& InputTag)
 	{
@@ -43,6 +45,29 @@ bool FBFInputConfigAssetTest::RunTest(const FString& Parameters)
 	}
 	TestNotNull(TEXT("InputTag.Dodge has an input action on the ability tag path"), FindAbilityInputAction(*Config, BFGameplayTags::InputTag_Dodge));
 	TestTrue(TEXT("Dodge long press threshold is set"), Config->DodgeLongPressSeconds > 0.f);
+
+	const UInputAction* AttackLight = FindAbilityInputAction(*Config, BFGameplayTags::InputTag_Attack_Light);
+	if (!TestNotNull(TEXT("InputTag.Attack.Light has an input action on the ability tag path"), AttackLight))
+	{
+		return false;
+	}
+	TestEqual(TEXT("InputTag.Attack.Light is bound to IA_AttackLight"), AttackLight->GetFName(), FName(TEXT("IA_AttackLight")));
+
+	const UInputMappingContext* MappingContext = LoadObject<UInputMappingContext>(nullptr, MappingContextPath);
+	if (!TestNotNull(TEXT("Player mapping context loads"), MappingContext))
+	{
+		return false;
+	}
+	TArray<FKey> AttackLightKeys;
+	for (const FEnhancedActionKeyMapping& Mapping : MappingContext->GetMappings())
+	{
+		if (Mapping.Action == AttackLight)
+		{
+			AttackLightKeys.Add(Mapping.Key);
+		}
+	}
+	TestTrue(TEXT("IA_AttackLight is on the left mouse button"), AttackLightKeys.Contains(EKeys::LeftMouseButton));
+	TestTrue(TEXT("IA_AttackLight is on the gamepad right shoulder"), AttackLightKeys.Contains(EKeys::Gamepad_RightShoulder));
 
 	return true;
 }

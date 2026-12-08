@@ -15,6 +15,11 @@ UBFDodgeAbility::UBFDodgeAbility()
 	ActivationOwnedTags.AddTag(BFGameplayTags::State_Dodge);
 	ActivationBlockedTags.AddTag(BFGameplayTags::State_Dodge);
 	CancelAbilitiesWithTag.AddTag(BFGameplayTags::Ability_Player_Movement_Sprint);
+	CancelAbilitiesWithTag.AddTag(BFGameplayTags::Ability_Player_Attack);
+	InputBufferBlockingTags.AddTag(BFGameplayTags::State_Attack);
+	InputBufferBlockingTags.AddTag(BFGameplayTags::State_Dodge);
+	InputCancelWindowTag = BFGameplayTags::State_CancelWindow_Dodge;
+	InputWindowTag = BFGameplayTags::State_InputWindow_Dodge;
 }
 
 void UBFDodgeAbility::ActivateAbility(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo, const FGameplayAbilityActivationInfo ActivationInfo, const FGameplayEventData* TriggerEventData)

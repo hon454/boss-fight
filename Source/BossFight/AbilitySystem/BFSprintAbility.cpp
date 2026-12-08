@@ -11,6 +11,7 @@ UBFSprintAbility::UBFSprintAbility()
 	SetAssetTags(AssetTags);
 	ActivationOwnedTags.AddTag(BFGameplayTags::State_Sprint);
 	ActivationBlockedTags.AddTag(BFGameplayTags::State_Dodge);
+	ActivationBlockedTags.AddTag(BFGameplayTags::State_Attack);
 }
 
 bool UBFSprintAbility::CheckCost(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo, FGameplayTagContainer* OptionalRelevantTags) const

@@ -8,10 +8,13 @@
 
 class UBFCameraRequestComponent;
 class USkeletalMeshComponent;
+class UBFHitSweepComponent;
 class UBFLockOnComponent;
 class UBFCombatAttributeSet;
 class UBFPlayerAttributeSet;
 class UBFPlayerMovementSettings;
+class UBFCombatSettings;
+class UBFWeaponDefinition;
 class UBFInputConfig;
 class UInputMappingContext;
 struct FInputActionValue;
@@ -32,6 +35,7 @@ public:
 	EBFLocomotionGait GetLocomotionGait() const { return LocomotionGait; }
 	FVector GetMoveInputWorldDirection() const;
 	void TurnDuringDodge(float Yaw);
+	void GrantWeaponAbilities();
 	UBFCameraRequestComponent* GetCameraRequest() const { return CameraRequest; }
 	UBFLockOnComponent* GetLockOn() const { return LockOn; }
 	USkeletalMeshComponent* GetWeaponMesh() const { return WeaponMesh; }
@@ -46,8 +50,17 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Movement")
 	TObjectPtr<const UBFPlayerMovementSettings> MovementSettings;
 
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat")
+	TObjectPtr<const UBFCombatSettings> CombatSettings;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat")
+	TObjectPtr<const UBFWeaponDefinition> WeaponDefinition;
+
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Stamina")
 	TSubclassOf<UGameplayEffect> StaminaRegenDelayEffect;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Stamina", meta = (Categories = "State"))
+	FGameplayTagContainer StaminaRegenHoldTags;
 
 protected:
 	virtual void BeginPlay() override;
@@ -67,6 +80,9 @@ private:
 	void UpdateSprintRequest();
 	void UpdateMovementMode();
 	void UpdateDodgeTurn(float DeltaSeconds);
+	void UpdateAttackTurn(float DeltaSeconds);
+	void UpdateMoveCancel();
+	TOptional<float> GetLockOnTargetYaw() const;
 	void UpdateBraking();
 	void LatchStopBraking(float Speed);
 	void SetSprintInputHeld(bool bHeld);
@@ -74,6 +90,8 @@ private:
 	float GetStamina() const;
 	void OnStaminaChanged(const FOnAttributeChangeData& Change);
 	void RestartStaminaRegenDelay();
+	void OnStaminaRegenHoldTagChanged(const FGameplayTag Tag, int32 NewCount);
+	void UpdateStaminaRegenHold();
 
 	UPROPERTY(VisibleAnywhere, Category = "Camera")
 	TObjectPtr<UBFCameraRequestComponent> CameraRequest;
@@ -83,6 +101,9 @@ private:
 
 	UPROPERTY(VisibleAnywhere, Category = "Equipment")
 	TObjectPtr<USkeletalMeshComponent> WeaponMesh;
+
+	UPROPERTY(VisibleAnywhere, Category = "Combat")
+	TObjectPtr<UBFHitSweepComponent> HitSweep;
 
 	UPROPERTY(VisibleAnywhere, Category = "Equipment")
 	TObjectPtr<USkeletalMeshComponent> ShieldMesh;
@@ -97,6 +118,7 @@ private:
 	FBFPressDurationClassifier DodgeButton;
 	FVector2D MoveInput = FVector2D::ZeroVector;
 	TOptional<float> DodgeTurnYaw;
+	TArray<FGameplayAbilitySpecHandle> WeaponAbilityHandles;
 	EBFLocomotionGait LocomotionGait = EBFLocomotionGait::Run;
 	float StopBrakingDeceleration = 0.f;
 	float StopBrakingFriction = 0.f;
@@ -105,4 +127,5 @@ private:
 	bool bSprintExhausted = false;
 	bool bSprintInputHeld = false;
 	bool bWalkHeld = false;
+	bool bStaminaRegenHeld = false;
 };

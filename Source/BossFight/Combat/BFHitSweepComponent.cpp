@@ -1,0 +1,266 @@
+#include "Combat/BFHitSweepComponent.h"
+
+#include "Abilities/GameplayAbilityTargetTypes.h"
+#include "AbilitySystemBlueprintLibrary.h"
+#include "AbilitySystem/BFGameplayTags.h"
+#include "Animation/AnimInstance.h"
+#include "Animation/AnimMontage.h"
+#include "Animation/AnimSequence.h"
+#include "BossFight.h"
+#include "Combat/BFCollisionChannels.h"
+#include "Components/SkeletalMeshComponent.h"
+#include "Engine/SkeletalMesh.h"
+#include "Engine/World.h"
+#include "GameFramework/Actor.h"
+
+UBFHitSweepComponent::UBFHitSweepComponent()
+{
+	PrimaryComponentTick.bCanEverTick = false;
+}
+
+void UBFHitSweepComponent::SetWeapon(USkeletalMeshComponent* InWeaponMesh, const FBFWeaponSweepShape& InShape)
+{
+	UnbindPoseMesh();
+	WeaponMesh = InWeaponMesh;
+	Shape = InShape;
+	WeaponBoneChain.Reset();
+	PreviousSample.Reset();
+
+	BoundPoseMesh = GetPoseMesh();
+	if (!BoundPoseMesh)
+	{
+		return;
+	}
+	PoseFinalizedHandle = BoundPoseMesh->RegisterOnBoneTransformsFinalizedDelegate(FOnBoneTransformsFinalizedMultiCast::FDelegate::CreateUObject(this, &ThisClass::OnPoseFinalized));
+
+	const USkeletalMesh* MeshAsset = BoundPoseMesh->GetSkeletalMeshAsset();
+	if (!MeshAsset)
+	{
+		return;
+	}
+	const FReferenceSkeleton& RefSkeleton = MeshAsset->GetRefSkeleton();
+	for (int32 Bone = RefSkeleton.FindBoneIndex(BoundPoseMesh->GetSocketBoneName(WeaponMesh->GetAttachSocketName())); Bone != INDEX_NONE; Bone = RefSkeleton.GetParentIndex(Bone))
+	{
+		WeaponBoneChain.Insert(Bone, 0);
+	}
+}
+
+void UBFHitSweepComponent::SetSubdivision(float InSubdivisionDistance, int32 InMaxSubdivisions)
+{
+	SubdivisionDistance = InSubdivisionDistance;
+	MaxSubdivisions = InMaxSubdivisions;
+}
+
+void UBFHitSweepComponent::BeginHitWindow(const UAnimMontage* Montage, float WindowStart, float WindowEnd)
+{
+	HitActors.Reset();
+	LastHitWindowSweeps.Reset();
+	FWindow Window;
+	Window.Montage = Montage;
+	Window.Start = WindowStart;
+	Window.End = WindowEnd;
+	ActiveWindow = Window;
+
+	const TOptional<FSample> Sample = TakeSample();
+	const FVector Tip = Sample ? Sample->Weapon.TransformPosition(Shape.End) : FVector::ZeroVector;
+	const FVector ComponentTip = WeaponMesh ? WeaponMesh->GetComponentTransform().TransformPosition(Shape.End) : FVector::ZeroVector;
+	UE_LOG(LogBossFight, Log, TEXT("BFHitSweep window begin montage=%s window=%.3f-%.3f position=%.4f frame=%llu time=%.4f socket_tip=%s component_tip=%s"),
+		*GetNameSafe(Montage), WindowStart, WindowEnd, Sample ? Sample->Position : -1.f, GFrameCounter, GetWorld()->GetTimeSeconds(), *Tip.ToCompactString(), *ComponentTip.ToCompactString());
+}
+
+void UBFHitSweepComponent::EndHitWindow(const UAnimMontage* Montage, float WindowStart)
+{
+	if (!ActiveWindow || ActiveWindow->Montage.Get() != Montage || !FMath::IsNearlyEqual(ActiveWindow->Start, WindowStart))
+	{
+		return;
+	}
+	ActiveWindow.Reset();
+	UE_LOG(LogBossFight, Log, TEXT("BFHitSweep window end montage=%s sweeps=%d hits=%d frame=%llu time=%.4f"), *GetNameSafe(Montage), LastHitWindowSweeps.Num(), HitActors.Num(), GFrameCounter, GetWorld()->GetTimeSeconds());
+}
+
+void UBFHitSweepComponent::StopHitWindow()
+{
+	if (ActiveWindow)
+	{
+		UE_LOG(LogBossFight, Log, TEXT("BFHitSweep window stop montage=%s sweeps=%d hits=%d frame=%llu time=%.4f"), *GetNameSafe(ActiveWindow->Montage.Get()), LastHitWindowSweeps.Num(), HitActors.Num(), GFrameCounter, GetWorld()->GetTimeSeconds());
+	}
+	ActiveWindow.Reset();
+	HitActors.Reset();
+}
+
+void UBFHitSweepComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
+{
+	UnbindPoseMesh();
+	Super::EndPlay(EndPlayReason);
+}
+
+void UBFHitSweepComponent::UnbindPoseMesh()
+{
+	if (BoundPoseMesh && PoseFinalizedHandle.IsValid())
+	{
+		BoundPoseMesh->UnregisterOnBoneTransformsFinalizedDelegate(PoseFinalizedHandle);
+	}
+	PoseFinalizedHandle.Reset();
+	BoundPoseMesh = nullptr;
+}
+
+USkeletalMeshComponent* UBFHitSweepComponent::GetPoseMesh() const
+{
+	return WeaponMesh ? Cast<USkeletalMeshComponent>(WeaponMesh->GetAttachParent()) : nullptr;
+}
+
+TOptional<UBFHitSweepComponent::FSample> UBFHitSweepComponent::TakeSample() const
+{
+	const USkeletalMeshComponent* PoseMesh = GetPoseMesh();
+	const UAnimInstance* AnimInstance = PoseMesh ? PoseMesh->GetAnimInstance() : nullptr;
+	if (!AnimInstance)
+	{
+		return TOptional<FSample>();
+	}
+
+	FSample Sample;
+	if (const FAnimMontageInstance* MontageInstance = AnimInstance->GetActiveMontageInstance())
+	{
+		Sample.Montage = MontageInstance->Montage.Get();
+		Sample.Position = MontageInstance->GetPosition();
+	}
+	Sample.Weapon = WeaponMesh->GetRelativeTransform() * PoseMesh->GetSocketTransform(WeaponMesh->GetAttachSocketName());
+	Sample.Mesh = PoseMesh->GetComponentTransform();
+	return Sample;
+}
+
+TOptional<FTransform> UBFHitSweepComponent::SampleClipBoneTransform(const UAnimMontage& Montage, float Position) const
+{
+	const USkeletalMeshComponent* PoseMesh = GetPoseMesh();
+	const USkeletalMesh* MeshAsset = PoseMesh ? PoseMesh->GetSkeletalMeshAsset() : nullptr;
+	if (WeaponBoneChain.IsEmpty() || Montage.SlotAnimTracks.IsEmpty() || !MeshAsset)
+	{
+		return TOptional<FTransform>();
+	}
+	const FAnimSegment* Segment = Montage.SlotAnimTracks[0].AnimTrack.GetSegmentAtTime(Position);
+	const UAnimSequence* Sequence = Segment ? Cast<UAnimSequence>(Segment->GetAnimReference()) : nullptr;
+	USkeleton* Skeleton = Sequence ? Sequence->GetSkeleton() : nullptr;
+	if (!Skeleton)
+	{
+		return TOptional<FTransform>();
+	}
+
+	const FReferenceSkeleton& RefSkeleton = MeshAsset->GetRefSkeleton();
+	const FAnimExtractContext Context(static_cast<double>(Segment->ConvertTrackPosToAnimPos(Position)));
+	const bool bRootLocked = Montage.HasRootMotion();
+	FTransform ComponentSpace = FTransform::Identity;
+	for (const int32 MeshBone : WeaponBoneChain)
+	{
+		FTransform Local = RefSkeleton.GetRefBonePose()[MeshBone];
+		const int32 SkeletonBone = Skeleton->GetSkeletonBoneIndexFromMeshBoneIndex(MeshAsset, MeshBone);
+		if (SkeletonBone != INDEX_NONE && !(bRootLocked && MeshBone == 0))
+		{
+			Sequence->GetBoneTransform(Local, FSkeletonPoseBoneIndex(SkeletonBone), Context, false);
+		}
+		ComponentSpace = Local * ComponentSpace;
+	}
+	return ComponentSpace;
+}
+
+void UBFHitSweepComponent::OnPoseFinalized()
+{
+	const TOptional<FSample> Current = TakeSample();
+	if (!Current)
+	{
+		return;
+	}
+	if (ActiveWindow && Current->Montage == ActiveWindow->Montage)
+	{
+		const bool bPreviousUsable = PreviousSample && PreviousSample->Montage == Current->Montage && PreviousSample->Position <= Current->Position;
+		SweepBetween(bPreviousUsable ? *PreviousSample : *Current, *Current);
+	}
+	PreviousSample = Current;
+}
+
+void UBFHitSweepComponent::SweepBetween(const FSample& Previous, const FSample& Current)
+{
+	const TOptional<FFloatInterval> Interval = BFHitDetectionRules::ClipToHitWindow(Previous.Position, Current.Position, ActiveWindow->Start, ActiveWindow->End);
+	const UAnimMontage* Montage = ActiveWindow->Montage.Get();
+	if (!Interval || !Montage)
+	{
+		return;
+	}
+
+	const TOptional<FTransform> ClipPrevious = SampleClipBoneTransform(*Montage, Previous.Position);
+	const TOptional<FTransform> ClipCurrent = SampleClipBoneTransform(*Montage, Current.Position);
+	const bool bFollowClip = ClipPrevious && ClipCurrent;
+	const FTransform ResidualPrevious = bFollowClip ? Previous.Weapon * (*ClipPrevious * Previous.Mesh).Inverse() : FTransform::Identity;
+	const FTransform ResidualCurrent = bFollowClip ? Current.Weapon * (*ClipCurrent * Current.Mesh).Inverse() : FTransform::Identity;
+	const float Span = Current.Position - Previous.Position;
+
+	const auto WeaponPoseAt = [&](float Position) -> FTransform
+	{
+		const float Alpha = Span > UE_KINDA_SMALL_NUMBER ? FMath::Clamp((Position - Previous.Position) / Span, 0.f, 1.f) : 1.f;
+		FTransform Pose;
+		if (!bFollowClip)
+		{
+			Pose.Blend(Previous.Weapon, Current.Weapon, Alpha);
+			return Pose;
+		}
+		FTransform Mesh;
+		Mesh.Blend(Previous.Mesh, Current.Mesh, Alpha);
+		FTransform Residual;
+		Residual.Blend(ResidualPrevious, ResidualCurrent, Alpha);
+		const TOptional<FTransform> Clip = SampleClipBoneTransform(*Montage, Position);
+		return Residual * Clip.Get(FTransform::Identity) * Mesh;
+	};
+
+	const FVector CurrentTip = Current.Weapon.TransformPosition(Shape.End);
+	const float RawGap = bFollowClip ? static_cast<float>(FVector::Dist((*ClipCurrent * Current.Mesh).TransformPosition(Shape.End), CurrentTip)) : -1.f;
+	const float ResidualDrift = bFollowClip ? static_cast<float>(FVector::Dist((ResidualPrevious * *ClipCurrent * Current.Mesh).TransformPosition(Shape.End), CurrentTip)) : -1.f;
+
+	const TArray<FBFHitSweepStep> Steps = BFHitDetectionRules::MakeSweepSteps(WeaponPoseAt, *Interval, Shape, SubdivisionDistance, MaxSubdivisions);
+	UE_LOG(LogBossFight, Log, TEXT("BFHitSweep frame=%llu time=%.4f previous=%.4f current=%.4f interval=%.4f-%.4f steps=%d follow_clip=%d raw_gap=%.2f residual_drift=%.2f"),
+		GFrameCounter, GetWorld()->GetTimeSeconds(), Previous.Position, Current.Position, Interval->Min, Interval->Max, Steps.Num(), bFollowClip ? 1 : 0, RawGap, ResidualDrift);
+
+	const FCollisionShape Capsule = FCollisionShape::MakeCapsule(Shape.Radius, BFHitDetectionRules::GetCapsuleHalfHeight(Shape));
+	FCollisionQueryParams Params(SCENE_QUERY_STAT(BFHitSweep), false, GetOwner());
+	for (const FBFHitSweepStep& Step : Steps)
+	{
+		TArray<FHitResult> Hits;
+		GetWorld()->SweepMultiByChannel(Hits, Step.Start, Step.End, Step.Rotation, BFCollisionChannels::HitDetection, Capsule, Params);
+		const TArray<FHitResult> NewHits = BFHitDetectionRules::SelectNewHits(Hits, HitActors, GetOwner());
+
+		FBFHitSweepRecord& Record = LastHitWindowSweeps.AddDefaulted_GetRef();
+		Record.Start = Step.Start;
+		Record.End = Step.End;
+		Record.Rotation = Step.Rotation.Rotator();
+		Record.Radius = Capsule.GetCapsuleRadius();
+		Record.HalfHeight = Capsule.GetCapsuleHalfHeight();
+		Record.StartPosition = Step.StartPosition;
+		Record.EndPosition = Step.EndPosition;
+		Record.Frame = static_cast<int64>(GFrameCounter);
+		for (const FHitResult& Hit : NewHits)
+		{
+			HitActors.Add(Hit.GetActor());
+			Record.HitActors.Add(Hit.GetActor());
+			Record.HitPoints.Add(Hit.ImpactPoint);
+		}
+		for (const FHitResult& Hit : NewHits)
+		{
+			HandleNewHit(Hit);
+		}
+		if (!ActiveWindow)
+		{
+			break;
+		}
+	}
+}
+
+void UBFHitSweepComponent::HandleNewHit(const FHitResult& Hit)
+{
+	AActor* Owner = GetOwner();
+	UE_LOG(LogBossFight, Log, TEXT("BFHitSweep hit actor=%s frame=%llu time=%.4f point=%s"), *GetNameSafe(Hit.GetActor()), GFrameCounter, GetWorld()->GetTimeSeconds(), *Hit.ImpactPoint.ToCompactString());
+
+	FGameplayEventData Payload;
+	Payload.EventTag = BFGameplayTags::Event_Hit;
+	Payload.Instigator = Owner;
+	Payload.Target = Hit.GetActor();
+	Payload.TargetData.Add(new FGameplayAbilityTargetData_SingleTargetHit(Hit));
+	UAbilitySystemBlueprintLibrary::SendGameplayEventToActor(Owner, BFGameplayTags::Event_Hit, Payload);
+}

@@ -6,6 +6,7 @@
 
 class UBFCombatAttributeSet;
 class UStaticMeshComponent;
+struct FOnAttributeChangeData;
 
 UCLASS()
 class BOSSFIGHT_API ABFTrainingDummy : public ABFCharacterBase, public IBFTargetable
@@ -16,11 +17,23 @@ public:
 	ABFTrainingDummy(const FObjectInitializer& ObjectInitializer = FObjectInitializer::Get());
 
 	virtual TConstArrayView<FBFLockOnPoint> GetLockOnPoints() const override { return LockOnPoints; }
+	virtual USceneComponent* GetHitShakeComponent() const override;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Lock-On")
 	TArray<FBFLockOnPoint> LockOnPoints;
 
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Vigor", meta = (ClampMin = 0.0, Units = "s"))
+	float HPRefillDelaySeconds = 0.f;
+
+protected:
+	virtual void BeginPlay() override;
+
 private:
+	void OnHPChanged(const FOnAttributeChangeData& Data);
+	void RefillHP();
+
+	FTimerHandle HPRefillTimer;
+
 	UPROPERTY(VisibleAnywhere, Category = "Abilities")
 	TObjectPtr<UBFCombatAttributeSet> CombatAttributes;
 

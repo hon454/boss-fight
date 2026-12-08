@@ -1,0 +1,296 @@
+#include "Debug/BFDebugOverlaySubsystem.h"
+
+#include "AbilitySystem/BFAbilitySystemComponent.h"
+#include "AbilitySystem/BFCombatAttributeSet.h"
+#include "AbilitySystem/BFGameplayTags.h"
+#include "AbilitySystemGlobals.h"
+#include "Combat/BFHitSweepComponent.h"
+#include "Combat/BFTargetable.h"
+#include "Debug/DebugDrawService.h"
+#include "DrawDebugHelpers.h"
+#include "Engine/Canvas.h"
+#include "Engine/Engine.h"
+#include "Engine/World.h"
+#include "EngineUtils.h"
+#include "GameFramework/Pawn.h"
+#include "GameFramework/PlayerController.h"
+#include "GameplayEffectExtension.h"
+#include "HAL/IConsoleManager.h"
+
+#if ENABLE_DRAW_DEBUG
+namespace BFDebugOverlay
+{
+	TAutoConsoleVariable<bool> CVarSweeps(TEXT("BF.Overlay.Sweeps"), false,
+		TEXT("Draws the sweeps of the player's last Hit Window: the capsule of each sweep and the points it hit. Sweeps that hit are red."));
+	TAutoConsoleVariable<bool> CVarInputBuffer(TEXT("BF.Overlay.InputBuffer"), false,
+		TEXT("Shows the buffered input of the player and its time left, or that it waits for its Cancel Window."));
+	TAutoConsoleVariable<bool> CVarWindows(TEXT("BF.Overlay.Windows"), false,
+		TEXT("Shows which Cancel Windows and input windows of the player are open."));
+	TAutoConsoleVariable<bool> CVarDamage(TEXT("BF.Overlay.Damage"), false,
+		TEXT("Shows the HP of each Lock-On target and the last damage it took."));
+
+	constexpr float TextLeft = 40.f;
+	constexpr float TextTopFraction = 0.2f;
+	constexpr float SectionGap = 8.f;
+	constexpr float SweepLineThickness = 1.f;
+	constexpr float HitPointSize = 14.f;
+	const FColor SweepColor = FColor::Cyan;
+	const FColor HitSweepColor = FColor::Red;
+	const FColor HitPointColor = FColor::Yellow;
+	const FLinearColor HeadingColor = FLinearColor::White;
+	const FLinearColor OpenColor = FLinearColor::Green;
+	const FLinearColor ClosedColor = FLinearColor::Gray;
+	const FLinearColor ValueColor = FLinearColor::Yellow;
+
+	bool IsAnyOn()
+	{
+		return CVarSweeps.GetValueOnGameThread() || CVarInputBuffer.GetValueOnGameThread() || CVarWindows.GetValueOnGameThread() || CVarDamage.GetValueOnGameThread();
+	}
+
+	bool IsTextOn()
+	{
+		return CVarInputBuffer.GetValueOnGameThread() || CVarWindows.GetValueOnGameThread() || CVarDamage.GetValueOnGameThread();
+	}
+
+	void DrawLine(UCanvas& Canvas, float X, float& Y, const FString& Text, const FLinearColor& Color)
+	{
+		FCanvasTextItem Item(FVector2D(X, Y), FText::FromString(Text), GEngine->GetMediumFont(), Color);
+		Item.EnableShadow(FLinearColor::Black);
+		Canvas.DrawItem(Item);
+		Y += Item.DrawnSize.Y;
+	}
+
+	const UBFAbilitySystemComponent* GetBFAbilitySystem(const AActor* Actor)
+	{
+		return Cast<UBFAbilitySystemComponent>(UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(Actor));
+	}
+}
+#endif
+
+void UBFDebugOverlaySubsystem::Initialize(FSubsystemCollectionBase& Collection)
+{
+	Super::Initialize(Collection);
+#if ENABLE_DRAW_DEBUG
+	DebugDrawHandle = UDebugDrawService::Register(TEXT("Game"), FDebugDrawDelegate::CreateUObject(this, &ThisClass::DrawText));
+#endif
+}
+
+void UBFDebugOverlaySubsystem::Deinitialize()
+{
+#if ENABLE_DRAW_DEBUG
+	UDebugDrawService::Unregister(DebugDrawHandle);
+	DebugDrawHandle.Reset();
+	UntrackTargets();
+#endif
+	Super::Deinitialize();
+}
+
+bool UBFDebugOverlaySubsystem::DoesSupportWorldType(const EWorldType::Type WorldType) const
+{
+#if ENABLE_DRAW_DEBUG
+	return WorldType == EWorldType::Game || WorldType == EWorldType::PIE;
+#else
+	return false;
+#endif
+}
+
+TStatId UBFDebugOverlaySubsystem::GetStatId() const
+{
+	RETURN_QUICK_DECLARE_CYCLE_STAT(UBFDebugOverlaySubsystem, STATGROUP_Tickables);
+}
+
+bool UBFDebugOverlaySubsystem::IsTickable() const
+{
+#if ENABLE_DRAW_DEBUG
+	return BFDebugOverlay::IsAnyOn() || !Targets.IsEmpty();
+#else
+	return false;
+#endif
+}
+
+void UBFDebugOverlaySubsystem::Tick(float DeltaTime)
+{
+	Super::Tick(DeltaTime);
+#if ENABLE_DRAW_DEBUG
+	if (BFDebugOverlay::CVarSweeps.GetValueOnGameThread())
+	{
+		DrawSweeps();
+	}
+	if (BFDebugOverlay::CVarDamage.GetValueOnGameThread())
+	{
+		TrackTargets();
+	}
+	else
+	{
+		UntrackTargets();
+	}
+#endif
+}
+
+APawn* UBFDebugOverlaySubsystem::GetPlayerPawn() const
+{
+	const APlayerController* PlayerController = GetWorld() ? GetWorld()->GetFirstPlayerController() : nullptr;
+	return PlayerController ? PlayerController->GetPawn() : nullptr;
+}
+
+void UBFDebugOverlaySubsystem::DrawSweeps() const
+{
+#if ENABLE_DRAW_DEBUG
+	const APawn* Pawn = GetPlayerPawn();
+	const UBFHitSweepComponent* HitSweep = Pawn ? Pawn->FindComponentByClass<UBFHitSweepComponent>() : nullptr;
+	if (!HitSweep)
+	{
+		return;
+	}
+	UWorld* World = GetWorld();
+	for (const FBFHitSweepRecord& Record : HitSweep->GetLastHitWindowSweeps())
+	{
+		const FColor Color = Record.HitActors.IsEmpty() ? BFDebugOverlay::SweepColor : BFDebugOverlay::HitSweepColor;
+		const FQuat Rotation = Record.Rotation.Quaternion();
+		DrawDebugCapsule(World, Record.End, Record.HalfHeight, Record.Radius, Rotation, Color, false, -1.f, SDPG_World, BFDebugOverlay::SweepLineThickness);
+		DrawDebugLine(World, Record.Start, Record.End, Color, false, -1.f, SDPG_World, BFDebugOverlay::SweepLineThickness);
+		for (const FVector& Point : Record.HitPoints)
+		{
+			DrawDebugPoint(World, Point, BFDebugOverlay::HitPointSize, BFDebugOverlay::HitPointColor, false, -1.f, SDPG_Foreground);
+		}
+	}
+#endif
+}
+
+void UBFDebugOverlaySubsystem::TrackTargets()
+{
+#if ENABLE_DRAW_DEBUG
+	Targets.RemoveAll([](const FBFDebugOverlayTarget& Target) { return !Target.AbilitySystem.IsValid(); });
+	for (TActorIterator<AActor> It(GetWorld()); It; ++It)
+	{
+		if (!It->Implements<UBFTargetable>())
+		{
+			continue;
+		}
+		UAbilitySystemComponent* AbilitySystem = UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(*It);
+		if (!AbilitySystem || !AbilitySystem->HasAttributeSetForAttribute(UBFCombatAttributeSet::GetHPAttribute())
+			|| Targets.ContainsByPredicate([AbilitySystem](const FBFDebugOverlayTarget& Target) { return Target.AbilitySystem == AbilitySystem; }))
+		{
+			continue;
+		}
+		FBFDebugOverlayTarget& Target = Targets.AddDefaulted_GetRef();
+		Target.AbilitySystem = AbilitySystem;
+		Target.HPChangedHandle = AbilitySystem->GetGameplayAttributeValueChangeDelegate(UBFCombatAttributeSet::GetHPAttribute())
+			.AddUObject(this, &ThisClass::OnTargetHPChanged, TWeakObjectPtr<UAbilitySystemComponent>(AbilitySystem));
+	}
+#endif
+}
+
+void UBFDebugOverlaySubsystem::UntrackTargets()
+{
+	for (const FBFDebugOverlayTarget& Target : Targets)
+	{
+		if (UAbilitySystemComponent* AbilitySystem = Target.AbilitySystem.Get())
+		{
+			AbilitySystem->GetGameplayAttributeValueChangeDelegate(UBFCombatAttributeSet::GetHPAttribute()).Remove(Target.HPChangedHandle);
+		}
+	}
+	Targets.Reset();
+}
+
+void UBFDebugOverlaySubsystem::OnTargetHPChanged(const FOnAttributeChangeData& Data, TWeakObjectPtr<UAbilitySystemComponent> AbilitySystem)
+{
+	const float Damage = Data.GEModData ? -Data.GEModData->EvaluatedData.Magnitude : Data.OldValue - Data.NewValue;
+	if (Damage <= 0.f)
+	{
+		return;
+	}
+	if (FBFDebugOverlayTarget* Target = Targets.FindByPredicate([&AbilitySystem](const FBFDebugOverlayTarget& Candidate) { return Candidate.AbilitySystem == AbilitySystem; }))
+	{
+		Target->LastDamage = Damage;
+	}
+}
+
+void UBFDebugOverlaySubsystem::DrawText(UCanvas* Canvas, APlayerController* PlayerController)
+{
+#if ENABLE_DRAW_DEBUG
+	if (!Canvas || !PlayerController || PlayerController->GetWorld() != GetWorld() || !BFDebugOverlay::IsTextOn())
+	{
+		return;
+	}
+	const float X = BFDebugOverlay::TextLeft;
+	float Y = Canvas->ClipY * BFDebugOverlay::TextTopFraction;
+	if (BFDebugOverlay::CVarInputBuffer.GetValueOnGameThread())
+	{
+		DrawInputBuffer(*Canvas, X, Y);
+		Y += BFDebugOverlay::SectionGap;
+	}
+	if (BFDebugOverlay::CVarWindows.GetValueOnGameThread())
+	{
+		DrawWindows(*Canvas, X, Y);
+		Y += BFDebugOverlay::SectionGap;
+	}
+	if (BFDebugOverlay::CVarDamage.GetValueOnGameThread())
+	{
+		DrawDamage(*Canvas, X, Y);
+	}
+#endif
+}
+
+void UBFDebugOverlaySubsystem::DrawInputBuffer(UCanvas& Canvas, float X, float& Y) const
+{
+#if ENABLE_DRAW_DEBUG
+	BFDebugOverlay::DrawLine(Canvas, X, Y, TEXT("선입력"), BFDebugOverlay::HeadingColor);
+	const UBFAbilitySystemComponent* AbilitySystem = BFDebugOverlay::GetBFAbilitySystem(GetPlayerPawn());
+	const TOptional<FBFBufferedInput>* Stored = AbilitySystem ? &AbilitySystem->GetBufferedInput() : nullptr;
+	if (!Stored || !Stored->IsSet())
+	{
+		BFDebugOverlay::DrawLine(Canvas, X, Y, TEXT("  없음"), BFDebugOverlay::ClosedColor);
+		return;
+	}
+	const FString Left = (*Stored)->WaitsForCancelWindow()
+		? FString(TEXT("캔슬까지"))
+		: FString::Printf(TEXT("남은 시간 %.2f초"), FMath::Max(0.0, AbilitySystem->GetBufferedInputSecondsLeft()));
+	BFDebugOverlay::DrawLine(Canvas, X, Y, FString::Printf(TEXT("  %s  %s"), *(*Stored)->InputTag.ToString(), *Left), BFDebugOverlay::ValueColor);
+#endif
+}
+
+void UBFDebugOverlaySubsystem::DrawWindows(UCanvas& Canvas, float X, float& Y) const
+{
+#if ENABLE_DRAW_DEBUG
+	struct FBFDebugOverlayWindow
+	{
+		FGameplayTag Tag;
+		const TCHAR* Label;
+	};
+	const FBFDebugOverlayWindow Windows[] = {
+		{ BFGameplayTags::State_CancelWindow_Attack, TEXT("공격 캔슬 타이밍") },
+		{ BFGameplayTags::State_CancelWindow_Dodge, TEXT("회피 캔슬 타이밍") },
+		{ BFGameplayTags::State_CancelWindow_Move, TEXT("이동 캔슬 타이밍") },
+		{ BFGameplayTags::State_InputWindow_Dodge, TEXT("회피 입력 접수 구간") },
+	};
+
+	BFDebugOverlay::DrawLine(Canvas, X, Y, TEXT("구간"), BFDebugOverlay::HeadingColor);
+	const UBFAbilitySystemComponent* AbilitySystem = BFDebugOverlay::GetBFAbilitySystem(GetPlayerPawn());
+	for (const FBFDebugOverlayWindow& Window : Windows)
+	{
+		const bool bOpen = AbilitySystem && AbilitySystem->HasMatchingGameplayTag(Window.Tag);
+		BFDebugOverlay::DrawLine(Canvas, X, Y, FString::Printf(TEXT("  %s  %s"), Window.Label, bOpen ? TEXT("열림") : TEXT("닫힘")),
+			bOpen ? BFDebugOverlay::OpenColor : BFDebugOverlay::ClosedColor);
+	}
+#endif
+}
+
+void UBFDebugOverlaySubsystem::DrawDamage(UCanvas& Canvas, float X, float& Y) const
+{
+#if ENABLE_DRAW_DEBUG
+	BFDebugOverlay::DrawLine(Canvas, X, Y, TEXT("피해"), BFDebugOverlay::HeadingColor);
+	for (const FBFDebugOverlayTarget& Target : Targets)
+	{
+		const UAbilitySystemComponent* AbilitySystem = Target.AbilitySystem.Get();
+		if (!AbilitySystem)
+		{
+			continue;
+		}
+		const FString LastDamage = Target.LastDamage.IsSet() ? FString::Printf(TEXT("%.1f"), Target.LastDamage.GetValue()) : FString(TEXT("-"));
+		BFDebugOverlay::DrawLine(Canvas, X, Y, FString::Printf(TEXT("  %s  HP %.1f / %.1f  마지막 피해 %s"), *GetNameSafe(AbilitySystem->GetAvatarActor()),
+			AbilitySystem->GetNumericAttribute(UBFCombatAttributeSet::GetHPAttribute()), AbilitySystem->GetNumericAttribute(UBFCombatAttributeSet::GetMaxHPAttribute()), *LastDamage),
+			BFDebugOverlay::ValueColor);
+	}
+#endif
+}

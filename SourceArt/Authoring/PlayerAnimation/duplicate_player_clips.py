@@ -46,6 +46,9 @@ CLIPS = [
     ('Roll', 'Roll_BL'),
     ('Roll', 'Roll_BR'),
     ('Dodge', 'Dodge_03_B'),
+    ('Attack', 'Attack_01'),
+    ('Attack', 'Attack_02'),
+    ('Attack', 'Attack_03'),
 ]
 
 STOP_CLIPS = {'Walk_Stop_F': False, 'Jog_Stop_F': False, 'Run_Stop_01': True}

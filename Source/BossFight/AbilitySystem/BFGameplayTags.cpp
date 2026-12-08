@@ -17,17 +17,32 @@ namespace BFGameplayTags
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Ability_Player_Dodge_DodgeRoll, "Ability.Player.Dodge.DodgeRoll", "Player Dodge Roll ability.");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Ability_Player_Dodge_Backstep, "Ability.Player.Dodge.Backstep", "Player Backstep ability.");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Ability_Player_Movement_Sprint, "Ability.Player.Movement.Sprint", "Player Sprint ability.");
+	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Ability_Player_Attack, "Ability.Player.Attack", "Player attack abilities. A Dodge Roll or Backstep cancels them.");
+	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Ability_Player_Attack_Light, "Ability.Player.Attack.Light", "Player Light Attack ability.");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(State, "State", "Root of state tags attached to actors.");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(State_Sprint, "State.Sprint", "The actor is sprinting.");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(State_LockOn, "State.LockOn", "The actor is locked on to a target.");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(State_Dodge, "State.Dodge", "The actor is in a Dodge Roll or Backstep.");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(State_IFrames, "State.IFrames", "The actor takes no damage.");
-	UE_DEFINE_GAMEPLAY_TAG_COMMENT(State_StaminaRegenDelay, "State.StaminaRegenDelay", "Stamina regeneration waits after spending Stamina.");
+	UE_DEFINE_GAMEPLAY_TAG_COMMENT(State_StaminaRegenDelay, "State.StaminaRegenDelay", "Stamina regeneration waits. Granted while an attack, Dodge Roll or Backstep is in progress and for the regen delay after spending Stamina or after that action ends.");
+	UE_DEFINE_GAMEPLAY_TAG_COMMENT(State_Attack, "State.Attack", "The actor is in an attack. Buffered attack, Dodge Roll and Backstep inputs wait until a Cancel Window opens or the attack ends.");
+	UE_DEFINE_GAMEPLAY_TAG_COMMENT(State_CancelWindow, "State.CancelWindow", "Root of Cancel Window tags. A montage notify grants one per kind of action that may cut in.");
+	UE_DEFINE_GAMEPLAY_TAG_COMMENT(State_CancelWindow_Attack, "State.CancelWindow.Attack", "The next attack may cut in.");
+	UE_DEFINE_GAMEPLAY_TAG_COMMENT(State_CancelWindow_Dodge, "State.CancelWindow.Dodge", "A Dodge Roll or Backstep may cut in.");
+	UE_DEFINE_GAMEPLAY_TAG_COMMENT(State_CancelWindow_Move, "State.CancelWindow.Move", "Movement input may end the action.");
+	UE_DEFINE_GAMEPLAY_TAG_COMMENT(State_InputWindow, "State.InputWindow", "Root of input window tags. A montage notify grants one per kind of action whose buffered input waits for its Cancel Window.");
+	UE_DEFINE_GAMEPLAY_TAG_COMMENT(State_InputWindow_Dodge, "State.InputWindow.Dodge", "Dodge input window of an attack. A Dodge Roll or Backstep pressed inside it does not expire and runs when the dodge Cancel Window opens.");
+	UE_DEFINE_GAMEPLAY_TAG_COMMENT(State_HitWindow, "State.HitWindow", "Hit Window. The weapon sweep is on.");
+	UE_DEFINE_GAMEPLAY_TAG_COMMENT(State_TurnWindow, "State.TurnWindow", "Turn Window of an attack. The body turns toward the input direction or the Lock-On target at the attack turn rate.");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Damage, "Damage", "Root of damage type tags.");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Hitzone, "Hitzone", "Root of hitzone tags.");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Event, "Event", "Root of gameplay event tags.");
+	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Event_Hit, "Event.Hit", "Sent to the attacker once per actor a Hit Window sweep hits.");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(SetByCaller, "SetByCaller", "Root of SetByCaller magnitude names.");
+	UE_DEFINE_GAMEPLAY_TAG_COMMENT(SetByCaller_AttackMultiplier, "SetByCaller.AttackMultiplier", "Attack multiplier of the attack that hit. The damage execution multiplies Attack Power by it.");
+	UE_DEFINE_GAMEPLAY_TAG_COMMENT(SetByCaller_StaminaCost, "SetByCaller.StaminaCost", "Stamina an attack spends when it starts, as a negative change. Read from the attack definition.");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Cooldown, "Cooldown", "Root of cooldown tags. Cooldown.<Owner>.<Name>.");
+	UE_DEFINE_GAMEPLAY_TAG_COMMENT(GameplayCue_HitStop, "GameplayCue.HitStop", "Hit stop of an attack that hit. Slows the cue target for the attack weight and shakes the mesh of a target that was hit.");
 
 	TConstArrayView<FGameplayTag> GetRootTags()
 	{
@@ -40,9 +55,10 @@ namespace BFGameplayTags
 		static const FGameplayTag All[] = {
 			InputTag, InputTag_Attack_Light, InputTag_Move, InputTag_Look_Stick, InputTag_Look_Mouse, InputTag_LockOn, InputTag_Walk,
 			InputTag_Dodge, InputTag_Dodge_DodgeRoll, InputTag_Dodge_Backstep, InputTag_Dodge_Sprint,
-			Ability, Ability_Player_Dodge_DodgeRoll, Ability_Player_Dodge_Backstep, Ability_Player_Movement_Sprint,
+			Ability, Ability_Player_Dodge_DodgeRoll, Ability_Player_Dodge_Backstep, Ability_Player_Movement_Sprint, Ability_Player_Attack, Ability_Player_Attack_Light,
 			State, State_Sprint, State_LockOn, State_Dodge, State_IFrames, State_StaminaRegenDelay,
-			Damage, Hitzone, Event, SetByCaller, Cooldown };
+			State_Attack, State_CancelWindow, State_CancelWindow_Attack, State_CancelWindow_Dodge, State_CancelWindow_Move, State_InputWindow, State_InputWindow_Dodge, State_HitWindow, State_TurnWindow,
+			Damage, Hitzone, Event, Event_Hit, SetByCaller, SetByCaller_AttackMultiplier, SetByCaller_StaminaCost, Cooldown, GameplayCue_HitStop };
 		return All;
 	}
 }

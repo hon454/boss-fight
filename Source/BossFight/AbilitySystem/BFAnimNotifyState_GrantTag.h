@@ -16,6 +16,8 @@ public:
 	virtual void NotifyEnd(USkeletalMeshComponent* MeshComp, UAnimSequenceBase* Animation, const FAnimNotifyEventReference& EventReference) override;
 	virtual FString GetNotifyName_Implementation() const override;
 
+	static FGameplayTagContainer GetTagsOpenAt(const UAnimSequenceBase& Animation, float Position);
+
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Gameplay Tag", meta = (Categories = "State"))
 	FGameplayTag GrantedTag;
 
