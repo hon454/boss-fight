@@ -177,14 +177,13 @@ def plan(view, inputs, seconds, prepare=(), sun_from=(-0.639, 0.116, 0.761), spe
             'sun_dot': sun_dot, 'move_world': _rot2(ml, mid_yaw), 'speed_estimate': speed * mag}
 
 
-def _vfov(hfov, aspect):
-    return math.degrees(2.0 * math.atan(math.tan(math.radians(hfov) / 2.0) / aspect))
-
-
 def side_tan_v(fov=SIDE_FOV):
     # AspectRatio_MaintainYFOV (BaseEngine.ini, LocalPlayer) keeps the vertical FOV the camera has at its own 16:9 aspect,
-    # whatever the PIE window's shape. _take measures it on screen and passes the measured value.
+    # whatever the PIE window's shape. _take measures it on screen and passes the measured value. Holds for every view's FOV.
     return math.tan(math.radians(fov) / 2.0) / CAMERA_ASPECT
+
+
+VIEW_FOV = {'side': SIDE_FOV, 'top': TOP_FOV, 'zoom': ZOOM_FOV}
 
 
 def camera_pose(view, side_local, aspect, bone_local=None, floor_z=-88.0, frame='full', tan_v=None):
@@ -196,12 +195,12 @@ def camera_pose(view, side_local, aspect, bone_local=None, floor_z=-88.0, frame=
         loc = (side_local[0] * horiz, side_local[1] * horiz, aim_z + rise)
         return loc, (-SIDE_DOWN_DEGREES, _yaw_of((-side_local[0], -side_local[1]))), SIDE_FOV
     if view == 'top':
-        d = (TOP_FRAME_HEIGHT / 2.0) / math.tan(math.radians(_vfov(TOP_FOV, aspect)) / 2.0)
+        d = (TOP_FRAME_HEIGHT / 2.0) / (tan_v or side_tan_v(TOP_FOV))
         return (0.0, 0.0, d), (-89.9, 0.0), TOP_FOV
     if view == 'zoom':
         bx, by, bz = bone_local
         aim = (0.0, by, max(bz, floor_z + FOOT_AIM_ABOVE_FLOOR) if bz < floor_z + 40.0 else bz)
-        d = (ZOOM_FRAME_HEIGHT / 2.0) / math.tan(math.radians(_vfov(ZOOM_FOV, aspect)) / 2.0)
+        d = (ZOOM_FRAME_HEIGHT / 2.0) / (tan_v or side_tan_v(ZOOM_FOV))
         horiz = d * math.cos(math.radians(ZOOM_DOWN_DEGREES))
         rise = d * math.sin(math.radians(ZOOM_DOWN_DEGREES))
         loc = (aim[0] + side_local[0] * horiz, aim[1] + side_local[1] * horiz, aim[2] + rise)
@@ -379,15 +378,16 @@ async def _take(call_tool, evidence, name, attempt, view, inputs, seconds, prepa
         world_yaw = pawn.get_actor_rotation().yaw + _yaw_of(pl['move_local'])
         cam = await _attach_camera(call_tool, pawn, capsule, pc, view, pose, world_yaw)
         info['camera'] = {'location': pose[0], 'pitch': pose[1][0], 'yaw': pose[1][1], 'fov': pose[2]}
+        tan_v = await _measured_tan_v(pc, cam, vs)
+        if not tan_v:
+            raise RuntimeError('could not measure the %s camera field of view' % view)
+        pose = camera_pose(view, pl['side_local'], vs.x / vs.y, bone_local, floor_z, frame, tan_v)
+        _place_camera(cam, view, pose, world_yaw)
+        square = {'side': SIDE_FRAMES[frame][0], 'top': TOP_FRAME_HEIGHT, 'zoom': ZOOM_FRAME_HEIGHT}[view]
+        info['camera'] = {'location': pose[0], 'pitch': pose[1][0], 'yaw': pose[1][1], 'fov': pose[2], 'tan_v': tan_v,
+                          'expected_tan_v': side_tan_v(VIEW_FOV[view]), 'square_cm_at_aim': square}
         if view == 'side':
-            tan_v = await _measured_tan_v(pc, cam, vs)
-            if not tan_v:
-                raise RuntimeError('could not measure the side camera field of view')
-            pose = camera_pose(view, pl['side_local'], vs.x / vs.y, bone_local, floor_z, frame, tan_v)
-            _place_camera(cam, view, pose, world_yaw)
-            info['camera'] = {'location': pose[0], 'pitch': pose[1][0], 'yaw': pose[1][1], 'fov': pose[2], 'tan_v': tan_v,
-                              'expected_tan_v': side_tan_v(), 'square_cm_at_aim': SIDE_FRAMES[frame][0],
-                              'aim_above_floor_cm': SIDE_FRAMES[frame][1] - floor_z}
+            info['camera']['aim_above_floor_cm'] = SIDE_FRAMES[frame][1] - floor_z
     await asyncio.sleep(0.2)
     ticks = []
 
