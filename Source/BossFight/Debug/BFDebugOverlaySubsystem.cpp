@@ -24,6 +24,8 @@ namespace BFDebugOverlay
 		TEXT("Draws the sweeps of the player's last Hit Window: the capsule of each sweep and the points it hit. Sweeps that hit are green, the others red."));
 	TAutoConsoleVariable<float> CVarSweepThickness(TEXT("BF.Overlay.SweepThickness"), 0.5f,
 		TEXT("Line thickness of the sweep capsules and lines drawn by BF.Overlay.Sweeps."));
+	TAutoConsoleVariable<float> CVarHitSweepThicknessScale(TEXT("BF.Overlay.HitSweepThicknessScale"), 4.f,
+		TEXT("Multiplier of BF.Overlay.SweepThickness for the sweeps that hit, so they stand out from the others."));
 	TAutoConsoleVariable<bool> CVarInputBuffer(TEXT("BF.Overlay.InputBuffer"), false,
 		TEXT("Shows the buffered input of the player and its time left, or that it waits for its Cancel Window."));
 	TAutoConsoleVariable<bool> CVarWindows(TEXT("BF.Overlay.Windows"), false,
@@ -144,7 +146,8 @@ void UBFDebugOverlaySubsystem::DrawSweeps() const
 		return;
 	}
 	UWorld* World = GetWorld();
-	const float Thickness = BFDebugOverlay::CVarSweepThickness.GetValueOnGameThread();
+	const float SweepThickness = BFDebugOverlay::CVarSweepThickness.GetValueOnGameThread();
+	const float HitSweepThickness = SweepThickness * BFDebugOverlay::CVarHitSweepThicknessScale.GetValueOnGameThread();
 	const TConstArrayView<FBFHitSweepRecord> Sweeps = HitSweep->GetLastHitWindowSweeps();
 	for (const bool bDrawHitSweeps : { false, true })
 	{
@@ -154,6 +157,7 @@ void UBFDebugOverlaySubsystem::DrawSweeps() const
 			{
 				continue;
 			}
+			const float Thickness = bDrawHitSweeps ? HitSweepThickness : SweepThickness;
 			const FColor Color = bDrawHitSweeps ? BFDebugOverlay::HitSweepColor : BFDebugOverlay::SweepColor;
 			DrawDebugCapsule(World, Record.End, Record.HalfHeight, Record.Radius, Record.Rotation.Quaternion(), Color, false, -1.f, SDPG_World, Thickness);
 			DrawDebugLine(World, Record.Start, Record.End, Color, false, -1.f, SDPG_World, Thickness);
