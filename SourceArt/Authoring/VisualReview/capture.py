@@ -55,6 +55,7 @@ ZOOM_FOV = 40.0
 ZOOM_FRAME_HEIGHT = 90.0
 ZOOM_DOWN_DEGREES = 12.0
 FOOT_AIM_ABOVE_FLOOR = 30.0
+FOOT_NEAR_FLOOR = 40.0  # a zoom bone this close to the floor at the start is a foot: the camera stays still so foot sliding shows
 
 FREE_START = (-1500.0, 0.0)
 LOCK_ON_RADIUS = 1200.0
@@ -186,6 +187,11 @@ def side_tan_v(fov=SIDE_FOV):
 VIEW_FOV = {'side': SIDE_FOV, 'top': TOP_FOV, 'zoom': ZOOM_FOV}
 
 
+def zoom_follows(bone_local, floor_z):
+    # Hands and weapons move far during a move, so the zoom camera rides on the bone. Feet keep the camera still on the capsule.
+    return bone_local is not None and bone_local[2] >= floor_z + FOOT_NEAR_FLOOR
+
+
 def camera_pose(view, side_local, aspect, bone_local=None, floor_z=-88.0, frame='full', tan_v=None):
     if view == 'side':
         size, aim_z = SIDE_FRAMES[frame]
@@ -199,7 +205,8 @@ def camera_pose(view, side_local, aspect, bone_local=None, floor_z=-88.0, frame=
         return (0.0, 0.0, d), (-89.9, 0.0), TOP_FOV
     if view == 'zoom':
         bx, by, bz = bone_local
-        aim = (0.0, by, max(bz, floor_z + FOOT_AIM_ABOVE_FLOOR) if bz < floor_z + 40.0 else bz)
+        # Following: the camera sits on a pivot at the bone, so the aim is the pivot's origin.
+        aim = (0.0, 0.0, 0.0) if zoom_follows(bone_local, floor_z) else (0.0, by, max(bz, floor_z + FOOT_AIM_ABOVE_FLOOR))
         d = (ZOOM_FRAME_HEIGHT / 2.0) / (tan_v or side_tan_v(ZOOM_FOV))
         horiz = d * math.cos(math.radians(ZOOM_DOWN_DEGREES))
         rise = d * math.sin(math.radians(ZOOM_DOWN_DEGREES))
@@ -302,12 +309,28 @@ def _bone_local(mesh, bone):
     return (t.x, t.y, t.z)
 
 
-async def _attach_camera(call_tool, pawn, capsule, pc, view, pose, world_yaw):
-    r = await call_tool(ADD_COMPONENT, owner={'refPath': pawn.get_path_name()},
-                        componentType={'refPath': '/Script/Engine.CameraComponent'}, name='VisualReviewCamera')
-    cam = unreal.load_object(None, r['refPath'] if 'refPath' in r else r['returnValue']['refPath'])
-    if cam.get_attach_parent() != capsule:
-        cam.attach_to_component(capsule, '', unreal.AttachmentRule.KEEP_RELATIVE, unreal.AttachmentRule.KEEP_RELATIVE,
+async def _add_component(call_tool, pawn, cls, name):
+    r = await call_tool(ADD_COMPONENT, owner={'refPath': pawn.get_path_name()}, componentType={'refPath': cls}, name=name)
+    return unreal.load_object(None, r['refPath'] if 'refPath' in r else r['returnValue']['refPath'])
+
+
+async def _bone_pivot(call_tool, pawn, capsule, mesh, bone):
+    # A pivot snapped to the bone with world-fixed rotation (the capsule's at the start). The engine moves it with the bone
+    # in the same frame, before the camera manager reads the view; a per-tick Python update would lag one frame.
+    pivot = await _add_component(call_tool, pawn, '/Script/Engine.SceneComponent', 'VisualReviewPivot')
+    snap = unreal.AttachmentRule.SNAP_TO_TARGET
+    pivot.attach_to_component(mesh, bone, snap, snap, snap, False)
+    pivot.set_absolute(False, True, True)
+    pivot.set_world_rotation(capsule.get_world_rotation(), False, False)
+    pivot.set_world_scale3d(unreal.Vector(1.0, 1.0, 1.0))
+    return pivot
+
+
+async def _attach_camera(call_tool, pawn, capsule, pc, view, pose, world_yaw, parent=None):
+    cam = await _add_component(call_tool, pawn, '/Script/Engine.CameraComponent', 'VisualReviewCamera')
+    parent = parent or capsule
+    if cam.get_attach_parent() != parent:
+        cam.attach_to_component(parent, '', unreal.AttachmentRule.KEEP_RELATIVE, unreal.AttachmentRule.KEEP_RELATIVE,
                                 unreal.AttachmentRule.KEEP_RELATIVE, False)
     _place_camera(cam, view, pose, world_yaw)
     cam.activate(True)
@@ -376,7 +399,9 @@ async def _take(call_tool, evidence, name, attempt, view, inputs, seconds, prepa
     pose = camera_pose(view, pl['side_local'], vs.x / vs.y, bone_local, floor_z, frame)
     if pose:
         world_yaw = pawn.get_actor_rotation().yaw + _yaw_of(pl['move_local'])
-        cam = await _attach_camera(call_tool, pawn, capsule, pc, view, pose, world_yaw)
+        follow = view == 'zoom' and zoom_follows(bone_local, floor_z)
+        parent = await _bone_pivot(call_tool, pawn, capsule, mesh, bone) if follow else None
+        cam = await _attach_camera(call_tool, pawn, capsule, pc, view, pose, world_yaw, parent)
         info['camera'] = {'location': pose[0], 'pitch': pose[1][0], 'yaw': pose[1][1], 'fov': pose[2]}
         tan_v = await _measured_tan_v(pc, cam, vs)
         if not tan_v:
@@ -388,6 +413,8 @@ async def _take(call_tool, evidence, name, attempt, view, inputs, seconds, prepa
                           'expected_tan_v': side_tan_v(VIEW_FOV[view]), 'square_cm_at_aim': square}
         if view == 'side':
             info['camera']['aim_above_floor_cm'] = SIDE_FRAMES[frame][1] - floor_z
+        if view == 'zoom':
+            info['camera']['follows_bone'] = follow
     await asyncio.sleep(0.2)
     ticks = []
 
