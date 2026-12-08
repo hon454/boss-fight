@@ -310,6 +310,14 @@ async def _attach_camera(call_tool, pawn, capsule, pc, view, pose, world_yaw):
     if cam.get_attach_parent() != capsule:
         cam.attach_to_component(capsule, '', unreal.AttachmentRule.KEEP_RELATIVE, unreal.AttachmentRule.KEEP_RELATIVE,
                                 unreal.AttachmentRule.KEEP_RELATIVE, False)
+    _place_camera(cam, view, pose, world_yaw)
+    cam.activate(True)
+    pc.set_view_target_with_blend(pawn, 0.0)
+    return cam
+
+
+def _place_camera(cam, view, pose, world_yaw):
+    # Moves the camera already attached; a second AddComponent would add another camera and the view would stay on the first.
     loc, (pitch, yaw), fov = pose
     if view == 'top':
         cam.set_absolute(False, True, False)
@@ -318,9 +326,6 @@ async def _attach_camera(call_tool, pawn, capsule, pc, view, pose, world_yaw):
     else:
         cam.set_relative_location_and_rotation(unreal.Vector(*loc), unreal.Rotator(roll=0.0, pitch=pitch, yaw=yaw), False, False)
     cam.set_editor_property('field_of_view', fov)
-    cam.activate(True)
-    pc.set_view_target_with_blend(pawn, 0.0)
-    return cam
 
 
 async def _measured_tan_v(pc, cam, vs):
@@ -379,7 +384,7 @@ async def _take(call_tool, evidence, name, attempt, view, inputs, seconds, prepa
             if not tan_v:
                 raise RuntimeError('could not measure the side camera field of view')
             pose = camera_pose(view, pl['side_local'], vs.x / vs.y, bone_local, floor_z, frame, tan_v)
-            await _attach_camera(call_tool, pawn, capsule, pc, view, pose, world_yaw)
+            _place_camera(cam, view, pose, world_yaw)
             info['camera'] = {'location': pose[0], 'pitch': pose[1][0], 'yaw': pose[1][1], 'fov': pose[2], 'tan_v': tan_v,
                               'expected_tan_v': side_tan_v(), 'square_cm_at_aim': SIDE_FRAMES[frame][0],
                               'aim_above_floor_cm': SIDE_FRAMES[frame][1] - floor_z}
