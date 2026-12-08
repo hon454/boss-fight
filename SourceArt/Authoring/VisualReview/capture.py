@@ -2,6 +2,7 @@
 # Run through unreal-mcp execute_python, with the editor on the map to record in:
 #   exec(open(r'G:/BossFight/SourceArt/Authoring/VisualReview/capture.py', encoding='utf-8').read())
 #   job = launch(call_tool, evidence=EVIDENCE, name='run_side', view='side', inputs=[move(0, 1, 3.0)], seconds=3.0, slow=True)
+#   frame='body' frames the side view tighter for moves that stay close to the body (run, backstep); the default 'full' fits attacks and rolls.
 #   status(job)
 # capture() is the same take awaited in place; keep it for takes that finish well inside one MCP call.
 import asyncio
@@ -42,9 +43,12 @@ WARMUP_SECONDS = 1.0
 PREPARE_SETTLE_SECONDS = 0.8
 
 SIDE_FOV = 50.0
-SIDE_FRAME_HEIGHT = 240.0
-SIDE_AIM_Z = 0.0
-SIDE_RISE = 45.0
+# Side frames: (square side in cm at the aim point, aim height above the capsule centre in cm).
+# The centre square of the video (side = video height) holds the move: 'full' fits the light combo, rolls and the backstep;
+# 'body' fits run and the backstep only (walk was not measured). Measured 2026-12-08 (Saved/Evidence/2026-12-08-capture-side-framing).
+SIDE_FRAMES = {'full': (430.0, 45.0), 'body': (310.0, 25.0)}
+SIDE_DOWN_DEGREES = 8.3
+CAMERA_ASPECT = 16.0 / 9.0
 TOP_FOV = 60.0
 TOP_FRAME_HEIGHT = 420.0
 ZOOM_FOV = 40.0
@@ -177,12 +181,20 @@ def _vfov(hfov, aspect):
     return math.degrees(2.0 * math.atan(math.tan(math.radians(hfov) / 2.0) / aspect))
 
 
-def camera_pose(view, side_local, aspect, bone_local=None, floor_z=-88.0):
+def side_tan_v(fov=SIDE_FOV):
+    # AspectRatio_MaintainYFOV (BaseEngine.ini, LocalPlayer) keeps the vertical FOV the camera has at its own 16:9 aspect,
+    # whatever the PIE window's shape. _take measures it on screen and passes the measured value.
+    return math.tan(math.radians(fov) / 2.0) / CAMERA_ASPECT
+
+
+def camera_pose(view, side_local, aspect, bone_local=None, floor_z=-88.0, frame='full', tan_v=None):
     if view == 'side':
-        d = (SIDE_FRAME_HEIGHT / 2.0) / math.tan(math.radians(_vfov(SIDE_FOV, aspect)) / 2.0)
-        loc = (side_local[0] * d, side_local[1] * d, SIDE_AIM_Z + SIDE_RISE)
-        pitch = -math.degrees(math.atan2(SIDE_RISE, d))
-        return loc, (pitch, _yaw_of((-side_local[0], -side_local[1]))), SIDE_FOV
+        size, aim_z = SIDE_FRAMES[frame]
+        dist = (size / 2.0) / (tan_v or side_tan_v())
+        down = math.radians(SIDE_DOWN_DEGREES)
+        horiz, rise = dist * math.cos(down), dist * math.sin(down)
+        loc = (side_local[0] * horiz, side_local[1] * horiz, aim_z + rise)
+        return loc, (-SIDE_DOWN_DEGREES, _yaw_of((-side_local[0], -side_local[1]))), SIDE_FOV
     if view == 'top':
         d = (TOP_FRAME_HEIGHT / 2.0) / math.tan(math.radians(_vfov(TOP_FOV, aspect)) / 2.0)
         return (0.0, 0.0, d), (-89.9, 0.0), TOP_FOV
@@ -311,12 +323,22 @@ async def _attach_camera(call_tool, pawn, capsule, pc, view, pose, world_yaw):
     return cam
 
 
-async def _take(call_tool, evidence, name, attempt, view, inputs, seconds, prepare, bone, dilation, start_override, match=None):
+async def _measured_tan_v(pc, cam, vs):
+    # Projects a point 1 m above the view axis at 10 m and reads the vertical half-angle the view really uses.
+    await asyncio.sleep(0.1)
+    loc, fwd, up = cam.get_world_location(), cam.get_forward_vector(), cam.get_up_vector()
+    p = unreal.Vector(loc.x + fwd.x * 1000.0 + up.x * 100.0, loc.y + fwd.y * 1000.0 + up.y * 100.0, loc.z + fwd.z * 1000.0 + up.z * 100.0)
+    s = unreal.GameplayStatics.project_world_to_screen(pc, p, False)
+    ndc = (0.5 - s.y / vs.y) * 2.0 if s else 0.0
+    return 0.1 / ndc if ndc > 1e-4 else None
+
+
+async def _take(call_tool, evidence, name, attempt, view, inputs, seconds, prepare, bone, dilation, start_override, match=None, frame='full'):
     raw_dir = os.path.join(evidence, 'raw')
     os.makedirs(raw_dir, exist_ok=True)
     entries = _schedule(_flat(inputs), dilation, match)
     info = {'name': name, 'view': view, 'bone': bone, 'dilation': dilation, 'seconds': seconds, 'prepare': list(prepare),
-            'inputs': entries}
+            'inputs': entries, 'frame': frame if view == 'side' else None}
     editor_world = _editor().get_editor_world()
     sun = _sun_from(editor_world) or [-0.639, 0.116, 0.761]
     dummy = _find_dummy(editor_world)
@@ -346,10 +368,21 @@ async def _take(call_tool, evidence, name, attempt, view, inputs, seconds, prepa
         if blocker:
             raise RuntimeError('path blocked by %s' % blocker)
     vs = unreal.WidgetLayoutLibrary.get_viewport_size(world)
-    pose = camera_pose(view, pl['side_local'], vs.x / vs.y, bone_local, -capsule.get_scaled_capsule_half_height())
+    floor_z = -capsule.get_scaled_capsule_half_height()
+    pose = camera_pose(view, pl['side_local'], vs.x / vs.y, bone_local, floor_z, frame)
     if pose:
-        await _attach_camera(call_tool, pawn, capsule, pc, view, pose, pawn.get_actor_rotation().yaw + _yaw_of(pl['move_local']))
+        world_yaw = pawn.get_actor_rotation().yaw + _yaw_of(pl['move_local'])
+        cam = await _attach_camera(call_tool, pawn, capsule, pc, view, pose, world_yaw)
         info['camera'] = {'location': pose[0], 'pitch': pose[1][0], 'yaw': pose[1][1], 'fov': pose[2]}
+        if view == 'side':
+            tan_v = await _measured_tan_v(pc, cam, vs)
+            if not tan_v:
+                raise RuntimeError('could not measure the side camera field of view')
+            pose = camera_pose(view, pl['side_local'], vs.x / vs.y, bone_local, floor_z, frame, tan_v)
+            await _attach_camera(call_tool, pawn, capsule, pc, view, pose, world_yaw)
+            info['camera'] = {'location': pose[0], 'pitch': pose[1][0], 'yaw': pose[1][1], 'fov': pose[2], 'tan_v': tan_v,
+                              'expected_tan_v': side_tan_v(), 'square_cm_at_aim': SIDE_FRAMES[frame][0],
+                              'aim_above_floor_cm': SIDE_FRAMES[frame][1] - floor_z}
     await asyncio.sleep(0.2)
     ticks = []
 
@@ -495,9 +528,9 @@ def _summary(info):
     return s
 
 
-async def _attempt(call_tool, evidence, take_name, attempt, view, inputs, seconds, prepare, bone, dilation, start, match):
+async def _attempt(call_tool, evidence, take_name, attempt, view, inputs, seconds, prepare, bone, dilation, start, match, frame):
     try:
-        info, raw = await _take(call_tool, evidence, take_name, attempt, view, inputs, seconds, prepare, bone, dilation, start, match)
+        info, raw = await _take(call_tool, evidence, take_name, attempt, view, inputs, seconds, prepare, bone, dilation, start, match, frame)
     except Exception as e:
         info, raw = {'name': take_name, 'dilation': dilation, 'reasons': ['take failed: %s' % e], 'traceback': traceback.format_exc()}, None
     finally:
@@ -523,10 +556,10 @@ def _failed_to_run(info):
     return any(r.startswith('take failed') for r in info.get('reasons', []))
 
 
-async def _normal_take(call_tool, evidence, name, view, inputs, seconds, prepare, bone, start):
+async def _normal_take(call_tool, evidence, name, view, inputs, seconds, prepare, bone, start, frame):
     log = []
     for attempt in range(1, RETAKES + 2):
-        info = await _attempt(call_tool, evidence, name, attempt, view, inputs, seconds, prepare, bone, 1.0, start, None)
+        info = await _attempt(call_tool, evidence, name, attempt, view, inputs, seconds, prepare, bone, 1.0, start, None, frame)
         log.append(info.get('reasons'))
         if _good(info) or _failed_to_run(info):
             break
@@ -534,13 +567,14 @@ async def _normal_take(call_tool, evidence, name, view, inputs, seconds, prepare
     return _publish(evidence, info)
 
 
-async def _slow_take(call_tool, evidence, name, view, inputs, seconds, prepare, bone, start, normal):
+async def _slow_take(call_tool, evidence, name, view, inputs, seconds, prepare, bone, start, normal, frame):
     match = {k: normal.get(k) for k in ('move_hold_game', 'sprint_onset_game')}
     match['onset_correction'] = 0.0
     log = []
     best = None
     for attempt in range(1, RETAKES + 2):
-        info = await _attempt(call_tool, evidence, name + '_slow', attempt, view, inputs, seconds, prepare, bone, SLOW_DILATION, start, dict(match))
+        info = await _attempt(call_tool, evidence, name + '_slow', attempt, view, inputs, seconds, prepare, bone, SLOW_DILATION, start, dict(match),
+                              frame)
         if info.get('sprint_onset_game') is not None and normal.get('sprint_onset_game') is not None:
             match['onset_correction'] += info['sprint_onset_game'] - normal['sprint_onset_game']
         if 'travel_cm' in info:
@@ -573,9 +607,11 @@ def _console(command):
     unreal.SystemLibrary.execute_console_command(_editor().get_editor_world(), command)
 
 
-async def capture(call_tool, evidence, name, view, inputs, seconds, prepare=(), bone=None, slow=False, start=None):
+async def capture(call_tool, evidence, name, view, inputs, seconds, prepare=(), bone=None, slow=False, start=None, frame='full'):
     if view not in VIEWS:
         raise ValueError('view must be one of %s' % (VIEWS,))
+    if frame not in SIDE_FRAMES:
+        raise ValueError('frame must be one of %s' % (tuple(SIDE_FRAMES),))
     if view == 'zoom' and not bone:
         raise ValueError('zoom needs a bone name')
     lock = getattr(builtins, '_bf_visual_review_lock', None)
@@ -588,10 +624,10 @@ async def capture(call_tool, evidence, name, view, inputs, seconds, prepare=(), 
         max_fps_before = unreal.SystemLibrary.get_console_variable_float_value('t.MaxFPS')
         _console('t.MaxFPS %g' % MAX_FPS)
         try:
-            normal = await _normal_take(call_tool, evidence, name, view, inputs, seconds, prepare, bone, start)
+            normal = await _normal_take(call_tool, evidence, name, view, inputs, seconds, prepare, bone, start, frame)
             results.append(normal)
             if slow and _good(normal):
-                results.append(await _slow_take(call_tool, evidence, name, view, inputs, seconds, prepare, bone, start, normal))
+                results.append(await _slow_take(call_tool, evidence, name, view, inputs, seconds, prepare, bone, start, normal, frame))
         finally:
             gw = _editor().get_game_world()
             if gw is not None:

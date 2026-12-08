@@ -1,7 +1,8 @@
 # Builds review media from capture.py videos, outside the editor (ffmpeg on PATH, Pillow).
 #   python compose.py compare BEFORE.mp4 AFTER.mp4 --ac AC10 --move run --view side --title "..." --caption "..."
-#   python compose.py still VIDEO.mp4 --at 1.2 --out still.png
-#   python compose.py sheet VIDEO.mp4 --start 0.5 --step 0.1 --count 8 --out sheet.png
+#   python compose.py still VIDEO.mp4 --at 1.2 --out still.png [--square]
+#   python compose.py sheet VIDEO.mp4 --start 0.5 --step 0.1 --count 8 --out sheet.png [--square]
+# --square keeps only the centre square (side = video height), as a viewer that crops the video to a square shows it.
 # Times are game seconds from the first input press, read from the JSON that capture.py writes next to each video.
 import argparse
 import json
@@ -124,9 +125,16 @@ def _frame_at(clip, game_t, width):
     return Image.frombytes('RGB', (width, height), buf[:width * height * 3])
 
 
-def still(video, at, out, label=None):
+def _square(im):
+    x0 = (im.width - im.height) // 2
+    return im.crop((x0, 0, x0 + im.height, im.height)) if x0 > 0 else im
+
+
+def still(video, at, out, label=None, square=False):
     clip = Clip(video)
     im = _frame_at(clip, at, clip.width)
+    if square:
+        im = _square(im)
     d = ImageDraw.Draw(im)
     text = (label + '  ' if label else '') + '게임 시간 %+.2f s' % at
     f = font(22)
@@ -136,9 +144,13 @@ def still(video, at, out, label=None):
     return {'out': out, 'size': im.size}
 
 
-def sheet(video, start, step, count, out, label=None):
+def sheet(video, start, step, count, out, label=None, square=False):
     clip = Clip(video)
-    tiles = [_frame_at(clip, start + i * step, SHEET_TILE_WIDTH) for i in range(count)]
+    if square:
+        width = int(round(clip.width * SHEET_TILE_WIDTH / clip.height / 2.0)) * 2
+        tiles = [_square(_frame_at(clip, start + i * step, width)) for i in range(count)]
+    else:
+        tiles = [_frame_at(clip, start + i * step, SHEET_TILE_WIDTH) for i in range(count)]
     h = tiles[0].height
     head = 34 if label else 0
     canvas = Image.new('RGB', (SHEET_TILE_WIDTH * count, h + head + 28), BACKGROUND)
@@ -172,6 +184,7 @@ def main(argv=None):
     s.add_argument('--at', type=float, required=True)
     s.add_argument('--out', required=True)
     s.add_argument('--label')
+    s.add_argument('--square', action='store_true')
     h = sub.add_parser('sheet')
     h.add_argument('video')
     h.add_argument('--start', type=float, required=True)
@@ -179,15 +192,16 @@ def main(argv=None):
     h.add_argument('--count', type=int, required=True)
     h.add_argument('--out', required=True)
     h.add_argument('--label')
+    h.add_argument('--square', action='store_true')
     a = ap.parse_args(argv)
     if a.cmd == 'compare':
         out_dir = a.out_dir or os.path.dirname(os.path.abspath(a.after))
         out = os.path.join(out_dir, '%s_before_after_%s_%s.mp4' % (a.ac, a.move, a.view))
         r = compare(a.before, a.after, out, a.title, a.label_before, a.label_after, a.caption)
     elif a.cmd == 'still':
-        r = still(a.video, a.at, a.out, a.label)
+        r = still(a.video, a.at, a.out, a.label, a.square)
     else:
-        r = sheet(a.video, a.start, a.step, a.count, a.out, a.label)
+        r = sheet(a.video, a.start, a.step, a.count, a.out, a.label, a.square)
     print(json.dumps(r, ensure_ascii=False))
 
 
