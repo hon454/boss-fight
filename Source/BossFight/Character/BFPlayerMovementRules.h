@@ -47,6 +47,7 @@ namespace BFPlayerMovementRules
 	BOSSFIGHT_API bool IsSprintExhausted(bool bWasExhausted, bool bDodgeButtonHeld, float Stamina);
 	BOSSFIGHT_API bool ShouldSprint(bool bLongHolding, bool bHasMoveInput, bool bExhausted);
 	BOSSFIGHT_API FGameplayTag SelectDodgeInputTag(bool bHasMoveInput);
+	BOSSFIGHT_API bool CanStartDodge(const FGameplayTagContainer& OwnedTags, const FGameplayTag& DodgeStateTag, const FGameplayTag& DodgeCancelWindowTag);
 	BOSSFIGHT_API EBFDodgeRollDirection SelectLockOnDodgeRollDirection(float InputAngleFromTarget, float ForwardLimit, float SideLimit);
 	BOSSFIGHT_API float GetDodgeRollDirectionYaw(EBFDodgeRollDirection Direction);
 	BOSSFIGHT_API float GetLockOnDodgeRollFacingYaw(float InputYaw, EBFDodgeRollDirection Direction);

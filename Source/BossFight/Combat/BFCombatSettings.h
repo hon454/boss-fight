@@ -20,4 +20,7 @@ public:
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Sweep", meta = (ClampMin = 1))
 	int32 MaxSweepSubdivisions = 1;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Cheat")
+	bool bWaiveStaminaCost = false;
 };

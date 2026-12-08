@@ -2,6 +2,11 @@
 
 namespace BFStaminaRules
 {
+	bool IsCostWaived(int32 WaiveOverride, bool bWaivedByDefault)
+	{
+		return WaiveOverride < 0 ? bWaivedByDefault : WaiveOverride != 0;
+	}
+
 	bool IsRegenHeld(const FGameplayTagContainer& OwnedTags, const FGameplayTagContainer& RegenHoldTags)
 	{
 		return OwnedTags.HasAny(RegenHoldTags);

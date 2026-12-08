@@ -25,6 +25,8 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFAttackMontageWindowsTest, "BossFight.Attack.
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFAttackWindowsOpenAtStartTest, "BossFight.Attack.MontageWindowsOpenAtStart",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFLightComboSpacingTest, "BossFight.Attack.LightComboSpacing",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
 
 namespace BFMeleeAttackTestData
 {
@@ -341,6 +343,63 @@ bool FBFAttackWindowsOpenAtStartTest::RunTest(const FString& Parameters)
 			const FGameplayTagContainer InHit = UBFAnimNotifyState_GrantTag::GetTagsOpenAt(*Montage, (HitWindow.Start + HitWindow.End) / 2.f);
 			TestTrue(FString::Printf(TEXT("%s: the hit window is open inside its range"), *Name), InHit.HasTagExact(BFGameplayTags::State_HitWindow));
 		}
+	}
+	return true;
+}
+
+bool FBFLightComboSpacingTest::RunTest(const FString& Parameters)
+{
+	using namespace BFMeleeAttackTestData;
+
+	constexpr float AttackCancelAfterHitSeconds = 0.05f;
+	const float ExpectedHitSpacingSeconds[] = { 0.500f, 0.534f };
+
+	const ABFPlayerCharacter* Player = LoadPlayerDefaults(*this);
+	const UBFWeaponDefinition* Weapon = Player ? Player->WeaponDefinition.Get() : nullptr;
+	const UBFAttackDefinition* First = Weapon ? Weapon->FindFirstAttack(BFGameplayTags::InputTag_Attack_Light) : nullptr;
+	if (!TestNotNull(TEXT("The weapon has a first Light Attack"), First))
+	{
+		return false;
+	}
+	const TArray<const UBFAttackDefinition*> Combo = FollowLightCombo(First);
+	if (!TestEqual(TEXT("The Light Attack combo has three attacks"), Combo.Num(), int32(UE_ARRAY_COUNT(ExpectedHitSpacingSeconds)) + 1))
+	{
+		return false;
+	}
+
+	struct FAttackTimes
+	{
+		float Start = 0.f;
+		float HitStart = 0.f;
+		float AttackCancel = 0.f;
+		float Rate = 1.f;
+	};
+	TArray<FAttackTimes> Times;
+	for (const UBFAttackDefinition* Attack : Combo)
+	{
+		const UAnimMontage* Montage = Attack->Montage;
+		if (!TestNotNull(FString::Printf(TEXT("%s has a montage"), *Attack->GetName()), Montage))
+		{
+			return false;
+		}
+		const TMap<FGameplayTag, TArray<FWindow>> Windows = ReadGrantTagWindows(*Montage);
+		const TArray<FWindow>* Hit = Windows.Find(BFGameplayTags::State_HitWindow);
+		const TArray<FWindow>* Cancel = Windows.Find(BFGameplayTags::State_CancelWindow_Attack);
+		if (!TestTrue(FString::Printf(TEXT("%s has a hit window and an attack cancel window"), *Montage->GetName()), Hit && Hit->Num() == 1 && Cancel && Cancel->Num() == 1))
+		{
+			return false;
+		}
+		TestEqual(FString::Printf(TEXT("%s: the attack cancel window opens 0.05 s after the hit window ends"), *Montage->GetName()),
+			(*Cancel)[0].Start, (*Hit)[0].End + AttackCancelAfterHitSeconds, WindowTolerance * 2.f);
+		Times.Add({ Attack->MontageStartSeconds, (*Hit)[0].Start, (*Cancel)[0].Start, Attack->PlayRate > 0.f ? Attack->PlayRate : 1.f });
+	}
+
+	for (int32 Index = 0; Index + 1 < Times.Num(); ++Index)
+	{
+		const FAttackTimes& Current = Times[Index];
+		const FAttackTimes& Next = Times[Index + 1];
+		const float Spacing = (Current.AttackCancel - Current.HitStart) / Current.Rate + (Next.HitStart - Next.Start) / Next.Rate;
+		TestEqual(FString::Printf(TEXT("Hit window %d to %d of a buffered combo"), Index + 1, Index + 2), Spacing, ExpectedHitSpacingSeconds[Index], WindowTolerance * 2.f);
 	}
 	return true;
 }

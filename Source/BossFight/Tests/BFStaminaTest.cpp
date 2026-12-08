@@ -5,12 +5,15 @@
 #include "AbilitySystem/BFAbilitySystemComponent.h"
 #include "AbilitySystem/BFGameplayTags.h"
 #include "AbilitySystem/BFMeleeAttackAbility.h"
+#include "AbilitySystem/BFSprintAbility.h"
 #include "AbilitySystem/BFPlayerAttributeSet.h"
 #include "AbilitySystem/BFStaminaRules.h"
 #include "Character/BFPlayerCharacter.h"
 #include "Combat/BFAttackDefinition.h"
+#include "Combat/BFCombatSettings.h"
 #include "Combat/BFWeaponDefinition.h"
 #include "GameplayEffect.h"
+#include "Tests/BFTestStaminaCheat.h"
 #include "Tests/BFTestWorld.h"
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFStaminaDodgeRollCostTest, "BossFight.MovementAndCamera.Stamina.DodgeRollCost",
@@ -29,6 +32,12 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFStaminaAttackCostTest, "BossFight.Attack.Sta
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFStaminaAttackInputDropTest, "BossFight.Attack.Stamina.InputDroppedAtZero",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFStaminaCostWaiveRuleTest, "BossFight.MovementAndCamera.Stamina.CostWaiveRule",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFStaminaCostWaivedTest, "BossFight.MovementAndCamera.Stamina.CostWaived",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
 
 namespace BFStaminaTestData
@@ -158,6 +167,7 @@ bool FBFStaminaDodgeRollCostTest::RunTest(const FString& Parameters)
 {
 	using namespace BFStaminaTestData;
 
+	const FBFScopedStaminaCostWaive CheatOff(0);
 	FBFTestWorld World;
 	FPlayerFixture Fixture;
 	if (!SpawnPlayer(*this, World, Fixture))
@@ -181,6 +191,7 @@ bool FBFStaminaRegenDelayTest::RunTest(const FString& Parameters)
 {
 	using namespace BFStaminaTestData;
 
+	const FBFScopedStaminaCostWaive CheatOff(0);
 	FBFTestWorld World;
 	FPlayerFixture Fixture;
 	if (!SpawnPlayer(*this, World, Fixture))
@@ -244,6 +255,7 @@ bool FBFStaminaRegenHoldTest::RunTest(const FString& Parameters)
 {
 	using namespace BFStaminaTestData;
 
+	const FBFScopedStaminaCostWaive CheatOff(0);
 	FBFTestWorld World;
 	FPlayerFixture Fixture;
 	if (!SpawnPlayer(*this, World, Fixture))
@@ -279,6 +291,7 @@ bool FBFStaminaAttackCostTest::RunTest(const FString& Parameters)
 {
 	using namespace BFStaminaTestData;
 
+	const FBFScopedStaminaCostWaive CheatOff(0);
 	FBFTestWorld World;
 	FPlayerFixture Fixture;
 	if (!SpawnPlayer(*this, World, Fixture))
@@ -317,6 +330,7 @@ bool FBFStaminaAttackInputDropTest::RunTest(const FString& Parameters)
 {
 	using namespace BFStaminaTestData;
 
+	const FBFScopedStaminaCostWaive CheatOff(0);
 	FBFTestWorld World;
 	FPlayerFixture Fixture;
 	if (!SpawnPlayer(*this, World, Fixture))
@@ -353,6 +367,85 @@ bool FBFStaminaAttackInputDropTest::RunTest(const FString& Parameters)
 	Fixture.ASC->FlushInputBuffer();
 	TestFalse(TEXT("A buffered Light Attack input is dropped when Stamina reaches zero"), Fixture.ASC->GetBufferedInput().IsSet());
 	TestFalse(TEXT("The dropped input does not activate the Light Attack"), IsAttackActive());
+	return true;
+}
+
+bool FBFStaminaCostWaiveRuleTest::RunTest(const FString& Parameters)
+{
+	using BFStaminaRules::IsCostWaived;
+
+	TestTrue(TEXT("Without an override the asset default waives the cost"), IsCostWaived(-1, true));
+	TestFalse(TEXT("Without an override the asset default spends Stamina"), IsCostWaived(-1, false));
+	TestFalse(TEXT("Override 0 spends Stamina over a waiving default"), IsCostWaived(0, true));
+	TestTrue(TEXT("Override 1 waives the cost over a spending default"), IsCostWaived(1, false));
+	return true;
+}
+
+bool FBFStaminaCostWaivedTest::RunTest(const FString& Parameters)
+{
+	using namespace BFStaminaTestData;
+
+	const FBFScopedStaminaCostWaive FollowAsset(-1);
+	if (!TestTrue(TEXT("The Stamina cheat console variable exists"), FollowAsset.IsFound()))
+	{
+		return false;
+	}
+	FBFTestWorld World;
+	FPlayerFixture Fixture;
+	if (!SpawnPlayer(*this, World, Fixture))
+	{
+		return false;
+	}
+	const UBFCombatSettings* Settings = Fixture.Player->CombatSettings;
+	if (!TestNotNull(TEXT("Player has combat settings"), Settings) || !TestTrue(TEXT("DA_Combat waives the Stamina cost by default"), Settings->bWaiveStaminaCost))
+	{
+		return false;
+	}
+	TestTrue(TEXT("The cheat follows DA_Combat"), Fixture.ASC->IsStaminaCostWaived());
+
+	const float Full = GetStamina(Fixture.ASC);
+	TestTrue(TEXT("Dodge Roll activates"), Fixture.ASC->TryActivateAbility(Fixture.DodgeRoll));
+	TestEqual(TEXT("Dodge Roll spends no Stamina with the cheat on"), GetStamina(Fixture.ASC), Full);
+	AdvanceWhileTagged(World.Get(), Fixture.ASC, BFGameplayTags::State_Dodge, MaxDodgeSeconds);
+
+	const FGameplayAbilitySpec* AttackSpec = FindAttackSpec(*Fixture.ASC);
+	if (TestNotNull(TEXT("Player is granted the Light Attack"), AttackSpec))
+	{
+		const FGameplayAbilitySpecHandle Attack = AttackSpec->Handle;
+		TestTrue(TEXT("The Light Attack activates"), Fixture.ASC->TryActivateAbility(Attack));
+		TestEqual(TEXT("The Light Attack spends no Stamina with the cheat on"), GetStamina(Fixture.ASC), Full);
+		Fixture.ASC->CancelAbilityHandle(Attack);
+	}
+
+	const FGameplayAbilitySpec* SprintSpec = nullptr;
+	for (const FGameplayAbilitySpec& Spec : Fixture.ASC->GetActivatableAbilities())
+	{
+		if (Spec.Ability && Spec.Ability->IsA<UBFSprintAbility>())
+		{
+			SprintSpec = &Spec;
+		}
+	}
+	if (TestNotNull(TEXT("Player is granted the Sprint"), SprintSpec))
+	{
+		const FGameplayAbilitySpecHandle Sprint = SprintSpec->Handle;
+		TestTrue(TEXT("Sprint activates"), Fixture.ASC->TryActivateAbility(Sprint));
+		Advance(World.Get(), HeldActionSeconds);
+		TestEqual(TEXT("Sprint drains no Stamina with the cheat on"), GetStamina(Fixture.ASC), Full);
+		Fixture.ASC->CancelAbilityHandle(Sprint);
+	}
+
+	SetStamina(Fixture.ASC, 0.f);
+	TestTrue(TEXT("Dodge Roll activates at zero Stamina with the cheat on"), Fixture.ASC->TryActivateAbility(Fixture.DodgeRoll));
+	AdvanceWhileTagged(World.Get(), Fixture.ASC, BFGameplayTags::State_Dodge, MaxDodgeSeconds);
+
+	{
+		const FBFScopedStaminaCostWaive CheatOff(0);
+		TestFalse(TEXT("The console variable turns the cheat off while running"), Fixture.ASC->IsStaminaCostWaived());
+		SetStamina(Fixture.ASC, Full);
+		TestTrue(TEXT("Dodge Roll activates with the cheat off"), Fixture.ASC->TryActivateAbility(Fixture.DodgeRoll));
+		TestEqual(TEXT("Dodge Roll spends its cost with the cheat off"), GetStamina(Fixture.ASC), Full - Fixture.DodgeRollCost);
+	}
+	TestTrue(TEXT("Restoring the console variable follows DA_Combat again"), Fixture.ASC->IsStaminaCostWaived());
 	return true;
 }
 

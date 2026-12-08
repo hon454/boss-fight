@@ -16,8 +16,8 @@ UBFSprintAbility::UBFSprintAbility()
 
 bool UBFSprintAbility::CheckCost(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo, FGameplayTagContainer* OptionalRelevantTags) const
 {
-	return Super::CheckCost(Handle, ActorInfo, OptionalRelevantTags)
-		&& AreSpentAttributesAboveZero(StaminaDrainEffect ? StaminaDrainEffect->GetDefaultObject<UGameplayEffect>() : nullptr, ActorInfo);
+	return IsStaminaCostWaived(ActorInfo) || (Super::CheckCost(Handle, ActorInfo, OptionalRelevantTags)
+		&& AreSpentAttributesAboveZero(StaminaDrainEffect ? StaminaDrainEffect->GetDefaultObject<UGameplayEffect>() : nullptr, ActorInfo));
 }
 
 void UBFSprintAbility::ActivateAbility(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo, const FGameplayAbilityActivationInfo ActivationInfo, const FGameplayEventData* TriggerEventData)
@@ -28,7 +28,7 @@ void UBFSprintAbility::ActivateAbility(const FGameplayAbilitySpecHandle Handle, 
 		return;
 	}
 
-	if (StaminaDrainEffect)
+	if (StaminaDrainEffect && !IsStaminaCostWaived(ActorInfo))
 	{
 		DrainHandle = ApplyGameplayEffectToOwner(Handle, ActorInfo, ActivationInfo, StaminaDrainEffect->GetDefaultObject<UGameplayEffect>(), GetAbilityLevel(Handle, ActorInfo));
 	}

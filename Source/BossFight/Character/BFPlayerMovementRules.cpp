@@ -83,6 +83,11 @@ namespace BFPlayerMovementRules
 		return bHasMoveInput ? BFGameplayTags::InputTag_Dodge_DodgeRoll : BFGameplayTags::InputTag_Dodge_Backstep;
 	}
 
+	bool CanStartDodge(const FGameplayTagContainer& OwnedTags, const FGameplayTag& DodgeStateTag, const FGameplayTag& DodgeCancelWindowTag)
+	{
+		return !OwnedTags.HasTag(DodgeStateTag) || (DodgeCancelWindowTag.IsValid() && OwnedTags.HasTag(DodgeCancelWindowTag));
+	}
+
 	EBFDodgeRollDirection SelectLockOnDodgeRollDirection(float InputAngleFromTarget, float ForwardLimit, float SideLimit)
 	{
 		float Angle = FMath::UnwindDegrees(InputAngleFromTarget);

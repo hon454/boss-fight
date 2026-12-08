@@ -7,6 +7,9 @@
 #   result = await build_player_dodge(call_tool)
 # I-Frames start on the first frame.
 # Clips play at rate 1.0 and keep their root motion distance (Roll about 450 cm, Dodge_03_B about 350 cm).
+# Each montage has an attack, a dodge and a move Cancel Window to the montage end, and a dodge input window from 0 to the
+# dodge Cancel Window (spec 2026-12-08-melee-attack-variants AC1, AC3, AC4). A dodge pressed in the input window starts
+# when the dodge Cancel Window opens. Each window is a UBFAnimNotifyState_GrantTag on its own track.
 # AnimMontageFactory stores the clip length without the clip RateScale, and PostLoad corrects it, so each
 # montage is reloaded once after it is saved.
 import json
@@ -19,24 +22,32 @@ PLAYER = '/Game/_BossFight/Player/BP_PlayerCharacter'
 MOVEMENT_DATA = '/Game/_BossFight/Player/Data/DA_PlayerMovement'
 NOTIFY_TRACK = 'IFrames'
 IFRAMES_TAG = 'State.IFrames'
+WINDOW_TRACKS = [
+    ('CancelWindowAttack', 'State.CancelWindow.Attack', 'attack_cancel'),
+    ('CancelWindowDodge', 'State.CancelWindow.Dodge', 'dodge_cancel'),
+    ('CancelWindowMove', 'State.CancelWindow.Move', 'move_cancel'),
+    ('DodgeInputWindow', 'State.InputWindow.Dodge', 'dodge_input'),
+]
 
 BLEND_IN_SECONDS = 0.1
 BLEND_OUT_SECONDS = 0.2
 DODGE_ROLL_IFRAMES_SECONDS = 0.43
 BACKSTEP_IFRAMES_SECONDS = 0.25
+DODGE_ROLL_WINDOWS = {'attack_cancel': 0.667, 'dodge_cancel': 0.700, 'move_cancel': 0.733}
+BACKSTEP_WINDOWS = {'attack_cancel': 0.483, 'dodge_cancel': 0.517, 'move_cancel': 0.550}
 
 LOCK_ON_DODGE_ROLL_FORWARD_LIMIT = 45.0
 LOCK_ON_DODGE_ROLL_SIDE_LIMIT = 135.0
 LOCK_ON_DODGE_ROLL_TURN_RATE_YAW = 720.0
 
 DODGE_ROLL_MONTAGES = {
-    'FORWARD': {'montage': 'AM_Player_DodgeRoll_F', 'clip': 'AS_Player_Roll_F', 'iframes_seconds': DODGE_ROLL_IFRAMES_SECONDS},
-    'RIGHT': {'montage': 'AM_Player_DodgeRoll_R', 'clip': 'AS_Player_Roll_R', 'iframes_seconds': DODGE_ROLL_IFRAMES_SECONDS},
-    'LEFT': {'montage': 'AM_Player_DodgeRoll_L', 'clip': 'AS_Player_Roll_L', 'iframes_seconds': DODGE_ROLL_IFRAMES_SECONDS},
-    'BACK_RIGHT': {'montage': 'AM_Player_DodgeRoll_BR', 'clip': 'AS_Player_Roll_BR', 'iframes_seconds': DODGE_ROLL_IFRAMES_SECONDS},
-    'BACK_LEFT': {'montage': 'AM_Player_DodgeRoll_BL', 'clip': 'AS_Player_Roll_BL', 'iframes_seconds': DODGE_ROLL_IFRAMES_SECONDS},
+    'FORWARD': {'montage': 'AM_Player_DodgeRoll_F', 'clip': 'AS_Player_Roll_F', 'iframes_seconds': DODGE_ROLL_IFRAMES_SECONDS, 'windows': DODGE_ROLL_WINDOWS},
+    'RIGHT': {'montage': 'AM_Player_DodgeRoll_R', 'clip': 'AS_Player_Roll_R', 'iframes_seconds': DODGE_ROLL_IFRAMES_SECONDS, 'windows': DODGE_ROLL_WINDOWS},
+    'LEFT': {'montage': 'AM_Player_DodgeRoll_L', 'clip': 'AS_Player_Roll_L', 'iframes_seconds': DODGE_ROLL_IFRAMES_SECONDS, 'windows': DODGE_ROLL_WINDOWS},
+    'BACK_RIGHT': {'montage': 'AM_Player_DodgeRoll_BR', 'clip': 'AS_Player_Roll_BR', 'iframes_seconds': DODGE_ROLL_IFRAMES_SECONDS, 'windows': DODGE_ROLL_WINDOWS},
+    'BACK_LEFT': {'montage': 'AM_Player_DodgeRoll_BL', 'clip': 'AS_Player_Roll_BL', 'iframes_seconds': DODGE_ROLL_IFRAMES_SECONDS, 'windows': DODGE_ROLL_WINDOWS},
 }
-BACKSTEP_MONTAGE = {'montage': 'AM_Player_Backstep', 'clip': 'AS_Player_Dodge_03_B', 'iframes_seconds': BACKSTEP_IFRAMES_SECONDS}
+BACKSTEP_MONTAGE = {'montage': 'AM_Player_Backstep', 'clip': 'AS_Player_Dodge_03_B', 'iframes_seconds': BACKSTEP_IFRAMES_SECONDS, 'windows': BACKSTEP_WINDOWS}
 
 DODGES = [
     {
@@ -99,7 +110,27 @@ def _montage(entry):
     state = anim.add_animation_notify_state_event(montage, NOTIFY_TRACK, 0.0, entry['iframes_seconds'], unreal.BFAnimNotifyState_GrantTag)
     if not state:
         raise RuntimeError('could not add the I-Frames notify to ' + path)
-    return montage, state
+
+    length = unreal.load_asset('%s/%s' % (ANIMATION_FOLDER, entry['clip'])).get_play_length()
+    tracks = [str(track) for track in anim.get_animation_notify_track_names(montage)]
+    windows = [(state, IFRAMES_TAG)]
+    for track, tag, kind in WINDOW_TRACKS:
+        if track in tracks:
+            anim.remove_animation_notify_events_by_track(montage, track)
+        else:
+            anim.add_animation_notify_track(montage, track)
+        start, end = _window(entry['windows'], kind, length)
+        window = anim.add_animation_notify_state_event(montage, track, start, end - start, unreal.BFAnimNotifyState_GrantTag)
+        if not window:
+            raise RuntimeError('could not add %s to %s' % (track, path))
+        windows.append((window, tag))
+    return montage, windows
+
+
+def _window(windows, kind, length):
+    if kind == 'dodge_input':
+        return (0.0, windows['dodge_cancel'])
+    return (windows[kind], length)
 
 
 def _ability_blueprint(entry):
@@ -124,19 +155,25 @@ def _reload_so_post_load_applies_clip_rate_scale(montage):
 
 def _report(montage):
     events = unreal.AnimationLibrary.get_animation_notify_events(montage)
-    iframes = [e for e in events if e.get_editor_property('notify_state_class') and e.get_editor_property('notify_state_class').get_class() == unreal.BFAnimNotifyState_GrantTag.static_class()]
+    grants = [e for e in events if e.get_editor_property('notify_state_class') and e.get_editor_property('notify_state_class').get_class() == unreal.BFAnimNotifyState_GrantTag.static_class()]
+    windows = []
+    for e in grants:
+        start = unreal.AnimationLibrary.get_anim_notify_event_trigger_time(e)
+        tag = str(e.get_editor_property('notify_state_class').get_editor_property('granted_tag').get_editor_property('tag_name'))
+        windows.append((tag, round(start, 4), round(start + unreal.AnimationLibrary.get_anim_notify_event_duration(e), 4)))
     return {
         'clip': _source_clip_name(montage),
-        'length': montage.get_play_length(),
+        'length': round(montage.get_play_length(), 4),
         'blend': (montage.get_editor_property('blend_in').get_editor_property('blend_time'), montage.get_editor_property('blend_out').get_editor_property('blend_time')),
-        'iframes': [(unreal.AnimationLibrary.get_anim_notify_event_trigger_time(e), unreal.AnimationLibrary.get_anim_notify_event_duration(e)) for e in iframes],
+        'windows': sorted(windows, key=lambda w: (w[1], w[0])),
         'slots': [str(track.get_editor_property('slot_name')) for track in montage.get_editor_property('slot_anim_tracks')],
     }
 
 
 async def _build_montage(call_tool, entry, saved, report):
-    montage, state = _montage(entry)
-    await _set(call_tool, state.get_path_name(), {'GrantedTag': {'tagName': IFRAMES_TAG}})
+    montage, windows = _montage(entry)
+    for state, tag in windows:
+        await _set(call_tool, state.get_path_name(), {'GrantedTag': {'tagName': tag}})
     saved.append(unreal.EditorAssetLibrary.save_loaded_asset(montage, False))
     montage = _reload_so_post_load_applies_clip_rate_scale(montage)
     report[entry['montage']] = _report(montage)

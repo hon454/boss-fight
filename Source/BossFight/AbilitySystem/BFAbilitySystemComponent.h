@@ -60,10 +60,15 @@ public:
 	const TOptional<FBFBufferedInput>& GetBufferedInput() const { return InputBuffer.GetStored(); }
 	double GetBufferedInputSecondsLeft() const;
 	void FlushInputBuffer();
+	void FlushInputBufferBefore(FTickFunction& TickFunction);
+
+	void SetStaminaCostWaivedByDefault(bool bWaived) { bStaminaCostWaivedByDefault = bWaived; }
+	bool IsStaminaCostWaived() const;
 
 	void OpenMontageWindow(int32 MontageInstanceID, const FGameplayTag& Tag);
 	void CloseMontageWindow(int32 MontageInstanceID, const FGameplayTag& Tag);
 	void CloseMontageWindows(const FGameplayTagContainer& Tags);
+	void CloseMontageWindows(int32 MontageInstanceID, const FGameplayTagContainer& Tags);
 	void OpenMontageWindowsAt(const UAnimSequenceBase& Montage, float Position, int32 MontageInstanceID);
 	bool IsMontageWindowOpen(int32 MontageInstanceID, const FGameplayTag& Tag) const;
 
@@ -84,6 +89,7 @@ private:
 
 	FBFInputBuffer InputBuffer;
 	float InputBufferSeconds = 0.f;
+	bool bStaminaCostWaivedByDefault = false;
 
 	TArray<TPair<int32, FGameplayTag>> OpenMontageWindows;
 };

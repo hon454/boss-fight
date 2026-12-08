@@ -23,4 +23,5 @@ public:
 
 private:
 	static UAbilitySystemComponent* FindAbilitySystem(const USkeletalMeshComponent* MeshComp);
+	static bool IsMontageInstanceStopped(USkeletalMeshComponent* MeshComp, int32 MontageInstanceID);
 };

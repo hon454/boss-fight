@@ -1,6 +1,8 @@
 #include "AbilitySystem/BFGameplayAbility.h"
 
 #include "AbilitySystemComponent.h"
+#include "AbilitySystem/BFAbilitySystemComponent.h"
+#include "BossFight.h"
 #include "AbilitySystem/BFStaminaRules.h"
 #include "GameplayEffect.h"
 
@@ -12,7 +14,23 @@ UBFGameplayAbility::UBFGameplayAbility()
 
 bool UBFGameplayAbility::CheckCost(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo, FGameplayTagContainer* OptionalRelevantTags) const
 {
-	return AreSpentAttributesAboveZero(GetCostGameplayEffect(), ActorInfo);
+	return IsStaminaCostWaived(ActorInfo) || AreSpentAttributesAboveZero(GetCostGameplayEffect(), ActorInfo);
+}
+
+void UBFGameplayAbility::ApplyCost(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo, const FGameplayAbilityActivationInfo ActivationInfo) const
+{
+	if (IsStaminaCostWaived(ActorInfo))
+	{
+		UE_LOG(LogBossFight, Log, TEXT("BFStamina cost waived ability=%s frame=%llu"), *GetName(), GFrameCounter);
+		return;
+	}
+	Super::ApplyCost(Handle, ActorInfo, ActivationInfo);
+}
+
+bool UBFGameplayAbility::IsStaminaCostWaived(const FGameplayAbilityActorInfo* ActorInfo)
+{
+	const UBFAbilitySystemComponent* ASC = ActorInfo ? Cast<UBFAbilitySystemComponent>(ActorInfo->AbilitySystemComponent.Get()) : nullptr;
+	return ASC && ASC->IsStaminaCostWaived();
 }
 
 bool UBFGameplayAbility::AreSpentAttributesAboveZero(const UGameplayEffect* Effect, const FGameplayAbilityActorInfo* ActorInfo)

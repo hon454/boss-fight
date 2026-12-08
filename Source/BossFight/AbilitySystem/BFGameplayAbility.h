@@ -12,6 +12,7 @@ public:
 	UBFGameplayAbility();
 
 	virtual bool CheckCost(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo, FGameplayTagContainer* OptionalRelevantTags = nullptr) const override;
+	virtual void ApplyCost(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo, const FGameplayAbilityActivationInfo ActivationInfo) const override;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Input Buffer", meta = (Categories = "State"))
 	FGameplayTagContainer InputBufferBlockingTags;
@@ -23,5 +24,6 @@ public:
 	FGameplayTag InputWindowTag;
 
 protected:
+	static bool IsStaminaCostWaived(const FGameplayAbilityActorInfo* ActorInfo);
 	static bool AreSpentAttributesAboveZero(const UGameplayEffect* Effect, const FGameplayAbilityActorInfo* ActorInfo);
 };

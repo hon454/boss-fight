@@ -4,6 +4,8 @@
 #include "AbilitySystemComponent.h"
 #include "AbilitySystemGlobals.h"
 #include "Animation/ActiveMontageInstanceScope.h"
+#include "Animation/AnimInstance.h"
+#include "Animation/AnimMontage.h"
 #include "Animation/AnimNotifyQueue.h"
 #include "BossFight.h"
 #include "Components/SkeletalMeshComponent.h"
@@ -19,6 +21,11 @@ void UBFAnimNotifyState_GrantTag::NotifyBegin(USkeletalMeshComponent* MeshComp, 
 		return;
 	}
 	const UE::Anim::FAnimNotifyMontageInstanceContext* MontageContext = EventReference.GetContextData<UE::Anim::FAnimNotifyMontageInstanceContext>();
+	if (MontageContext && IsMontageInstanceStopped(MeshComp, MontageContext->MontageInstanceID))
+	{
+		UE_LOG(LogBossFight, Log, TEXT("BFGrantTag skipped tag=%s, montage instance %d is blending out frame=%llu"), *GrantedTag.ToString(), MontageContext->MontageInstanceID, GFrameCounter);
+		return;
+	}
 	UBFAbilitySystemComponent* BFAbilitySystem = Cast<UBFAbilitySystemComponent>(AbilitySystem);
 	if (BFAbilitySystem && MontageContext)
 	{
@@ -69,6 +76,13 @@ FGameplayTagContainer UBFAnimNotifyState_GrantTag::GetTagsOpenAt(const UAnimSequ
 		}
 	}
 	return Tags;
+}
+
+bool UBFAnimNotifyState_GrantTag::IsMontageInstanceStopped(USkeletalMeshComponent* MeshComp, int32 MontageInstanceID)
+{
+	UAnimInstance* AnimInstance = MeshComp ? MeshComp->GetAnimInstance() : nullptr;
+	const FAnimMontageInstance* MontageInstance = AnimInstance ? AnimInstance->GetMontageInstanceForID(MontageInstanceID) : nullptr;
+	return MontageInstance && MontageInstance->IsStopped();
 }
 
 UAbilitySystemComponent* UBFAnimNotifyState_GrantTag::FindAbilitySystem(const USkeletalMeshComponent* MeshComp)

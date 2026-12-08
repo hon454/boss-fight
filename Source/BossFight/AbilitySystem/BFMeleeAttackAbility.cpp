@@ -51,8 +51,8 @@ void UBFMeleeAttackAbility::ActivateAbility(const FGameplayAbilitySpecHandle Han
 
 bool UBFMeleeAttackAbility::CheckCost(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo, FGameplayTagContainer* OptionalRelevantTags) const
 {
-	return Super::CheckCost(Handle, ActorInfo, OptionalRelevantTags)
-		&& AreSpentAttributesAboveZero(StaminaCostEffect ? StaminaCostEffect->GetDefaultObject<UGameplayEffect>() : nullptr, ActorInfo);
+	return IsStaminaCostWaived(ActorInfo) || (Super::CheckCost(Handle, ActorInfo, OptionalRelevantTags)
+		&& AreSpentAttributesAboveZero(StaminaCostEffect ? StaminaCostEffect->GetDefaultObject<UGameplayEffect>() : nullptr, ActorInfo));
 }
 
 void UBFMeleeAttackAbility::InputPressed(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo, const FGameplayAbilityActivationInfo ActivationInfo)
@@ -158,6 +158,11 @@ bool UBFMeleeAttackAbility::StartAttack(const UBFAttackDefinition* Attack)
 
 void UBFMeleeAttackAbility::SpendStamina(const UBFAttackDefinition& Attack) const
 {
+	if (IsStaminaCostWaived(CurrentActorInfo))
+	{
+		UE_LOG(LogBossFight, Log, TEXT("BFAttack stamina cost waived attack=%s frame=%llu"), *GetNameSafe(&Attack), GFrameCounter);
+		return;
+	}
 	if (!StaminaCostEffect)
 	{
 		UE_LOG(LogBossFight, Warning, TEXT("BFAttack stamina cost skipped attack=%s, no cost effect"), *GetNameSafe(&Attack));

@@ -2,8 +2,18 @@
 
 #include "AbilitySystem/BFAnimNotifyState_GrantTag.h"
 #include "AbilitySystem/BFGameplayAbility.h"
+#include "AbilitySystem/BFStaminaRules.h"
 #include "BossFight.h"
 #include "Engine/World.h"
+#include "HAL/IConsoleManager.h"
+
+namespace
+{
+	TAutoConsoleVariable<int32> CVarWaiveStaminaCost(
+		TEXT("bf.Cheat.WaiveStaminaCost"),
+		-1,
+		TEXT("Stamina cost cheat. -1 follows bWaiveStaminaCost of DA_Combat, 0 spends Stamina, 1 spends none."));
+}
 
 void FBFInputBufferTickFunction::ExecuteTick(float DeltaTime, ELevelTick TickType, ENamedThreads::Type CurrentThread, const FGraphEventRef& MyCompletionGraphEvent)
 {
@@ -32,7 +42,7 @@ UBFAbilitySystemComponent::UBFAbilitySystemComponent(const FObjectInitializer& O
 {
 	InputBufferTick.bCanEverTick = true;
 	InputBufferTick.bStartWithTickEnabled = true;
-	InputBufferTick.TickGroup = TG_PostUpdateWork;
+	InputBufferTick.TickGroup = TG_PrePhysics;
 }
 
 void UBFAbilitySystemComponent::RegisterComponentTickFunctions(bool bRegister)
@@ -50,6 +60,11 @@ void UBFAbilitySystemComponent::RegisterComponentTickFunctions(bool bRegister)
 	{
 		InputBufferTick.UnRegisterTickFunction();
 	}
+}
+
+void UBFAbilitySystemComponent::FlushInputBufferBefore(FTickFunction& TickFunction)
+{
+	TickFunction.AddPrerequisite(this, InputBufferTick);
 }
 
 FGameplayAbilitySpecHandle UBFAbilitySystemComponent::GrantAbility(const FBFAbilityGrant& Grant, const UObject* SourceObject)
@@ -189,6 +204,14 @@ void UBFAbilitySystemComponent::CloseMontageWindows(const FGameplayTagContainer&
 	}
 }
 
+void UBFAbilitySystemComponent::CloseMontageWindows(int32 MontageInstanceID, const FGameplayTagContainer& Tags)
+{
+	for (const FGameplayTag& Tag : Tags)
+	{
+		CloseMontageWindow(MontageInstanceID, Tag);
+	}
+}
+
 void UBFAbilitySystemComponent::OpenMontageWindowsAt(const UAnimSequenceBase& Montage, float Position, int32 MontageInstanceID)
 {
 	for (const FGameplayTag& Tag : UBFAnimNotifyState_GrantTag::GetTagsOpenAt(Montage, Position))
@@ -202,6 +225,11 @@ void UBFAbilitySystemComponent::OpenMontageWindowsAt(const UAnimSequenceBase& Mo
 bool UBFAbilitySystemComponent::IsMontageWindowOpen(int32 MontageInstanceID, const FGameplayTag& Tag) const
 {
 	return OpenMontageWindows.Contains(TPair<int32, FGameplayTag>(MontageInstanceID, Tag));
+}
+
+bool UBFAbilitySystemComponent::IsStaminaCostWaived() const
+{
+	return BFStaminaRules::IsCostWaived(CVarWaiveStaminaCost.GetValueOnGameThread(), bStaminaCostWaivedByDefault);
 }
 
 double UBFAbilitySystemComponent::GetBufferedInputSecondsLeft() const

@@ -66,6 +66,8 @@ void ABFPlayerCharacter::BeginPlay()
 	Super::BeginPlay();
 
 	UBFAbilitySystemComponent* ASC = GetBFAbilitySystemComponent();
+	ASC->FlushInputBufferBefore(GetCharacterMovement()->PrimaryComponentTick);
+	ASC->FlushInputBufferBefore(GetMesh()->PrimaryComponentTick);
 	ASC->GetGameplayAttributeValueChangeDelegate(UBFPlayerAttributeSet::GetStaminaAttribute()).AddUObject(this, &ThisClass::OnStaminaChanged);
 	for (const FGameplayTag& Tag : StaminaRegenHoldTags)
 	{
@@ -75,6 +77,7 @@ void ABFPlayerCharacter::BeginPlay()
 	if (CombatSettings)
 	{
 		GetBFAbilitySystemComponent()->SetInputBufferSeconds(CombatSettings->InputBufferSeconds);
+		GetBFAbilitySystemComponent()->SetStaminaCostWaivedByDefault(CombatSettings->bWaiveStaminaCost);
 		HitSweep->SetSubdivision(CombatSettings->SweepSubdivisionDistance, CombatSettings->MaxSweepSubdivisions);
 	}
 	if (WeaponDefinition)
@@ -431,8 +434,11 @@ void ABFPlayerCharacter::UpdateMoveCancel()
 	{
 		return;
 	}
-	const FGameplayTagContainer AttackTags(BFGameplayTags::Ability_Player_Attack);
-	ASC->CancelAbilities(&AttackTags);
+	FGameplayTagContainer MoveCancelledAbilityTags;
+	MoveCancelledAbilityTags.AddTag(BFGameplayTags::Ability_Player_Attack);
+	MoveCancelledAbilityTags.AddTag(BFGameplayTags::Ability_Player_Dodge_DodgeRoll);
+	MoveCancelledAbilityTags.AddTag(BFGameplayTags::Ability_Player_Dodge_Backstep);
+	ASC->CancelAbilities(&MoveCancelledAbilityTags);
 }
 
 void ABFPlayerCharacter::UpdateAttackTurn(float DeltaSeconds)
