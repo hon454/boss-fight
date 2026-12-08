@@ -55,7 +55,7 @@ ZOOM_FOV = 40.0
 ZOOM_FRAME_HEIGHT = 90.0
 ZOOM_DOWN_DEGREES = 12.0
 FOOT_AIM_ABOVE_FLOOR = 30.0
-FOOT_NEAR_FLOOR = 40.0  # a zoom bone this close to the floor at the start is a foot: the camera stays still so foot sliding shows
+FOOT_NEAR_FLOOR = 40.0  # a zoom bone this close to the floor at the start is a foot: the camera slides only along the screen's horizontal
 
 FREE_START = (-1500.0, 0.0)
 LOCK_ON_RADIUS = 1200.0
@@ -188,7 +188,8 @@ VIEW_FOV = {'side': SIDE_FOV, 'top': TOP_FOV, 'zoom': ZOOM_FOV}
 
 
 def zoom_follows(bone_local, floor_z):
-    # Hands and weapons move far during a move, so the zoom camera rides on the bone. Feet keep the camera still on the capsule.
+    # Hands and weapons move far during a move, so the zoom camera rides on the bone. For feet the camera keeps its height and
+    # depth on the capsule and slides only along the screen's horizontal with the foot (_foot_slider), so the floor does not bob.
     return bone_local is not None and bone_local[2] >= floor_z + FOOT_NEAR_FLOOR
 
 
@@ -326,6 +327,20 @@ async def _bone_pivot(call_tool, pawn, capsule, mesh, bone):
     return pivot
 
 
+def _foot_slider(cam, mesh, bone, pose, side_local, bone_local):
+    # Called every tick: moves the camera along the screen's horizontal axis (capsule-local, perpendicular to the view) by how far
+    # the foot has moved on that axis from the aim. Set from the Slate tick, so it trails the foot by one frame.
+    h = (side_local[1], -side_local[0])
+    aim_h = bone_local[1] * h[1]  # camera_pose aims at (0, bone y)
+    base = pose[0]
+
+    def update():
+        t = mesh.get_socket_transform(bone, CS_ACTOR).translation
+        d = t.x * h[0] + t.y * h[1] - aim_h
+        cam.set_relative_location(unreal.Vector(base[0] + h[0] * d, base[1] + h[1] * d, base[2]), False, False)
+    return update
+
+
 async def _attach_camera(call_tool, pawn, capsule, pc, view, pose, world_yaw, parent=None):
     cam = await _add_component(call_tool, pawn, '/Script/Engine.CameraComponent', 'VisualReviewCamera')
     parent = parent or capsule
@@ -397,6 +412,7 @@ async def _take(call_tool, evidence, name, attempt, view, inputs, seconds, prepa
     vs = unreal.WidgetLayoutLibrary.get_viewport_size(world)
     floor_z = -capsule.get_scaled_capsule_half_height()
     pose = camera_pose(view, pl['side_local'], vs.x / vs.y, bone_local, floor_z, frame)
+    slide = None
     if pose:
         world_yaw = pawn.get_actor_rotation().yaw + _yaw_of(pl['move_local'])
         follow = view == 'zoom' and zoom_follows(bone_local, floor_z)
@@ -414,11 +430,16 @@ async def _take(call_tool, evidence, name, attempt, view, inputs, seconds, prepa
         if view == 'side':
             info['camera']['aim_above_floor_cm'] = SIDE_FRAMES[frame][1] - floor_z
         if view == 'zoom':
-            info['camera']['follows_bone'] = follow
+            info['camera']['follows_bone'] = 'bone' if follow else 'screen_horizontal'
+            if not follow:
+                slide = _foot_slider(cam, mesh, bone, pose, pl['side_local'], bone_local)
+                slide()
     await asyncio.sleep(0.2)
     ticks = []
 
     def on_tick(dt):
+        if slide:
+            slide()
         a = movement.get_current_acceleration()
         ticks.append((time.perf_counter(), unreal.GameplayStatics.get_time_seconds(world), abs(a.x) + abs(a.y) > 1e-3,
                       movement.get_editor_property('max_walk_speed')))
