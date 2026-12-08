@@ -21,7 +21,9 @@
 namespace BFDebugOverlay
 {
 	TAutoConsoleVariable<bool> CVarSweeps(TEXT("BF.Overlay.Sweeps"), false,
-		TEXT("Draws the sweeps of the player's last Hit Window: the capsule of each sweep and the points it hit. Sweeps that hit are red."));
+		TEXT("Draws the sweeps of the player's last Hit Window: the capsule of each sweep and the points it hit. Sweeps that hit are green, the others red."));
+	TAutoConsoleVariable<float> CVarSweepThickness(TEXT("BF.Overlay.SweepThickness"), 0.5f,
+		TEXT("Line thickness of the sweep capsules and lines drawn by BF.Overlay.Sweeps."));
 	TAutoConsoleVariable<bool> CVarInputBuffer(TEXT("BF.Overlay.InputBuffer"), false,
 		TEXT("Shows the buffered input of the player and its time left, or that it waits for its Cancel Window."));
 	TAutoConsoleVariable<bool> CVarWindows(TEXT("BF.Overlay.Windows"), false,
@@ -32,10 +34,9 @@ namespace BFDebugOverlay
 	constexpr float TextLeft = 40.f;
 	constexpr float TextTopFraction = 0.2f;
 	constexpr float SectionGap = 8.f;
-	constexpr float SweepLineThickness = 1.f;
 	constexpr float HitPointSize = 14.f;
-	const FColor SweepColor = FColor::Cyan;
-	const FColor HitSweepColor = FColor::Red;
+	const FColor SweepColor = FColor::Red;
+	const FColor HitSweepColor = FColor::Green;
 	const FColor HitPointColor = FColor::Yellow;
 	const FLinearColor HeadingColor = FLinearColor::White;
 	const FLinearColor OpenColor = FLinearColor::Green;
@@ -143,15 +144,23 @@ void UBFDebugOverlaySubsystem::DrawSweeps() const
 		return;
 	}
 	UWorld* World = GetWorld();
-	for (const FBFHitSweepRecord& Record : HitSweep->GetLastHitWindowSweeps())
+	const float Thickness = BFDebugOverlay::CVarSweepThickness.GetValueOnGameThread();
+	const TConstArrayView<FBFHitSweepRecord> Sweeps = HitSweep->GetLastHitWindowSweeps();
+	for (const bool bDrawHitSweeps : { false, true })
 	{
-		const FColor Color = Record.HitActors.IsEmpty() ? BFDebugOverlay::SweepColor : BFDebugOverlay::HitSweepColor;
-		const FQuat Rotation = Record.Rotation.Quaternion();
-		DrawDebugCapsule(World, Record.End, Record.HalfHeight, Record.Radius, Rotation, Color, false, -1.f, SDPG_World, BFDebugOverlay::SweepLineThickness);
-		DrawDebugLine(World, Record.Start, Record.End, Color, false, -1.f, SDPG_World, BFDebugOverlay::SweepLineThickness);
-		for (const FVector& Point : Record.HitPoints)
+		for (const FBFHitSweepRecord& Record : Sweeps)
 		{
-			DrawDebugPoint(World, Point, BFDebugOverlay::HitPointSize, BFDebugOverlay::HitPointColor, false, -1.f, SDPG_Foreground);
+			if (Record.HitActors.IsEmpty() == bDrawHitSweeps)
+			{
+				continue;
+			}
+			const FColor Color = bDrawHitSweeps ? BFDebugOverlay::HitSweepColor : BFDebugOverlay::SweepColor;
+			DrawDebugCapsule(World, Record.End, Record.HalfHeight, Record.Radius, Record.Rotation.Quaternion(), Color, false, -1.f, SDPG_World, Thickness);
+			DrawDebugLine(World, Record.Start, Record.End, Color, false, -1.f, SDPG_World, Thickness);
+			for (const FVector& Point : Record.HitPoints)
+			{
+				DrawDebugPoint(World, Point, BFDebugOverlay::HitPointSize, BFDebugOverlay::HitPointColor, false, -1.f, SDPG_Foreground);
+			}
 		}
 	}
 #endif
