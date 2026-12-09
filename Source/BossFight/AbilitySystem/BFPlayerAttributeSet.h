@@ -13,6 +13,7 @@ public:
 	BF_ATTRIBUTE_ACCESSORS(UBFPlayerAttributeSet, MaxStamina);
 
 	virtual void FillVitalsToMax() override;
+	void SetActiveStaminaFloor(float Floor) { ActiveStaminaFloor = FMath::Min(Floor, 0.f); }
 
 	virtual void PreAttributeBaseChange(const FGameplayAttribute& Attribute, float& NewValue) const override;
 	virtual void PreAttributeChange(const FGameplayAttribute& Attribute, float& NewValue) override;
@@ -20,6 +21,8 @@ public:
 
 private:
 	void ClampAttribute(const FGameplayAttribute& Attribute, float& NewValue) const;
+
+	float ActiveStaminaFloor = 0.f;
 
 	UPROPERTY(BlueprintReadOnly, Category = "Player", meta = (AllowPrivateAccess = true))
 	FGameplayAttributeData Stamina;

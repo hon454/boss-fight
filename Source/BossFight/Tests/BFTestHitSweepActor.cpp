@@ -11,7 +11,7 @@
 #include "BossFight.h"
 #include "Combat/BFAttackDefinition.h"
 #include "Combat/BFCollisionChannels.h"
-#include "Combat/BFDamageRules.h"
+#include "Combat/BFDamageApplication.h"
 #include "Combat/BFHitDetectionRules.h"
 #include "Components/SceneComponent.h"
 #include "DrawDebugHelpers.h"
@@ -183,35 +183,25 @@ void ABFTestHitSweepActor::OnHitEvent(const FGameplayEventData* Payload)
 	{
 		return;
 	}
-	bLastHitNegated = BFDamageRules::IsDamageNegatedByState(TargetASC->GetOwnedGameplayTags());
-	UE_LOG(LogBossFight, Log, TEXT("BFTestHitSweep hit event target=%s bone=%s negated=%d frame=%llu"), *GetNameSafe(LastHitTarget.Get()), *LastHitBoneName.ToString(), bLastHitNegated ? 1 : 0, GFrameCounter);
-	ApplyDamage(*TargetASC, Hit);
+	const EBFAttackHitResult Result = ApplyDamage(*TargetASC, Hit);
+	bLastHitNegated = Result == EBFAttackHitResult::Negated;
+	bLastHitGuarded = Result == EBFAttackHitResult::Guarded;
+	UE_LOG(LogBossFight, Log, TEXT("BFTestHitSweep hit event target=%s bone=%s negated=%d guarded=%d frame=%llu"), *GetNameSafe(LastHitTarget.Get()), *LastHitBoneName.ToString(),
+		bLastHitNegated ? 1 : 0, bLastHitGuarded ? 1 : 0, GFrameCounter);
 	if (!bLastHitNegated)
 	{
 		ExecuteHitStop(*TargetASC);
 	}
 }
 
-void ABFTestHitSweepActor::ApplyDamage(UAbilitySystemComponent& TargetASC, const FHitResult* Hit) const
+EBFAttackHitResult ABFTestHitSweepActor::ApplyDamage(UAbilitySystemComponent& TargetASC, const FHitResult* Hit) const
 {
 	if (!DamageEffect || !AttackDefinition)
 	{
 		UE_LOG(LogBossFight, Warning, TEXT("BFTestHitSweep damage skipped effect=%s attack=%s"), *GetNameSafe(DamageEffect), *GetNameSafe(AttackDefinition));
-		return;
+		return EBFAttackHitResult::Negated;
 	}
-	FGameplayEffectContextHandle Context = AbilitySystemComponent->MakeEffectContext();
-	Context.AddSourceObject(AttackDefinition);
-	if (Hit)
-	{
-		Context.AddHitResult(*Hit, true);
-	}
-	const FGameplayEffectSpecHandle Spec = AbilitySystemComponent->MakeOutgoingSpec(TSubclassOf<UGameplayEffect>(DamageEffect.Get()), 1.f, Context);
-	if (!Spec.IsValid())
-	{
-		return;
-	}
-	Spec.Data->SetSetByCallerMagnitude(BFGameplayTags::SetByCaller_AttackMultiplier, AttackDefinition->AttackMultiplier);
-	AbilitySystemComponent->ApplyGameplayEffectSpecToTarget(*Spec.Data, &TargetASC);
+	return BFDamageApplication::ApplyAttackDamage(*AbilitySystemComponent, TargetASC, TSubclassOf<UGameplayEffect>(DamageEffect.Get()), *AttackDefinition, 1.f, Hit);
 }
 
 void ABFTestHitSweepActor::ExecuteHitStop(UAbilitySystemComponent& TargetASC) const

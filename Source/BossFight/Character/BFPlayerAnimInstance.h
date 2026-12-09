@@ -36,6 +36,12 @@ public:
 	UPROPERTY(BlueprintReadOnly, Category = "Locomotion")
 	bool bIsStrafing = false;
 
+	UPROPERTY(BlueprintReadOnly, Category = "Guard")
+	bool bGuardRaised = false;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Guard")
+	bool bGuardLowered = true;
+
 	UPROPERTY(BlueprintReadOnly, Category = "Locomotion")
 	float LockOnClipDirection = 0.f;
 

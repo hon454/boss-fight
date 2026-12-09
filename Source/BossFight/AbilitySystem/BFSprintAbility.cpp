@@ -12,6 +12,8 @@ UBFSprintAbility::UBFSprintAbility()
 	ActivationOwnedTags.AddTag(BFGameplayTags::State_Sprint);
 	ActivationBlockedTags.AddTag(BFGameplayTags::State_Dodge);
 	ActivationBlockedTags.AddTag(BFGameplayTags::State_Attack);
+	ActivationBlockedTags.AddTag(BFGameplayTags::State_Guard);
+	ActivationBlockedTags.AddTag(BFGameplayTags::State_GuardHit);
 	HitReactionCancelWindowTag = BFGameplayTags::State_CancelWindow_Move;
 	CancelAbilitiesWithTag.AddTag(BFGameplayTags::Ability_Player_Reaction_HitReact);
 }

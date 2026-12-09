@@ -227,4 +227,30 @@ bool FBFLockOnStrafeClipTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFMaxWalkSpeedTest, "BossFight.MovementAndCamera.MaxWalkSpeed",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+
+bool FBFMaxWalkSpeedTest::RunTest(const FString& Parameters)
+{
+	using BFPlayerMovementRules::SelectMaxWalkSpeed;
+
+	FBFMaxWalkSpeeds Speeds;
+	Speeds.Walk = 150.f;
+	Speeds.Run = 450.f;
+	Speeds.Sprint = 700.f;
+	Speeds.LockOnWalk = 140.f;
+	Speeds.LockOnRun = 400.f;
+
+	TestEqual(TEXT("Run by default"), SelectMaxWalkSpeed(false, false, false, false, Speeds), 450.f);
+	TestEqual(TEXT("Walk input walks"), SelectMaxWalkSpeed(false, false, true, false, Speeds), 150.f);
+	TestEqual(TEXT("Sprint"), SelectMaxWalkSpeed(true, false, false, false, Speeds), 700.f);
+	TestEqual(TEXT("Lock-on run"), SelectMaxWalkSpeed(false, true, false, false, Speeds), 400.f);
+	TestEqual(TEXT("Lock-on walk"), SelectMaxWalkSpeed(false, true, true, false, Speeds), 140.f);
+	TestEqual(TEXT("A guard walks instead of running"), SelectMaxWalkSpeed(false, false, false, true, Speeds), 150.f);
+	TestEqual(TEXT("A guard walks instead of sprinting"), SelectMaxWalkSpeed(true, false, false, true, Speeds), 150.f);
+	TestEqual(TEXT("A guard under lock-on uses the lock-on walk"), SelectMaxWalkSpeed(false, true, false, true, Speeds), 140.f);
+	TestEqual(TEXT("A guard with walk input still walks"), SelectMaxWalkSpeed(false, false, true, true, Speeds), 150.f);
+	return true;
+}
+
 #endif

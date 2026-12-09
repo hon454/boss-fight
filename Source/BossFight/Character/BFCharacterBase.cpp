@@ -116,3 +116,12 @@ USceneComponent* ABFCharacterBase::GetHitShakeComponent() const
 {
 	return GetMesh();
 }
+
+bool ABFCharacterBase::IsGuardingAgainst(const AActor* Attacker) const
+{
+	return false;
+}
+
+void ABFCharacterBase::HandleGuardedHit(const UBFAttackDefinition& Attack, AActor* Attacker)
+{
+}

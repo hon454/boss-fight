@@ -10,7 +10,7 @@
 #include "Animation/AnimMontage.h"
 #include "BossFight.h"
 #include "Combat/BFAttackRules.h"
-#include "Combat/BFDamageRules.h"
+#include "Combat/BFDamageApplication.h"
 #include "Combat/BFHitSweepComponent.h"
 #include "Combat/BFWeaponDefinition.h"
 #include "Engine/World.h"
@@ -22,9 +22,12 @@ UBFMeleeAttackAbility::UBFMeleeAttackAbility()
 	ActivationOwnedTags.AddTag(BFGameplayTags::State_Attack);
 	CancelAbilitiesWithTag.AddTag(BFGameplayTags::Ability_Player_Movement_Sprint);
 	CancelAbilitiesWithTag.AddTag(BFGameplayTags::Ability_Player_Reaction_HitReact);
+	CancelAbilitiesWithTag.AddTag(BFGameplayTags::Ability_Player_Guard);
+	CancelAbilitiesWithTag.AddTag(BFGameplayTags::Ability_Player_Reaction_GuardHit);
 	InputBufferBlockingTags.AddTag(BFGameplayTags::State_Attack);
 	InputBufferBlockingTags.AddTag(BFGameplayTags::State_Dodge);
 	InputBufferBlockingTags.AddTag(BFGameplayTags::State_HitReact);
+	InputBufferBlockingTags.AddTag(BFGameplayTags::State_GuardBreak);
 	InputCancelWindowTag = BFGameplayTags::State_CancelWindow_Attack;
 	HitReactionCancelWindowTag = BFGameplayTags::State_CancelWindow_Attack;
 	MontageWindowTags.AddTag(BFGameplayTags::State_HitWindow);
@@ -32,6 +35,7 @@ UBFMeleeAttackAbility::UBFMeleeAttackAbility()
 	MontageWindowTags.AddTag(BFGameplayTags::State_CancelWindow_Attack);
 	MontageWindowTags.AddTag(BFGameplayTags::State_CancelWindow_Dodge);
 	MontageWindowTags.AddTag(BFGameplayTags::State_CancelWindow_Move);
+	MontageWindowTags.AddTag(BFGameplayTags::State_CancelWindow_Guard);
 	MontageWindowTags.AddTag(BFGameplayTags::State_InputWindow_Dodge);
 }
 
@@ -240,9 +244,7 @@ void UBFMeleeAttackAbility::OnHitEvent(FGameplayEventData Payload)
 		return;
 	}
 	const FHitResult* Hit = Payload.TargetData.Num() > 0 && Payload.TargetData.Get(0) ? Payload.TargetData.Get(0)->GetHitResult() : nullptr;
-	const bool bNegated = BFDamageRules::IsDamageNegatedByState(TargetASC->GetOwnedGameplayTags());
-	ApplyDamage(*TargetASC, Hit);
-	if (bNegated)
+	if (ApplyDamage(*TargetASC, Hit) == EBFAttackHitResult::Negated)
 	{
 		return;
 	}
@@ -257,27 +259,14 @@ void UBFMeleeAttackAbility::OnHitEvent(FGameplayEventData Payload)
 	}
 }
 
-void UBFMeleeAttackAbility::ApplyDamage(UAbilitySystemComponent& TargetASC, const FHitResult* Hit) const
+EBFAttackHitResult UBFMeleeAttackAbility::ApplyDamage(UAbilitySystemComponent& TargetASC, const FHitResult* Hit) const
 {
 	UAbilitySystemComponent* OwnASC = GetAbilitySystemComponentFromActorInfo();
-	if (!OwnASC || !DamageEffect)
+	if (!OwnASC || !CurrentAttack)
 	{
-		UE_LOG(LogBossFight, Warning, TEXT("BFAttack damage skipped effect=%s"), *GetNameSafe(DamageEffect));
-		return;
+		return EBFAttackHitResult::Negated;
 	}
-	FGameplayEffectContextHandle Context = OwnASC->MakeEffectContext();
-	Context.AddSourceObject(CurrentAttack);
-	if (Hit)
-	{
-		Context.AddHitResult(*Hit, true);
-	}
-	const FGameplayEffectSpecHandle Spec = OwnASC->MakeOutgoingSpec(DamageEffect, GetAbilityLevel(), Context);
-	if (!Spec.IsValid())
-	{
-		return;
-	}
-	Spec.Data->SetSetByCallerMagnitude(BFGameplayTags::SetByCaller_AttackMultiplier, CurrentAttack->AttackMultiplier);
-	OwnASC->ApplyGameplayEffectSpecToTarget(*Spec.Data, &TargetASC);
+	return BFDamageApplication::ApplyAttackDamage(*OwnASC, TargetASC, DamageEffect, *CurrentAttack, GetAbilityLevel(), Hit);
 }
 
 void UBFMeleeAttackAbility::ExecuteHitStop(UAbilitySystemComponent& TargetASC) const

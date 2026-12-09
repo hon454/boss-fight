@@ -26,7 +26,8 @@ bool UBFGameplayAbility::CanActivateAbility(const FGameplayAbilitySpecHandle Han
 		}
 		FGameplayTagContainer OwnedTags;
 		ASC->GetOwnedGameplayTags(OwnedTags);
-		if (!BFHitReactionRules::CanStartDuringHitReaction(OwnedTags, BFGameplayTags::State_HitReact, HitReactionCancelWindowTag))
+		if (!BFHitReactionRules::CanStartDuringHitReaction(OwnedTags, BFGameplayTags::State_HitReact, HitReactionCancelWindowTag)
+			|| !BFHitReactionRules::CanStartDuringHitReaction(OwnedTags, BFGameplayTags::State_GuardBreak, HitReactionCancelWindowTag))
 		{
 			return false;
 		}

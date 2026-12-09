@@ -1,6 +1,8 @@
 #include "Authoring/BFAnimationAuthoringLibrary.h"
 
 #include "AnimGraphNode_Base.h"
+#include "AnimGraphNode_SaveCachedPose.h"
+#include "AnimGraphNode_UseCachedPose.h"
 #include "AnimGraphNode_StateMachineBase.h"
 #include "AnimGraphNode_TransitionResult.h"
 #include "AnimStateEntryNode.h"
@@ -187,6 +189,52 @@ bool UBFAnimationAuthoringLibrary::BindTransitionRuleToBool(UEdGraphNode* Transi
 	return bConnected;
 }
 
+bool UBFAnimationAuthoringLibrary::SetTransitionAutomaticRule(UEdGraphNode* Transition, bool bAutomatic)
+{
+	UAnimStateTransitionNode* TransitionNode = Cast<UAnimStateTransitionNode>(Transition);
+	if (!TransitionNode)
+	{
+		return false;
+	}
+	TransitionNode->Modify();
+	TransitionNode->bAutomaticRuleBasedOnSequencePlayerInState = bAutomatic;
+	MarkStructurallyModified(TransitionNode);
+	return true;
+}
+
+UEdGraphNode* UBFAnimationAuthoringLibrary::AddSaveCachedPose(UEdGraph* AnimGraph, const FString& CacheName, FVector2D Position)
+{
+	if (!AnimGraph || CacheName.IsEmpty())
+	{
+		return nullptr;
+	}
+	FGraphNodeCreator<UAnimGraphNode_SaveCachedPose> Creator(*AnimGraph);
+	UAnimGraphNode_SaveCachedPose* Node = Creator.CreateNode(false);
+	Node->CacheName = CacheName;
+	Node->NodePosX = FMath::RoundToInt(Position.X);
+	Node->NodePosY = FMath::RoundToInt(Position.Y);
+	Creator.Finalize();
+	MarkStructurallyModified(Node);
+	return Node;
+}
+
+UEdGraphNode* UBFAnimationAuthoringLibrary::AddUseCachedPose(UEdGraph* Graph, UEdGraphNode* SaveCachedPoseNode, FVector2D Position)
+{
+	UAnimGraphNode_SaveCachedPose* Save = Cast<UAnimGraphNode_SaveCachedPose>(SaveCachedPoseNode);
+	if (!Graph || !Save)
+	{
+		return nullptr;
+	}
+	FGraphNodeCreator<UAnimGraphNode_UseCachedPose> Creator(*Graph);
+	UAnimGraphNode_UseCachedPose* Node = Creator.CreateNode(false);
+	Node->SaveCachedPoseNode = Save;
+	Node->NodePosX = FMath::RoundToInt(Position.X);
+	Node->NodePosY = FMath::RoundToInt(Position.Y);
+	Creator.Finalize();
+	MarkStructurallyModified(Node);
+	return Node;
+}
+
 UEdGraph* UBFAnimationAuthoringLibrary::GetBoundGraph(UEdGraphNode* StateOrTransition)
 {
 	const UAnimStateNodeBase* Node = Cast<UAnimStateNodeBase>(StateOrTransition);
@@ -282,8 +330,9 @@ TArray<FString> UBFAnimationAuthoringLibrary::DescribeStateMachine(UEdGraph* Sta
 		{
 			const UAnimStateNodeBase* From = Transition->GetPreviousState();
 			const UAnimStateNodeBase* To = Transition->GetNextState();
-			Lines.Add(FString::Printf(TEXT("transition %s -> %s crossfade %.3f rule %s"), From ? *From->GetStateName() : TEXT("?"),
-				To ? *To->GetStateName() : TEXT("?"), Transition->CrossfadeDuration, *DescribeRule(Transition)));
+			Lines.Add(FString::Printf(TEXT("transition %s -> %s crossfade %.3f rule %s automatic=%d%s"), From ? *From->GetStateName() : TEXT("?"),
+				To ? *To->GetStateName() : TEXT("?"), Transition->CrossfadeDuration, *DescribeRule(Transition), Transition->bAutomaticRuleBasedOnSequencePlayerInState ? 1 : 0,
+				Transition->LogicType == ETransitionLogicType::TLT_Inertialization ? TEXT(" inertialization") : TEXT("")));
 		}
 	}
 	return Lines;

@@ -15,6 +15,7 @@ class UBFPlayerAttributeSet;
 class UBFPlayerMovementSettings;
 class UBFCombatSettings;
 class UBFDamageReactionSettings;
+class UBFShieldDefinition;
 class UBFWeaponDefinition;
 class UBFInputConfig;
 class UInputMappingContext;
@@ -31,6 +32,8 @@ public:
 
 	virtual void NotifyControllerChanged() override;
 	virtual void Tick(float DeltaSeconds) override;
+	virtual bool IsGuardingAgainst(const AActor* Attacker) const override;
+	virtual void HandleGuardedHit(const UBFAttackDefinition& Attack, AActor* Attacker) override;
 
 	FVector2D GetMoveInput() const { return MoveInput; }
 	EBFLocomotionGait GetLocomotionGait() const { return LocomotionGait; }
@@ -63,6 +66,12 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat")
 	TObjectPtr<const UBFDamageReactionSettings> DamageReactionSettings;
 
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat")
+	TObjectPtr<const UBFShieldDefinition> ShieldDefinition;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Stamina")
+	TSubclassOf<UGameplayEffect> GuardCostEffect;
+
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Stamina")
 	TSubclassOf<UGameplayEffect> StaminaRegenDelayEffect;
 
@@ -71,6 +80,7 @@ public:
 
 protected:
 	virtual void BeginPlay() override;
+	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 	virtual void SetupPlayerInputComponent(UInputComponent* PlayerInputComponent) override;
 
 private:
@@ -89,6 +99,11 @@ private:
 	void ReleaseWalk(const FInputActionValue& Value);
 
 	void UpdateSprintRequest();
+	void UpdateGuardRequest();
+	void SpendGuardStamina(float Cost, float Floor);
+	void InitializeShieldGuardOffset();
+	void OnPoseFinalized();
+	void UpdateShieldTransform();
 	void UpdateMovementMode();
 	void UpdateDodgeTurn(float DeltaSeconds);
 	void UpdateAttackTurn(float DeltaSeconds);
@@ -126,6 +141,8 @@ private:
 	TObjectPtr<UBFPlayerAttributeSet> PlayerAttributes;
 
 	FActiveGameplayEffectHandle StaminaRegenDelayHandle;
+	FDelegateHandle PoseFinalizedHandle;
+	FTransform ShieldGuardOffset = FTransform::Identity;
 	FTimerHandle RespawnTimer;
 	FTransform StartTransform;
 	FBFPressDurationClassifier DodgeButton;
@@ -140,5 +157,6 @@ private:
 	bool bSprintExhausted = false;
 	bool bSprintInputHeld = false;
 	bool bWalkHeld = false;
+	bool bGuardHeld = false;
 	bool bStaminaRegenHeld = false;
 };

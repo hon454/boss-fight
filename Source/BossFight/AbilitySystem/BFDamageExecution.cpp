@@ -19,12 +19,19 @@ namespace
 		static const FGameplayEffectAttributeCaptureDefinition Definition(UBFCombatAttributeSet::GetDamageNegationPhysicalAttribute(), EGameplayEffectAttributeCaptureSource::Target, false);
 		return Definition;
 	}
+
+	const FGameplayEffectAttributeCaptureDefinition& GuardedPhysicalNegationCapture()
+	{
+		static const FGameplayEffectAttributeCaptureDefinition Definition(UBFCombatAttributeSet::GetGuardedDamageNegationPhysicalAttribute(), EGameplayEffectAttributeCaptureSource::Target, false);
+		return Definition;
+	}
 }
 
 UBFDamageExecution::UBFDamageExecution()
 {
 	RelevantAttributesToCapture.Add(AttackPowerCapture());
 	RelevantAttributesToCapture.Add(PhysicalNegationCapture());
+	RelevantAttributesToCapture.Add(GuardedPhysicalNegationCapture());
 }
 
 void UBFDamageExecution::Execute_Implementation(const FGameplayEffectCustomExecutionParameters& ExecutionParams, FGameplayEffectCustomExecutionOutput& OutExecutionOutput) const
@@ -48,8 +55,17 @@ void UBFDamageExecution::Execute_Implementation(const FGameplayEffectCustomExecu
 	ExecutionParams.AttemptCalculateCapturedAttributeMagnitude(PhysicalNegationCapture(), EvaluateParameters, PhysicalNegation);
 	const float AttackMultiplier = Spec.GetSetByCallerMagnitude(BFGameplayTags::SetByCaller_AttackMultiplier, true, 0.f);
 
-	const float Damage = BFDamageRules::CalculatePhysicalDamage(AttackPower, AttackMultiplier, PhysicalNegation);
-	UE_LOG(LogBossFight, Log, TEXT("BFDamage target=%s attack_power=%.2f multiplier=%.3f negation=%.3f damage=%.2f frame=%llu"), *GetNameSafe(Target), AttackPower, AttackMultiplier, PhysicalNegation, Damage, GFrameCounter);
+	const bool bGuarded = Spec.GetDynamicAssetTags().HasTagExact(BFGameplayTags::Damage_Guarded);
+	float GuardedNegation = 0.f;
+	if (bGuarded)
+	{
+		ExecutionParams.AttemptCalculateCapturedAttributeMagnitude(GuardedPhysicalNegationCapture(), EvaluateParameters, GuardedNegation);
+	}
+
+	const float Damage = bGuarded ? BFDamageRules::CalculateGuardedPhysicalDamage(AttackPower, AttackMultiplier, PhysicalNegation, GuardedNegation)
+		: BFDamageRules::CalculatePhysicalDamage(AttackPower, AttackMultiplier, PhysicalNegation);
+	UE_LOG(LogBossFight, Log, TEXT("BFDamage target=%s attack_power=%.2f multiplier=%.3f negation=%.3f guarded=%d guard_negation=%.3f damage=%.2f frame=%llu"), *GetNameSafe(Target), AttackPower,
+		AttackMultiplier, PhysicalNegation, bGuarded ? 1 : 0, GuardedNegation, Damage, GFrameCounter);
 	if (Damage > 0.f)
 	{
 		OutExecutionOutput.AddOutputModifier(FGameplayModifierEvaluatedData(UBFCombatAttributeSet::GetHPAttribute(), EGameplayModOp::AddBase, -Damage));

@@ -21,11 +21,15 @@ UBFHitReactionAbility::UBFHitReactionAbility()
 	CancelAbilitiesWithTag.AddTag(BFGameplayTags::Ability_Player_Dodge_DodgeRoll);
 	CancelAbilitiesWithTag.AddTag(BFGameplayTags::Ability_Player_Dodge_Backstep);
 	CancelAbilitiesWithTag.AddTag(BFGameplayTags::Ability_Player_Movement_Sprint);
+	CancelAbilitiesWithTag.AddTag(BFGameplayTags::Ability_Player_Guard);
+	CancelAbilitiesWithTag.AddTag(BFGameplayTags::Ability_Player_Reaction_GuardHit);
+	CancelAbilitiesWithTag.AddTag(BFGameplayTags::Ability_Player_Reaction_GuardBreak);
 	bRetriggerInstancedAbility = true;
 	bBlockedByHitReaction = false;
 	MontageWindowTags.AddTag(BFGameplayTags::State_CancelWindow_Attack);
 	MontageWindowTags.AddTag(BFGameplayTags::State_CancelWindow_Dodge);
 	MontageWindowTags.AddTag(BFGameplayTags::State_CancelWindow_Move);
+	MontageWindowTags.AddTag(BFGameplayTags::State_CancelWindow_Guard);
 	MontageWindowTags.AddTag(BFGameplayTags::State_InputWindow_Dodge);
 
 	FAbilityTriggerData Trigger;

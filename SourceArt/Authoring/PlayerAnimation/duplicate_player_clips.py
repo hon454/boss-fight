@@ -8,6 +8,9 @@
 # Content/Fab is read only. An existing duplicate is kept and only its skeleton is checked.
 # Each duplicate carries a BFSource metadata tag with its source path. An asset at a target path without
 # the tag is an older clip of another pack: references to it move to the new duplicate and it is deleted.
+# Guard_Hit_02 moves its root 181.5 cm back with root motion off in the source; its duplicate turns root motion on so the
+# guard hit montage carries the capsule. Guard_Begin, Guard_Idle and Guard_End play in the AnimBP's upper body layer, where a
+# clip with root motion on pinned the capsule (spec 2026-12-09-guard-and-guard-break premise), so their duplicates keep it off.
 # Move loops turn on root motion with Force Root Lock. The capsule still moves on its own (the AnimBP takes root
 # motion from montages only), and Stride Warping in Graph mode reads the root speed from the clips.
 # Stop clips do the same and get a Distance curve (DistanceCurveModifier) for distance matching in the Stop state.
@@ -54,10 +57,18 @@ CLIPS = [
     ('Hurt', 'Hurt_Light_L'),
     ('Hurt', 'Hurt_Light_R'),
     ('Hurt', 'Die_01'),
+    ('Guard', 'Guard_Begin'),
+    ('Guard', 'Guard_Idle'),
+    ('Guard', 'Guard_End'),
+    ('Guard', 'Guard_Hit_01'),
+    ('Guard', 'Guard_Hit_02'),
+    ('Guard', 'Guard_Break'),
 ]
 
 STOP_CLIPS = {'Walk_Stop_F': False, 'Jog_Stop_F': False, 'Run_Stop_01': True}
 ROOT_LOCKED_CLIPS = ['%s_Loop_%s' % (gait, direction) for gait in ('Walk', 'Jog') for direction in 'FBLR'] + ['Run_01'] + list(STOP_CLIPS)
+ROOT_MOTION_CLIPS = ['Guard_Hit_02']
+NO_ROOT_MOTION_CLIPS = ['Guard_Begin', 'Guard_Idle', 'Guard_End']
 RETIRED_CLIPS = ['Run_02']
 DISTANCE_CURVE = 'Distance'
 CURVE_COMPRESSION = 'CCS_UniformIndexable'
@@ -154,6 +165,12 @@ def duplicate_player_clips():
         if clip in ROOT_LOCKED_CLIPS and not (sequence.get_editor_property('enable_root_motion') and sequence.get_editor_property('force_root_lock')):
             sequence.set_editor_property('enable_root_motion', True)
             sequence.set_editor_property('force_root_lock', True)
+            created = True
+        if clip in ROOT_MOTION_CLIPS and not sequence.get_editor_property('enable_root_motion'):
+            sequence.set_editor_property('enable_root_motion', True)
+            created = True
+        if clip in NO_ROOT_MOTION_CLIPS and sequence.get_editor_property('enable_root_motion'):
+            sequence.set_editor_property('enable_root_motion', False)
             created = True
         if clip in STOP_CLIPS and not unreal.AnimationLibrary.does_curve_exist(sequence, DISTANCE_CURVE, unreal.RawCurveTrackTypes.RCT_FLOAT):
             modifier = unreal.new_object(unreal.DistanceCurveModifier)

@@ -22,6 +22,8 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFStaminaDodgeRollCostTest, "BossFight.Movemen
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFStaminaRegenDelayTest, "BossFight.MovementAndCamera.Stamina.RegenDelay",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFStaminaClampRuleTest, "BossFight.MovementAndCamera.Stamina.ClampRule",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFStaminaRegenHoldRuleTest, "BossFight.MovementAndCamera.Stamina.RegenHoldRule",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
 
@@ -218,6 +220,19 @@ bool FBFStaminaRegenDelayTest::RunTest(const FString& Parameters)
 
 	Advance(World.Get(), BeforeDelayMarginSeconds + AfterDelayMarginSeconds);
 	TestTrue(TEXT("Stamina regenerates after the delay"), GetStamina(Fixture.ASC) > Spent);
+	return true;
+}
+
+bool FBFStaminaClampRuleTest::RunTest(const FString& Parameters)
+{
+	using BFStaminaRules::ClampStamina;
+
+	TestEqual(TEXT("A cost from Stamina above 0 stops at 0"), ClampStamina(-10.f, 5.f, 105.f, 0.f), 0.f);
+	TestEqual(TEXT("Regen below 0 rises from where Stamina is"), ClampStamina(-25.5f, -30.f, 105.f, 0.f), -25.5f);
+	TestEqual(TEXT("Regen never passes the max"), ClampStamina(110.f, 104.f, 105.f, 0.f), 105.f);
+	TestEqual(TEXT("A guard cost goes below 0 down to the floor"), ClampStamina(-30.f, 105.f, 105.f, -105.f), -30.f);
+	TestEqual(TEXT("A guard cost stops at the floor"), ClampStamina(-200.f, 105.f, 105.f, -105.f), -105.f);
+	TestEqual(TEXT("A cost below 0 without the guard floor goes no lower"), ClampStamina(-40.f, -30.f, 105.f, 0.f), -30.f);
 	return true;
 }
 

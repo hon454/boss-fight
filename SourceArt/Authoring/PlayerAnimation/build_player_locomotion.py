@@ -1,6 +1,18 @@
 # Rebuilds the player locomotion blend spaces, writes DA_PlayerMovement and rebuilds the ABP_Player anim graph.
 # Free movement is the state machine Locomotion (Idle, Move, Stop). Lock-on is a directional blend space beside it,
 # picked by a blend by bool on IsStrafing, then the default slot and an Inertialization node before the output pose.
+# Between the strafe blend and the slot sits the upper body layer (spec 2026-12-09-guard-and-guard-break AC2): the locomotion
+# pose is cached once, and a Layered blend per bone (spine_01 and its children, mesh space rotation) puts the Guard state
+# machine over it with a fixed weight of 1. A weight bound to a slot weight left the upper body unchanged in the premise check,
+# because a branch at weight 0 is not updated. The Guard machine's Down state plays the cached locomotion pose, so the layer
+# changes nothing until the guard is raised. Begin and End play their clip once; Begin hands over to Idle and End to Down
+# when the clip runs out. Guard_Idle drifts up to 7 cm from its first pose over its loop and Guard_End starts from that first
+# pose, so lowering (and turning back in the middle of Begin or End) uses inertialization: the next clip starts at once and the
+# pose difference decays, instead of a cut or a crossfade that delays the clip. Raising works the same way: the locomotion
+# idle drifts up to 7 cm from Guard_Begin's first pose. Begin and End hand over when their clip ends,
+# and End hands back to the locomotion pose by inertialization too. The legs keep the locomotion below the layer. Full body montages (guard hit, Guard Break, attacks)
+# play on the default slot after the layer, which keeps updating the pose under it. The Flask spec adds its upper body montage
+# slot to this layer.
 # The machine's transitions are standard crossfades, so a state keeps updating while it blends out. Lyra ABP_Mannequin_Base
 # has one Inertialization node; where it sits was not read. Here it is after the slot so montage blends reach it too.
 # UBFPlayerAnimInstance decides the transitions, the lock-on clip direction and the warp angle; the graph only reads them.
@@ -72,6 +84,14 @@ STOP_BECOME_RELEVANT = 'OnStopBecomeRelevant'
 STOP_UPDATE = 'OnStopUpdate'
 ORIENTATION_ANGLE_PIN = 3
 BLUEPRINT_TOOLS = 'BlueprintToolsets.BlueprintToolset.'
+
+LOCOMOTION_CACHE = 'Locomotion'
+GUARD_STATE_MACHINE = 'Guard'
+UPPER_BODY_ROOT_BONE = 'spine_01'
+GUARD_RAISE_BLEND_SECONDS = 0.3
+GUARD_LOWER_BLEND_SECONDS = 0.3
+GUARD_END_TO_DOWN_BLEND_SECONDS = 0.2
+GUARD_CLIPS = {'Begin': ('Guard_Begin', False), 'Idle': ('Guard_Idle', True), 'End': ('Guard_End', False)}
 
 DIRECTIONS = [
     (-180.0, 'B'),
@@ -393,6 +413,81 @@ async def _build_locomotion_state_machine(call_tool, graph, movement):
     return machine, machine_graph
 
 
+async def _build_guard_state_machine(call_tool, graph, save_cached_pose):
+    authoring = unreal.BFAnimationAuthoringLibrary
+    machine = await _create(call_tool, graph, 'Animation|StateMachines|StateMachine', 150, 300)
+    machine_graph = authoring.get_state_machine_graph(unreal.find_object(None, machine['refPath']))
+    unreal.BlueprintEditorLibrary.rename_graph(machine_graph, GUARD_STATE_MACHINE)
+
+    states = {
+        'Down': authoring.add_state(machine_graph, 'Down', unreal.Vector2D(0.0, 0.0)),
+        'Begin': authoring.add_state(machine_graph, 'Begin', unreal.Vector2D(400.0, -150.0)),
+        'Idle': authoring.add_state(machine_graph, 'Idle', unreal.Vector2D(800.0, 0.0)),
+        'End': authoring.add_state(machine_graph, 'End', unreal.Vector2D(400.0, 200.0)),
+    }
+    if not authoring.connect_entry(machine_graph, states['Down']):
+        raise RuntimeError('could not connect the entry to Down')
+    for name in ('Begin', 'End'):
+        authoring.set_state_always_reset_on_entry(states[name], True)
+    crossfade = unreal.TransitionLogicType.TLT_STANDARD_BLEND
+    inertial = unreal.TransitionLogicType.TLT_INERTIALIZATION
+    for source, target, blend_seconds, rule, logic in (
+            ('Down', 'Begin', GUARD_RAISE_BLEND_SECONDS, 'bGuardRaised', inertial),
+            ('Begin', 'Idle', 0.0, None, crossfade),
+            ('Begin', 'End', GUARD_LOWER_BLEND_SECONDS, 'bGuardLowered', inertial),
+            ('Idle', 'End', GUARD_LOWER_BLEND_SECONDS, 'bGuardLowered', inertial),
+            ('End', 'Down', GUARD_END_TO_DOWN_BLEND_SECONDS, None, inertial),
+            ('End', 'Begin', GUARD_RAISE_BLEND_SECONDS, 'bGuardRaised', inertial)):
+        transition = authoring.add_transition(states[source], states[target], blend_seconds)
+        if transition:
+            transition.set_editor_property('logic_type', logic)
+        bound = authoring.set_transition_automatic_rule(transition, True) if rule is None else authoring.bind_transition_rule_to_bool(transition, rule)
+        if transition and rule is None:
+            # An automatic rule fires when the time left in the clip falls under the blend time unless a trigger time is set.
+            # Firing at the clip end keeps Guard_End whole; a 0.2 s early crossfade sped up its tail by up to 1.7x.
+            transition.set_editor_property('automatic_rule_trigger_time', 0.0)
+        if not transition or not bound:
+            raise RuntimeError('could not set the rule of %s -> %s' % (source, target))
+
+    down_graph = authoring.get_bound_graph(states['Down'])
+    cached = authoring.add_use_cached_pose(down_graph, save_cached_pose, unreal.Vector2D(-300.0, 0.0))
+    if not cached:
+        raise RuntimeError('could not add the cached locomotion pose to Down')
+    down_ref = {'refPath': down_graph.get_path_name()}
+    await _connect(call_tool, {'refPath': cached.get_path_name()}, 0, await _state_result(call_tool, down_ref), 0)
+    for name, (clip, loop) in GUARD_CLIPS.items():
+        state_graph = {'refPath': authoring.get_bound_graph(states[name]).get_path_name()}
+        player = await _create(call_tool, state_graph, 'Animation|Sequences|SequencePlayer', -300, 0)
+        await _set_node(call_tool, player, {'Node': {'Sequence': _clip(clip), 'bLoopAnimation': loop}})
+        await _connect(call_tool, player, 0, await _state_result(call_tool, state_graph), 0)
+    return machine, machine_graph
+
+
+async def _build_upper_body_layer(call_tool, blueprint, graph, source):
+    authoring = unreal.BFAnimationAuthoringLibrary
+    anim_graph = unreal.find_object(None, graph['refPath'])
+    save = authoring.add_save_cached_pose(anim_graph, LOCOMOTION_CACHE, unreal.Vector2D(-50.0, 0.0))
+    base = authoring.add_use_cached_pose(anim_graph, save, unreal.Vector2D(150.0, 0.0)) if save else None
+    if not save or not base:
+        raise RuntimeError('could not add the locomotion cached pose')
+    save_ref = {'refPath': save.get_path_name()}
+    base_ref = {'refPath': base.get_path_name()}
+    await _connect(call_tool, source, 0, save_ref, 0)
+
+    guard, guard_graph = await _build_guard_state_machine(call_tool, graph, save)
+    types = await call_tool(BLUEPRINT_TOOLS + 'FindNodeTypes', graph=graph, typeIdFilter='Layered')
+    layered = await _create(call_tool, graph, next(t for t in types if t.startswith('Animation|') and 'perbone' in t.replace(' ', '').lower()), 450, 0)
+    await _set_node(call_tool, layered, {'Node': {
+        'LayerSetup': [{'BranchFilters': [{'BoneName': UPPER_BODY_ROOT_BONE, 'BlendDepth': 0}]}],
+        'bMeshSpaceRotationBlend': True,
+    }})
+    pins = await _input_pins(call_tool, layered)
+    await _connect(call_tool, base_ref, 0, layered, pins['BasePose'])
+    await _connect(call_tool, guard, 0, layered, pins['BlendPoses_0'])
+    await call_tool(BLUEPRINT_TOOLS + 'SetPinValue', pin=_pin(layered, pins['BlendWeights_0'], 'EGPD_Input'), value='1.0')
+    return layered, guard_graph
+
+
 async def build_player_anim_blueprint(call_tool):
     blueprint = _find_or_create_anim_blueprint()
     movement = unreal.load_asset(MOVEMENT_DATA)
@@ -426,13 +521,17 @@ async def build_player_anim_blueprint(call_tool):
 
     strafe = await _create(call_tool, graph, 'Animation|Blends|BlendPosesbybool', -250, 0)
     is_strafing = await _create(call_tool, graph, 'Variables|Locomotion|GetIsStrafing', -450, 500)
-    slot = await _create(call_tool, graph, "Animation|Montage|Slot'DefaultSlot'", -50, 0)
+    slot = await _create(call_tool, graph, "Animation|Montage|Slot'DefaultSlot'", 700, 0)
+    # A full body montage (guard hit) holds the slot at weight 1. Without this the layer under it stops updating, and the Guard
+    # state machine restarts from Down when the montage blends out, replaying Guard_Begin under a raised guard.
+    await _set_node(call_tool, slot, {'Node': {'bAlwaysUpdateSourcePose': True}})
     inertialization_types = await call_tool(BLUEPRINT_TOOLS + 'FindNodeTypes', graph=graph, typeIdFilter='Inertialization')
-    inertialization = await _create(call_tool, graph, next(t for t in inertialization_types if t.startswith('Animation|') and t.endswith('Inertialization')), 150, 0)
+    inertialization = await _create(call_tool, graph, next(t for t in inertialization_types if t.startswith('Animation|') and t.endswith('Inertialization')), 900, 0)
     await _connect(call_tool, to_local, 0, strafe, 0)
     await _connect(call_tool, machine, 0, strafe, 1)
     await _connect(call_tool, is_strafing, 0, strafe, 4)
-    await _connect(call_tool, strafe, 0, slot, 0)
+    layered, guard_graph = await _build_upper_body_layer(call_tool, blueprint, graph, strafe)
+    await _connect(call_tool, layered, 0, slot, 0)
     await _connect(call_tool, slot, 0, inertialization, 0)
     await _connect(call_tool, inertialization, 0, root, 0)
     for blend_time_pin in (2, 3):
@@ -444,6 +543,7 @@ async def build_player_anim_blueprint(call_tool):
         'compiled': compiled,
         'saved': saved,
         'state_machine': list(unreal.BFAnimationAuthoringLibrary.describe_state_machine(machine_graph)),
+        'guard_state_machine': list(unreal.BFAnimationAuthoringLibrary.describe_state_machine(guard_graph)),
         'root_motion_mode': str(unreal.get_default_object(blueprint.generated_class()).get_editor_property('root_motion_mode')),
     }
 

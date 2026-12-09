@@ -1,5 +1,7 @@
 #include "AbilitySystem/BFPlayerAttributeSet.h"
 
+#include "AbilitySystem/BFStaminaRules.h"
+
 void UBFPlayerAttributeSet::FillVitalsToMax()
 {
 	if (UAbilitySystemComponent* ASC = GetOwningAbilitySystemComponent())
@@ -33,7 +35,7 @@ void UBFPlayerAttributeSet::ClampAttribute(const FGameplayAttribute& Attribute, 
 {
 	if (Attribute == GetStaminaAttribute())
 	{
-		NewValue = ClampToRange(NewValue, GetMaxStamina());
+		NewValue = BFStaminaRules::ClampStamina(NewValue, GetStamina(), GetMaxStamina(), ActiveStaminaFloor);
 	}
 	else if (Attribute == GetMaxStaminaAttribute())
 	{

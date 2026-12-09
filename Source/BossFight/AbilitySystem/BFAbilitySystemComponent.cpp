@@ -136,6 +136,19 @@ void UBFAbilitySystemComponent::AbilityInputTagReleased(const FGameplayTag& Inpu
 	ReleaseBoundAbilities(Handles);
 }
 
+bool UBFAbilitySystemComponent::CanActivateAbilityBoundToInputTag(const FGameplayTag& InputTag) const
+{
+	for (const FGameplayAbilitySpecHandle& Handle : FindSpecsBoundToInputTag(InputTag))
+	{
+		const FGameplayAbilitySpec* Spec = FindAbilitySpecFromHandle(Handle);
+		if (Spec && Spec->Ability && !Spec->IsActive() && Spec->Ability->CanActivateAbility(Handle, AbilityActorInfo.Get()))
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
 void UBFAbilitySystemComponent::FlushInputBuffer()
 {
 	const TOptional<FBFBufferedInput>& Stored = InputBuffer.GetStored();

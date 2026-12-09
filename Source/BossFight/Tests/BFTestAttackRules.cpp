@@ -33,6 +33,29 @@ namespace BFTestAttackRules
 			return {};
 		}
 
+		TOptional<EBFGuardHitSize> ParseGuardHitSize(const FString& Text)
+		{
+			if (Text.Equals(TEXT("small"), ESearchCase::IgnoreCase))
+			{
+				return EBFGuardHitSize::Small;
+			}
+			if (Text.Equals(TEXT("large"), ESearchCase::IgnoreCase))
+			{
+				return EBFGuardHitSize::Large;
+			}
+			return {};
+		}
+
+		TOptional<float> ParseNonNegative(const FString& Text)
+		{
+			if (!Text.IsNumeric())
+			{
+				return {};
+			}
+			const float Value = FCString::Atof(*Text);
+			return Value >= 0.f ? TOptional<float>(Value) : TOptional<float>();
+		}
+
 		TOptional<float> ParsePositive(const FString& Text)
 		{
 			if (!Text.IsNumeric())
@@ -51,7 +74,7 @@ namespace BFTestAttackRules
 		{
 			return Command;
 		}
-		if (Args.Num() > 3)
+		if (Args.Num() > 5)
 		{
 			return {};
 		}
@@ -82,6 +105,24 @@ namespace BFTestAttackRules
 				return {};
 			}
 			Command.Direction = *Direction;
+		}
+		if (Args.Num() > 3)
+		{
+			const TOptional<float> Cost = ParseNonNegative(Args[3]);
+			if (!Cost)
+			{
+				return {};
+			}
+			Command.GuardStaminaCost = *Cost;
+		}
+		if (Args.Num() > 4)
+		{
+			const TOptional<EBFGuardHitSize> Size = ParseGuardHitSize(Args[4]);
+			if (!Size)
+			{
+				return {};
+			}
+			Command.GuardHitSize = *Size;
 		}
 		return Command;
 	}

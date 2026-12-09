@@ -42,7 +42,20 @@ bool FBFTestAttackParseTest::RunTest(const FString& Parameters)
 	TestFalse(TEXT("A word for the interval is rejected"), ParseCommand({ TEXT("fast") }).IsSet());
 	TestFalse(TEXT("A negative attack power is rejected"), ParseCommand({ TEXT("1"), TEXT("-5") }).IsSet());
 	TestFalse(TEXT("An unknown direction is rejected"), ParseCommand({ TEXT("1"), TEXT("5"), TEXT("up") }).IsSet());
-	TestFalse(TEXT("A fourth argument is rejected"), ParseCommand({ TEXT("1"), TEXT("5"), TEXT("front"), TEXT("x") }).IsSet());
+	TestTrue(TEXT("The guard cost defaults to 30 and the guard hit to small"), Full.IsSet() && Full->GuardStaminaCost == GuardStaminaCost && GuardStaminaCost == 30.f
+		&& Full->GuardHitSize == EBFGuardHitSize::Small);
+	const TOptional<FBFTestAttackCommand> Guard = ParseCommand({ TEXT("2"), TEXT("100"), TEXT("front"), TEXT("45"), TEXT("Large") });
+	if (TestTrue(TEXT("All five arguments parse"), Guard.IsSet()))
+	{
+		TestEqual(TEXT("Guard cost"), Guard->GuardStaminaCost, 45.f);
+		TestTrue(TEXT("Guard hit size"), Guard->GuardHitSize == EBFGuardHitSize::Large);
+	}
+	const TOptional<FBFTestAttackCommand> FreeGuard = ParseCommand({ TEXT("2"), TEXT("100"), TEXT("front"), TEXT("0") });
+	TestTrue(TEXT("A zero guard cost parses"), FreeGuard.IsSet() && FreeGuard->GuardStaminaCost == 0.f && FreeGuard->GuardHitSize == EBFGuardHitSize::Small);
+	TestFalse(TEXT("A word for the guard cost is rejected"), ParseCommand({ TEXT("1"), TEXT("5"), TEXT("front"), TEXT("x") }).IsSet());
+	TestFalse(TEXT("A negative guard cost is rejected"), ParseCommand({ TEXT("1"), TEXT("5"), TEXT("front"), TEXT("-3") }).IsSet());
+	TestFalse(TEXT("An unknown guard hit size is rejected"), ParseCommand({ TEXT("1"), TEXT("5"), TEXT("front"), TEXT("30"), TEXT("huge") }).IsSet());
+	TestFalse(TEXT("A sixth argument is rejected"), ParseCommand({ TEXT("1"), TEXT("5"), TEXT("front"), TEXT("30"), TEXT("small"), TEXT("x") }).IsSet());
 
 	TestTrue(TEXT("rotate goes front, right, back, left and back to front"),
 		GetNextDirection(EBFHitDirection::Front) == EBFHitDirection::Right && GetNextDirection(EBFHitDirection::Right) == EBFHitDirection::Back

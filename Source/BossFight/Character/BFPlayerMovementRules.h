@@ -26,6 +26,15 @@ struct FBFStopBrakingPoint
 	FBFBraking Braking;
 };
 
+struct FBFMaxWalkSpeeds
+{
+	float Walk = 0.f;
+	float Run = 0.f;
+	float Sprint = 0.f;
+	float LockOnWalk = 0.f;
+	float LockOnRun = 0.f;
+};
+
 struct FBFLocomotionTransitions
 {
 	bool bShouldEnterMove = false;
@@ -40,6 +49,7 @@ namespace BFPlayerMovementRules
 	BOSSFIGHT_API bool IsWalkInput(const FVector2D& MoveInput, float WalkInputThreshold);
 	BOSSFIGHT_API bool ShouldWalk(bool bWalkHeld, const FVector2D& MoveInput, float WalkInputThreshold);
 	BOSSFIGHT_API bool IsMoving(float GroundSpeed, float MoveSpeedThreshold);
+	BOSSFIGHT_API float SelectMaxWalkSpeed(bool bSprinting, bool bLockedOn, bool bWalkInput, bool bGuarding, const FBFMaxWalkSpeeds& Speeds);
 	BOSSFIGHT_API FBFLocomotionTransitions SelectLocomotionTransitions(const FBFLocomotionTransitionInput& Input);
 	BOSSFIGHT_API EBFLocomotionGait SelectLocomotionGait(float GroundSpeed, float WalkSpeed, float RunSpeed, float SprintSpeed);
 	BOSSFIGHT_API bool ShouldUseStopBraking(bool bHasMoveInput, bool bWasMovingByInput, bool bLockedOn, bool bDodging);

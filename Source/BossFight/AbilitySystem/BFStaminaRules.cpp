@@ -7,6 +7,16 @@ namespace BFStaminaRules
 		return WaiveOverride < 0 ? bWaivedByDefault : WaiveOverride != 0;
 	}
 
+	float GetLowerBound(float CurrentStamina, float ActiveFloor)
+	{
+		return FMath::Min(ActiveFloor, FMath::Min(CurrentStamina, 0.f));
+	}
+
+	float ClampStamina(float NewStamina, float CurrentStamina, float MaxStamina, float ActiveFloor)
+	{
+		return FMath::Clamp(NewStamina, GetLowerBound(CurrentStamina, ActiveFloor), FMath::Max(MaxStamina, 0.f));
+	}
+
 	bool IsRegenHeld(const FGameplayTagContainer& OwnedTags, const FGameplayTagContainer& RegenHoldTags)
 	{
 		return OwnedTags.HasAny(RegenHoldTags);

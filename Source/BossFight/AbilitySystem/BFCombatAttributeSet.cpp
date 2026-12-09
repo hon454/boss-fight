@@ -1,6 +1,7 @@
 #include "AbilitySystem/BFCombatAttributeSet.h"
 
 #include "BossFight.h"
+#include "AbilitySystem/BFGameplayTags.h"
 #include "Combat/BFDamageRules.h"
 #include "GameplayEffect.h"
 #include "GameplayEffectExtension.h"
@@ -51,7 +52,12 @@ void UBFCombatAttributeSet::PostGameplayEffectExecute(const FGameplayEffectModCa
 	const float OldHP = HPBeforeEffect;
 	const float NewHP = GetHP();
 	const FGameplayEffectContextHandle& Context = Data.EffectSpec.GetContext();
-	switch (BFDamageRules::ClassifyHPChange(OldHP, NewHP))
+	const bool bGuarded = Data.EffectSpec.GetDynamicAssetTags().HasTagExact(BFGameplayTags::Damage_Guarded);
+	if (bGuarded)
+	{
+		UE_LOG(LogBossFight, Log, TEXT("BFHP guarded owner=%s old=%.2f new=%.2f causer=%s frame=%llu"), *GetNameSafe(GetOwningActor()), OldHP, NewHP, *GetNameSafe(Context.GetEffectCauser()), GFrameCounter);
+	}
+	switch (bGuarded ? BFDamageRules::ClassifyGuardedHPChange(OldHP, NewHP) : BFDamageRules::ClassifyHPChange(OldHP, NewHP))
 	{
 	case EBFHPChange::Damaged:
 		UE_LOG(LogBossFight, Log, TEXT("BFHP damaged owner=%s old=%.2f new=%.2f causer=%s frame=%llu"), *GetNameSafe(GetOwningActor()), OldHP, NewHP, *GetNameSafe(Context.GetEffectCauser()), GFrameCounter);

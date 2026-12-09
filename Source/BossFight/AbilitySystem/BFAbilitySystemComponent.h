@@ -54,6 +54,7 @@ public:
 
 	void AbilityInputTagPressed(const FGameplayTag& InputTag);
 	void AbilityInputTagReleased(const FGameplayTag& InputTag);
+	bool CanActivateAbilityBoundToInputTag(const FGameplayTag& InputTag) const;
 
 	void SetInputBufferSeconds(float Seconds) { InputBufferSeconds = Seconds; }
 	float GetInputBufferSeconds() const { return InputBufferSeconds; }

@@ -3,6 +3,7 @@
 #include "Abilities/GameplayAbilityTypes.h"
 #include "AbilitySystem/BFGameplayAbility.h"
 #include "Combat/BFAttackDefinition.h"
+#include "Combat/BFDamageApplication.h"
 #include "BFMeleeAttackAbility.generated.h"
 
 class UAbilityTask_PlayMontageAndWait;
@@ -44,7 +45,7 @@ private:
 	UBFHitSweepComponent* GetHitSweep() const;
 	void StopHitWindow() const;
 	void SpendStamina(const UBFAttackDefinition& Attack) const;
-	void ApplyDamage(UAbilitySystemComponent& TargetASC, const FHitResult* Hit) const;
+	EBFAttackHitResult ApplyDamage(UAbilitySystemComponent& TargetASC, const FHitResult* Hit) const;
 	void ExecuteHitStop(UAbilitySystemComponent& TargetASC) const;
 	FGameplayTag GetBoundInputTag() const;
 	const UBFAttackDefinition* SelectNextAttack() const;

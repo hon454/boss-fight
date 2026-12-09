@@ -3,6 +3,7 @@
 #if WITH_EDITOR
 
 #include "AbilitySystemInterface.h"
+#include "Combat/BFDamageApplication.h"
 #include "Combat/BFHitDirection.h"
 #include "GameFramework/Actor.h"
 #include "BFTestHitSweepActor.generated.h"
@@ -51,6 +52,9 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Test Hit Sweep")
 	bool WasLastHitNegated() const { return bLastHitNegated; }
 
+	UFUNCTION(BlueprintCallable, Category = "Test Hit Sweep")
+	bool WasLastHitGuarded() const { return bLastHitGuarded; }
+
 	TObjectPtr<UBFAttackDefinition> AttackDefinition;
 	TObjectPtr<UClass> DamageEffect;
 	float AttackPower = 0.f;
@@ -66,6 +70,7 @@ public:
 	int32 FireCount = 0;
 	int32 HitEventCount = 0;
 	bool bLastHitNegated = false;
+	bool bLastHitGuarded = false;
 
 	TWeakObjectPtr<AActor> FollowTarget;
 	EBFHitDirection FollowDirection = EBFHitDirection::Front;
@@ -78,7 +83,7 @@ protected:
 private:
 	void PlaceAroundFollowTarget();
 	void OnHitEvent(const FGameplayEventData* Payload);
-	void ApplyDamage(UAbilitySystemComponent& TargetASC, const FHitResult* Hit) const;
+	EBFAttackHitResult ApplyDamage(UAbilitySystemComponent& TargetASC, const FHitResult* Hit) const;
 	void ExecuteHitStop(UAbilitySystemComponent& TargetASC) const;
 
 	TObjectPtr<UBFAbilitySystemComponent> AbilitySystemComponent;

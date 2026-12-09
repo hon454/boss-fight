@@ -6,6 +6,7 @@
 #include "GameplayEffectTypes.h"
 #include "BFCharacterBase.generated.h"
 
+class UBFAttackDefinition;
 class UGameplayEffect;
 
 UCLASS(Abstract)
@@ -25,6 +26,8 @@ public:
 	virtual void PossessedBy(AController* NewController) override;
 
 	virtual USceneComponent* GetHitShakeComponent() const;
+	virtual bool IsGuardingAgainst(const AActor* Attacker) const;
+	virtual void HandleGuardedHit(const UBFAttackDefinition& Attack, AActor* Attacker);
 
 	void FillAllVitalsToMax();
 

@@ -13,14 +13,19 @@ namespace BFGameplayTags
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(InputTag_Dodge_DodgeRoll, "InputTag.Dodge.DodgeRoll", "Short release of the dodge button with movement input.");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(InputTag_Dodge_Backstep, "InputTag.Dodge.Backstep", "Short release of the dodge button without movement input.");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(InputTag_Dodge_Sprint, "InputTag.Dodge.Sprint", "Long hold of the dodge button while moving.");
+	UE_DEFINE_GAMEPLAY_TAG_COMMENT(InputTag_Guard, "InputTag.Guard", "Guard button. Held, it keeps the shield raised; not buffered.");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Ability, "Ability", "Root of ability identity and blocking tags. Ability.<Owner>.<Kind>.<Name>.");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Ability_Player_Dodge_DodgeRoll, "Ability.Player.Dodge.DodgeRoll", "Player Dodge Roll ability.");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Ability_Player_Dodge_Backstep, "Ability.Player.Dodge.Backstep", "Player Backstep ability.");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Ability_Player_Movement_Sprint, "Ability.Player.Movement.Sprint", "Player Sprint ability.");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Ability_Player_Attack, "Ability.Player.Attack", "Player attack abilities. A Dodge Roll or Backstep cancels them.");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Ability_Player_Attack_Light, "Ability.Player.Attack.Light", "Player Light Attack ability.");
+	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Ability_Player_Guard, "Ability.Player.Guard", "Player guard abilities. An attack, Dodge Roll, Backstep, hit reaction or Guard Break cancels them.");
+	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Ability_Player_Guard_Shield, "Ability.Player.Guard.Shield", "Player shield guard ability. Runs while the guard button is held.");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Ability_Player_Reaction_HitReact, "Ability.Player.Reaction.HitReact", "Player hit reaction ability. A Dodge Roll, Backstep, attack or movement in its Cancel Windows cancels it.");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Ability_Player_Reaction_Death, "Ability.Player.Reaction.Death", "Player death ability. Runs until the player respawns.");
+	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Ability_Player_Reaction_GuardHit, "Ability.Player.Reaction.GuardHit", "Player guard hit ability. Plays the blocked hit montage while the guard stays up.");
+	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Ability_Player_Reaction_GuardBreak, "Ability.Player.Reaction.GuardBreak", "Player Guard Break ability. A blocked hit emptied Stamina; the guard drops and the player is open.");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(State, "State", "Root of state tags attached to actors.");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(State_Sprint, "State.Sprint", "The actor is sprinting.");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(State_LockOn, "State.LockOn", "The actor is locked on to a target.");
@@ -32,21 +37,28 @@ namespace BFGameplayTags
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(State_CancelWindow_Attack, "State.CancelWindow.Attack", "The next attack may cut in.");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(State_CancelWindow_Dodge, "State.CancelWindow.Dodge", "A Dodge Roll or Backstep may cut in.");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(State_CancelWindow_Move, "State.CancelWindow.Move", "Movement input may end the action.");
+	UE_DEFINE_GAMEPLAY_TAG_COMMENT(State_CancelWindow_Guard, "State.CancelWindow.Guard", "A held guard may cut in.");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(State_InputWindow, "State.InputWindow", "Root of input window tags. A montage notify grants one per kind of action whose buffered input waits for its Cancel Window.");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(State_InputWindow_Dodge, "State.InputWindow.Dodge", "Dodge input window of an attack. A Dodge Roll or Backstep pressed inside it does not expire and runs when the dodge Cancel Window opens.");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(State_HitWindow, "State.HitWindow", "Hit Window. The weapon sweep is on.");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(State_TurnWindow, "State.TurnWindow", "Turn Window of an attack. The body turns toward the input direction or the Lock-On target at the attack turn rate.");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(State_HitReact, "State.HitReact", "The actor is in a hit reaction. Attacks, Dodge Rolls, Backsteps and Sprint wait for their Cancel Window of the hit reaction montage.");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(State_Dead, "State.Dead", "The actor is dead. No ability starts and hits cause no reaction.");
-	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Damage, "Damage", "Root of damage type tags.");
+	UE_DEFINE_GAMEPLAY_TAG_COMMENT(State_Guard, "State.Guard", "The actor holds its guard up. Hits from the front guard arc are blocked.");
+	UE_DEFINE_GAMEPLAY_TAG_COMMENT(State_GuardHit, "State.GuardHit", "The actor plays a blocked hit. Stamina does not regenerate.");
+	UE_DEFINE_GAMEPLAY_TAG_COMMENT(State_GuardBreak, "State.GuardBreak", "Guard Break. The guard is down; Dodge Rolls and Backsteps wait for their Cancel Window and other actions wait for the end. Stamina regenerates once the regen delay from the breaking hit is over.");
+	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Damage, "Damage", "Root of damage type tags and of tags that mark a damage effect spec.");
+	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Damage_Guarded, "Damage.Guarded", "Dynamic tag of a damage effect spec whose hit the target blocked. The damage execution applies the guarded damage negation and the target sends no Event.Damaged.");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Hitzone, "Hitzone", "Root of hitzone tags.");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Event, "Event", "Root of gameplay event tags.");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Event_Hit, "Event.Hit", "Sent to the attacker once per actor a Hit Window sweep hits.");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Event_Damaged, "Event.Damaged", "Sent to an actor whose HP a gameplay effect lowered and left above 0. The event instigator is the effect causer.");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Event_Death, "Event.Death", "Sent to an actor whose HP a gameplay effect lowered to 0. The event instigator is the effect causer.");
+	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Event_GuardHit, "Event.GuardHit", "Sent to an actor that blocked a hit and kept Stamina above 0. The event instigator is the attacker and the optional object the attack definition.");
+	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Event_GuardBreak, "Event.GuardBreak", "Sent to an actor whose Stamina a blocked hit emptied. The event instigator is the attacker and the optional object the attack definition.");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(SetByCaller, "SetByCaller", "Root of SetByCaller magnitude names.");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(SetByCaller_AttackMultiplier, "SetByCaller.AttackMultiplier", "Attack multiplier of the attack that hit. The damage execution multiplies Attack Power by it.");
-	UE_DEFINE_GAMEPLAY_TAG_COMMENT(SetByCaller_StaminaCost, "SetByCaller.StaminaCost", "Stamina an attack spends when it starts, as a negative change. Read from the attack definition.");
+	UE_DEFINE_GAMEPLAY_TAG_COMMENT(SetByCaller_StaminaCost, "SetByCaller.StaminaCost", "Stamina an attack spends when it starts, or a blocked hit takes from the guard, as a negative change. Read from the attack definition.");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Cooldown, "Cooldown", "Root of cooldown tags. Cooldown.<Owner>.<Name>.");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(GameplayCue_HitStop, "GameplayCue.HitStop", "Hit stop of an attack that hit. Slows the cue target for the attack weight and shakes the mesh of a target that was hit.");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(GameplayCue_Death_Dissolve, "GameplayCue.Death.Dissolve", "Death dissolve of the player. While it is active the body fades to ash, burns away and sheds ash particles; removing it restores the materials.");
@@ -61,13 +73,13 @@ namespace BFGameplayTags
 	{
 		static const FGameplayTag All[] = {
 			InputTag, InputTag_Attack_Light, InputTag_Move, InputTag_Look_Stick, InputTag_Look_Mouse, InputTag_LockOn, InputTag_Walk,
-			InputTag_Dodge, InputTag_Dodge_DodgeRoll, InputTag_Dodge_Backstep, InputTag_Dodge_Sprint,
+			InputTag_Dodge, InputTag_Dodge_DodgeRoll, InputTag_Dodge_Backstep, InputTag_Dodge_Sprint, InputTag_Guard,
 			Ability, Ability_Player_Dodge_DodgeRoll, Ability_Player_Dodge_Backstep, Ability_Player_Movement_Sprint, Ability_Player_Attack, Ability_Player_Attack_Light,
-			Ability_Player_Reaction_HitReact, Ability_Player_Reaction_Death,
+			Ability_Player_Reaction_HitReact, Ability_Player_Reaction_Death, Ability_Player_Guard, Ability_Player_Guard_Shield, Ability_Player_Reaction_GuardHit, Ability_Player_Reaction_GuardBreak,
 			State, State_Sprint, State_LockOn, State_Dodge, State_IFrames, State_StaminaRegenDelay,
 			State_Attack, State_CancelWindow, State_CancelWindow_Attack, State_CancelWindow_Dodge, State_CancelWindow_Move, State_InputWindow, State_InputWindow_Dodge, State_HitWindow, State_TurnWindow,
-			State_HitReact, State_Dead,
-			Damage, Hitzone, Event, Event_Hit, Event_Damaged, Event_Death, SetByCaller, SetByCaller_AttackMultiplier, SetByCaller_StaminaCost, Cooldown, GameplayCue_HitStop, GameplayCue_Death_Dissolve };
+			State_HitReact, State_Dead, State_CancelWindow_Guard, State_Guard, State_GuardHit, State_GuardBreak,
+			Damage, Damage_Guarded, Hitzone, Event, Event_Hit, Event_Damaged, Event_Death, Event_GuardHit, Event_GuardBreak, SetByCaller, SetByCaller_AttackMultiplier, SetByCaller_StaminaCost, Cooldown, GameplayCue_HitStop, GameplayCue_Death_Dissolve };
 		return All;
 	}
 }

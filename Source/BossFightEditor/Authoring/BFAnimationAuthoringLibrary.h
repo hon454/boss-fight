@@ -43,6 +43,15 @@ public:
 	static bool BindTransitionRuleToBool(UEdGraphNode* Transition, FName BoolName);
 
 	UFUNCTION(BlueprintCallable, Category = "BossFight|Authoring")
+	static bool SetTransitionAutomaticRule(UEdGraphNode* Transition, bool bAutomatic);
+
+	UFUNCTION(BlueprintCallable, Category = "BossFight|Authoring")
+	static UEdGraphNode* AddSaveCachedPose(UEdGraph* AnimGraph, const FString& CacheName, FVector2D Position);
+
+	UFUNCTION(BlueprintCallable, Category = "BossFight|Authoring")
+	static UEdGraphNode* AddUseCachedPose(UEdGraph* Graph, UEdGraphNode* SaveCachedPoseNode, FVector2D Position);
+
+	UFUNCTION(BlueprintCallable, Category = "BossFight|Authoring")
 	static UEdGraph* GetBoundGraph(UEdGraphNode* StateOrTransition);
 
 	UFUNCTION(BlueprintCallable, Category = "BossFight|Authoring")

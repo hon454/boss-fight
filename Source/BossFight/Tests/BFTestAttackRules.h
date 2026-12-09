@@ -2,6 +2,7 @@
 
 #if WITH_EDITOR
 
+#include "Combat/BFAttackDefinition.h"
 #include "Combat/BFHitDirection.h"
 #include "CoreMinimal.h"
 
@@ -12,6 +13,7 @@ namespace BFTestAttackRules
 	constexpr float ChestHeight = 30.f;
 	constexpr float SweepRadius = 40.f;
 	constexpr float AttackPower = 100.f;
+	constexpr float GuardStaminaCost = 30.f;
 	constexpr float IntervalSeconds = 2.f;
 	constexpr float DebugDrawSeconds = 1.f;
 
@@ -22,6 +24,8 @@ namespace BFTestAttackRules
 		float AttackPower = BFTestAttackRules::AttackPower;
 		bool bRotate = false;
 		EBFHitDirection Direction = EBFHitDirection::Front;
+		float GuardStaminaCost = BFTestAttackRules::GuardStaminaCost;
+		EBFGuardHitSize GuardHitSize = EBFGuardHitSize::Small;
 	};
 
 	struct FBFTestAttackPlacement

@@ -20,15 +20,20 @@ UBFDodgeAbility::UBFDodgeAbility()
 	CancelAbilitiesWithTag.AddTag(BFGameplayTags::Ability_Player_Dodge_DodgeRoll);
 	CancelAbilitiesWithTag.AddTag(BFGameplayTags::Ability_Player_Dodge_Backstep);
 	CancelAbilitiesWithTag.AddTag(BFGameplayTags::Ability_Player_Reaction_HitReact);
+	CancelAbilitiesWithTag.AddTag(BFGameplayTags::Ability_Player_Guard);
+	CancelAbilitiesWithTag.AddTag(BFGameplayTags::Ability_Player_Reaction_GuardHit);
+	CancelAbilitiesWithTag.AddTag(BFGameplayTags::Ability_Player_Reaction_GuardBreak);
 	InputBufferBlockingTags.AddTag(BFGameplayTags::State_Attack);
 	InputBufferBlockingTags.AddTag(BFGameplayTags::State_Dodge);
 	InputBufferBlockingTags.AddTag(BFGameplayTags::State_HitReact);
+	InputBufferBlockingTags.AddTag(BFGameplayTags::State_GuardBreak);
 	InputCancelWindowTag = BFGameplayTags::State_CancelWindow_Dodge;
 	HitReactionCancelWindowTag = BFGameplayTags::State_CancelWindow_Dodge;
 	InputWindowTag = BFGameplayTags::State_InputWindow_Dodge;
 	MontageWindowTags.AddTag(BFGameplayTags::State_CancelWindow_Attack);
 	MontageWindowTags.AddTag(BFGameplayTags::State_CancelWindow_Dodge);
 	MontageWindowTags.AddTag(BFGameplayTags::State_CancelWindow_Move);
+	MontageWindowTags.AddTag(BFGameplayTags::State_CancelWindow_Guard);
 	MontageWindowTags.AddTag(BFGameplayTags::State_InputWindow_Dodge);
 }
 

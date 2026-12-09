@@ -7,6 +7,7 @@
 #include "AbilitySystem/BFStaminaRules.h"
 #include "Animation/AnimInstance.h"
 #include "BossFight.h"
+#include "Character/BFDamageReactionSettings.h"
 #include "Character/BFPlayerMovementRules.h"
 #include "Combat/BFCollisionChannels.h"
 #include "GameFramework/GameModeBase.h"
@@ -14,6 +15,10 @@
 #include "Character/BFPlayerMovementSettings.h"
 #include "Combat/BFAttackRules.h"
 #include "Combat/BFCombatSettings.h"
+#include "Combat/BFAttackDefinition.h"
+#include "Combat/BFGuardRules.h"
+#include "Combat/BFHitReactionRules.h"
+#include "Combat/BFShieldDefinition.h"
 #include "Combat/BFHitSweepComponent.h"
 #include "Combat/BFLockOnComponent.h"
 #include "Combat/BFWeaponDefinition.h"
@@ -21,6 +26,7 @@
 #include "EnhancedInputComponent.h"
 #include "EnhancedInputSubsystems.h"
 #include "Engine/CollisionProfile.h"
+#include "Engine/SkeletalMeshSocket.h"
 #include "Engine/LocalPlayer.h"
 #include "Engine/World.h"
 #include "GameFramework/CharacterMovementComponent.h"
@@ -34,6 +40,8 @@ namespace
 {
 	const FName WeaponSocketName(TEXT("weapon_r"));
 	const FName ShieldSocketName(TEXT("shield_l"));
+	const FName ShieldGuardSocketName(TEXT("shield_l_guard"));
+	const FName ShieldGuardCurveName(TEXT("ShieldGuard"));
 
 	USkeletalMeshComponent* CreateEquipmentMesh(ACharacter& Owner, FName ComponentName, FName SocketName)
 	{
@@ -64,6 +72,7 @@ ABFPlayerCharacter::ABFPlayerCharacter(const FObjectInitializer& ObjectInitializ
 
 	StaminaRegenHoldTags.AddTag(BFGameplayTags::State_Attack);
 	StaminaRegenHoldTags.AddTag(BFGameplayTags::State_Dodge);
+	StaminaRegenHoldTags.AddTag(BFGameplayTags::State_GuardHit);
 
 	GetMesh()->SetCollisionResponseToChannel(BFCollisionChannels::HitDetection, ECR_Overlap);
 }
@@ -93,7 +102,52 @@ void ABFPlayerCharacter::BeginPlay()
 	{
 		HitSweep->SetWeapon(WeaponMesh, WeaponDefinition->SweepShape);
 	}
+	if (ShieldDefinition)
+	{
+		ASC->SetNumericAttributeBase(UBFCombatAttributeSet::GetGuardedDamageNegationPhysicalAttribute(), ShieldDefinition->GuardedDamageNegationPhysical);
+	}
+	InitializeShieldGuardOffset();
+	PoseFinalizedHandle = GetMesh()->RegisterOnBoneTransformsFinalizedDelegate(FOnBoneTransformsFinalizedMultiCast::FDelegate::CreateUObject(this, &ThisClass::OnPoseFinalized));
 	GrantWeaponAbilities();
+}
+
+void ABFPlayerCharacter::EndPlay(const EEndPlayReason::Type EndPlayReason)
+{
+	if (PoseFinalizedHandle.IsValid())
+	{
+		GetMesh()->UnregisterOnBoneTransformsFinalizedDelegate(PoseFinalizedHandle);
+		PoseFinalizedHandle.Reset();
+	}
+	Super::EndPlay(EndPlayReason);
+}
+
+void ABFPlayerCharacter::InitializeShieldGuardOffset()
+{
+	ShieldGuardOffset = FTransform::Identity;
+	if (!GetMesh()->GetSkeletalMeshAsset())
+	{
+		return;
+	}
+	const USkeletalMeshSocket* RestSocket = GetMesh()->GetSocketByName(ShieldSocketName);
+	const USkeletalMeshSocket* GuardSocket = GetMesh()->GetSocketByName(ShieldGuardSocketName);
+	if (!RestSocket || !GuardSocket || RestSocket->BoneName != GuardSocket->BoneName)
+	{
+		UE_LOG(LogBossFight, Warning, TEXT("BFGuard shield sockets missing or on different bones rest=%s guard=%s"), *GetNameSafe(RestSocket), *GetNameSafe(GuardSocket));
+		return;
+	}
+	ShieldGuardOffset = BFGuardRules::GetShieldGuardOffset(RestSocket->GetSocketLocalTransform(), GuardSocket->GetSocketLocalTransform());
+}
+
+void ABFPlayerCharacter::OnPoseFinalized()
+{
+	UpdateShieldTransform();
+}
+
+void ABFPlayerCharacter::UpdateShieldTransform()
+{
+	const UAnimInstance* AnimInstance = GetMesh()->GetAnimInstance();
+	const float GuardAlpha = AnimInstance ? AnimInstance->GetCurveValue(ShieldGuardCurveName) : 0.f;
+	ShieldMesh->SetRelativeTransform(BFGuardRules::BlendShieldRelativeTransform(ShieldGuardOffset, GuardAlpha));
 }
 
 void ABFPlayerCharacter::GrantWeaponAbilities()
@@ -181,6 +235,7 @@ void ABFPlayerCharacter::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
 
+	UpdateGuardRequest();
 	UpdateSprintRequest();
 	UpdateMovementMode();
 	UpdateDodgeTurn(DeltaSeconds);
@@ -208,6 +263,10 @@ void ABFPlayerCharacter::TurnDuringDodge(float Yaw)
 
 void ABFPlayerCharacter::InputTagPressed(FGameplayTag InputTag)
 {
+	if (InputTag.MatchesTagExact(BFGameplayTags::InputTag_Guard))
+	{
+		bGuardHeld = true;
+	}
 	if (InputTag.MatchesTagExact(BFGameplayTags::InputTag_Dodge))
 	{
 		DodgeButton.Press(GetWorld()->GetRealTimeSeconds());
@@ -218,6 +277,10 @@ void ABFPlayerCharacter::InputTagPressed(FGameplayTag InputTag)
 
 void ABFPlayerCharacter::InputTagReleased(FGameplayTag InputTag)
 {
+	if (InputTag.MatchesTagExact(BFGameplayTags::InputTag_Guard))
+	{
+		bGuardHeld = false;
+	}
 	if (InputTag.MatchesTagExact(BFGameplayTags::InputTag_Dodge))
 	{
 		const double LongPressSeconds = InputConfig ? InputConfig->DodgeLongPressSeconds : 0.0;
@@ -279,7 +342,8 @@ void ABFPlayerCharacter::ToggleLockOn(const FInputActionValue& Value)
 
 bool ABFPlayerCharacter::IsActing() const
 {
-	return HasStateTag(BFGameplayTags::State_Dodge) || HasStateTag(BFGameplayTags::State_Attack) || HasStateTag(BFGameplayTags::State_HitReact) || HasStateTag(BFGameplayTags::State_Dead);
+	return HasStateTag(BFGameplayTags::State_Dodge) || HasStateTag(BFGameplayTags::State_Attack) || HasStateTag(BFGameplayTags::State_HitReact) || HasStateTag(BFGameplayTags::State_Dead)
+		|| HasStateTag(BFGameplayTags::State_GuardHit) || HasStateTag(BFGameplayTags::State_GuardBreak);
 }
 
 void ABFPlayerCharacter::OnDeadTagChanged(const FGameplayTag Tag, int32 NewCount)
@@ -316,6 +380,8 @@ void ABFPlayerCharacter::Respawn()
 	}
 	HitSweep->StopHitWindow();
 	DodgeButton = FBFPressDurationClassifier();
+	bGuardHeld = false;
+	ShieldMesh->SetRelativeTransform(FTransform::Identity);
 	SetSprintInputHeld(false);
 	bSprintExhausted = false;
 	DodgeTurnYaw.Reset();
@@ -366,6 +432,12 @@ void ABFPlayerCharacter::UpdateSprintRequest()
 		return;
 	}
 
+	if (HasStateTag(BFGameplayTags::State_Guard) || HasStateTag(BFGameplayTags::State_GuardHit) || HasStateTag(BFGameplayTags::State_GuardBreak))
+	{
+		SetSprintInputHeld(false);
+		return;
+	}
+
 	const bool bHitReactionHoldsSprint = HasStateTag(BFGameplayTags::State_HitReact) && !HasStateTag(BFGameplayTags::State_CancelWindow_Move);
 	if (!HasStateTag(BFGameplayTags::State_Sprint) && !HasStateTag(BFGameplayTags::State_Dodge) && !HasStateTag(BFGameplayTags::State_Attack)
 		&& !HasStateTag(BFGameplayTags::State_Dead) && !bHitReactionHoldsSprint)
@@ -373,6 +445,74 @@ void ABFPlayerCharacter::UpdateSprintRequest()
 		bSprintInputHeld = true;
 		GetBFAbilitySystemComponent()->AbilityInputTagPressed(BFGameplayTags::InputTag_Dodge_Sprint);
 	}
+}
+
+void ABFPlayerCharacter::UpdateGuardRequest()
+{
+	if (!bGuardHeld || HasStateTag(BFGameplayTags::State_Guard))
+	{
+		return;
+	}
+	UBFAbilitySystemComponent* ASC = GetBFAbilitySystemComponent();
+	if (ASC->CanActivateAbilityBoundToInputTag(BFGameplayTags::InputTag_Guard))
+	{
+		ASC->AbilityInputTagPressed(BFGameplayTags::InputTag_Guard);
+	}
+}
+
+bool ABFPlayerCharacter::IsGuardingAgainst(const AActor* Attacker) const
+{
+	if (!Attacker || !DamageReactionSettings)
+	{
+		return false;
+	}
+	FGameplayTagContainer OwnedTags;
+	GetBFAbilitySystemComponent()->GetOwnedGameplayTags(OwnedTags);
+	const float Angle = BFHitReactionRules::GetHitFromAngle(GetActorLocation(), GetActorRotation().Yaw, Attacker->GetActorLocation());
+	return BFGuardRules::IsGuarding(OwnedTags, BFGameplayTags::State_Guard, Angle, DamageReactionSettings->GuardHalfAngle);
+}
+
+void ABFPlayerCharacter::HandleGuardedHit(const UBFAttackDefinition& Attack, AActor* Attacker)
+{
+	UBFAbilitySystemComponent* ASC = GetBFAbilitySystemComponent();
+	const float StaminaBefore = GetStamina();
+	const bool bWaived = ASC->IsStaminaCostWaived();
+	const float Floor = BFGuardRules::GetGuardStaminaFloor(ASC->GetNumericAttribute(UBFPlayerAttributeSet::GetMaxStaminaAttribute()),
+		DamageReactionSettings ? DamageReactionSettings->GuardStaminaFloorScale : 0.f);
+	const FBFGuardStaminaResult Result = BFGuardRules::ResolveGuardStamina(StaminaBefore, Attack.GuardStaminaCost, bWaived, Floor);
+	if (!bWaived)
+	{
+		SpendGuardStamina(Attack.GuardStaminaCost, Floor);
+	}
+	const FGameplayTag EventTag = Result.Outcome == EBFGuardOutcome::GuardBreak ? BFGameplayTags::Event_GuardBreak : BFGameplayTags::Event_GuardHit;
+	UE_LOG(LogBossFight, Log, TEXT("BFGuard blocked attack=%s attacker=%s cost=%.2f waived=%d stamina_before=%.2f stamina_after=%.2f outcome=%s frame=%llu time=%.4f"), *GetNameSafe(&Attack),
+		*GetNameSafe(Attacker), Attack.GuardStaminaCost, bWaived ? 1 : 0, StaminaBefore, GetStamina(), *EventTag.ToString(), GFrameCounter, GetWorld()->GetTimeSeconds());
+
+	FGameplayEventData Payload;
+	Payload.EventTag = EventTag;
+	Payload.Instigator = Attacker;
+	Payload.Target = this;
+	Payload.OptionalObject = &Attack;
+	Payload.EventMagnitude = Attack.GuardStaminaCost;
+	ASC->HandleGameplayEvent(EventTag, &Payload);
+}
+
+void ABFPlayerCharacter::SpendGuardStamina(float Cost, float Floor)
+{
+	if (!GuardCostEffect || Cost <= 0.f)
+	{
+		return;
+	}
+	UBFAbilitySystemComponent* ASC = GetBFAbilitySystemComponent();
+	const FGameplayEffectSpecHandle Spec = ASC->MakeOutgoingSpec(GuardCostEffect, 1.f, ASC->MakeEffectContext());
+	if (!Spec.IsValid())
+	{
+		return;
+	}
+	Spec.Data->SetSetByCallerMagnitude(BFGameplayTags::SetByCaller_StaminaCost, -Cost);
+	PlayerAttributes->SetActiveStaminaFloor(Floor);
+	ASC->ApplyGameplayEffectSpecToSelf(*Spec.Data);
+	PlayerAttributes->SetActiveStaminaFloor(0.f);
 }
 
 void ABFPlayerCharacter::SetSprintInputHeld(bool bHeld)
@@ -403,21 +543,18 @@ void ABFPlayerCharacter::UpdateMovementMode()
 	const bool bLockedOn = HasStateTag(BFGameplayTags::State_LockOn);
 	const bool bSprinting = HasStateTag(BFGameplayTags::State_Sprint);
 	const bool bDodging = HasStateTag(BFGameplayTags::State_Dodge);
-	const bool bAttacking = HasStateTag(BFGameplayTags::State_Attack) || HasStateTag(BFGameplayTags::State_HitReact) || HasStateTag(BFGameplayTags::State_Dead);
+	const bool bAttacking = HasStateTag(BFGameplayTags::State_Attack) || HasStateTag(BFGameplayTags::State_HitReact) || HasStateTag(BFGameplayTags::State_Dead)
+		|| HasStateTag(BFGameplayTags::State_GuardHit) || HasStateTag(BFGameplayTags::State_GuardBreak);
+	const bool bGuarding = HasStateTag(BFGameplayTags::State_Guard);
 	const bool bWalkInput = BFPlayerMovementRules::ShouldWalk(bWalkHeld, MoveInput, MovementSettings->WalkInputThreshold);
 
-	if (bSprinting)
-	{
-		Movement->MaxWalkSpeed = MovementSettings->SprintSpeed;
-	}
-	else if (bLockedOn)
-	{
-		Movement->MaxWalkSpeed = bWalkInput ? MovementSettings->LockOnWalkSpeed : MovementSettings->LockOnRunSpeed;
-	}
-	else
-	{
-		Movement->MaxWalkSpeed = bWalkInput ? MovementSettings->WalkSpeed : MovementSettings->RunSpeed;
-	}
+	FBFMaxWalkSpeeds Speeds;
+	Speeds.Walk = MovementSettings->WalkSpeed;
+	Speeds.Run = MovementSettings->RunSpeed;
+	Speeds.Sprint = MovementSettings->SprintSpeed;
+	Speeds.LockOnWalk = MovementSettings->LockOnWalkSpeed;
+	Speeds.LockOnRun = MovementSettings->LockOnRunSpeed;
+	Movement->MaxWalkSpeed = BFPlayerMovementRules::SelectMaxWalkSpeed(bSprinting, bLockedOn, bWalkInput, bGuarding, Speeds);
 
 	Movement->MaxAcceleration = MovementSettings->MaxAcceleration;
 	UpdateBraking();

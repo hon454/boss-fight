@@ -56,6 +56,8 @@ void UBFPlayerAnimInstance::NativeUpdateAnimation(float DeltaSeconds)
 	bIsSprinting = ASC && ASC->HasMatchingGameplayTag(BFGameplayTags::State_Sprint);
 	bIsDodging = ASC && ASC->HasMatchingGameplayTag(BFGameplayTags::State_Dodge);
 	bIsStrafing = bIsLockedOn && !bIsSprinting && !bIsDodging;
+	bGuardRaised = ASC && ASC->HasMatchingGameplayTag(BFGameplayTags::State_Guard);
+	bGuardLowered = !bGuardRaised;
 
 	UpdateLockOnStrafeClip(Pawn);
 	UpdateLocomotionState(Pawn);

@@ -19,6 +19,13 @@ enum class EBFAttackWeight : uint8
 	Medium
 };
 
+UENUM(BlueprintType)
+enum class EBFGuardHitSize : uint8
+{
+	Small,
+	Large
+};
+
 UCLASS(BlueprintType, Const)
 class BOSSFIGHT_API UBFAttackDefinition : public UDataAsset
 {
@@ -44,6 +51,12 @@ public:
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Hit Feel")
 	EBFAttackWeight Weight = EBFAttackWeight::Light;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Guard", meta = (ClampMin = 0.0))
+	float GuardStaminaCost = 0.f;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Guard")
+	EBFGuardHitSize GuardHitSize = EBFGuardHitSize::Small;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combo")
 	TObjectPtr<const UBFAttackDefinition> NextLightAttack;
