@@ -82,7 +82,7 @@ void ABFTestHitSweepActor::PlaceAroundFollowTarget()
 	{
 		return;
 	}
-	const BFTestAttackRules::FPlacement Placement = BFTestAttackRules::MakePlacement(FollowDirection, BFTestAttackRules::AttackerDistance, BFTestAttackRules::SweepHalfWidth,
+	const BFTestAttackRules::FBFTestAttackPlacement Placement = BFTestAttackRules::MakePlacement(FollowDirection, BFTestAttackRules::AttackerDistance, BFTestAttackRules::SweepHalfWidth,
 		BFTestAttackRules::ChestHeight);
 	const FRotator Yaw(0.f, Target->GetActorRotation().Yaw, 0.f);
 	SetActorLocationAndRotation(Target->GetActorLocation() + Yaw.RotateVector(Placement.AttackerOffset), Yaw);

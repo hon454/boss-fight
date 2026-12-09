@@ -44,9 +44,9 @@ namespace BFTestAttackRules
 		}
 	}
 
-	TOptional<FCommand> ParseCommand(const TArray<FString>& Args)
+	TOptional<FBFTestAttackCommand> ParseCommand(const TArray<FString>& Args)
 	{
-		FCommand Command;
+		FBFTestAttackCommand Command;
 		if (Args.IsEmpty() || (Args.Num() == 1 && Args[0].Equals(TEXT("off"), ESearchCase::IgnoreCase)))
 		{
 			return Command;
@@ -116,11 +116,11 @@ namespace BFTestAttackRules
 		}
 	}
 
-	FPlacement MakePlacement(EBFHitDirection Direction, float Distance, float HalfWidth, float Height)
+	FBFTestAttackPlacement MakePlacement(EBFHitDirection Direction, float Distance, float HalfWidth, float Height)
 	{
 		const FVector Toward = GetDirectionVector(Direction);
 		const FVector Side = FVector::CrossProduct(FVector::UpVector, Toward);
-		FPlacement Placement;
+		FBFTestAttackPlacement Placement;
 		Placement.AttackerOffset = Toward * Distance;
 		const FVector Chest(0.f, 0.f, Height);
 		Placement.SweepStart = Chest - Side * HalfWidth - Placement.AttackerOffset;

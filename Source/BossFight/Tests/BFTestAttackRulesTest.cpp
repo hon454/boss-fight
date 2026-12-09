@@ -14,12 +14,12 @@ bool FBFTestAttackParseTest::RunTest(const FString& Parameters)
 {
 	using namespace BFTestAttackRules;
 
-	const TOptional<FCommand> Empty = ParseCommand({});
+	const TOptional<FBFTestAttackCommand> Empty = ParseCommand({});
 	TestTrue(TEXT("No argument turns it off"), Empty.IsSet() && Empty->bOff);
-	const TOptional<FCommand> Off = ParseCommand({ TEXT("OFF") });
+	const TOptional<FBFTestAttackCommand> Off = ParseCommand({ TEXT("OFF") });
 	TestTrue(TEXT("off turns it off"), Off.IsSet() && Off->bOff);
 
-	const TOptional<FCommand> Interval = ParseCommand({ TEXT("1.5") });
+	const TOptional<FBFTestAttackCommand> Interval = ParseCommand({ TEXT("1.5") });
 	if (TestTrue(TEXT("An interval alone parses"), Interval.IsSet()))
 	{
 		TestFalse(TEXT("It turns it on"), Interval->bOff);
@@ -28,14 +28,14 @@ bool FBFTestAttackParseTest::RunTest(const FString& Parameters)
 		TestTrue(TEXT("Default direction is front"), Interval->Direction == EBFHitDirection::Front && !Interval->bRotate);
 	}
 
-	const TOptional<FCommand> Full = ParseCommand({ TEXT("3"), TEXT("40"), TEXT("Left") });
+	const TOptional<FBFTestAttackCommand> Full = ParseCommand({ TEXT("3"), TEXT("40"), TEXT("Left") });
 	if (TestTrue(TEXT("All three arguments parse"), Full.IsSet()))
 	{
 		TestEqual(TEXT("Interval"), Full->IntervalSeconds, 3.f);
 		TestEqual(TEXT("Attack power"), Full->AttackPower, 40.f);
 		TestTrue(TEXT("Direction"), Full->Direction == EBFHitDirection::Left && !Full->bRotate);
 	}
-	const TOptional<FCommand> Rotate = ParseCommand({ TEXT("1"), TEXT("10"), TEXT("rotate") });
+	const TOptional<FBFTestAttackCommand> Rotate = ParseCommand({ TEXT("1"), TEXT("10"), TEXT("rotate") });
 	TestTrue(TEXT("rotate starts from the front"), Rotate.IsSet() && Rotate->bRotate && Rotate->Direction == EBFHitDirection::Front);
 
 	TestFalse(TEXT("A zero interval is rejected"), ParseCommand({ TEXT("0") }).IsSet());
@@ -63,7 +63,7 @@ bool FBFTestAttackPlacementTest::RunTest(const FString& Parameters)
 		{
 			const FVector PlayerLocation(300.f, -120.f, 90.f);
 			const FRotator Yaw(0.f, PlayerYaw, 0.f);
-			const FPlacement Placement = MakePlacement(Direction, AttackerDistance, SweepHalfWidth, ChestHeight);
+			const FBFTestAttackPlacement Placement = MakePlacement(Direction, AttackerDistance, SweepHalfWidth, ChestHeight);
 			const FVector Attacker = PlayerLocation + Yaw.RotateVector(Placement.AttackerOffset);
 			const float Angle = BFHitReactionRules::GetHitFromAngle(PlayerLocation, PlayerYaw, Attacker);
 			TestTrue(*FString::Printf(TEXT("%s at yaw %.0f reads as the same hit direction"), *Name, PlayerYaw),

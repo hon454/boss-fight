@@ -15,7 +15,7 @@ namespace BFTestAttackRules
 	constexpr float IntervalSeconds = 2.f;
 	constexpr float DebugDrawSeconds = 1.f;
 
-	struct FCommand
+	struct FBFTestAttackCommand
 	{
 		bool bOff = true;
 		float IntervalSeconds = BFTestAttackRules::IntervalSeconds;
@@ -24,17 +24,17 @@ namespace BFTestAttackRules
 		EBFHitDirection Direction = EBFHitDirection::Front;
 	};
 
-	struct FPlacement
+	struct FBFTestAttackPlacement
 	{
 		FVector AttackerOffset = FVector::ZeroVector;
 		FVector SweepStart = FVector::ZeroVector;
 		FVector SweepEnd = FVector::ZeroVector;
 	};
 
-	TOptional<FCommand> ParseCommand(const TArray<FString>& Args);
+	TOptional<FBFTestAttackCommand> ParseCommand(const TArray<FString>& Args);
 	EBFHitDirection GetNextDirection(EBFHitDirection Direction);
 	FVector GetDirectionVector(EBFHitDirection Direction);
-	FPlacement MakePlacement(EBFHitDirection Direction, float Distance, float HalfWidth, float Height);
+	FBFTestAttackPlacement MakePlacement(EBFHitDirection Direction, float Distance, float HalfWidth, float Height);
 }
 
 #endif

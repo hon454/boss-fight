@@ -46,7 +46,7 @@ namespace
 		}
 	}
 
-	void StartAttacker(UWorld& World, const BFTestAttackRules::FCommand& Command)
+	void StartAttacker(UWorld& World, const BFTestAttackRules::FBFTestAttackCommand& Command)
 	{
 		APlayerController* Controller = World.GetFirstPlayerController();
 		APawn* Player = Controller ? Controller->GetPawn() : nullptr;
@@ -85,7 +85,7 @@ namespace
 				UE_LOG(LogBossFight, Warning, TEXT("BFTestAttack needs a running game world. %s"), Usage);
 				return;
 			}
-			const TOptional<BFTestAttackRules::FCommand> Command = BFTestAttackRules::ParseCommand(Args);
+			const TOptional<BFTestAttackRules::FBFTestAttackCommand> Command = BFTestAttackRules::ParseCommand(Args);
 			if (!Command)
 			{
 				UE_LOG(LogBossFight, Warning, TEXT("BFTestAttack bad arguments. %s"), Usage);
