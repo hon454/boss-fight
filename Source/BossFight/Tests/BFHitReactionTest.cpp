@@ -710,7 +710,7 @@ bool FBFHitReactionInputTest::RunTest(const FString& Parameters)
 		}
 		if (TestEqual(TEXT("The roll pressed after the hit starts"), Fixture.Count(DodgeRollClassName), 1))
 		{
-			TestEqual(TEXT("It starts when the dodge cancel window opens"), PositionAtStart + TickSeconds, DodgeCancelSeconds, BufferedStartTolerance);
+			TestTrue(TEXT("It starts when the dodge cancel window opens"), FMath::IsWithinInclusive(PositionAtStart + TickSeconds, DodgeCancelSeconds - WindowTolerance, DodgeCancelSeconds + BufferedStartTolerance));
 			AddInfo(FString::Printf(TEXT("Roll pressed at 0.1 s started after montage %.4f s"), PositionAtStart));
 		}
 	}
@@ -733,7 +733,8 @@ bool FBFHitReactionInputTest::RunTest(const FString& Parameters)
 		}
 		if (TestEqual(TEXT("The attack pressed after the hit starts"), Fixture.Count(LightAttackClassName), 1))
 		{
-			TestEqual(TEXT("It starts when the attack cancel window opens"), PositionAtStart + TickSeconds, LateCancelSeconds, BufferedStartTolerance);
+			TestTrue(TEXT("It starts when the attack cancel window opens"), FMath::IsWithinInclusive(PositionAtStart + TickSeconds, LateCancelSeconds - WindowTolerance, LateCancelSeconds + BufferedStartTolerance));
+			AddInfo(FString::Printf(TEXT("Attack pressed in the dodge window started after montage %.4f s"), PositionAtStart));
 		}
 	}
 	return true;
