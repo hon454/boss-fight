@@ -1,9 +1,12 @@
 # Adds the guard shield socket shield_l_guard to SK_DarkKnight and duplicates three guard clips for previewing it.
 # Method A (user, 2026-12-09): the shield stays on shield_l outside guard. While guarding it blends to this socket's transform.
 # The user moves and turns this socket by hand in the skeletal mesh editor. No code reads it yet.
-# Initial value: the shield_l socket transform composed with the ShieldMesh relative transform fitted to the user's drawing
-# on Guard_Idle 0.5 s: location (16.18, 2.49, -20.38), pitch -90
-# (Saved/Evidence/2026-12-09-guard-flask-stamina-bar/premise-1/shield-first/two-methods/NOTES.md).
+# The value is the one the user set in the mesh editor on 2026-12-09 (read from their details panel; the editor save did
+# not reach disk, so it was entered here). It grips the shield's handle with hand_l in Guard_Idle.
+# First value, replaced by the user's: the shield_l socket transform composed with the ShieldMesh relative transform fitted
+# to the user's drawing (location (16.18, 2.49, -20.38), pitch -90), which gave location (0.7965, -3.3331, -7.3441),
+# roll 10.12 pitch -35.48 yaw 162.48 (Saved/Evidence/2026-12-09-guard-flask-stamina-bar/premise-1/shield-first/two-methods/NOTES.md).
+# Running this script writes GUARD_SOCKET over the socket: copy any newer hand-tuned value here first.
 # The clip duplicates are preview only. Which guard clips the game uses is not decided yet.
 # The shield preview mesh is attached by hand in the editor: Python cannot reach the preview attached asset list.
 # Run through unreal-mcp execute_python:
@@ -20,8 +23,8 @@ SOURCE_TAG = 'BFSource'
 GUARD_SOCKET = {
     'name': 'shield_l_guard',
     'bone': 'shield_l',
-    'location': (0.7965, -3.3331, -7.3441),
-    'axes': ((-0.7765, 0.2452, -0.5804), (-0.1992, -0.9695, -0.1431)),
+    'location': (6.299695, 1.812488, 0.637938),
+    'rotation': {'roll': 0.605039, 'pitch': 3.050015, 'yaw': 177.371917},
 }
 
 PREVIEW_CLIPS = [
@@ -48,9 +51,9 @@ async def _add_socket(call_tool, mesh):
         await call_tool('EditorToolset.SkeletalMeshToolset.AddSocket', mesh={'refPath': mesh.get_path_name()},
                         socketName=spec['name'], boneName=spec['bone'])
         socket = mesh.find_socket(spec['name'])
-        x, y = spec['axes']
-        socket.set_editor_property('relative_location', unreal.Vector(*spec['location']))
-        socket.set_editor_property('relative_rotation', unreal.MathLibrary.make_rot_from_xy(unreal.Vector(*x), unreal.Vector(*y)))
+    socket.set_editor_property('relative_location', unreal.Vector(*spec['location']))
+    socket.set_editor_property('relative_rotation', unreal.Rotator(**spec['rotation']))
+    socket.set_editor_property('relative_scale', unreal.Vector(1, 1, 1))
     return {
         'owner': socket.get_outer().get_path_name(),
         'bone': str(socket.bone_name),
