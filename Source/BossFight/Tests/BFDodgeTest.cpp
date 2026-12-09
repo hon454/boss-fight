@@ -42,23 +42,24 @@ namespace BFDodgeTestData
 	constexpr float TimingTolerance = 0.03f;
 	constexpr int32 FakeMontageInstanceID = 0x7fff0000;
 
-	constexpr float RollDodgeCancelSeconds = 0.700f;
-	constexpr float RollAttackCancelSeconds = 0.667f;
-	constexpr float RollMoveCancelSeconds = 0.733f;
+	constexpr float RollDodgeCancelSeconds = 0.767f;
+	constexpr float RollAttackCancelSeconds = 0.733f;
+	constexpr float RollMoveCancelSeconds = 0.800f;
 	constexpr float RollIFramesSeconds = 0.43f;
-	constexpr float BackstepAttackCancelSeconds = 0.483f;
-	constexpr float BackstepDodgeCancelSeconds = 0.517f;
-	constexpr float BackstepMoveCancelSeconds = 0.550f;
+	constexpr float BackstepAttackCancelSeconds = 0.550f;
+	constexpr float BackstepDodgeCancelSeconds = 0.583f;
+	constexpr float BackstepMoveCancelSeconds = 0.617f;
 	constexpr float BackstepIFramesSeconds = 0.25f;
+	constexpr float DodgeInputStartSeconds = 0.2f;
 	constexpr float MashIntervalSeconds = 0.1f;
 	constexpr int32 MashPresses = 7;
-	constexpr float MinMashStartGapSeconds = 0.65f;
+	constexpr float MinMashStartGapSeconds = 0.717f;
 	constexpr float IFramesToleranceSeconds = 0.02f;
-	constexpr float RestartPressSeconds = 0.2f;
+	constexpr float RestartPressSeconds = 0.3f;
 	// A Light Attack pressed during a roll has no input window, so it follows the 0.35 s buffer validity (DA_Combat).
-	// 0.10 s is 0.57 s before the attack cancel window and expires; 0.40 s is 0.27 s before it and runs there.
+	// 0.10 s is 0.63 s before the attack cancel window and expires; 0.47 s is 0.26 s before it and runs there.
 	constexpr float EarlyAttackPressSeconds = 0.10f;
-	constexpr float LateAttackPressSeconds = 0.40f;
+	constexpr float LateAttackPressSeconds = 0.47f;
 	constexpr float RollEndSeconds = 1.2f;
 	const TCHAR* LightAttackAbilityClassName = TEXT("GA_Player_AttackLight_C");
 
@@ -252,11 +253,11 @@ namespace BFDodgeTestData
 		ExpectWindow(BFGameplayTags::State_CancelWindow_Attack, Expected.AttackCancel, Length);
 		ExpectWindow(BFGameplayTags::State_CancelWindow_Dodge, Expected.DodgeCancel, Length);
 		ExpectWindow(BFGameplayTags::State_CancelWindow_Move, Expected.MoveCancel, Length);
-		ExpectWindow(BFGameplayTags::State_InputWindow_Dodge, 0.f, Expected.DodgeCancel);
+		ExpectWindow(BFGameplayTags::State_InputWindow_Dodge, DodgeInputStartSeconds, Expected.DodgeCancel);
 		ExpectWindow(BFGameplayTags::State_IFrames, 0.f, Expected.IFrames);
 
 		const FGameplayTagContainer AtStart = UBFAnimNotifyState_GrantTag::GetTagsOpenAt(*Montage, 0.f);
-		Test.TestTrue(FString::Printf(TEXT("%s: the dodge input window is open at the start"), *Name), AtStart.HasTagExact(BFGameplayTags::State_InputWindow_Dodge));
+		Test.TestFalse(FString::Printf(TEXT("%s: the dodge input window is not open at the start"), *Name), AtStart.HasTagExact(BFGameplayTags::State_InputWindow_Dodge));
 		Test.TestFalse(FString::Printf(TEXT("%s: no cancel window is open at the start"), *Name),
 			AtStart.HasTagExact(BFGameplayTags::State_CancelWindow_Attack) || AtStart.HasTagExact(BFGameplayTags::State_CancelWindow_Dodge) || AtStart.HasTagExact(BFGameplayTags::State_CancelWindow_Move));
 	}
@@ -328,7 +329,7 @@ bool FBFDodgeRestartTimingTest::RunTest(const FString& Parameters)
 {
 	using namespace BFDodgeTestData;
 
-	const float EarlyPresses[] = { 0.10f, 0.40f, 0.65f };
+	const float EarlyPresses[] = { 0.25f, 0.40f, 0.65f };
 	for (const float PressSeconds : EarlyPresses)
 	{
 		FFixture Fixture;
@@ -355,7 +356,20 @@ bool FBFDodgeRestartTimingTest::RunTest(const FString& Parameters)
 		{
 			return false;
 		}
-		constexpr float LatePressSeconds = 0.75f;
+		Fixture.Begin(BFGameplayTags::InputTag_Dodge_DodgeRoll);
+		Fixture.AdvanceTo(0.10);
+		Fixture.Press(BFGameplayTags::InputTag_Dodge_DodgeRoll);
+		Fixture.AdvanceTo(RollEndSeconds);
+		TestEqual(TEXT("A roll pressed before the dodge input window opens expires"), Fixture.Activations.Num(), 1);
+	}
+
+	{
+		FFixture Fixture;
+		if (!Fixture.Spawn(*this))
+		{
+			return false;
+		}
+		constexpr float LatePressSeconds = 0.85f;
 		Fixture.Begin(BFGameplayTags::InputTag_Dodge_DodgeRoll);
 		Fixture.AdvanceTo(LatePressSeconds);
 		const double PressedAt = Fixture.Now();
@@ -401,12 +415,12 @@ bool FBFDodgeRestartOncePerWindowTest::RunTest(const FString& Parameters)
 			return false;
 		}
 		Fixture.Begin(BFGameplayTags::InputTag_Dodge_DodgeRoll);
-		Fixture.AdvanceTo(0.2);
+		Fixture.AdvanceTo(0.3);
 		Fixture.ASC->OpenMontageWindow(FakeMontageInstanceID, BFGameplayTags::State_CancelWindow_Dodge);
 		Fixture.Press(BFGameplayTags::InputTag_Dodge_DodgeRoll);
 		TestEqual(TEXT("A roll in an open dodge cancel window restarts"), Fixture.Activations.Num(), 2);
 		TestFalse(TEXT("The restarted roll does not keep the old dodge cancel window"), Fixture.ASC->HasMatchingGameplayTag(BFGameplayTags::State_CancelWindow_Dodge));
-		TestTrue(TEXT("The restarted roll opens its dodge input window at once"), Fixture.ASC->HasMatchingGameplayTag(BFGameplayTags::State_InputWindow_Dodge));
+		TestFalse(TEXT("The restarted roll does not keep the old dodge input window"), Fixture.ASC->HasMatchingGameplayTag(BFGameplayTags::State_InputWindow_Dodge));
 		Fixture.Press(BFGameplayTags::InputTag_Dodge_DodgeRoll);
 		Fixture.Tick();
 		Fixture.Press(BFGameplayTags::InputTag_Dodge_DodgeRoll);
@@ -443,7 +457,7 @@ bool FBFDodgeRestartCrossTest::RunTest(const FString& Parameters)
 			return false;
 		}
 		Fixture.Begin(Case.First);
-		Fixture.AdvanceTo(0.2);
+		Fixture.AdvanceTo(RestartPressSeconds);
 		Fixture.Press(Case.Second);
 		Fixture.AdvanceUntilActivations(2, 2.0);
 		if (!TestEqual(FString::Printf(TEXT("%s: the second dodge starts"), Case.Name), Fixture.Activations.Num(), 2))
@@ -554,9 +568,9 @@ bool FBFDodgeRollAttackBufferTest::RunTest(const FString& Parameters)
 		Fixture.Begin(BFGameplayTags::InputTag_Dodge_DodgeRoll);
 		Fixture.AdvanceTo(LateAttackPressSeconds);
 		Fixture.Press(BFGameplayTags::InputTag_Attack_Light);
-		TestEqual(TEXT("A Light Attack pressed at 0.40 s does not start at once"), CountAttacks(Fixture), 0);
+		TestEqual(TEXT("A Light Attack pressed at 0.47 s does not start at once"), CountAttacks(Fixture), 0);
 		Fixture.AdvanceUntilActivations(2, RollEndSeconds);
-		if (TestEqual(TEXT("A Light Attack pressed at 0.40 s starts"), Fixture.Activations.Num(), 2))
+		if (TestEqual(TEXT("A Light Attack pressed at 0.47 s starts"), Fixture.Activations.Num(), 2))
 		{
 			TestEqual(TEXT("The second activation is Light Attack 1"), Fixture.Activations[1].Ability, FString(LightAttackAbilityClassName));
 			TestEqual(TEXT("It starts at the roll's attack cancel window"), Fixture.StartGap(), double(RollAttackCancelSeconds), double(TimingTolerance));

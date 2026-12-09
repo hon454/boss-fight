@@ -351,8 +351,8 @@ bool FBFLightComboSpacingTest::RunTest(const FString& Parameters)
 {
 	using namespace BFMeleeAttackTestData;
 
-	constexpr float AttackCancelAfterHitSeconds = 0.05f;
-	const float ExpectedHitSpacingSeconds[] = { 0.500f, 0.534f };
+	const float AttackCancelAfterHitSeconds[] = { 0.083f, 0.083f, 0.200f };
+	const float ExpectedHitSpacingSeconds[] = { 0.533f, 0.567f };
 
 	const ABFPlayerCharacter* Player = LoadPlayerDefaults(*this);
 	const UBFWeaponDefinition* Weapon = Player ? Player->WeaponDefinition.Get() : nullptr;
@@ -389,8 +389,8 @@ bool FBFLightComboSpacingTest::RunTest(const FString& Parameters)
 		{
 			return false;
 		}
-		TestEqual(FString::Printf(TEXT("%s: the attack cancel window opens 0.05 s after the hit window ends"), *Montage->GetName()),
-			(*Cancel)[0].Start, (*Hit)[0].End + AttackCancelAfterHitSeconds, WindowTolerance * 2.f);
+		TestEqual(FString::Printf(TEXT("%s: the attack cancel window opens at its tuned time after the hit window ends"), *Montage->GetName()),
+			(*Cancel)[0].Start, (*Hit)[0].End + AttackCancelAfterHitSeconds[Times.Num()], WindowTolerance * 2.f);
 		Times.Add({ Attack->MontageStartSeconds, (*Hit)[0].Start, (*Cancel)[0].Start, Attack->PlayRate > 0.f ? Attack->PlayRate : 1.f });
 	}
 

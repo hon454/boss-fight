@@ -7,7 +7,7 @@
 #   result = await build_player_dodge(call_tool)
 # I-Frames start on the first frame.
 # Clips play at rate 1.0 and keep their root motion distance (Roll about 450 cm, Dodge_03_B about 350 cm).
-# Each montage has an attack, a dodge and a move Cancel Window to the montage end, and a dodge input window from 0 to the
+# Each montage has an attack, a dodge and a move Cancel Window to the montage end, and a dodge input window from its start time to the
 # dodge Cancel Window (spec 2026-12-08-melee-attack-variants AC1, AC3, AC4). A dodge pressed in the input window starts
 # when the dodge Cancel Window opens. Each window is a UBFAnimNotifyState_GrantTag on its own track.
 # AnimMontageFactory stores the clip length without the clip RateScale, and PostLoad corrects it, so each
@@ -33,8 +33,8 @@ BLEND_IN_SECONDS = 0.1
 BLEND_OUT_SECONDS = 0.2
 DODGE_ROLL_IFRAMES_SECONDS = 0.43
 BACKSTEP_IFRAMES_SECONDS = 0.25
-DODGE_ROLL_WINDOWS = {'attack_cancel': 0.667, 'dodge_cancel': 0.700, 'move_cancel': 0.733}
-BACKSTEP_WINDOWS = {'attack_cancel': 0.483, 'dodge_cancel': 0.517, 'move_cancel': 0.550}
+DODGE_ROLL_WINDOWS = {'attack_cancel': 0.733, 'dodge_cancel': 0.767, 'move_cancel': 0.800, 'dodge_input_start': 0.200}
+BACKSTEP_WINDOWS = {'attack_cancel': 0.550, 'dodge_cancel': 0.583, 'move_cancel': 0.617, 'dodge_input_start': 0.200}
 
 LOCK_ON_DODGE_ROLL_FORWARD_LIMIT = 45.0
 LOCK_ON_DODGE_ROLL_SIDE_LIMIT = 135.0
@@ -129,7 +129,7 @@ def _montage(entry):
 
 def _window(windows, kind, length):
     if kind == 'dodge_input':
-        return (0.0, windows['dodge_cancel'])
+        return (windows['dodge_input_start'], windows['dodge_cancel'])
     return (windows[kind], length)
 
 

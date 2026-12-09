@@ -5,7 +5,8 @@
 #   result = await build_player_attacks(call_tool)
 # The values are the proposals of spec 2026-12-08-melee-attack-foundation ("제안값"). The user tunes them at the M1 gate.
 # Window times are clip times. Every Cancel Window lasts to the montage end.
-# The attack Cancel Window opens 0.05 s after the hit window ends (spec 2026-12-08-melee-attack-variants AC6).
+# The attack Cancel Window values were tuned by the user in play (2026-12-09): attacks 1 and 2 open 0.083 s and
+# attack 3 opens 0.2 s after the hit window ends.
 # The dodge and move Cancel Windows keep the values of spec 2026-12-08-melee-attack-foundation.
 # The dodge input window runs from the attack's start position to the dodge Cancel Window.
 # Each window is a UBFAnimNotifyState_GrantTag on its own track. The hit window is its subclass UBFAnimNotifyState_HitWindow.
@@ -44,14 +45,14 @@ WINDOW_TRACKS = [
 
 ATTACKS = [
     {'definition': 'DA_Player_AttackLight_1', 'montage': 'AM_Player_AttackLight_1', 'clip': 'AS_Player_Attack_01',
-     'start_seconds': 0.10, 'play_rate': 1.0, 'multiplier': 1.0, 'stamina': 12.0, 'weight': 'LIGHT',
-     'hit': (0.400, 0.550), 'turn': (0.100, 0.350), 'attack_cancel': 0.600, 'dodge_cancel': 0.750, 'move': 1.000, 'dodge_input': (0.100, 0.750)},
+     'start_seconds': 0.0, 'play_rate': 1.0, 'multiplier': 1.0, 'stamina': 12.0, 'weight': 'LIGHT',
+     'hit': (0.400, 0.550), 'turn': (0.0, 0.350), 'attack_cancel': 0.633, 'dodge_cancel': 0.750, 'move': 1.000, 'dodge_input': (0.0, 0.750)},
     {'definition': 'DA_Player_AttackLight_2', 'montage': 'AM_Player_AttackLight_2', 'clip': 'AS_Player_Attack_02',
      'start_seconds': 0.0, 'play_rate': 1.0, 'multiplier': 1.05, 'stamina': 12.0, 'weight': 'LIGHT',
-     'hit': (0.300, 0.467), 'turn': (0.0, 0.250), 'attack_cancel': 0.517, 'dodge_cancel': 0.667, 'move': 0.917, 'dodge_input': (0.0, 0.667)},
+     'hit': (0.300, 0.467), 'turn': (0.0, 0.250), 'attack_cancel': 0.550, 'dodge_cancel': 0.667, 'move': 0.917, 'dodge_input': (0.0, 0.667)},
     {'definition': 'DA_Player_AttackLight_3', 'montage': 'AM_Player_AttackLight_3', 'clip': 'AS_Player_Attack_03',
      'start_seconds': 0.0, 'play_rate': 1.0, 'multiplier': 1.2, 'stamina': 14.0, 'weight': 'MEDIUM',
-     'hit': (0.317, 0.450), 'turn': (0.0, 0.267), 'attack_cancel': 0.500, 'dodge_cancel': 0.650, 'move': 0.900, 'dodge_input': (0.0, 0.650)},
+     'hit': (0.317, 0.450), 'turn': (0.0, 0.267), 'attack_cancel': 0.650, 'dodge_cancel': 0.650, 'move': 0.900, 'dodge_input': (0.0, 0.650)},
 ]
 
 
