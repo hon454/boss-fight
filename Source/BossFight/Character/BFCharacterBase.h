@@ -3,6 +3,7 @@
 #include "GameFramework/Character.h"
 #include "AbilitySystemInterface.h"
 #include "AbilitySystem/BFAbilitySystemComponent.h"
+#include "GameplayEffectTypes.h"
 #include "BFCharacterBase.generated.h"
 
 class UGameplayEffect;
@@ -25,6 +26,8 @@ public:
 
 	virtual USceneComponent* GetHitShakeComponent() const;
 
+	void FillAllVitalsToMax();
+
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Abilities")
 	TArray<TSubclassOf<UGameplayEffect>> StartupEffects;
 
@@ -34,7 +37,13 @@ public:
 protected:
 	virtual void BeginPlay() override;
 
+	virtual void HandleDamaged(const FGameplayEffectContextHandle& Context, float Damage);
+	virtual void HandleOutOfHP(const FGameplayEffectContextHandle& Context, float Damage);
+
 private:
+	void BindHPNotifications();
+	void SendHPEvent(const FGameplayTag& EventTag, const FGameplayEffectContextHandle& Context, float Damage);
+
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Abilities", meta = (AllowPrivateAccess = true))
 	TObjectPtr<UBFAbilitySystemComponent> AbilitySystemComponent;
 };

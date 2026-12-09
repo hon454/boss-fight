@@ -2,6 +2,7 @@
 
 #include "AbilitySystem/BFAnimNotifyState_GrantTag.h"
 #include "AbilitySystem/BFGameplayAbility.h"
+#include "AbilitySystem/BFGameplayTags.h"
 #include "AbilitySystem/BFStaminaRules.h"
 #include "BossFight.h"
 #include "Engine/World.h"
@@ -87,6 +88,12 @@ void UBFAbilitySystemComponent::AbilityInputTagPressed(const FGameplayTag& Input
 	const TArray<FGameplayAbilitySpecHandle> Handles = FindSpecsBoundToInputTag(InputTag);
 	UE_LOG(LogBossFight, Log, TEXT("%s: input tag pressed %s, bound abilities %d"), *GetNameSafe(GetOwner()), *InputTag.ToString(), Handles.Num());
 
+	if (IsDead())
+	{
+		UE_LOG(LogBossFight, Log, TEXT("%s: input dropped %s, owner is dead frame=%llu"), *GetNameSafe(GetOwner()), *InputTag.ToString(), GFrameCounter);
+		return;
+	}
+
 	if (!GetInputCancelPolicy(Handles).IsBuffered())
 	{
 		PressBoundAbilities(Handles);
@@ -134,6 +141,11 @@ void UBFAbilitySystemComponent::FlushInputBuffer()
 	const TOptional<FBFBufferedInput>& Stored = InputBuffer.GetStored();
 	if (!Stored.IsSet())
 	{
+		return;
+	}
+	if (IsDead())
+	{
+		ClearInputBuffer();
 		return;
 	}
 
@@ -210,6 +222,30 @@ void UBFAbilitySystemComponent::CloseMontageWindows(int32 MontageInstanceID, con
 	{
 		CloseMontageWindow(MontageInstanceID, Tag);
 	}
+}
+
+void UBFAbilitySystemComponent::CloseAllMontageWindows()
+{
+	for (const TPair<int32, FGameplayTag>& Window : OpenMontageWindows)
+	{
+		RemoveLooseGameplayTag(Window.Value);
+	}
+	OpenMontageWindows.Reset();
+}
+
+void UBFAbilitySystemComponent::ClearInputBuffer()
+{
+	const TOptional<FBFBufferedInput>& Stored = InputBuffer.GetStored();
+	if (Stored.IsSet())
+	{
+		UE_LOG(LogBossFight, Log, TEXT("%s: input buffer cleared %s frame=%llu"), *GetNameSafe(GetOwner()), *Stored->InputTag.ToString(), GFrameCounter);
+	}
+	InputBuffer.Clear();
+}
+
+bool UBFAbilitySystemComponent::IsDead() const
+{
+	return HasMatchingGameplayTag(BFGameplayTags::State_Dead);
 }
 
 void UBFAbilitySystemComponent::OpenMontageWindowsAt(const UAnimSequenceBase& Montage, float Position, int32 MontageInstanceID)

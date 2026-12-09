@@ -14,6 +14,7 @@ class UBFCombatAttributeSet;
 class UBFPlayerAttributeSet;
 class UBFPlayerMovementSettings;
 class UBFCombatSettings;
+class UBFDamageReactionSettings;
 class UBFWeaponDefinition;
 class UBFInputConfig;
 class UInputMappingContext;
@@ -40,6 +41,8 @@ public:
 	UBFLockOnComponent* GetLockOn() const { return LockOn; }
 	USkeletalMeshComponent* GetWeaponMesh() const { return WeaponMesh; }
 	USkeletalMeshComponent* GetShieldMesh() const { return ShieldMesh; }
+	bool IsRespawnPending() const;
+	void Respawn();
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Input")
 	TObjectPtr<UInputMappingContext> DefaultMappingContext;
@@ -56,6 +59,9 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat")
 	TObjectPtr<const UBFWeaponDefinition> WeaponDefinition;
 
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat")
+	TObjectPtr<const UBFDamageReactionSettings> DamageReactionSettings;
+
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Stamina")
 	TSubclassOf<UGameplayEffect> StaminaRegenDelayEffect;
 
@@ -65,8 +71,13 @@ public:
 protected:
 	virtual void BeginPlay() override;
 	virtual void SetupPlayerInputComponent(UInputComponent* PlayerInputComponent) override;
+	virtual void HandleOutOfHP(const FGameplayEffectContextHandle& Context, float Damage) override;
 
 private:
+	void OnDeadTagChanged(const FGameplayTag Tag, int32 NewCount);
+	bool IsActing() const;
+	FTransform FindRespawnTransform() const;
+
 	void InputTagPressed(FGameplayTag InputTag);
 	void InputTagReleased(FGameplayTag InputTag);
 	void Move(const FInputActionValue& Value);
@@ -115,6 +126,8 @@ private:
 	TObjectPtr<UBFPlayerAttributeSet> PlayerAttributes;
 
 	FActiveGameplayEffectHandle StaminaRegenDelayHandle;
+	FTimerHandle RespawnTimer;
+	FTransform StartTransform;
 	FBFPressDurationClassifier DodgeButton;
 	FVector2D MoveInput = FVector2D::ZeroVector;
 	TOptional<float> DodgeTurnYaw;

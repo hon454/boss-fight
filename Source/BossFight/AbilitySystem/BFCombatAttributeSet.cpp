@@ -1,5 +1,10 @@
 #include "AbilitySystem/BFCombatAttributeSet.h"
 
+#include "BossFight.h"
+#include "Combat/BFDamageRules.h"
+#include "GameplayEffect.h"
+#include "GameplayEffectExtension.h"
+
 void UBFCombatAttributeSet::FillVitalsToMax()
 {
 	if (UAbilitySystemComponent* ASC = GetOwningAbilitySystemComponent())
@@ -26,6 +31,38 @@ void UBFCombatAttributeSet::PostAttributeChange(const FGameplayAttribute& Attrib
 	if (Attribute == GetMaxHPAttribute())
 	{
 		ClampCurrentToMax(GetHPAttribute(), GetHP(), NewValue);
+	}
+}
+
+bool UBFCombatAttributeSet::PreGameplayEffectExecute(FGameplayEffectModCallbackData& Data)
+{
+	HPBeforeEffect = GetHP();
+	return Super::PreGameplayEffectExecute(Data);
+}
+
+void UBFCombatAttributeSet::PostGameplayEffectExecute(const FGameplayEffectModCallbackData& Data)
+{
+	Super::PostGameplayEffectExecute(Data);
+	if (Data.EvaluatedData.Attribute != GetHPAttribute())
+	{
+		return;
+	}
+
+	const float OldHP = HPBeforeEffect;
+	const float NewHP = GetHP();
+	const FGameplayEffectContextHandle& Context = Data.EffectSpec.GetContext();
+	switch (BFDamageRules::ClassifyHPChange(OldHP, NewHP))
+	{
+	case EBFHPChange::Damaged:
+		UE_LOG(LogBossFight, Log, TEXT("BFHP damaged owner=%s old=%.2f new=%.2f causer=%s frame=%llu"), *GetNameSafe(GetOwningActor()), OldHP, NewHP, *GetNameSafe(Context.GetEffectCauser()), GFrameCounter);
+		OnDamaged.Broadcast(Context, OldHP - NewHP);
+		break;
+	case EBFHPChange::OutOfHP:
+		UE_LOG(LogBossFight, Log, TEXT("BFHP out of hp owner=%s old=%.2f new=%.2f causer=%s frame=%llu"), *GetNameSafe(GetOwningActor()), OldHP, NewHP, *GetNameSafe(Context.GetEffectCauser()), GFrameCounter);
+		OnOutOfHP.Broadcast(Context, OldHP - NewHP);
+		break;
+	case EBFHPChange::None:
+		break;
 	}
 }
 

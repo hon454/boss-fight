@@ -25,6 +25,7 @@ public class BossFight : ModuleRules
 			"MotionWarping",
 			"GameplayCameras",
 			"ModelViewViewModel",
+			"FieldNotification",
 			"CommonUI",
 			"CommonInput"
 		});

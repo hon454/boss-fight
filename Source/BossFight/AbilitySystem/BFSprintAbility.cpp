@@ -12,6 +12,8 @@ UBFSprintAbility::UBFSprintAbility()
 	ActivationOwnedTags.AddTag(BFGameplayTags::State_Sprint);
 	ActivationBlockedTags.AddTag(BFGameplayTags::State_Dodge);
 	ActivationBlockedTags.AddTag(BFGameplayTags::State_Attack);
+	HitReactionCancelWindowTag = BFGameplayTags::State_CancelWindow_Move;
+	CancelAbilitiesWithTag.AddTag(BFGameplayTags::Ability_Player_Reaction_HitReact);
 }
 
 bool UBFSprintAbility::CheckCost(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo, FGameplayTagContainer* OptionalRelevantTags) const

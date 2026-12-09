@@ -3,13 +3,35 @@
 #include "AbilitySystemComponent.h"
 #include "AbilitySystem/BFAbilitySystemComponent.h"
 #include "BossFight.h"
+#include "AbilitySystem/BFGameplayTags.h"
 #include "AbilitySystem/BFStaminaRules.h"
+#include "Combat/BFHitReactionRules.h"
 #include "GameplayEffect.h"
 
 UBFGameplayAbility::UBFGameplayAbility()
 {
 	InstancingPolicy = EGameplayAbilityInstancingPolicy::InstancedPerActor;
 	NetExecutionPolicy = EGameplayAbilityNetExecutionPolicy::LocalOnly;
+	ActivationBlockedTags.AddTag(BFGameplayTags::State_Dead);
+}
+
+bool UBFGameplayAbility::CanActivateAbility(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo, const FGameplayTagContainer* SourceTags, const FGameplayTagContainer* TargetTags, FGameplayTagContainer* OptionalRelevantTags) const
+{
+	if (bBlockedByHitReaction)
+	{
+		const UAbilitySystemComponent* ASC = ActorInfo ? ActorInfo->AbilitySystemComponent.Get() : nullptr;
+		if (!ASC)
+		{
+			return false;
+		}
+		FGameplayTagContainer OwnedTags;
+		ASC->GetOwnedGameplayTags(OwnedTags);
+		if (!BFHitReactionRules::CanStartDuringHitReaction(OwnedTags, BFGameplayTags::State_HitReact, HitReactionCancelWindowTag))
+		{
+			return false;
+		}
+	}
+	return Super::CanActivateAbility(Handle, ActorInfo, SourceTags, TargetTags, OptionalRelevantTags);
 }
 
 bool UBFGameplayAbility::CheckCost(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo, FGameplayTagContainer* OptionalRelevantTags) const

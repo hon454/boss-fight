@@ -21,9 +21,12 @@ UBFMeleeAttackAbility::UBFMeleeAttackAbility()
 {
 	ActivationOwnedTags.AddTag(BFGameplayTags::State_Attack);
 	CancelAbilitiesWithTag.AddTag(BFGameplayTags::Ability_Player_Movement_Sprint);
+	CancelAbilitiesWithTag.AddTag(BFGameplayTags::Ability_Player_Reaction_HitReact);
 	InputBufferBlockingTags.AddTag(BFGameplayTags::State_Attack);
 	InputBufferBlockingTags.AddTag(BFGameplayTags::State_Dodge);
+	InputBufferBlockingTags.AddTag(BFGameplayTags::State_HitReact);
 	InputCancelWindowTag = BFGameplayTags::State_CancelWindow_Attack;
+	HitReactionCancelWindowTag = BFGameplayTags::State_CancelWindow_Attack;
 	MontageWindowTags.AddTag(BFGameplayTags::State_HitWindow);
 	MontageWindowTags.AddTag(BFGameplayTags::State_TurnWindow);
 	MontageWindowTags.AddTag(BFGameplayTags::State_CancelWindow_Attack);

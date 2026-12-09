@@ -1,0 +1,53 @@
+#include "UI/BFHealthBarRules.h"
+
+namespace BFHealthBarRules
+{
+	float GetFillPercent(float Current, float Max)
+	{
+		return Max > 0.f ? FMath::Clamp(Current / Max, 0.f, 1.f) : 0.f;
+	}
+
+	float GetBarLength(float Max, float LengthPerPoint, float MaxLength)
+	{
+		return FMath::Clamp(Max * LengthPerPoint, 0.f, MaxLength);
+	}
+
+	FBFDelayedFill OnFillChanged(const FBFDelayedFill& Delayed, float OldFill, float NewFill, float HoldSeconds)
+	{
+		FBFDelayedFill Result = Delayed;
+		if (NewFill < OldFill)
+		{
+			Result.HoldSecondsLeft = HoldSeconds;
+		}
+		if (NewFill >= Result.Percent)
+		{
+			Result.Percent = NewFill;
+			Result.HoldSecondsLeft = 0.f;
+		}
+		return Result;
+	}
+
+	FBFDelayedFill Advance(const FBFDelayedFill& Delayed, float Fill, float DeltaSeconds, float DrainPerSecond)
+	{
+		FBFDelayedFill Result = Delayed;
+		if (Result.Percent <= Fill)
+		{
+			Result.Percent = Fill;
+			Result.HoldSecondsLeft = 0.f;
+			return Result;
+		}
+
+		float DrainSeconds = DeltaSeconds;
+		if (Result.HoldSecondsLeft > 0.f)
+		{
+			const float Held = FMath::Min(Result.HoldSecondsLeft, DeltaSeconds);
+			Result.HoldSecondsLeft -= Held;
+			DrainSeconds -= Held;
+		}
+		if (DrainSeconds > 0.f)
+		{
+			Result.Percent = FMath::Max(Fill, Result.Percent - DrainPerSecond * DrainSeconds);
+		}
+		return Result;
+	}
+}

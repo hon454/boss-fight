@@ -5,7 +5,13 @@
 #include "AbilitySystem/BFGameplayTags.h"
 #include "AbilitySystem/BFPlayerAttributeSet.h"
 #include "AbilitySystem/BFStaminaRules.h"
+#include "Animation/AnimInstance.h"
+#include "BossFight.h"
+#include "Character/BFDamageReactionSettings.h"
 #include "Character/BFPlayerMovementRules.h"
+#include "Combat/BFCollisionChannels.h"
+#include "GameFramework/GameModeBase.h"
+#include "TimerManager.h"
 #include "Character/BFPlayerMovementSettings.h"
 #include "Combat/BFAttackRules.h"
 #include "Combat/BFCombatSettings.h"
@@ -59,6 +65,8 @@ ABFPlayerCharacter::ABFPlayerCharacter(const FObjectInitializer& ObjectInitializ
 
 	StaminaRegenHoldTags.AddTag(BFGameplayTags::State_Attack);
 	StaminaRegenHoldTags.AddTag(BFGameplayTags::State_Dodge);
+
+	GetMesh()->SetCollisionResponseToChannel(BFCollisionChannels::HitDetection, ECR_Overlap);
 }
 
 void ABFPlayerCharacter::BeginPlay()
@@ -74,6 +82,8 @@ void ABFPlayerCharacter::BeginPlay()
 		ASC->RegisterGameplayTagEvent(Tag, EGameplayTagEventType::NewOrRemoved).AddUObject(this, &ThisClass::OnStaminaRegenHoldTagChanged);
 	}
 	UpdateStaminaRegenHold();
+	ASC->RegisterGameplayTagEvent(BFGameplayTags::State_Dead, EGameplayTagEventType::NewOrRemoved).AddUObject(this, &ThisClass::OnDeadTagChanged);
+	StartTransform = GetActorTransform();
 	if (CombatSettings)
 	{
 		GetBFAbilitySystemComponent()->SetInputBufferSeconds(CombatSettings->InputBufferSeconds);
@@ -226,7 +236,7 @@ void ABFPlayerCharacter::InputTagReleased(FGameplayTag InputTag)
 void ABFPlayerCharacter::Move(const FInputActionValue& Value)
 {
 	MoveInput = Value.Get<FVector2D>();
-	if (HasStateTag(BFGameplayTags::State_Dodge) || HasStateTag(BFGameplayTags::State_Attack))
+	if (IsActing())
 	{
 		return;
 	}
@@ -261,7 +271,85 @@ void ABFPlayerCharacter::LookMouse(const FInputActionValue& Value)
 
 void ABFPlayerCharacter::ToggleLockOn(const FInputActionValue& Value)
 {
+	if (HasStateTag(BFGameplayTags::State_Dead))
+	{
+		return;
+	}
 	LockOn->ToggleLockOn();
+}
+
+bool ABFPlayerCharacter::IsActing() const
+{
+	return HasStateTag(BFGameplayTags::State_Dodge) || HasStateTag(BFGameplayTags::State_Attack) || HasStateTag(BFGameplayTags::State_HitReact) || HasStateTag(BFGameplayTags::State_Dead);
+}
+
+void ABFPlayerCharacter::OnDeadTagChanged(const FGameplayTag Tag, int32 NewCount)
+{
+	if (NewCount > 0)
+	{
+		LockOn->ClearLockOn();
+		SetSprintInputHeld(false);
+	}
+}
+
+void ABFPlayerCharacter::HandleOutOfHP(const FGameplayEffectContextHandle& Context, float Damage)
+{
+	Super::HandleOutOfHP(Context, Damage);
+	const float Delay = DamageReactionSettings ? DamageReactionSettings->RespawnDelaySeconds : 0.f;
+	GetWorldTimerManager().SetTimer(RespawnTimer, this, &ThisClass::Respawn, FMath::Max(Delay, UE_KINDA_SMALL_NUMBER), false);
+	UE_LOG(LogBossFight, Log, TEXT("BFRespawn scheduled player=%s delay=%.3f time=%.4f frame=%llu"), *GetName(), Delay, GetWorld()->GetTimeSeconds(), GFrameCounter);
+}
+
+bool ABFPlayerCharacter::IsRespawnPending() const
+{
+	return GetWorldTimerManager().IsTimerActive(RespawnTimer);
+}
+
+void ABFPlayerCharacter::Respawn()
+{
+	GetWorldTimerManager().ClearTimer(RespawnTimer);
+
+	UBFAbilitySystemComponent* ASC = GetBFAbilitySystemComponent();
+	ASC->CancelAllAbilities();
+	ASC->ClearInputBuffer();
+	ASC->CloseAllMontageWindows();
+	if (UAnimInstance* AnimInstance = GetMesh()->GetAnimInstance())
+	{
+		AnimInstance->StopAllMontages(0.f);
+	}
+	HitSweep->StopHitWindow();
+	DodgeButton = FBFPressDurationClassifier();
+	SetSprintInputHeld(false);
+	bSprintExhausted = false;
+	DodgeTurnYaw.Reset();
+	FillAllVitalsToMax();
+
+	const FTransform RespawnTransform = FindRespawnTransform();
+	TeleportTo(RespawnTransform.GetLocation(), RespawnTransform.Rotator(), false, true);
+	GetCharacterMovement()->StopMovementImmediately();
+	if (Controller)
+	{
+		Controller->SetControlRotation(RespawnTransform.Rotator());
+	}
+
+	FGameplayTagContainer OwnedTags;
+	ASC->GetOwnedGameplayTags(OwnedTags);
+	UE_LOG(LogBossFight, Log, TEXT("BFRespawn done player=%s location=%s hp=%.2f stamina=%.2f tags=%s time=%.4f frame=%llu"), *GetName(), *GetActorLocation().ToCompactString(),
+		CombatAttributes->GetHP(), GetStamina(), *OwnedTags.ToStringSimple(), GetWorld()->GetTimeSeconds(), GFrameCounter);
+}
+
+FTransform ABFPlayerCharacter::FindRespawnTransform() const
+{
+	AGameModeBase* GameMode = GetWorld()->GetAuthGameMode();
+	const AActor* PlayerStart = GameMode && Controller ? GameMode->FindPlayerStart(Controller) : nullptr;
+	if (!PlayerStart)
+	{
+		return StartTransform;
+	}
+	FRotator Rotation = PlayerStart->GetActorRotation();
+	Rotation.Pitch = 0.f;
+	Rotation.Roll = 0.f;
+	return FTransform(Rotation, PlayerStart->GetActorLocation());
 }
 
 void ABFPlayerCharacter::UpdateSprintRequest()
@@ -281,7 +369,9 @@ void ABFPlayerCharacter::UpdateSprintRequest()
 		return;
 	}
 
-	if (!HasStateTag(BFGameplayTags::State_Sprint) && !HasStateTag(BFGameplayTags::State_Dodge) && !HasStateTag(BFGameplayTags::State_Attack))
+	const bool bHitReactionHoldsSprint = HasStateTag(BFGameplayTags::State_HitReact) && !HasStateTag(BFGameplayTags::State_CancelWindow_Move);
+	if (!HasStateTag(BFGameplayTags::State_Sprint) && !HasStateTag(BFGameplayTags::State_Dodge) && !HasStateTag(BFGameplayTags::State_Attack)
+		&& !HasStateTag(BFGameplayTags::State_Dead) && !bHitReactionHoldsSprint)
 	{
 		bSprintInputHeld = true;
 		GetBFAbilitySystemComponent()->AbilityInputTagPressed(BFGameplayTags::InputTag_Dodge_Sprint);
@@ -316,7 +406,7 @@ void ABFPlayerCharacter::UpdateMovementMode()
 	const bool bLockedOn = HasStateTag(BFGameplayTags::State_LockOn);
 	const bool bSprinting = HasStateTag(BFGameplayTags::State_Sprint);
 	const bool bDodging = HasStateTag(BFGameplayTags::State_Dodge);
-	const bool bAttacking = HasStateTag(BFGameplayTags::State_Attack);
+	const bool bAttacking = HasStateTag(BFGameplayTags::State_Attack) || HasStateTag(BFGameplayTags::State_HitReact) || HasStateTag(BFGameplayTags::State_Dead);
 	const bool bWalkInput = BFPlayerMovementRules::ShouldWalk(bWalkHeld, MoveInput, MovementSettings->WalkInputThreshold);
 
 	if (bSprinting)
@@ -438,6 +528,7 @@ void ABFPlayerCharacter::UpdateMoveCancel()
 	MoveCancelledAbilityTags.AddTag(BFGameplayTags::Ability_Player_Attack);
 	MoveCancelledAbilityTags.AddTag(BFGameplayTags::Ability_Player_Dodge_DodgeRoll);
 	MoveCancelledAbilityTags.AddTag(BFGameplayTags::Ability_Player_Dodge_Backstep);
+	MoveCancelledAbilityTags.AddTag(BFGameplayTags::Ability_Player_Reaction_HitReact);
 	ASC->CancelAbilities(&MoveCancelledAbilityTags);
 }
 

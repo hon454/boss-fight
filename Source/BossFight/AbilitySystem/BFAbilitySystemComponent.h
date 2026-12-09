@@ -61,6 +61,7 @@ public:
 	double GetBufferedInputSecondsLeft() const;
 	void FlushInputBuffer();
 	void FlushInputBufferBefore(FTickFunction& TickFunction);
+	void ClearInputBuffer();
 
 	void SetStaminaCostWaivedByDefault(bool bWaived) { bStaminaCostWaivedByDefault = bWaived; }
 	bool IsStaminaCostWaived() const;
@@ -69,6 +70,7 @@ public:
 	void CloseMontageWindow(int32 MontageInstanceID, const FGameplayTag& Tag);
 	void CloseMontageWindows(const FGameplayTagContainer& Tags);
 	void CloseMontageWindows(int32 MontageInstanceID, const FGameplayTagContainer& Tags);
+	void CloseAllMontageWindows();
 	void OpenMontageWindowsAt(const UAnimSequenceBase& Montage, float Position, int32 MontageInstanceID);
 	bool IsMontageWindowOpen(int32 MontageInstanceID, const FGameplayTag& Tag) const;
 
@@ -83,6 +85,7 @@ private:
 	void PressBoundAbilities(TConstArrayView<FGameplayAbilitySpecHandle> Handles);
 	void ReleaseBoundAbilities(TConstArrayView<FGameplayAbilitySpecHandle> Handles);
 	double GetInputBufferNow() const;
+	bool IsDead() const;
 
 	UPROPERTY()
 	FBFInputBufferTickFunction InputBufferTick;

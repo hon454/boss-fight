@@ -1,6 +1,10 @@
 #include "Character/BFCharacterBase.h"
 
 #include "AbilitySystem/BFAttributeSet.h"
+#include "AbilitySystem/BFCombatAttributeSet.h"
+#include "AbilitySystem/BFGameplayTags.h"
+#include "Abilities/GameplayAbilityTypes.h"
+#include "AbilitySystemBlueprintLibrary.h"
 #include "GameplayEffect.h"
 
 namespace
@@ -49,6 +53,52 @@ void ABFCharacterBase::BeginPlay()
 	{
 		AbilitySystemComponent->GrantAbility(Grant);
 	}
+
+	BindHPNotifications();
+}
+
+void ABFCharacterBase::BindHPNotifications()
+{
+	for (UAttributeSet* Set : AbilitySystemComponent->GetSpawnedAttributes())
+	{
+		if (UBFCombatAttributeSet* CombatSet = Cast<UBFCombatAttributeSet>(Set))
+		{
+			CombatSet->OnDamaged.AddUObject(this, &ThisClass::HandleDamaged);
+			CombatSet->OnOutOfHP.AddUObject(this, &ThisClass::HandleOutOfHP);
+		}
+	}
+}
+
+void ABFCharacterBase::HandleDamaged(const FGameplayEffectContextHandle& Context, float Damage)
+{
+	SendHPEvent(BFGameplayTags::Event_Damaged, Context, Damage);
+}
+
+void ABFCharacterBase::HandleOutOfHP(const FGameplayEffectContextHandle& Context, float Damage)
+{
+	SendHPEvent(BFGameplayTags::Event_Death, Context, Damage);
+}
+
+void ABFCharacterBase::SendHPEvent(const FGameplayTag& EventTag, const FGameplayEffectContextHandle& Context, float Damage)
+{
+	FGameplayEventData Payload;
+	Payload.EventTag = EventTag;
+	Payload.Instigator = Context.GetEffectCauser();
+	Payload.Target = this;
+	Payload.EventMagnitude = Damage;
+	Payload.ContextHandle = Context;
+	AbilitySystemComponent->HandleGameplayEvent(EventTag, &Payload);
+}
+
+void ABFCharacterBase::FillAllVitalsToMax()
+{
+	for (UAttributeSet* Set : AbilitySystemComponent->GetSpawnedAttributes())
+	{
+		if (UBFAttributeSet* BFSet = Cast<UBFAttributeSet>(Set))
+		{
+			BFSet->FillVitalsToMax();
+		}
+	}
 }
 
 void ABFCharacterBase::InitializeAttributes(TConstArrayView<const UGameplayEffect*> Effects)
@@ -59,13 +109,7 @@ void ABFCharacterBase::InitializeAttributes(TConstArrayView<const UGameplayEffec
 		AbilitySystemComponent->ApplyGameplayEffectToSelf(Effect, DefaultEffectLevel, Context);
 	}
 
-	for (UAttributeSet* Set : AbilitySystemComponent->GetSpawnedAttributes())
-	{
-		if (UBFAttributeSet* BFSet = Cast<UBFAttributeSet>(Set))
-		{
-			BFSet->FillVitalsToMax();
-		}
-	}
+	FillAllVitalsToMax();
 }
 
 USceneComponent* ABFCharacterBase::GetHitShakeComponent() const

@@ -49,6 +49,11 @@ CLIPS = [
     ('Attack', 'Attack_01'),
     ('Attack', 'Attack_02'),
     ('Attack', 'Attack_03'),
+    ('Hurt', 'Hurt_Light_F'),
+    ('Hurt', 'Hurt_Light_B'),
+    ('Hurt', 'Hurt_Light_L'),
+    ('Hurt', 'Hurt_Light_R'),
+    ('Hurt', 'Die_01'),
 ]
 
 STOP_CLIPS = {'Walk_Stop_F': False, 'Jog_Stop_F': False, 'Run_Stop_01': True}

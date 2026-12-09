@@ -3,6 +3,10 @@
 #include "AbilitySystem/BFAttributeSet.h"
 #include "BFCombatAttributeSet.generated.h"
 
+struct FGameplayEffectContextHandle;
+
+DECLARE_MULTICAST_DELEGATE_TwoParams(FBFHPLoweredDelegate, const FGameplayEffectContextHandle& /*Context*/, float /*Damage*/);
+
 UCLASS()
 class BOSSFIGHT_API UBFCombatAttributeSet : public UBFAttributeSet
 {
@@ -21,6 +25,11 @@ public:
 	virtual void PreAttributeBaseChange(const FGameplayAttribute& Attribute, float& NewValue) const override;
 	virtual void PreAttributeChange(const FGameplayAttribute& Attribute, float& NewValue) override;
 	virtual void PostAttributeChange(const FGameplayAttribute& Attribute, float OldValue, float NewValue) override;
+	virtual bool PreGameplayEffectExecute(FGameplayEffectModCallbackData& Data) override;
+	virtual void PostGameplayEffectExecute(const FGameplayEffectModCallbackData& Data) override;
+
+	FBFHPLoweredDelegate OnDamaged;
+	FBFHPLoweredDelegate OnOutOfHP;
 
 private:
 	void ClampAttribute(const FGameplayAttribute& Attribute, float& NewValue) const;
@@ -42,4 +51,6 @@ private:
 
 	UPROPERTY(BlueprintReadOnly, Category = "Combat", meta = (AllowPrivateAccess = true))
 	FGameplayAttributeData DamageNegationFire;
+
+	float HPBeforeEffect = 0.f;
 };

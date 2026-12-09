@@ -1,0 +1,83 @@
+#pragma once
+
+#if WITH_EDITOR
+
+#include "AbilitySystemInterface.h"
+#include "GameFramework/Actor.h"
+#include "BFTestHitSweepActor.generated.h"
+
+class UBFAbilitySystemComponent;
+class UBFAttackDefinition;
+class UBFCombatAttributeSet;
+class UGameplayEffect;
+struct FGameplayEventData;
+
+UCLASS(NotBlueprintable)
+class ABFTestHitSweepActor : public AActor, public IAbilitySystemInterface
+{
+	GENERATED_BODY()
+
+public:
+	ABFTestHitSweepActor();
+
+	static void AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector);
+
+	virtual UAbilitySystemComponent* GetAbilitySystemComponent() const override;
+	virtual void Tick(float DeltaSeconds) override;
+
+	UFUNCTION(BlueprintCallable, Category = "Test Hit Sweep")
+	void Configure(const UBFAttackDefinition* InAttackDefinition, TSubclassOf<UGameplayEffect> InDamageEffect, float InAttackPower, FVector InSweepStart, FVector InSweepEnd,
+		float InRadius, float InHalfHeight, float InFirstFireDelaySeconds, float InIntervalSeconds, float InDebugDrawSeconds);
+
+	UFUNCTION(BlueprintCallable, Category = "Test Hit Sweep")
+	int32 FireSweep();
+
+	UFUNCTION(BlueprintCallable, Category = "Test Hit Sweep")
+	AActor* GetLastHitTarget() const { return LastHitTarget.Get(); }
+
+	UFUNCTION(BlueprintCallable, Category = "Test Hit Sweep")
+	FName GetLastHitBoneName() const { return LastHitBoneName; }
+
+	UFUNCTION(BlueprintCallable, Category = "Test Hit Sweep")
+	int32 GetFireCount() const { return FireCount; }
+
+	UFUNCTION(BlueprintCallable, Category = "Test Hit Sweep")
+	int32 GetHitEventCount() const { return HitEventCount; }
+
+	UFUNCTION(BlueprintCallable, Category = "Test Hit Sweep")
+	bool WasLastHitNegated() const { return bLastHitNegated; }
+
+	TObjectPtr<UBFAttackDefinition> AttackDefinition;
+	TObjectPtr<UClass> DamageEffect;
+	float AttackPower = 0.f;
+	FVector SweepStart = FVector::ZeroVector;
+	FVector SweepEnd = FVector::ZeroVector;
+	float Radius = 0.f;
+	float HalfHeight = 0.f;
+	float FirstFireDelaySeconds = 0.f;
+	float IntervalSeconds = 0.f;
+	float DebugDrawSeconds = 0.f;
+
+	TWeakObjectPtr<AActor> LastHitTarget;
+	FName LastHitBoneName;
+	int32 FireCount = 0;
+	int32 HitEventCount = 0;
+	bool bLastHitNegated = false;
+
+protected:
+	virtual void BeginPlay() override;
+	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
+
+private:
+	void OnHitEvent(const FGameplayEventData* Payload);
+	void ApplyDamage(UAbilitySystemComponent& TargetASC, const FHitResult* Hit) const;
+	void ExecuteHitStop(UAbilitySystemComponent& TargetASC) const;
+
+	TObjectPtr<UBFAbilitySystemComponent> AbilitySystemComponent;
+	TObjectPtr<UBFCombatAttributeSet> CombatAttributes;
+
+	FDelegateHandle HitEventHandle;
+	float SecondsUntilFire = 0.f;
+};
+
+#endif
