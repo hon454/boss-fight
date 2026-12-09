@@ -17,6 +17,7 @@
 #include "DrawDebugHelpers.h"
 #include "Engine/World.h"
 #include "GameplayEffect.h"
+#include "Tests/BFTestAttackRules.h"
 
 ABFTestHitSweepActor::ABFTestHitSweepActor()
 {
@@ -44,7 +45,7 @@ UAbilitySystemComponent* ABFTestHitSweepActor::GetAbilitySystemComponent() const
 }
 
 void ABFTestHitSweepActor::Configure(const UBFAttackDefinition* InAttackDefinition, TSubclassOf<UGameplayEffect> InDamageEffect, float InAttackPower, FVector InSweepStart, FVector InSweepEnd,
-	float InRadius, float InHalfHeight, float InFirstFireDelaySeconds, float InIntervalSeconds, float InDebugDrawSeconds)
+	float InRadius, float InFirstFireDelaySeconds, float InIntervalSeconds, float InDebugDrawSeconds)
 {
 	AttackDefinition = const_cast<UBFAttackDefinition*>(InAttackDefinition);
 	DamageEffect = InDamageEffect.Get();
@@ -52,7 +53,6 @@ void ABFTestHitSweepActor::Configure(const UBFAttackDefinition* InAttackDefiniti
 	SweepStart = InSweepStart;
 	SweepEnd = InSweepEnd;
 	Radius = InRadius;
-	HalfHeight = InHalfHeight;
 	FirstFireDelaySeconds = InFirstFireDelaySeconds;
 	IntervalSeconds = InIntervalSeconds;
 	DebugDrawSeconds = InDebugDrawSeconds;
@@ -61,8 +61,33 @@ void ABFTestHitSweepActor::Configure(const UBFAttackDefinition* InAttackDefiniti
 	{
 		AbilitySystemComponent->SetNumericAttributeBase(UBFCombatAttributeSet::GetAttackPowerAttribute(), AttackPower);
 	}
-	UE_LOG(LogBossFight, Log, TEXT("BFTestHitSweep configured actor=%s attack=%s effect=%s attack_power=%.2f start=%s end=%s radius=%.1f half_height=%.1f first=%.3f interval=%.3f"), *GetName(),
-		*GetNameSafe(AttackDefinition), *GetNameSafe(DamageEffect), AttackPower, *SweepStart.ToCompactString(), *SweepEnd.ToCompactString(), Radius, HalfHeight, FirstFireDelaySeconds, IntervalSeconds);
+	UE_LOG(LogBossFight, Log, TEXT("BFTestHitSweep configured actor=%s attack=%s effect=%s attack_power=%.2f start=%s end=%s radius=%.1f first=%.3f interval=%.3f"), *GetName(),
+		*GetNameSafe(AttackDefinition), *GetNameSafe(DamageEffect), AttackPower, *SweepStart.ToCompactString(), *SweepEnd.ToCompactString(), Radius, FirstFireDelaySeconds, IntervalSeconds);
+}
+
+void ABFTestHitSweepActor::Follow(AActor* InTarget, EBFHitDirection InDirection, bool bInRotateDirection)
+{
+	FollowTarget = InTarget;
+	FollowDirection = InDirection;
+	bRotateDirection = bInRotateDirection;
+	PlaceAroundFollowTarget();
+	UE_LOG(LogBossFight, Log, TEXT("BFTestHitSweep follow actor=%s target=%s direction=%s rotate=%d"), *GetName(), *GetNameSafe(InTarget), *UEnum::GetValueAsString(FollowDirection),
+		bRotateDirection ? 1 : 0);
+}
+
+void ABFTestHitSweepActor::PlaceAroundFollowTarget()
+{
+	const AActor* Target = FollowTarget.Get();
+	if (!Target)
+	{
+		return;
+	}
+	const BFTestAttackRules::FPlacement Placement = BFTestAttackRules::MakePlacement(FollowDirection, BFTestAttackRules::AttackerDistance, BFTestAttackRules::SweepHalfWidth,
+		BFTestAttackRules::ChestHeight);
+	const FRotator Yaw(0.f, Target->GetActorRotation().Yaw, 0.f);
+	SetActorLocationAndRotation(Target->GetActorLocation() + Yaw.RotateVector(Placement.AttackerOffset), Yaw);
+	SweepStart = Placement.SweepStart;
+	SweepEnd = Placement.SweepEnd;
 }
 
 void ABFTestHitSweepActor::BeginPlay()
@@ -88,6 +113,7 @@ void ABFTestHitSweepActor::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
 
+	PlaceAroundFollowTarget();
 	if (IntervalSeconds <= 0.f)
 	{
 		return;
@@ -97,6 +123,11 @@ void ABFTestHitSweepActor::Tick(float DeltaSeconds)
 	{
 		SecondsUntilFire += IntervalSeconds;
 		FireSweep();
+		if (FollowTarget.IsValid() && bRotateDirection)
+		{
+			FollowDirection = BFTestAttackRules::GetNextDirection(FollowDirection);
+			PlaceAroundFollowTarget();
+		}
 	}
 }
 
@@ -105,20 +136,20 @@ int32 ABFTestHitSweepActor::FireSweep()
 	++FireCount;
 	const FVector Start = GetActorTransform().TransformPosition(SweepStart);
 	const FVector End = GetActorTransform().TransformPosition(SweepEnd);
-	const FCollisionShape Capsule = FCollisionShape::MakeCapsule(Radius, HalfHeight);
+	const FCollisionShape Sphere = FCollisionShape::MakeSphere(Radius);
 	FCollisionQueryParams Params(SCENE_QUERY_STAT(BFTestHitSweep), false, this);
 
 	TArray<FHitResult> Hits;
-	GetWorld()->SweepMultiByChannel(Hits, Start, End, FQuat::Identity, BFCollisionChannels::HitDetection, Capsule, Params);
+	GetWorld()->SweepMultiByChannel(Hits, Start, End, FQuat::Identity, BFCollisionChannels::HitDetection, Sphere, Params);
 	const TArray<FHitResult> NewHits = BFHitDetectionRules::SelectNewHits(Hits, TSet<TObjectKey<AActor>>(), this);
 
-	UE_LOG(LogBossFight, Log, TEXT("BFTestHitSweep fire actor=%s count=%d start=%s end=%s radius=%.1f half_height=%.1f hits=%d time=%.4f frame=%llu"), *GetName(), FireCount,
-		*Start.ToCompactString(), *End.ToCompactString(), Radius, HalfHeight, NewHits.Num(), GetWorld()->GetTimeSeconds(), GFrameCounter);
+	UE_LOG(LogBossFight, Log, TEXT("BFTestHitSweep fire actor=%s count=%d start=%s end=%s radius=%.1f direction=%s hits=%d time=%.4f frame=%llu"), *GetName(), FireCount,
+		*Start.ToCompactString(), *End.ToCompactString(), Radius, FollowTarget.IsValid() ? *UEnum::GetValueAsString(FollowDirection) : TEXT("none"), NewHits.Num(), GetWorld()->GetTimeSeconds(), GFrameCounter);
 	if (DebugDrawSeconds > 0.f)
 	{
 		const FColor Color = NewHits.IsEmpty() ? FColor::Red : FColor::Green;
-		DrawDebugCapsule(GetWorld(), Start, HalfHeight, Radius, FQuat::Identity, Color, false, DebugDrawSeconds);
-		DrawDebugCapsule(GetWorld(), End, HalfHeight, Radius, FQuat::Identity, Color, false, DebugDrawSeconds);
+		DrawDebugSphere(GetWorld(), Start, Radius, 16, Color, false, DebugDrawSeconds);
+		DrawDebugSphere(GetWorld(), End, Radius, 16, Color, false, DebugDrawSeconds);
 		DrawDebugLine(GetWorld(), Start, End, Color, false, DebugDrawSeconds);
 	}
 

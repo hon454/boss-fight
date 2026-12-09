@@ -1,0 +1,132 @@
+#include "Tests/BFTestAttackRules.h"
+
+#if WITH_EDITOR
+
+namespace BFTestAttackRules
+{
+	namespace
+	{
+		TOptional<EBFHitDirection> ParseDirection(const FString& Text, bool& bOutRotate)
+		{
+			bOutRotate = false;
+			if (Text.Equals(TEXT("front"), ESearchCase::IgnoreCase))
+			{
+				return EBFHitDirection::Front;
+			}
+			if (Text.Equals(TEXT("back"), ESearchCase::IgnoreCase))
+			{
+				return EBFHitDirection::Back;
+			}
+			if (Text.Equals(TEXT("left"), ESearchCase::IgnoreCase))
+			{
+				return EBFHitDirection::Left;
+			}
+			if (Text.Equals(TEXT("right"), ESearchCase::IgnoreCase))
+			{
+				return EBFHitDirection::Right;
+			}
+			if (Text.Equals(TEXT("rotate"), ESearchCase::IgnoreCase))
+			{
+				bOutRotate = true;
+				return EBFHitDirection::Front;
+			}
+			return {};
+		}
+
+		TOptional<float> ParsePositive(const FString& Text)
+		{
+			if (!Text.IsNumeric())
+			{
+				return {};
+			}
+			const float Value = FCString::Atof(*Text);
+			return Value > 0.f ? TOptional<float>(Value) : TOptional<float>();
+		}
+	}
+
+	TOptional<FCommand> ParseCommand(const TArray<FString>& Args)
+	{
+		FCommand Command;
+		if (Args.IsEmpty() || (Args.Num() == 1 && Args[0].Equals(TEXT("off"), ESearchCase::IgnoreCase)))
+		{
+			return Command;
+		}
+		if (Args.Num() > 3)
+		{
+			return {};
+		}
+		Command.bOff = false;
+		if (Args.Num() > 0)
+		{
+			const TOptional<float> Interval = ParsePositive(Args[0]);
+			if (!Interval)
+			{
+				return {};
+			}
+			Command.IntervalSeconds = *Interval;
+		}
+		if (Args.Num() > 1)
+		{
+			const TOptional<float> Power = ParsePositive(Args[1]);
+			if (!Power)
+			{
+				return {};
+			}
+			Command.AttackPower = *Power;
+		}
+		if (Args.Num() > 2)
+		{
+			const TOptional<EBFHitDirection> Direction = ParseDirection(Args[2], Command.bRotate);
+			if (!Direction)
+			{
+				return {};
+			}
+			Command.Direction = *Direction;
+		}
+		return Command;
+	}
+
+	EBFHitDirection GetNextDirection(EBFHitDirection Direction)
+	{
+		switch (Direction)
+		{
+		case EBFHitDirection::Front:
+			return EBFHitDirection::Right;
+		case EBFHitDirection::Right:
+			return EBFHitDirection::Back;
+		case EBFHitDirection::Back:
+			return EBFHitDirection::Left;
+		default:
+			return EBFHitDirection::Front;
+		}
+	}
+
+	FVector GetDirectionVector(EBFHitDirection Direction)
+	{
+		switch (Direction)
+		{
+		case EBFHitDirection::Back:
+			return FVector(-1.f, 0.f, 0.f);
+		case EBFHitDirection::Left:
+			return FVector(0.f, -1.f, 0.f);
+		case EBFHitDirection::Right:
+			return FVector(0.f, 1.f, 0.f);
+		default:
+			return FVector(1.f, 0.f, 0.f);
+		}
+	}
+
+	FPlacement MakePlacement(EBFHitDirection Direction, float Distance, float HalfWidth, float Height)
+	{
+		const FVector Toward = GetDirectionVector(Direction);
+		const FVector Side = FVector::CrossProduct(FVector::UpVector, Toward);
+		FPlacement Placement;
+		Placement.AttackerOffset = Toward * Distance;
+		const FVector Chest(0.f, 0.f, Height);
+		Placement.SweepStart = Chest - Side * HalfWidth - Placement.AttackerOffset;
+		Placement.SweepEnd = Chest + Side * HalfWidth - Placement.AttackerOffset;
+		return Placement;
+	}
+}
+
+#endif

@@ -1,0 +1,81 @@
+#include "Misc/AutomationTest.h"
+
+#if WITH_EDITOR && WITH_DEV_AUTOMATION_TESTS
+
+#include "Combat/BFHitReactionRules.h"
+#include "Tests/BFTestAttackRules.h"
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFTestAttackParseTest, "BossFight.Cheat.TestAttack.Parse",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFTestAttackPlacementTest, "BossFight.Cheat.TestAttack.Placement",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+
+bool FBFTestAttackParseTest::RunTest(const FString& Parameters)
+{
+	using namespace BFTestAttackRules;
+
+	const TOptional<FCommand> Empty = ParseCommand({});
+	TestTrue(TEXT("No argument turns it off"), Empty.IsSet() && Empty->bOff);
+	const TOptional<FCommand> Off = ParseCommand({ TEXT("OFF") });
+	TestTrue(TEXT("off turns it off"), Off.IsSet() && Off->bOff);
+
+	const TOptional<FCommand> Interval = ParseCommand({ TEXT("1.5") });
+	if (TestTrue(TEXT("An interval alone parses"), Interval.IsSet()))
+	{
+		TestFalse(TEXT("It turns it on"), Interval->bOff);
+		TestEqual(TEXT("Interval"), Interval->IntervalSeconds, 1.5f);
+		TestEqual(TEXT("Default attack power"), Interval->AttackPower, AttackPower);
+		TestTrue(TEXT("Default direction is front"), Interval->Direction == EBFHitDirection::Front && !Interval->bRotate);
+	}
+
+	const TOptional<FCommand> Full = ParseCommand({ TEXT("3"), TEXT("40"), TEXT("Left") });
+	if (TestTrue(TEXT("All three arguments parse"), Full.IsSet()))
+	{
+		TestEqual(TEXT("Interval"), Full->IntervalSeconds, 3.f);
+		TestEqual(TEXT("Attack power"), Full->AttackPower, 40.f);
+		TestTrue(TEXT("Direction"), Full->Direction == EBFHitDirection::Left && !Full->bRotate);
+	}
+	const TOptional<FCommand> Rotate = ParseCommand({ TEXT("1"), TEXT("10"), TEXT("rotate") });
+	TestTrue(TEXT("rotate starts from the front"), Rotate.IsSet() && Rotate->bRotate && Rotate->Direction == EBFHitDirection::Front);
+
+	TestFalse(TEXT("A zero interval is rejected"), ParseCommand({ TEXT("0") }).IsSet());
+	TestFalse(TEXT("A word for the interval is rejected"), ParseCommand({ TEXT("fast") }).IsSet());
+	TestFalse(TEXT("A negative attack power is rejected"), ParseCommand({ TEXT("1"), TEXT("-5") }).IsSet());
+	TestFalse(TEXT("An unknown direction is rejected"), ParseCommand({ TEXT("1"), TEXT("5"), TEXT("up") }).IsSet());
+	TestFalse(TEXT("A fourth argument is rejected"), ParseCommand({ TEXT("1"), TEXT("5"), TEXT("front"), TEXT("x") }).IsSet());
+
+	TestTrue(TEXT("rotate goes front, right, back, left and back to front"),
+		GetNextDirection(EBFHitDirection::Front) == EBFHitDirection::Right && GetNextDirection(EBFHitDirection::Right) == EBFHitDirection::Back
+		&& GetNextDirection(EBFHitDirection::Back) == EBFHitDirection::Left && GetNextDirection(EBFHitDirection::Left) == EBFHitDirection::Front);
+	return true;
+}
+
+bool FBFTestAttackPlacementTest::RunTest(const FString& Parameters)
+{
+	using namespace BFTestAttackRules;
+	constexpr float FrontLimit = 45.f;
+	constexpr float BackLimit = 135.f;
+
+	for (const EBFHitDirection Direction : { EBFHitDirection::Front, EBFHitDirection::Back, EBFHitDirection::Left, EBFHitDirection::Right })
+	{
+		const FString Name = UEnum::GetValueAsString(Direction);
+		for (const float PlayerYaw : { 0.f, 70.f, -150.f })
+		{
+			const FVector PlayerLocation(300.f, -120.f, 90.f);
+			const FRotator Yaw(0.f, PlayerYaw, 0.f);
+			const FPlacement Placement = MakePlacement(Direction, AttackerDistance, SweepHalfWidth, ChestHeight);
+			const FVector Attacker = PlayerLocation + Yaw.RotateVector(Placement.AttackerOffset);
+			const float Angle = BFHitReactionRules::GetHitFromAngle(PlayerLocation, PlayerYaw, Attacker);
+			TestTrue(*FString::Printf(TEXT("%s at yaw %.0f reads as the same hit direction"), *Name, PlayerYaw),
+				BFHitReactionRules::SelectHitDirection(Angle, FrontLimit, BackLimit) == Direction);
+			const FVector Start = Attacker + Yaw.RotateVector(Placement.SweepStart);
+			const FVector End = Attacker + Yaw.RotateVector(Placement.SweepEnd);
+			const FVector Chest = PlayerLocation + FVector(0.f, 0.f, ChestHeight);
+			TestTrue(*FString::Printf(TEXT("%s at yaw %.0f sweeps across the chest"), *Name, PlayerYaw),
+				((Start + End) * 0.5f).Equals(Chest, 0.01f) && FMath::IsNearlyEqual(FVector::Dist(Start, End), SweepHalfWidth * 2.f, 0.01f));
+		}
+	}
+	return true;
+}
+
+#endif

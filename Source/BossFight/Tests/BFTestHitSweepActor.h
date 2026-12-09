@@ -3,6 +3,7 @@
 #if WITH_EDITOR
 
 #include "AbilitySystemInterface.h"
+#include "Combat/BFHitDirection.h"
 #include "GameFramework/Actor.h"
 #include "BFTestHitSweepActor.generated.h"
 
@@ -27,7 +28,10 @@ public:
 
 	UFUNCTION(BlueprintCallable, Category = "Test Hit Sweep")
 	void Configure(const UBFAttackDefinition* InAttackDefinition, TSubclassOf<UGameplayEffect> InDamageEffect, float InAttackPower, FVector InSweepStart, FVector InSweepEnd,
-		float InRadius, float InHalfHeight, float InFirstFireDelaySeconds, float InIntervalSeconds, float InDebugDrawSeconds);
+		float InRadius, float InFirstFireDelaySeconds, float InIntervalSeconds, float InDebugDrawSeconds);
+
+	UFUNCTION(BlueprintCallable, Category = "Test Hit Sweep")
+	void Follow(AActor* InTarget, EBFHitDirection InDirection, bool bInRotateDirection);
 
 	UFUNCTION(BlueprintCallable, Category = "Test Hit Sweep")
 	int32 FireSweep();
@@ -53,7 +57,6 @@ public:
 	FVector SweepStart = FVector::ZeroVector;
 	FVector SweepEnd = FVector::ZeroVector;
 	float Radius = 0.f;
-	float HalfHeight = 0.f;
 	float FirstFireDelaySeconds = 0.f;
 	float IntervalSeconds = 0.f;
 	float DebugDrawSeconds = 0.f;
@@ -64,11 +67,16 @@ public:
 	int32 HitEventCount = 0;
 	bool bLastHitNegated = false;
 
+	TWeakObjectPtr<AActor> FollowTarget;
+	EBFHitDirection FollowDirection = EBFHitDirection::Front;
+	bool bRotateDirection = false;
+
 protected:
 	virtual void BeginPlay() override;
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 
 private:
+	void PlaceAroundFollowTarget();
 	void OnHitEvent(const FGameplayEventData* Payload);
 	void ApplyDamage(UAbilitySystemComponent& TargetASC, const FHitResult* Hit) const;
 	void ExecuteHitStop(UAbilitySystemComponent& TargetASC) const;

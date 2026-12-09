@@ -24,6 +24,7 @@
 #include "Engine/World.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GameplayEffect.h"
+#include "Tests/BFTestAttackRules.h"
 #include "Tests/BFTestHitSweepActor.h"
 #include "Tests/BFTestStaminaCheat.h"
 #include "Tests/BFTestWorld.h"
@@ -79,13 +80,12 @@ namespace BFHitReactionTestData
 	constexpr float DeathRestPosition = 1.75f;
 	constexpr double LyingCheckSeconds = 3.0;
 	constexpr float RespawnTolerance = 0.1f;
-	constexpr float HitAttackPower = 100.f;
+	constexpr float HitAttackPower = BFTestAttackRules::AttackPower;
 	constexpr float LethalAttackPower = 100000.f;
-	constexpr float AttackerDistance = 200.f;
-	constexpr float SweepHalfWidth = 80.f;
-	constexpr float SweepRadius = 15.f;
-	constexpr float ChestHeight = 30.f;
-	constexpr float ChestHalfHeight = 40.f;
+	constexpr float AttackerDistance = BFTestAttackRules::AttackerDistance;
+	constexpr float SweepHalfWidth = BFTestAttackRules::SweepHalfWidth;
+	constexpr float SweepRadius = BFTestAttackRules::SweepRadius;
+	constexpr float ChestHeight = BFTestAttackRules::ChestHeight;
 	constexpr float RollIFramesEndSeconds = 0.43f;
 
 	FString AbilityClassPath(const TCHAR* Name)
@@ -169,7 +169,6 @@ namespace BFHitReactionTestData
 			Attacker->DamageEffect = DamageEffectClass;
 			Attacker->AttackPower = AttackPower;
 			Attacker->Radius = SweepRadius;
-			Attacker->HalfHeight = ChestHalfHeight;
 			Attacker->FinishSpawning(FTransform::Identity);
 
 			for (FActionTickFunction* TickFunction : { &PrePhysicsTick, &PostPhysicsTick })
@@ -891,13 +890,12 @@ bool FBFPlayerDeadProneTest::RunTest(const FString& Parameters)
 		return false;
 	}
 	const float FeetZ = Fixture.Player->GetActorLocation().Z - Fixture.Player->GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
-	const auto SweepAt = [&Fixture, FeetZ](float Height, float HalfHeight)
+	const auto SweepAt = [&Fixture, FeetZ](float Height, float Radius)
 	{
 		const FVector Center = Fixture.Player->GetActorLocation();
 		const FVector AttackerLocation = Center + FromRight * AttackerDistance;
 		Fixture.Attacker->SetActorLocation(AttackerLocation);
-		Fixture.Attacker->HalfHeight = HalfHeight;
-		Fixture.Attacker->Radius = 10.f;
+		Fixture.Attacker->Radius = Radius;
 		const FVector Low(Center.X, Center.Y, FeetZ + Height);
 		Fixture.Attacker->SweepStart = Low - FVector(120.f, 0.f, 0.f) - AttackerLocation;
 		Fixture.Attacker->SweepEnd = Low + FVector(120.f, 0.f, 0.f) - AttackerLocation;
