@@ -39,6 +39,7 @@ namespace BFDebugOverlay
 	constexpr float HitPointSize = 14.f;
 	const FColor SweepColor = FColor::Red;
 	const FColor HitSweepColor = FColor::Green;
+	const FColor SubstepSweepColor = FColor::Magenta;
 	const FColor HitPointColor = FColor::Yellow;
 	const FLinearColor HeadingColor = FLinearColor::White;
 	const FLinearColor OpenColor = FLinearColor::Green;
@@ -151,14 +152,18 @@ void UBFDebugOverlaySubsystem::DrawSweeps() const
 	const TConstArrayView<FBFHitSweepRecord> Sweeps = HitSweep->GetLastHitWindowSweeps();
 	for (const bool bDrawHitSweeps : { false, true })
 	{
-		for (const FBFHitSweepRecord& Record : Sweeps)
+		for (int32 Index = 0; Index < Sweeps.Num(); ++Index)
 		{
+			const FBFHitSweepRecord& Record = Sweeps[Index];
 			if (Record.HitActors.IsEmpty() == bDrawHitSweeps)
 			{
 				continue;
 			}
+			const bool bLastOfFrame = !Sweeps.IsValidIndex(Index + 1) || Sweeps[Index + 1].Frame != Record.Frame;
 			const float Thickness = bDrawHitSweeps ? HitSweepThickness : SweepThickness;
-			const FColor Color = bDrawHitSweeps ? BFDebugOverlay::HitSweepColor : BFDebugOverlay::SweepColor;
+			const FColor Color = bDrawHitSweeps ? BFDebugOverlay::HitSweepColor
+				: bLastOfFrame ? BFDebugOverlay::SweepColor
+				: BFDebugOverlay::SubstepSweepColor;
 			DrawDebugCapsule(World, Record.End, Record.HalfHeight, Record.Radius, Record.Rotation.Quaternion(), Color, false, -1.f, SDPG_World, Thickness);
 			DrawDebugLine(World, Record.Start, Record.End, Color, false, -1.f, SDPG_World, Thickness);
 			for (const FVector& Point : Record.HitPoints)
