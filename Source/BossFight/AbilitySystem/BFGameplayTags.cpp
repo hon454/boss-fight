@@ -21,7 +21,7 @@ namespace BFGameplayTags
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Ability_Player_Attack_Light, "Ability.Player.Attack.Light", "Player Light Attack ability.");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Ability_Player_Reaction_HitReact, "Ability.Player.Reaction.HitReact", "Player hit reaction ability. A Dodge Roll, Backstep, attack or movement in its Cancel Windows cancels it.");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Ability_Player_Reaction_Death, "Ability.Player.Reaction.Death", "Player death ability. Runs until the player respawns.");
-	UE_DEFINE_GAMEPLAY_TAG_COMMENT(State, "State","Root of state tags attached to actors.");
+	UE_DEFINE_GAMEPLAY_TAG_COMMENT(State, "State", "Root of state tags attached to actors.");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(State_Sprint, "State.Sprint", "The actor is sprinting.");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(State_LockOn, "State.LockOn", "The actor is locked on to a target.");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(State_Dodge, "State.Dodge", "The actor is in a Dodge Roll or Backstep.");
@@ -38,13 +38,13 @@ namespace BFGameplayTags
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(State_TurnWindow, "State.TurnWindow", "Turn Window of an attack. The body turns toward the input direction or the Lock-On target at the attack turn rate.");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(State_HitReact, "State.HitReact", "The actor is in a hit reaction. Attacks, Dodge Rolls, Backsteps and Sprint wait for their Cancel Window of the hit reaction montage.");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(State_Dead, "State.Dead", "The actor is dead. No ability starts and hits cause no reaction.");
-	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Damage, "Damage","Root of damage type tags.");
+	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Damage, "Damage", "Root of damage type tags.");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Hitzone, "Hitzone", "Root of hitzone tags.");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Event, "Event", "Root of gameplay event tags.");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Event_Hit, "Event.Hit", "Sent to the attacker once per actor a Hit Window sweep hits.");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Event_Damaged, "Event.Damaged", "Sent to an actor whose HP a gameplay effect lowered and left above 0. The event instigator is the effect causer.");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Event_Death, "Event.Death", "Sent to an actor whose HP a gameplay effect lowered to 0. The event instigator is the effect causer.");
-	UE_DEFINE_GAMEPLAY_TAG_COMMENT(SetByCaller, "SetByCaller","Root of SetByCaller magnitude names.");
+	UE_DEFINE_GAMEPLAY_TAG_COMMENT(SetByCaller, "SetByCaller", "Root of SetByCaller magnitude names.");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(SetByCaller_AttackMultiplier, "SetByCaller.AttackMultiplier", "Attack multiplier of the attack that hit. The damage execution multiplies Attack Power by it.");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(SetByCaller_StaminaCost, "SetByCaller.StaminaCost", "Stamina an attack spends when it starts, as a negative change. Read from the attack definition.");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Cooldown, "Cooldown", "Root of cooldown tags. Cooldown.<Owner>.<Name>.");
