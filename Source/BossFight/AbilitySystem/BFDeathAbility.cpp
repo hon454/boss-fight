@@ -3,9 +3,15 @@
 #include "Abilities/Tasks/AbilityTask_PlayMontageAndWait.h"
 #include "AbilitySystem/BFAbilitySystemComponent.h"
 #include "AbilitySystem/BFGameplayTags.h"
+#include "Animation/AnimInstance.h"
 #include "Animation/AnimMontage.h"
+#include "AnimNotifies/AnimNotify_PlayMontageNotify.h"
 #include "BossFight.h"
+#include "Character/BFDamageReactionSettings.h"
+#include "Character/BFPlayerCharacter.h"
+#include "Components/SkeletalMeshComponent.h"
 #include "Engine/World.h"
+#include "TimerManager.h"
 
 UBFDeathAbility::UBFDeathAbility()
 {
@@ -40,15 +46,38 @@ void UBFDeathAbility::ActivateAbility(const FGameplayAbilitySpecHandle Handle, c
 		ASC->CloseAllMontageWindows();
 	}
 
-	const AActor* Avatar = ActorInfo ? ActorInfo->AvatarActor.Get() : nullptr;
+	ActivatedAt = GetWorldSeconds();
+	bRested = false;
+	bDissolving = false;
 	UE_LOG(LogBossFight, Log, TEXT("BFDeath activated ability=%s attacker=%s montage=%s frame=%llu time=%.4f"), *GetName(),
-		*GetNameSafe(TriggerEventData ? TriggerEventData->Instigator.Get() : nullptr), *GetNameSafe(DeathMontage), GFrameCounter,
-		Avatar ? Avatar->GetWorld()->GetTimeSeconds() : 0.0);
+		*GetNameSafe(TriggerEventData ? TriggerEventData->Instigator.Get() : nullptr), *GetNameSafe(DeathMontage), GFrameCounter, ActivatedAt);
 
+	const ABFPlayerCharacter* Player = Cast<ABFPlayerCharacter>(GetAvatarActorFromActorInfo());
+	const UBFDamageReactionSettings* Settings = Player ? Player->DamageReactionSettings.Get() : nullptr;
+	const TOptional<float> RestPosition = FindRestMontagePosition();
+	const float PlayRate = DeathMontage ? DeathMontage->RateScale : 1.f;
+	Sequence = BFDeathRules::MakeDeathSequence(BFDeathRules::GetRestSeconds(RestPosition.Get(0.f), PlayRate), Settings ? Settings->LieSeconds : 0.f,
+		Settings ? Settings->DissolveSeconds : 0.f, Settings ? Settings->RespawnWaitSeconds : 0.f);
+	UE_LOG(LogBossFight, Log, TEXT("BFDeath sequence rest_position=%.4f play_rate=%.4f rest=%.4f dissolve_start=%.4f dissolve_end=%.4f respawn=%.4f settings=%s"),
+		RestPosition.Get(-1.f), PlayRate, Sequence.RestSeconds, Sequence.DissolveStartSeconds, Sequence.DissolveEndSeconds, Sequence.RespawnSeconds, *GetNameSafe(Settings));
+
+	UAnimInstance* AnimInstance = ActorInfo ? ActorInfo->GetAnimInstance() : nullptr;
 	if (DeathMontage)
 	{
 		UAbilityTask_PlayMontageAndWait* MontageTask = UAbilityTask_PlayMontageAndWait::CreatePlayMontageAndWaitProxy(this, NAME_None, DeathMontage);
 		MontageTask->ReadyForActivation();
+	}
+
+	if (DeathMontage && RestPosition.IsSet() && AnimInstance && AnimInstance->Montage_IsPlaying(DeathMontage))
+	{
+		AnimInstance->OnPlayMontageNotifyBegin.AddDynamic(this, &ThisClass::OnMontageNotifyBegin);
+		BoundAnimInstance = AnimInstance;
+	}
+	else
+	{
+		UE_LOG(LogBossFight, Warning, TEXT("BFDeath has no rest notify to wait for montage=%s notify=%s found=%d anim=%s; the body counts as resting now"),
+			*GetNameSafe(DeathMontage), *RestNotifyName.ToString(), RestPosition.IsSet() ? 1 : 0, *GetNameSafe(AnimInstance));
+		StartRestSequence(TEXT("fallback"));
 	}
 }
 
@@ -56,9 +85,105 @@ void UBFDeathAbility::EndAbility(const FGameplayAbilitySpecHandle Handle, const 
 {
 	if (IsActive())
 	{
-		const AActor* Avatar = ActorInfo ? ActorInfo->AvatarActor.Get() : nullptr;
-		UE_LOG(LogBossFight, Log, TEXT("BFDeath ended ability=%s frame=%llu time=%.4f cancelled=%d"), *GetName(), GFrameCounter,
-			Avatar ? Avatar->GetWorld()->GetTimeSeconds() : 0.0, bWasCancelled ? 1 : 0);
+		UnbindMontageNotify();
+		if (const UWorld* World = GetWorld())
+		{
+			World->GetTimerManager().ClearTimer(DissolveTimer);
+		}
+		if (UAbilitySystemComponent* ASC = GetAbilitySystemComponentFromActorInfo())
+		{
+			ASC->RemoveGameplayCue(BFGameplayTags::GameplayCue_Death_Dissolve);
+		}
+		UE_LOG(LogBossFight, Log, TEXT("BFDeath ended ability=%s frame=%llu time=%.4f cancelled=%d rested=%d dissolving=%d"), *GetName(), GFrameCounter, GetWorldSeconds(),
+			bWasCancelled ? 1 : 0, bRested ? 1 : 0, bDissolving ? 1 : 0);
+		bRested = false;
+		bDissolving = false;
 	}
 	Super::EndAbility(Handle, ActorInfo, ActivationInfo, bReplicateEndAbility, bWasCancelled);
+}
+
+void UBFDeathAbility::OnMontageNotifyBegin(FName NotifyName, const FBranchingPointNotifyPayload& Payload)
+{
+	if (NotifyName == RestNotifyName && Payload.SequenceAsset == DeathMontage)
+	{
+		StartRestSequence(TEXT("notify"));
+	}
+}
+
+TOptional<float> UBFDeathAbility::FindRestMontagePosition() const
+{
+	if (!DeathMontage || RestNotifyName.IsNone())
+	{
+		return {};
+	}
+	for (const FAnimNotifyEvent& Event : DeathMontage->Notifies)
+	{
+		const UAnimNotify_PlayMontageNotify* Notify = Cast<UAnimNotify_PlayMontageNotify>(Event.Notify);
+		if (Notify && FName(Notify->GetNotifyName()) == RestNotifyName)
+		{
+			return Event.GetTriggerTime();
+		}
+	}
+	return {};
+}
+
+void UBFDeathAbility::StartRestSequence(const TCHAR* Trigger)
+{
+	if (bRested || !IsActive())
+	{
+		return;
+	}
+	bRested = true;
+	UnbindMontageNotify();
+
+	const UAnimInstance* AnimInstance = GetActorInfo().GetAnimInstance();
+	const float MontagePosition = AnimInstance && DeathMontage ? AnimInstance->Montage_GetPosition(DeathMontage) : -1.f;
+	const double Now = GetWorldSeconds();
+	UE_LOG(LogBossFight, Log, TEXT("BFDeath rest trigger=%s montage_position=%.4f since_death=%.4f time=%.4f frame=%llu"), Trigger, MontagePosition, Now - ActivatedAt, Now, GFrameCounter);
+
+	const float DissolveDelay = Sequence.DissolveStartSeconds - Sequence.RestSeconds;
+	if (DissolveDelay > UE_KINDA_SMALL_NUMBER)
+	{
+		GetWorld()->GetTimerManager().SetTimer(DissolveTimer, FTimerDelegate::CreateUObject(this, &ThisClass::StartDissolve), DissolveDelay, false);
+	}
+	else
+	{
+		StartDissolve();
+	}
+
+	if (ABFPlayerCharacter* Player = Cast<ABFPlayerCharacter>(GetAvatarActorFromActorInfo()))
+	{
+		Player->ScheduleRespawn(Sequence.RespawnSeconds - Sequence.RestSeconds);
+	}
+}
+
+void UBFDeathAbility::StartDissolve()
+{
+	UAbilitySystemComponent* ASC = GetAbilitySystemComponentFromActorInfo();
+	if (!IsActive() || !ASC)
+	{
+		return;
+	}
+	bDissolving = true;
+	FGameplayCueParameters Parameters;
+	Parameters.RawMagnitude = Sequence.DissolveEndSeconds - Sequence.DissolveStartSeconds;
+	Parameters.SourceObject = this;
+	const double Now = GetWorldSeconds();
+	UE_LOG(LogBossFight, Log, TEXT("BFDeath dissolve cue added seconds=%.4f since_death=%.4f time=%.4f frame=%llu"), Parameters.RawMagnitude, Now - ActivatedAt, Now, GFrameCounter);
+	ASC->AddGameplayCue(BFGameplayTags::GameplayCue_Death_Dissolve, Parameters);
+}
+
+void UBFDeathAbility::UnbindMontageNotify()
+{
+	if (UAnimInstance* AnimInstance = BoundAnimInstance.Get())
+	{
+		AnimInstance->OnPlayMontageNotifyBegin.RemoveDynamic(this, &ThisClass::OnMontageNotifyBegin);
+	}
+	BoundAnimInstance.Reset();
+}
+
+double UBFDeathAbility::GetWorldSeconds() const
+{
+	const UWorld* World = GetWorld();
+	return World ? World->GetTimeSeconds() : 0.0;
 }

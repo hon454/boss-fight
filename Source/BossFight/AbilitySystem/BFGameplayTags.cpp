@@ -49,6 +49,7 @@ namespace BFGameplayTags
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(SetByCaller_StaminaCost, "SetByCaller.StaminaCost", "Stamina an attack spends when it starts, as a negative change. Read from the attack definition.");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Cooldown, "Cooldown", "Root of cooldown tags. Cooldown.<Owner>.<Name>.");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(GameplayCue_HitStop, "GameplayCue.HitStop", "Hit stop of an attack that hit. Slows the cue target for the attack weight and shakes the mesh of a target that was hit.");
+	UE_DEFINE_GAMEPLAY_TAG_COMMENT(GameplayCue_Death_Dissolve, "GameplayCue.Death.Dissolve", "Death dissolve of the player. While it is active the body fades to ash, burns away and sheds ash particles; removing it restores the materials.");
 
 	TConstArrayView<FGameplayTag> GetRootTags()
 	{
@@ -66,7 +67,7 @@ namespace BFGameplayTags
 			State, State_Sprint, State_LockOn, State_Dodge, State_IFrames, State_StaminaRegenDelay,
 			State_Attack, State_CancelWindow, State_CancelWindow_Attack, State_CancelWindow_Dodge, State_CancelWindow_Move, State_InputWindow, State_InputWindow_Dodge, State_HitWindow, State_TurnWindow,
 			State_HitReact, State_Dead,
-			Damage, Hitzone, Event, Event_Hit, Event_Damaged, Event_Death, SetByCaller, SetByCaller_AttackMultiplier, SetByCaller_StaminaCost, Cooldown, GameplayCue_HitStop };
+			Damage, Hitzone, Event, Event_Hit, Event_Damaged, Event_Death, SetByCaller, SetByCaller_AttackMultiplier, SetByCaller_StaminaCost, Cooldown, GameplayCue_HitStop, GameplayCue_Death_Dissolve };
 		return All;
 	}
 }

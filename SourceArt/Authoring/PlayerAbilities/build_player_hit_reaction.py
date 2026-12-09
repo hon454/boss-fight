@@ -6,7 +6,9 @@
 # Hurt_Light_F/B/L/R are named for the side the hit comes from. Each hit reaction montage blends in over 0 s, so the
 # hit frame shows the hit pose. Each has a dodge Cancel Window from 0.5 s, attack and move Cancel Windows from 0.7 s,
 # and a dodge input window from the start to the dodge Cancel Window. Each window is a UBFAnimNotifyState_GrantTag on its own track.
-# The death montage plays Die_01 with auto blend out off, so it holds the last pose until the respawn stops it.
+# The death montage plays Die_01 at DEATH_RATE_SCALE with auto blend out off, so it holds the last pose until the respawn
+# stops it. Its Montage Notify DEATH_REST_NOTIFY marks where the body comes to rest; the death ability starts the
+# lie, dissolve and respawn wait from it (spec 2026-12-09-player-death-presentation AC1, AC3).
 # A montage whose source clip is not the listed clip is deleted and made again.
 # AnimMontageFactory stores the clip length without the clip RateScale, and PostLoad corrects it, so each
 # montage is reloaded once after it is saved.
@@ -23,6 +25,10 @@ HIT_REACTION_BLEND_IN_SECONDS = 0.0
 HIT_REACTION_BLEND_OUT_SECONDS = 0.2
 DEATH_BLEND_IN_SECONDS = 0.0
 DEATH_BLEND_OUT_SECONDS = 0.2
+DEATH_RATE_SCALE = 0.65
+DEATH_REST_NOTIFY = 'DeathRest'
+DEATH_REST_TRACK = 'DeathRest'
+DEATH_REST_SECONDS = 1.75
 DODGE_CANCEL_SECONDS = 0.5
 LATE_CANCEL_SECONDS = 0.7
 
@@ -48,7 +54,9 @@ DAMAGE_REACTION_DATA = 'DA_DamageReaction'
 DAMAGE_REACTION_VALUES = {
     'HitDirectionFrontLimit': 45.0,
     'HitDirectionBackLimit': 135.0,
-    'RespawnDelaySeconds': 3.0,
+    'LieSeconds': 0.8,
+    'DissolveSeconds': 2.0,
+    'RespawnWaitSeconds': 0.5,
 }
 
 
@@ -149,13 +157,38 @@ async def _build_hit_reaction_montage(call_tool, entry, saved, report):
     return montage
 
 
+def _add_rest_notify(montage):
+    anim = unreal.AnimationLibrary
+    if DEATH_REST_TRACK in [str(track) for track in anim.get_animation_notify_track_names(montage)]:
+        anim.remove_animation_notify_events_by_track(montage, DEATH_REST_TRACK)
+    else:
+        anim.add_animation_notify_track(montage, DEATH_REST_TRACK)
+    notify = anim.add_animation_notify_event(montage, DEATH_REST_TRACK, DEATH_REST_SECONDS, unreal.AnimNotify_PlayMontageNotify)
+    if not notify:
+        raise RuntimeError('could not add %s to %s' % (DEATH_REST_NOTIFY, montage.get_path_name()))
+    notify.set_editor_property('notify_name', DEATH_REST_NOTIFY)
+
+
+def _rest_notifies(montage):
+    found = []
+    for event in unreal.AnimationLibrary.get_animation_notify_events(montage):
+        notify = event.get_editor_property('notify')
+        if notify and notify.get_class() == unreal.AnimNotify_PlayMontageNotify.static_class():
+            found.append((str(notify.get_editor_property('notify_name')), round(unreal.AnimationLibrary.get_anim_notify_event_trigger_time(event), 4)))
+    return found
+
+
 def _build_death_montage(saved, report):
     montage = _find_or_create_montage(DEATH_MONTAGE)
     _set_blend(montage, DEATH_BLEND_IN_SECONDS, DEATH_BLEND_OUT_SECONDS)
     montage.set_editor_property('enable_auto_blend_out', False)
+    montage.set_editor_property('rate_scale', DEATH_RATE_SCALE)
+    _add_rest_notify(montage)
     saved.append(unreal.EditorAssetLibrary.save_loaded_asset(montage, False))
     montage = _reload_so_post_load_applies_clip_rate_scale(montage)
     report[DEATH_MONTAGE['montage']] = _report(montage)
+    report[DEATH_MONTAGE['montage']]['rate_scale'] = round(montage.get_editor_property('rate_scale'), 4)
+    report[DEATH_MONTAGE['montage']]['rest_notifies'] = _rest_notifies(montage)
     return montage
 
 
@@ -198,7 +231,7 @@ async def build_player_hit_reaction(call_tool):
     data = _find_or_create_data(DAMAGE_REACTION_DATA, unreal.BFDamageReactionSettings)
     await _set(call_tool, data.get_path_name(), DAMAGE_REACTION_VALUES)
     saved.append(unreal.EditorAssetLibrary.save_loaded_asset(data, False))
-    report[DAMAGE_REACTION_DATA] = {name: data.get_editor_property(name) for name in ('hit_direction_front_limit', 'hit_direction_back_limit', 'respawn_delay_seconds')}
+    report[DAMAGE_REACTION_DATA] = {name: data.get_editor_property(name) for name in ('hit_direction_front_limit', 'hit_direction_back_limit', 'lie_seconds', 'dissolve_seconds', 'respawn_wait_seconds')}
 
     montages = {}
     for direction, entry in HIT_REACTION_MONTAGES.items():
@@ -211,13 +244,14 @@ async def build_player_hit_reaction(call_tool):
     saved.append(unreal.EditorAssetLibrary.save_loaded_asset(hit_reaction, False))
 
     death = _find_or_create_ability(DEATH_ABILITY, unreal.BFDeathAbility)
-    await _set(call_tool, _cdo(DEATH_ABILITY), {'DeathMontage': {'refPath': death_montage.get_path_name()}})
+    await _set(call_tool, _cdo(DEATH_ABILITY), {'DeathMontage': {'refPath': death_montage.get_path_name()}, 'RestNotifyName': DEATH_REST_NOTIFY})
     await call_tool('BlueprintToolsets.BlueprintToolset.CompileBlueprint', blueprint={'refPath': death.get_path_name()})
     saved.append(unreal.EditorAssetLibrary.save_loaded_asset(death, False))
 
     hit_reaction_cdo = unreal.find_object(None, _cdo(HIT_REACTION_ABILITY))
     report[HIT_REACTION_ABILITY] = {str(k): v.get_name() for k, v in hit_reaction_cdo.get_editor_property('hit_reaction_montages').items()}
-    report[DEATH_ABILITY] = unreal.find_object(None, _cdo(DEATH_ABILITY)).get_editor_property('death_montage').get_name()
+    death_cdo = unreal.find_object(None, _cdo(DEATH_ABILITY))
+    report[DEATH_ABILITY] = {'montage': death_cdo.get_editor_property('death_montage').get_name(), 'rest_notify': str(death_cdo.get_editor_property('rest_notify_name'))}
 
     player_cdo = '%s.Default__BP_PlayerCharacter_C' % PLAYER
     grants = [

@@ -11,7 +11,9 @@
 #include "AbilitySystem/BFPlayerAttributeSet.h"
 #include "Animation/AnimInstance.h"
 #include "Animation/AnimMontage.h"
+#include "AnimNotifies/AnimNotify_PlayMontageNotify.h"
 #include "Character/BFDamageReactionSettings.h"
+#include "Character/BFDeathRules.h"
 #include "Character/BFPlayerCharacter.h"
 #include "Combat/BFAttackDefinition.h"
 #include "Combat/BFCollisionChannels.h"
@@ -70,7 +72,12 @@ namespace BFHitReactionTestData
 	constexpr float LateCancelSeconds = 0.7f;
 	constexpr float FrontLimit = 45.f;
 	constexpr float BackLimit = 135.f;
-	constexpr float RespawnDelaySeconds = 3.f;
+	constexpr float LieSeconds = 0.8f;
+	constexpr float DissolveSeconds = 2.f;
+	constexpr float RespawnWaitSeconds = 0.5f;
+	constexpr float DeathPlayRate = 0.65f;
+	constexpr float DeathRestPosition = 1.75f;
+	constexpr double LyingCheckSeconds = 3.0;
 	constexpr float RespawnTolerance = 0.1f;
 	constexpr float HitAttackPower = 100.f;
 	constexpr float LethalAttackPower = 100000.f;
@@ -397,6 +404,20 @@ bool FBFHitReactionDataTest::RunTest(const FString& Parameters)
 	{
 		TestEqual(TEXT("The death montage is AM_Player_Death"), Death->DeathMontage->GetName(), FString(TEXT("AM_Player_Death")));
 		TestFalse(TEXT("The death montage does not blend out by itself"), Death->DeathMontage->bEnableAutoBlendOut);
+		TestEqual(TEXT("The death montage plays at 0.65x"), Death->DeathMontage->RateScale, DeathPlayRate);
+		TestEqual(TEXT("The death montage keeps the clip length"), Death->DeathMontage->GetPlayLength(), 1.8333f, 0.001f);
+		bool bFoundRest = false;
+		for (const FAnimNotifyEvent& Event : Death->DeathMontage->Notifies)
+		{
+			const UAnimNotify_PlayMontageNotify* Notify = Cast<UAnimNotify_PlayMontageNotify>(Event.Notify);
+			if (Notify && FName(Notify->GetNotifyName()) == Death->RestNotifyName)
+			{
+				bFoundRest = true;
+				TestEqual(TEXT("The rest notify sits where the body stops"), Event.GetTriggerTime(), DeathRestPosition, 0.001f);
+			}
+		}
+		TestFalse(TEXT("The death ability names a rest notify"), Death->RestNotifyName.IsNone());
+		TestTrue(TEXT("The death montage has the rest notify"), bFoundRest);
 	}
 
 	const UBFDamageReactionSettings* Settings = LoadObject<UBFDamageReactionSettings>(nullptr, DamageReactionPath);
@@ -404,7 +425,9 @@ bool FBFHitReactionDataTest::RunTest(const FString& Parameters)
 	{
 		TestEqual(TEXT("Front limit"), Settings->HitDirectionFrontLimit, FrontLimit);
 		TestEqual(TEXT("Back limit"), Settings->HitDirectionBackLimit, BackLimit);
-		TestEqual(TEXT("Respawn delay"), Settings->RespawnDelaySeconds, RespawnDelaySeconds);
+		TestEqual(TEXT("Lie seconds"), Settings->LieSeconds, LieSeconds);
+		TestEqual(TEXT("Dissolve seconds"), Settings->DissolveSeconds, DissolveSeconds);
+		TestEqual(TEXT("Respawn wait seconds"), Settings->RespawnWaitSeconds, RespawnWaitSeconds);
 	}
 
 	const ABFPlayerCharacter* PlayerDefaults = GetDefault<ABFPlayerCharacter>(PlayerClass);
@@ -835,7 +858,7 @@ bool FBFPlayerDeathTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("Death starts once"), Fixture.Count(DeathClassName), 1);
 	TestEqual(TEXT("A lethal hit starts no hit reaction"), Fixture.Count(HitReactionClassName), 0);
 	TestEqual(TEXT("The death montage plays"), GetNameSafe(Fixture.ActiveMontage()), FString(TEXT("AM_Player_Death")));
-	TestTrue(TEXT("The respawn is pending"), Fixture.Player->IsRespawnPending());
+	TestFalse(TEXT("The respawn waits for the body to rest"), Fixture.Player->IsRespawnPending());
 
 	const int32 ActivationsBefore = Fixture.Activations.Num();
 	Fixture.Press(BFGameplayTags::InputTag_Dodge_DodgeRoll);
@@ -851,7 +874,8 @@ bool FBFPlayerDeathTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("More hits start no second death"), Fixture.Count(DeathClassName), 1);
 	TestEqual(TEXT("HP stays 0"), Fixture.HP(), 0.f);
 
-	Fixture.AdvanceTo(2.5);
+	Fixture.AdvanceTo(LyingCheckSeconds);
+	TestTrue(TEXT("The respawn is pending once the body rests"), Fixture.Player->IsRespawnPending());
 	TestTrue(TEXT("The death montage holds its last pose"), Fixture.IsActive(DeathClassName) && GetNameSafe(Fixture.ActiveMontage()) == TEXT("AM_Player_Death"));
 	TestTrue(TEXT("State.Dead stays on while lying"), Fixture.Has(BFGameplayTags::State_Dead));
 	return true;
@@ -881,7 +905,7 @@ bool FBFPlayerDeadProneTest::RunTest(const FString& Parameters)
 
 	TestEqual(TEXT("Standing: a sweep 60-100 cm above the feet hits"), SweepAt(80.f, 20.f), 1);
 	TestTrue(TEXT("The standing hit kills"), Fixture.Has(BFGameplayTags::State_Dead));
-	Fixture.AdvanceTo(2.5);
+	Fixture.AdvanceTo(LyingCheckSeconds);
 	const int32 HighHits = SweepAt(80.f, 20.f);
 	const int32 LowHits = SweepAt(15.f, 12.f);
 	AddInfo(FString::Printf(TEXT("Lying: high sweep hits %d, low sweep hits %d"), HighHits, LowHits));
@@ -906,13 +930,14 @@ bool FBFPlayerRespawnTest::RunTest(const FString& Parameters)
 	{
 		return false;
 	}
-	while (Fixture.Has(BFGameplayTags::State_Dead) && Fixture.Now() < DiedAt + RespawnDelaySeconds + 1.0)
+	const FBFDeathSequence Expected = BFDeathRules::MakeDeathSequence(BFDeathRules::GetRestSeconds(DeathRestPosition, DeathPlayRate), LieSeconds, DissolveSeconds, RespawnWaitSeconds);
+	while (Fixture.Has(BFGameplayTags::State_Dead) && Fixture.Now() < DiedAt + Expected.RespawnSeconds + 1.0)
 	{
 		Fixture.Tick();
 	}
 	const double RespawnedAfter = Fixture.Now() - DiedAt;
 	AddInfo(FString::Printf(TEXT("Respawned %.4f s after HP 0"), RespawnedAfter));
-	TestEqual(TEXT("The player stands up 3 s after HP 0"), RespawnedAfter, double(RespawnDelaySeconds), double(RespawnTolerance));
+	TestEqual(TEXT("The player stands up after rest, lying, dissolve and wait"), RespawnedAfter, double(Expected.RespawnSeconds), double(RespawnTolerance));
 	TestFalse(TEXT("State.Dead is off"), Fixture.Has(BFGameplayTags::State_Dead));
 	TestFalse(TEXT("No cancel window is left"), Fixture.Has(BFGameplayTags::State_CancelWindow));
 	TestFalse(TEXT("No input window is left"), Fixture.Has(BFGameplayTags::State_InputWindow));

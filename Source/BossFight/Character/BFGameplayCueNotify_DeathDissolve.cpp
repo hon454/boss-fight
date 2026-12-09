@@ -1,0 +1,187 @@
+#include "Character/BFGameplayCueNotify_DeathDissolve.h"
+
+#include "BossFight.h"
+#include "Components/SkeletalMeshComponent.h"
+#include "Engine/World.h"
+#include "GameFramework/Character.h"
+#include "Materials/MaterialInstanceDynamic.h"
+#include "NiagaraComponent.h"
+#include "NiagaraFunctionLibrary.h"
+#include "NiagaraSystem.h"
+
+ABFGameplayCueNotify_DeathDissolve::ABFGameplayCueNotify_DeathDissolve(const FObjectInitializer& ObjectInitializer)
+	: Super(ObjectInitializer)
+{
+	PrimaryActorTick.bCanEverTick = true;
+	PrimaryActorTick.bStartWithTickEnabled = false;
+	PrimaryActorTick.TickGroup = TG_PostUpdateWork;
+	bAutoDestroyOnRemove = true;
+}
+
+bool ABFGameplayCueNotify_DeathDissolve::OnActive_Implementation(AActor* MyTarget, const FGameplayCueParameters& Parameters)
+{
+	if (!MyTarget || DissolveAmountParameter.IsNone())
+	{
+		UE_LOG(LogBossFight, Warning, TEXT("BFDeathDissolve skipped target=%s parameter=%s"), *GetNameSafe(MyTarget), *DissolveAmountParameter.ToString());
+		return false;
+	}
+
+	RestoreTarget();
+	DissolvedActor = MyTarget;
+	DurationSeconds = FMath::Max(Parameters.RawMagnitude, 0.f);
+	StartTime = GetWorldSeconds();
+	bFinished = false;
+	SwapMaterials(*MyTarget);
+
+	const ACharacter* Character = Cast<ACharacter>(MyTarget);
+	USkeletalMeshComponent* Body = Character ? Character->GetMesh() : nullptr;
+	if (AshSystem && Body)
+	{
+		AshComponent = UNiagaraFunctionLibrary::SpawnSystemAttached(AshSystem, Body, NAME_None, FVector::ZeroVector, FRotator::ZeroRotator,
+			EAttachLocation::SnapToTarget, false, true, ENCPoolMethod::None, true);
+	}
+
+	UE_LOG(LogBossFight, Log, TEXT("BFDeathDissolve begin target=%s seconds=%.4f slots=%d skipped=%d ash=%s time=%.4f frame=%llu"), *GetNameSafe(MyTarget), DurationSeconds,
+		SwappedSlots.Num(), SkippedSlots, *GetNameSafe(AshComponent.Get()), StartTime, GFrameCounter);
+
+	if (DurationSeconds <= UE_KINDA_SMALL_NUMBER)
+	{
+		FinishDissolve();
+	}
+	else
+	{
+		SetDissolveAmount(0.f);
+		SetActorTickEnabled(true);
+	}
+	return true;
+}
+
+bool ABFGameplayCueNotify_DeathDissolve::OnRemove_Implementation(AActor* MyTarget, const FGameplayCueParameters& Parameters)
+{
+	RestoreTarget();
+	return true;
+}
+
+void ABFGameplayCueNotify_DeathDissolve::Tick(float DeltaSeconds)
+{
+	Super::Tick(DeltaSeconds);
+
+	if (!DissolvedActor.IsValid())
+	{
+		SetActorTickEnabled(false);
+		return;
+	}
+	const double Elapsed = GetWorldSeconds() - StartTime;
+	if (Elapsed >= DurationSeconds)
+	{
+		FinishDissolve();
+		return;
+	}
+	SetDissolveAmount(static_cast<float>(Elapsed / DurationSeconds));
+}
+
+void ABFGameplayCueNotify_DeathDissolve::EndPlay(const EEndPlayReason::Type EndPlayReason)
+{
+	RestoreTarget();
+	Super::EndPlay(EndPlayReason);
+}
+
+bool ABFGameplayCueNotify_DeathDissolve::Recycle()
+{
+	RestoreTarget();
+	return Super::Recycle();
+}
+
+double ABFGameplayCueNotify_DeathDissolve::GetWorldSeconds() const
+{
+	const UWorld* World = GetWorld();
+	return World ? World->GetTimeSeconds() : 0.0;
+}
+
+void ABFGameplayCueNotify_DeathDissolve::SwapMaterials(AActor& Target)
+{
+	SwappedSlots.Reset();
+	SkippedSlots = 0;
+	TInlineComponentArray<USkeletalMeshComponent*> Meshes(&Target);
+	for (USkeletalMeshComponent* Mesh : Meshes)
+	{
+		for (int32 Index = 0; Index < Mesh->GetNumMaterials(); ++Index)
+		{
+			UMaterialInterface* Current = Mesh->GetMaterial(Index);
+			const TObjectPtr<UMaterialInterface>* Dissolve = Current ? DissolveMaterials.Find(Current) : nullptr;
+			if (!Dissolve || !*Dissolve)
+			{
+				++SkippedSlots;
+				UE_LOG(LogBossFight, Warning, TEXT("BFDeathDissolve slot has no dissolve material target=%s component=%s index=%d material=%s"), *Target.GetName(), *Mesh->GetName(), Index,
+					*GetNameSafe(Current));
+				continue;
+			}
+			FSwappedSlot& Slot = SwappedSlots.AddDefaulted_GetRef();
+			Slot.Component = Mesh;
+			Slot.Index = Index;
+			Slot.OriginalOverride = Mesh->OverrideMaterials.IsValidIndex(Index) ? Mesh->OverrideMaterials[Index].Get() : nullptr;
+			Slot.Dissolve = Mesh->CreateDynamicMaterialInstance(Index, *Dissolve);
+			UE_LOG(LogBossFight, Log, TEXT("BFDeathDissolve slot swapped component=%s index=%d original=%s dissolve=%s"), *Mesh->GetName(), Index, *GetNameSafe(Current), *GetNameSafe(*Dissolve));
+		}
+	}
+}
+
+void ABFGameplayCueNotify_DeathDissolve::SetDissolveAmount(float Amount)
+{
+	for (const FSwappedSlot& Slot : SwappedSlots)
+	{
+		if (UMaterialInstanceDynamic* Dissolve = Slot.Dissolve.Get())
+		{
+			Dissolve->SetScalarParameterValue(DissolveAmountParameter, Amount);
+		}
+	}
+}
+
+void ABFGameplayCueNotify_DeathDissolve::FinishDissolve()
+{
+	SetActorTickEnabled(false);
+	if (bFinished)
+	{
+		return;
+	}
+	bFinished = true;
+	SetDissolveAmount(1.f);
+	if (UNiagaraComponent* Ash = AshComponent.Get())
+	{
+		Ash->Deactivate();
+	}
+	const double Now = GetWorldSeconds();
+	UE_LOG(LogBossFight, Log, TEXT("BFDeathDissolve end target=%s elapsed=%.4f seconds=%.4f slots=%d time=%.4f frame=%llu"), *GetNameSafe(DissolvedActor.Get()), Now - StartTime, DurationSeconds,
+		SwappedSlots.Num(), Now, GFrameCounter);
+}
+
+void ABFGameplayCueNotify_DeathDissolve::RestoreTarget()
+{
+	SetActorTickEnabled(false);
+	int32 Restored = 0;
+	for (const FSwappedSlot& Slot : SwappedSlots)
+	{
+		if (UMeshComponent* Mesh = Slot.Component.Get())
+		{
+			Mesh->SetMaterial(Slot.Index, Slot.OriginalOverride.Get());
+			UE_LOG(LogBossFight, Log, TEXT("BFDeathDissolve slot restored component=%s index=%d material=%s"), *Mesh->GetName(), Slot.Index, *GetNameSafe(Mesh->GetMaterial(Slot.Index)));
+			++Restored;
+		}
+	}
+	const bool bHadAsh = AshComponent.IsValid();
+	if (UNiagaraComponent* Ash = AshComponent.Get())
+	{
+		Ash->DeactivateImmediate();
+		Ash->DestroyComponent();
+	}
+	if (Restored > 0 || bHadAsh)
+	{
+		UE_LOG(LogBossFight, Log, TEXT("BFDeathDissolve restored target=%s slots=%d ash_destroyed=%d time=%.4f frame=%llu"), *GetNameSafe(DissolvedActor.Get()), Restored, bHadAsh ? 1 : 0,
+			GetWorldSeconds(), GFrameCounter);
+	}
+	SwappedSlots.Reset();
+	AshComponent.Reset();
+	DissolvedActor.Reset();
+	SkippedSlots = 0;
+	bFinished = false;
+}

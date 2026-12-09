@@ -42,6 +42,7 @@ public:
 	USkeletalMeshComponent* GetWeaponMesh() const { return WeaponMesh; }
 	USkeletalMeshComponent* GetShieldMesh() const { return ShieldMesh; }
 	bool IsRespawnPending() const;
+	void ScheduleRespawn(float DelaySeconds);
 	void Respawn();
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Input")
@@ -71,7 +72,6 @@ public:
 protected:
 	virtual void BeginPlay() override;
 	virtual void SetupPlayerInputComponent(UInputComponent* PlayerInputComponent) override;
-	virtual void HandleOutOfHP(const FGameplayEffectContextHandle& Context, float Damage) override;
 
 private:
 	void OnDeadTagChanged(const FGameplayTag Tag, int32 NewCount);

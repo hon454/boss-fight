@@ -7,7 +7,6 @@
 #include "AbilitySystem/BFStaminaRules.h"
 #include "Animation/AnimInstance.h"
 #include "BossFight.h"
-#include "Character/BFDamageReactionSettings.h"
 #include "Character/BFPlayerMovementRules.h"
 #include "Combat/BFCollisionChannels.h"
 #include "GameFramework/GameModeBase.h"
@@ -292,12 +291,10 @@ void ABFPlayerCharacter::OnDeadTagChanged(const FGameplayTag Tag, int32 NewCount
 	}
 }
 
-void ABFPlayerCharacter::HandleOutOfHP(const FGameplayEffectContextHandle& Context, float Damage)
+void ABFPlayerCharacter::ScheduleRespawn(float DelaySeconds)
 {
-	Super::HandleOutOfHP(Context, Damage);
-	const float Delay = DamageReactionSettings ? DamageReactionSettings->RespawnDelaySeconds : 0.f;
-	GetWorldTimerManager().SetTimer(RespawnTimer, this, &ThisClass::Respawn, FMath::Max(Delay, UE_KINDA_SMALL_NUMBER), false);
-	UE_LOG(LogBossFight, Log, TEXT("BFRespawn scheduled player=%s delay=%.3f time=%.4f frame=%llu"), *GetName(), Delay, GetWorld()->GetTimeSeconds(), GFrameCounter);
+	GetWorldTimerManager().SetTimer(RespawnTimer, this, &ThisClass::Respawn, FMath::Max(DelaySeconds, UE_KINDA_SMALL_NUMBER), false);
+	UE_LOG(LogBossFight, Log, TEXT("BFRespawn scheduled player=%s delay=%.3f time=%.4f frame=%llu"), *GetName(), DelaySeconds, GetWorld()->GetTimeSeconds(), GFrameCounter);
 }
 
 bool ABFPlayerCharacter::IsRespawnPending() const

@@ -51,6 +51,7 @@ namespace BFGameplayTags
 	BOSSFIGHT_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(SetByCaller_StaminaCost);
 	BOSSFIGHT_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Cooldown);
 	BOSSFIGHT_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(GameplayCue_HitStop);
+	BOSSFIGHT_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(GameplayCue_Death_Dissolve);
 
 	BOSSFIGHT_API TConstArrayView<FGameplayTag> GetRootTags();
 	BOSSFIGHT_API TConstArrayView<FGameplayTag> GetAllTags();

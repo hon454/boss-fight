@@ -16,5 +16,11 @@ public:
 	float HitDirectionBackLimit = 0.f;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Death", meta = (ClampMin = 0.0, Units = "s"))
-	float RespawnDelaySeconds = 0.f;
+	float LieSeconds = 0.f;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Death", meta = (ClampMin = 0.0, Units = "s"))
+	float DissolveSeconds = 0.f;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Death", meta = (ClampMin = 0.0, Units = "s"))
+	float RespawnWaitSeconds = 0.f;
 };
