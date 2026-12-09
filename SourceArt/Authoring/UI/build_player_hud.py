@@ -5,7 +5,8 @@
 #   result = await build_player_hud(call_tool)
 # The widget tree is made again on every run so a rerun gives the same tree and the same bindings.
 # Layout follows the HP bar of the Dark Fantasy UI WBP_UI_Battle: the frame T_UI_Battle_BarFrameL is 500x20 and the fill
-# sits inside it 21.5 px from the left, 19.2 px from the right, 6 px from the top and 5 px from the bottom. The frame is a
+# sits inside it 19 px from the left and right, 6 px from the top and 5 px from the bottom: the opaque rim of the frame
+# texture ends at column 18 and starts again at column 481, so the fill meets the rim with no gap. The frame is a
 # Box brush with 21/500 side margins so its end caps keep their size when the bar length changes. The frame sits below
 # the fills. The delayed fill is drawn under the HP fill in a plain colour.
 # The ViewModel is Manual: ABFHUD creates it and sets it on the widget with UMVVMView::SetViewModelByClass.
@@ -32,7 +33,7 @@ HUD = 'BP_HUD'
 
 BAR_POSITION = (60.0, 48.0)
 FRAME_SIDE_MARGIN = 21.0 / 500.0
-FILL_PADDING = (21.5, 6.0, 19.2, 5.0)
+FILL_PADDING = (19.0, 6.0, 19.0, 5.0)
 DELAYED_FILL_COLOR = (1.0, 0.78, 0.45, 0.85)
 
 BINDINGS = [
@@ -71,6 +72,12 @@ async def _find_or_create_widget(call_tool):
 async def _widgets(call_tool, widget):
     result = await call_tool('UMGEditor.WidgetBlueprintEditorSubsystem.GetWidgets', widgetBlueprint={'refPath': widget.get_path_name()})
     return result['widgets'] if 'widgets' in result else result
+
+
+async def _remove_bindings(call_tool, widget):
+    bp = {'refPath': widget.get_path_name()}
+    for binding in await call_tool('MVVMToolset.MVVMToolset.ListWidgetViewBindings', widgetBlueprint=bp) or []:
+        await call_tool('MVVMToolset.MVVMToolset.RemoveWidgetViewBinding', widgetBlueprint=bp, bindingId=binding['bindingId'])
 
 
 async def _clear_tree(call_tool, widget):
@@ -120,6 +127,7 @@ def _style_progress_bar(bar, fill_resource, fill_tint):
 
 
 async def _build_tree(call_tool, widget):
+    await _remove_bindings(call_tool, widget)
     await _clear_tree(call_tool, widget)
     root = await _add(call_tool, widget, '/Script/UMG.CanvasPanel', 'CanvasPanel_Root')
     size_box = await _add(call_tool, widget, '/Script/UMG.SizeBox', 'SizeBox_HealthBar', root)
@@ -167,8 +175,6 @@ async def _bind(call_tool, widget, targets):
     view_models = await call_tool('MVVMToolset.MVVMToolset.ListWidgetViewModels', widgetBlueprint=bp)
     if not any(VIEW_MODEL_CLASS in json.dumps(entry) for entry in (view_models or [])):
         await call_tool('MVVMToolset.MVVMToolset.AddViewModelToWidget', widgetBlueprint=bp, viewModelClass={'refPath': VIEW_MODEL_CLASS})
-    for binding in await call_tool('MVVMToolset.MVVMToolset.ListWidgetViewBindings', widgetBlueprint=bp) or []:
-        await call_tool('MVVMToolset.MVVMToolset.RemoveWidgetViewBinding', widgetBlueprint=bp, bindingId=binding['bindingId'])
     created = {}
     for source, target, destination in BINDINGS:
         guid = await call_tool('MVVMToolset.MVVMToolset.CreateViewBinding', widgetBlueprint=bp, sourceContext={'refPath': VIEW_MODEL_CLASS},
