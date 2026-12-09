@@ -72,7 +72,7 @@ namespace BFHitReactionTestData
 	constexpr float LateCancelSeconds = 0.7f;
 	constexpr float FrontLimit = 45.f;
 	constexpr float BackLimit = 135.f;
-	constexpr float LieSeconds = 0.8f;
+	constexpr float LieSeconds = 0.3f;
 	constexpr float DissolveSeconds = 2.f;
 	constexpr float RespawnWaitSeconds = 0.5f;
 	constexpr float DeathPlayRate = 0.65f;

@@ -54,7 +54,7 @@ DAMAGE_REACTION_DATA = 'DA_DamageReaction'
 DAMAGE_REACTION_VALUES = {
     'HitDirectionFrontLimit': 45.0,
     'HitDirectionBackLimit': 135.0,
-    'LieSeconds': 0.8,
+    'LieSeconds': 0.3,
     'DissolveSeconds': 2.0,
     'RespawnWaitSeconds': 0.5,
 }
