@@ -18,7 +18,7 @@ bool FBFPlayerAttributesTest::RunTest(const FString& Parameters)
 	using namespace BFTestAttributeData;
 
 	FBFTestWorld World;
-	ABFPlayerCharacter* Player = World.Spawn<ABFPlayerCharacter>();
+	ABFPlayerCharacter* Player = World.SpawnWithBlueprintMesh<ABFPlayerCharacter>();
 	if (!TestNotNull(TEXT("Player spawned"), Player))
 	{
 		return false;

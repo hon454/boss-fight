@@ -45,7 +45,7 @@ namespace BFInputBufferTestData
 
 		bool Spawn(FAutomationTestBase& Test)
 		{
-			Player = World.Spawn<ABFPlayerCharacter>();
+			Player = World.SpawnWithBlueprintMesh<ABFPlayerCharacter>();
 			if (!Test.TestNotNull(TEXT("Player spawned"), Player))
 			{
 				return false;

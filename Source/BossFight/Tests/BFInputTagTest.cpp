@@ -14,7 +14,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFInputTagPathTest, "BossFight.GASSkeleton.Inp
 bool FBFInputTagPathTest::RunTest(const FString& Parameters)
 {
 	FBFTestWorld World;
-	ABFPlayerCharacter* Player = World.Spawn<ABFPlayerCharacter>();
+	ABFPlayerCharacter* Player = World.SpawnWithBlueprintMesh<ABFPlayerCharacter>();
 	if (!TestNotNull(TEXT("Player spawned"), Player))
 	{
 		return false;

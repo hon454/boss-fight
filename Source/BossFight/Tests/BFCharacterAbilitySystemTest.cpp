@@ -40,7 +40,7 @@ namespace
 bool FBFCharacterAbilitySystemTest::RunTest(const FString& Parameters)
 {
 	FBFTestWorld World;
-	ABFPlayerCharacter* Player = World.Spawn<ABFPlayerCharacter>();
+	ABFPlayerCharacter* Player = World.SpawnWithBlueprintMesh<ABFPlayerCharacter>();
 	ABFBossCharacter* Boss = World.Spawn<ABFBossCharacter>();
 
 	TestOwnsAbilitySystem(*this, Player);
