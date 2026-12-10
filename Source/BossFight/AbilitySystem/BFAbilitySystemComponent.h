@@ -63,6 +63,8 @@ public:
 	void FlushInputBuffer();
 	void FlushInputBufferBefore(FTickFunction& TickFunction);
 	void ClearInputBuffer();
+	// Takes the buffered press if it waits for a cancel window and is bound to the ability, so the ability runs it itself.
+	bool TakeInputHeldForCancelWindow(FGameplayAbilitySpecHandle Handle);
 
 	void SetStaminaCostWaivedByDefault(bool bWaived) { bStaminaCostWaivedByDefault = bWaived; }
 	bool IsStaminaCostWaived() const;

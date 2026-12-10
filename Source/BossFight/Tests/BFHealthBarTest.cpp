@@ -9,6 +9,11 @@
 #include "UI/BFHealthBarRules.h"
 #include "UI/BFHealthBarSettings.h"
 #include "UI/BFHealthBarViewModel.h"
+#include "Blueprint/WidgetBlueprintGeneratedClass.h"
+#include "Blueprint/WidgetTree.h"
+#include "Components/Image.h"
+#include "Components/OverlaySlot.h"
+#include "Components/Overlay.h"
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFHealthBarFillRuleTest, "BossFight.HealthBar.Rules.Fill",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
@@ -21,6 +26,8 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFHealthBarViewModelTest, "BossFight.HealthBar
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFHealthBarViewModelLengthTest, "BossFight.HealthBar.ViewModel.LengthFollowsMaxHP",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFHealthBarViewModelDelayedTest, "BossFight.HealthBar.ViewModel.DelayedFill",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFHealthBarFrameMatchTest, "BossFight.HealthBar.StaminaBarSharesTheFrame",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFHealthBarSettingsAssetTest, "BossFight.HealthBar.SettingsAsset",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
@@ -219,6 +226,35 @@ bool FBFHealthBarSettingsAssetTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("Length cap"), Settings->MaxBarLength, MaxBarLength, Tolerance);
 	TestEqual(TEXT("Delayed hold"), Settings->DelayedHoldSeconds, HoldSeconds, Tolerance);
 	TestEqual(TEXT("Delayed drain per second"), Settings->DelayedDrainPerSecond, DrainPerSecond, Tolerance);
+	return true;
+}
+
+bool FBFHealthBarFrameMatchTest::RunTest(const FString& Parameters)
+{
+	const UWidgetBlueprintGeneratedClass* HUDClass = LoadObject<UWidgetBlueprintGeneratedClass>(nullptr, TEXT("/Game/_BossFight/UI/WBP_PlayerHUD.WBP_PlayerHUD_C"));
+	const UWidgetTree* Tree = HUDClass ? HUDClass->GetWidgetTreeArchetype() : nullptr;
+	if (!TestNotNull(TEXT("WBP_PlayerHUD has a widget tree"), Tree))
+	{
+		return false;
+	}
+	const UImage* HPFrame = Cast<UImage>(Tree->FindWidget(TEXT("Image_Frame")));
+	const UImage* StaminaFrame = Cast<UImage>(Tree->FindWidget(TEXT("Image_StaminaFrame")));
+	const UOverlay* HPFills = Cast<UOverlay>(Tree->FindWidget(TEXT("Overlay_Fills")));
+	const UOverlay* StaminaFills = Cast<UOverlay>(Tree->FindWidget(TEXT("Overlay_StaminaFills")));
+	if (!TestNotNull(TEXT("The HP frame exists"), HPFrame) || !TestNotNull(TEXT("The Stamina frame exists"), StaminaFrame)
+		|| !TestNotNull(TEXT("The HP fills exist"), HPFills) || !TestNotNull(TEXT("The Stamina fills exist"), StaminaFills))
+	{
+		return false;
+	}
+	const FSlateBrush& HP = HPFrame->GetBrush();
+	const FSlateBrush& Stamina = StaminaFrame->GetBrush();
+	TestTrue(TEXT("The Stamina bar uses the HP bar's frame texture"), HP.GetResourceObject() != nullptr && HP.GetResourceObject() == Stamina.GetResourceObject());
+	TestEqual(TEXT("Both frames are Box brushes"), Stamina.DrawAs, HP.DrawAs);
+	TestTrue(TEXT("Both frames have the same Box margins"), Stamina.Margin == HP.Margin);
+	TestTrue(TEXT("Both frames have the same image size"), Stamina.ImageSize.Equals(HP.ImageSize));
+	const UOverlaySlot* HPSlot = Cast<UOverlaySlot>(HPFills->Slot);
+	const UOverlaySlot* StaminaSlot = Cast<UOverlaySlot>(StaminaFills->Slot);
+	TestTrue(TEXT("Both fills have the same padding"), HPSlot && StaminaSlot && HPSlot->GetPadding() == StaminaSlot->GetPadding());
 	return true;
 }
 

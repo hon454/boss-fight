@@ -1,6 +1,7 @@
 #include "AbilitySystem/BFFlaskAbility.h"
 
 #include "AbilitySystem/BFAbilitySystemComponent.h"
+#include "AbilitySystem/BFAnimNotifyState_GrantTag.h"
 #include "AbilitySystem/BFCombatAttributeSet.h"
 #include "AbilitySystem/BFFlaskRules.h"
 #include "AbilitySystem/BFGameplayTags.h"
@@ -30,12 +31,14 @@ UBFFlaskAbility::UBFFlaskAbility()
 	InputBufferBlockingTags.AddTag(BFGameplayTags::State_GuardBreak);
 	InputBufferBlockingTags.AddTag(BFGameplayTags::State_Recovering);
 	InputCancelWindowTag = BFGameplayTags::State_CancelWindow_Flask;
+	InputWindowTag = BFGameplayTags::State_InputWindow_Flask;
 	FlaskCancelWindowActionTags.AddTag(BFGameplayTags::State_Attack);
 	FlaskCancelWindowActionTags.AddTag(BFGameplayTags::State_Dodge);
 	FlaskCancelWindowActionTags.AddTag(BFGameplayTags::State_GuardHit);
 	MontageWindowTags.AddTag(BFGameplayTags::State_WeaponHidden);
 	MontageWindowTags.AddTag(BFGameplayTags::State_FlaskVisible);
 	MontageWindowTags.AddTag(BFGameplayTags::State_CancelWindow_Flask);
+	MontageWindowTags.AddTag(BFGameplayTags::State_InputWindow_Flask);
 	MontageWindowTags.AddTag(BFGameplayTags::State_CancelWindow_Attack);
 	MontageWindowTags.AddTag(BFGameplayTags::State_CancelWindow_Guard);
 	MontageWindowTags.AddTag(BFGameplayTags::State_CancelWindow_Move);
@@ -76,11 +79,9 @@ void UBFFlaskAbility::ActivateAbility(const FGameplayAbilitySpecHandle Handle, c
 	}
 	DrinkCount = 0;
 	bHealedThisDrink = false;
-	bChainQueued = false;
 	if (UBFAbilitySystemComponent* ASC = Cast<UBFAbilitySystemComponent>(GetAbilitySystemComponentFromActorInfo()))
 	{
 		ASC->CloseMontageWindows(MontageWindowTags);
-		ChainWindowHandle = ASC->RegisterGameplayTagEvent(InputCancelWindowTag, EGameplayTagEventType::NewOrRemoved).AddUObject(this, &ThisClass::OnChainWindowChanged);
 	}
 	UE_LOG(LogBossFight, Log, TEXT("BFFlask activated ability=%s montage=%s charges=%.0f frame=%llu time=%.4f"), *GetName(), *GetNameSafe(FlaskMontage), GetFlaskCharges(), GFrameCounter,
 		GetWorld() ? GetWorld()->GetTimeSeconds() : 0.0);
@@ -94,45 +95,83 @@ void UBFFlaskAbility::InputPressed(const FGameplayAbilitySpecHandle Handle, cons
 {
 	Super::InputPressed(Handle, ActorInfo, ActivationInfo);
 
-	const UAbilitySystemComponent* ASC = ActorInfo ? ActorInfo->AbilitySystemComponent.Get() : nullptr;
-	if (!IsActive() || !ASC)
+	if (!IsActive())
 	{
 		return;
 	}
-	FGameplayTagContainer OwnedTags;
-	ASC->GetOwnedGameplayTags(OwnedTags);
-	const TOptional<float> HealPosition = FindHealMontagePosition();
-	if (!HealPosition.IsSet() || !BFFlaskRules::CanChainDrink(OwnedTags, InputCancelWindowTag, GetFlaskCharges()))
+	RunPress(false, 0.f);
+}
+
+void UBFFlaskAbility::ChainHeldPress()
+{
+	UBFAbilitySystemComponent* ASC = Cast<UBFAbilitySystemComponent>(GetAbilitySystemComponentFromActorInfo());
+	if (!ASC || !ASC->TakeInputHeldForCancelWindow(CurrentSpecHandle))
 	{
-		UE_LOG(LogBossFight, Log, TEXT("BFFlask chain refused ability=%s window=%d charges=%.0f frame=%llu"), *GetName(), OwnedTags.HasTagExact(InputCancelWindowTag) ? 1 : 0,
-			GetFlaskCharges(), GFrameCounter);
 		return;
 	}
-	if (!bChainQueued)
+	// The notify fires inside this frame's montage advance, at the notify position. The new play is advanced by the whole frame
+	// right after, so it starts earlier by the part of the frame the old play already used to reach the notify: at the end of
+	// the frame it is where a chain exactly at 1.65 s would be, and the chain heal stays 0.8 s after the first at any frame length.
+	float UsedThisFrame = 0.f;
+	const UAnimInstance* AnimInstance = CurrentActorInfo ? CurrentActorInfo->GetAnimInstance() : nullptr;
+	if (const FAnimMontageInstance* Playing = AnimInstance && FlaskMontage ? AnimInstance->GetActiveInstanceForMontage(FlaskMontage) : nullptr)
 	{
-		bChainQueued = true;
-		UE_LOG(LogBossFight, Log, TEXT("BFFlask chain queued ability=%s frame=%llu time=%.4f"), *GetName(), GFrameCounter, GetWorld()->GetTimeSeconds());
+		UsedThisFrame = FMath::Max(Playing->GetPosition() - Playing->GetPreviousPosition(), 0.f);
+	}
+	RunPress(true, UsedThisFrame);
+	// The engine updates montage weights before it advances them, so the play started in this notify would keep weight 0 for
+	// this frame and be left out of the pose: the UpperBody slot would play the base pose and the arm drop for a frame. Give the
+	// new play the weight update it missed, with this frame's time.
+	if (FAnimMontageInstance* Chained = AnimInstance && FlaskMontage ? AnimInstance->GetActiveInstanceForMontage(FlaskMontage) : nullptr)
+	{
+		if (Chained->GetInstanceID() == MontageInstanceID && Chained->GetWeight() <= ZERO_ANIMWEIGHT_THRESH)
+		{
+			Chained->UpdateWeight(GetWorld()->GetDeltaSeconds());
+		}
 	}
 }
 
-void UBFFlaskAbility::OnChainWindowChanged(const FGameplayTag Tag, int32 NewCount)
+void UBFFlaskAbility::RunPress(bool bHeldBeforeChainOpen, float UsedThisFrame)
 {
-	if (NewCount > 0 || !bChainQueued || !IsActive())
+	const bool bFlaskInHand = IsFlaskInHand();
+	const TOptional<float> RewindPosition = FindChainRewindMontagePosition();
+	EBFFlaskPress Press = BFFlaskRules::DecideFlaskPress(bFlaskInHand, bHeldBeforeChainOpen, GetFlaskCharges());
+	if (Press == EBFFlaskPress::ChainDrink && !RewindPosition.IsSet())
 	{
-		return;
+		Press = EBFFlaskPress::Refuse;
 	}
-	bChainQueued = false;
-	const TOptional<float> HealPosition = FindHealMontagePosition();
-	if (!HealPosition.IsSet() || !BFFlaskRules::HasCharge(GetFlaskCharges()))
+	switch (Press)
 	{
-		return;
-	}
-	UE_LOG(LogBossFight, Log, TEXT("BFFlask chain ability=%s from=%.4f frame=%llu time=%.4f"), *GetName(), HealPosition.GetValue(), GFrameCounter, GetWorld()->GetTimeSeconds());
-	bHealedThisDrink = false;
-	if (PlayDrink(HealPosition.GetValue(), &ChainBlendIn))
+	case EBFFlaskPress::ChainDrink:
 	{
-		Heal(TEXT("chain"));
+		const float StartPosition = FMath::Max(RewindPosition.GetValue() - UsedThisFrame, 0.f);
+		UE_LOG(LogBossFight, Log, TEXT("BFFlask chain ability=%s from=%.4f used_this_frame=%.4f frame=%llu time=%.4f"), *GetName(), RewindPosition.GetValue(), UsedThisFrame, GFrameCounter,
+			GetWorld()->GetTimeSeconds());
+		bHealedThisDrink = false;
+		PlayDrink(StartPosition, &ChainBlendIn);
+		break;
 	}
+	case EBFFlaskPress::DrawAgain:
+		UE_LOG(LogBossFight, Log, TEXT("BFFlask draw again ability=%s frame=%llu time=%.4f"), *GetName(), GFrameCounter, GetWorld()->GetTimeSeconds());
+		bHealedThisDrink = false;
+		PlayDrink(0.f, nullptr);
+		break;
+	case EBFFlaskPress::Refuse:
+		UE_LOG(LogBossFight, Log, TEXT("BFFlask press refused ability=%s in_hand=%d held_before_chain_open=%d charges=%.0f frame=%llu"), *GetName(), bFlaskInHand ? 1 : 0,
+			bHeldBeforeChainOpen ? 1 : 0, GetFlaskCharges(), GFrameCounter);
+		break;
+	}
+}
+
+bool UBFFlaskAbility::IsFlaskInHand() const
+{
+	// Read from the montage position: at 2.15 s the Flask cancel window can open a frame before State.FlaskVisible closes.
+	const UAnimInstance* AnimInstance = CurrentActorInfo ? CurrentActorInfo->GetAnimInstance() : nullptr;
+	if (!FlaskMontage || !AnimInstance || !AnimInstance->Montage_IsActive(FlaskMontage))
+	{
+		return false;
+	}
+	return UBFAnimNotifyState_GrantTag::GetTagsOpenAt(*FlaskMontage, AnimInstance->Montage_GetPosition(FlaskMontage)).HasTagExact(BFGameplayTags::State_FlaskVisible);
 }
 
 bool UBFFlaskAbility::PlayDrink(float StartPosition, const FMontageBlendSettings* BlendIn)
@@ -183,9 +222,17 @@ void UBFFlaskAbility::UnbindMontageEvents()
 
 void UBFFlaskAbility::OnMontageNotifyBegin(FName NotifyName, const FBranchingPointNotifyPayload& Payload)
 {
-	if (NotifyName == HealNotifyName && Payload.SequenceAsset == FlaskMontage && Payload.MontageInstanceID == MontageInstanceID)
+	if (Payload.SequenceAsset != FlaskMontage || Payload.MontageInstanceID != MontageInstanceID)
+	{
+		return;
+	}
+	if (NotifyName == HealNotifyName)
 	{
 		Heal(TEXT("notify"));
+	}
+	else if (!ChainOpenNotifyName.IsNone() && NotifyName == ChainOpenNotifyName)
+	{
+		ChainHeldPress();
 	}
 }
 
@@ -228,12 +275,6 @@ void UBFFlaskAbility::EndAbility(const FGameplayAbilitySpecHandle Handle, const 
 		UE_LOG(LogBossFight, Log, TEXT("BFFlask ended ability=%s drinks=%d healed=%d frame=%llu time=%.4f cancelled=%d"), *GetName(), DrinkCount, bHealedThisDrink ? 1 : 0, GFrameCounter,
 			GetWorld() ? GetWorld()->GetTimeSeconds() : 0.0, bWasCancelled ? 1 : 0);
 		++MontageGeneration;
-		bChainQueued = false;
-		if (UAbilitySystemComponent* ASC = GetAbilitySystemComponentFromActorInfo())
-		{
-			ASC->RegisterGameplayTagEvent(InputCancelWindowTag, EGameplayTagEventType::NewOrRemoved).Remove(ChainWindowHandle);
-		}
-		ChainWindowHandle.Reset();
 		UAnimInstance* AnimInstance = ActorInfo ? ActorInfo->GetAnimInstance() : nullptr;
 		if (bWasCancelled && AnimInstance && FlaskMontage && AnimInstance->Montage_IsActive(FlaskMontage))
 		{
@@ -247,14 +288,29 @@ void UBFFlaskAbility::EndAbility(const FGameplayAbilitySpecHandle Handle, const 
 
 TOptional<float> UBFFlaskAbility::FindHealMontagePosition() const
 {
-	if (!FlaskMontage || HealNotifyName.IsNone())
+	return FindNotifyMontagePosition(HealNotifyName);
+}
+
+TOptional<float> UBFFlaskAbility::FindChainRewindMontagePosition() const
+{
+	return FindNotifyMontagePosition(ChainRewindNotifyName);
+}
+
+TOptional<float> UBFFlaskAbility::FindChainOpenMontagePosition() const
+{
+	return FindNotifyMontagePosition(ChainOpenNotifyName);
+}
+
+TOptional<float> UBFFlaskAbility::FindNotifyMontagePosition(FName NotifyName) const
+{
+	if (!FlaskMontage || NotifyName.IsNone())
 	{
 		return {};
 	}
 	for (const FAnimNotifyEvent& Event : FlaskMontage->Notifies)
 	{
 		const UAnimNotify_PlayMontageNotify* Notify = Cast<UAnimNotify_PlayMontageNotify>(Event.Notify);
-		if (Notify && FName(Notify->GetNotifyName()) == HealNotifyName)
+		if (Notify && FName(Notify->GetNotifyName()) == NotifyName)
 		{
 			return Event.GetTriggerTime();
 		}

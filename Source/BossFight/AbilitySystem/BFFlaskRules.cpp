@@ -16,9 +16,17 @@ namespace BFFlaskRules
 		return FlaskCancelWindowTag.IsValid() && OwnedTags.HasTagExact(FlaskCancelWindowTag);
 	}
 
-	bool CanChainDrink(const FGameplayTagContainer& OwnedTags, const FGameplayTag& ChainWindowTag, float FlaskCharges)
+	EBFFlaskPress DecideFlaskPress(bool bFlaskInHand, bool bHeldBeforeChainOpen, float FlaskCharges)
 	{
-		return ChainWindowTag.IsValid() && OwnedTags.HasTagExact(ChainWindowTag) && HasCharge(FlaskCharges);
+		if (!HasCharge(FlaskCharges))
+		{
+			return EBFFlaskPress::Refuse;
+		}
+		if (!bFlaskInHand)
+		{
+			return EBFFlaskPress::DrawAgain;
+		}
+		return bHeldBeforeChainOpen ? EBFFlaskPress::ChainDrink : EBFFlaskPress::Refuse;
 	}
 
 	bool ShouldHeal(bool bHealedThisDrink, float FlaskCharges)

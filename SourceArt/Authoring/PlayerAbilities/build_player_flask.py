@@ -1,6 +1,6 @@
 # Builds the Flask: the mirrored Potion clip AS_Player_Potion_01, its montage AM_Player_Flask on the upper body slot, the heal
 # and charge effects, IA_Flask and its keys, GA_Player_Flask, GE_Player_InitFlask (MaxFlaskCharges), and grants the ability and the
-# effect to BP_PlayerCharacter (spec 2026-12-09-flask-stamina-bar AC1 ~ AC6).
+# effect to BP_PlayerCharacter (spec 2026-12-09-flask-stamina-bar AC1 ~ AC6, reworked by 2026-12-10-flask-draw-drink-stow).
 # MaxFlaskCharges is set by its own startup effect after GE_Player_InitAttributes. GE_Player_InitAttributes has no build script, and
 # writing its six modifiers back through SetProperties fails (EGameplayModEvaluationChannel 0 is refused for added elements).
 # Run through unreal-mcp execute_python after build_player_locomotion.py build_player_anim_blueprint (it registers the
@@ -21,15 +21,28 @@
 #   State.WeaponHidden from 0 to WEAPON_REVEAL_SECONDS: ABFPlayerCharacter hides the sword mesh while it is open (AC3).
 #   State.FlaskVisible from FLASK_SHOW_SECONDS to FLASK_HIDE_SECONDS: ABFPlayerCharacter shows the Flask bottle mesh while it
 #   is open (AC3, added by the user 2026-12-10). The bottle mesh, socket and materials come from build_player_flask_bottle.py.
-#   State.CancelWindow.Flask from HEAL_SECONDS to ACTION_OPEN_SECONDS: a Flask press there chains the next drink (AC5).
-#   State.CancelWindow.Attack and .Guard from ACTION_OPEN_SECONDS to the end: attack and guard open (AC4).
+#   State.InputWindow.Flask from INPUT_OPEN_SECONDS to WEAPON_REVEAL_SECONDS: a Flask press there is held by the input buffer
+#   without expiring (spec 2026-12-10-flask-draw-drink-stow AC5, AC6).
+#   The FlaskChainOpen montage notify at ACTION_OPEN_SECONDS: UBFFlaskAbility takes a press the buffer holds there and chains the
+#   drink. A montage notify is a branching point and fires at its position however long the frame is (impl-5: a 0.05 s cancel
+#   window pulse let a press inside it chain at once, and a 10 fps frame stepped over it).
+#   State.CancelWindow.Flask from WEAPON_REVEAL_SECONDS to the end: a press held from after 1.65 s runs there and draws the
+#   bottle again from 0.
+#   State.CancelWindow.Attack and .Guard from ACTION_OPEN_SECONDS to the end: attack and guard open (AC2).
 #   State.CancelWindow.Move from MOVE_OPEN_SECONDS to the end: a held move input ends the drink and running opens.
-# A chained drink plays the montage again from the FlaskHeal time with an inertialization blend in (premise 4).
+# A chained drink plays the montage again from the FlaskChainRewind notify (CHAIN_REWIND_SECONDS) with an inertialization
+# blend in (premise 4) and heals at the FlaskHeal notify, 0.8 s after the previous heal (user 2026-12-10).
 # The heal is HEAL_MAX_HP_FRACTION of MaxHP, an attribute based magnitude on the target's MaxHP.
+# The stow (AC3, after START_SECONDS of the key file) is baked into the upper body (the key file's CHAIN_ROOT) after a save, from the played poses of the saved
+# clip. A played pose is not a key (the skeleton plays weapon_r at 1/6 of its key), so the translation keys written back are the
+# ones this build set. After the second save a guard (_stow_guard) checks the played poses: up to START_SECONDS every track equal
+# to the unbaked clip, every bone length and scale unchanged at all times, and the hand bones at the source's lengths. It raises
+# if any goes over STOW_GUARD_CM or STOW_GUARD_DEGREES.
 # Running it again rebuilds the clip from the Fab original and rewrites the montage, effects and grants.
 # AnimMontageFactory stores the clip length without the clip RateScale, and PostLoad corrects it, so the montage is reloaded
 # once after it is saved (same as build_player_guard.py).
 import json
+import math
 
 import unreal
 
@@ -39,6 +52,8 @@ DATA_FOLDER = '/Game/_BossFight/Player/Data'
 INPUT_FOLDER = '/Game/_BossFight/Input'
 PLAYER = '/Game/_BossFight/Player/BP_PlayerCharacter'
 SKELETON = '/Game/_BossFight/Player/Mesh/SKEL_DarkKnight'
+# ADR 0014 key file of the stow path (AC3), relative to the project folder. Baked after the mirror step.
+STOW_KEYS = 'SourceArt/Generated/PlayerFlaskStow/stow_keys.py'
 SOURCE_CLIP = '/Game/Fab/EssentialAnimation/SwordShield/Animation/UE5/Sequence/SSH/Potion/UE5_SSH_Potion_01_Seq'
 
 CLIP = 'AS_Player_Potion_01'
@@ -67,23 +82,36 @@ CANCEL_BLEND_OUT_SECONDS = 0.5
 HEAL_NOTIFY = 'FlaskHeal'
 HEAL_TRACK = 'FlaskHeal'
 HEAL_SECONDS = 1.0
+CHAIN_REWIND_NOTIFY = 'FlaskChainRewind'
+CHAIN_REWIND_TRACK = 'FlaskChainRewind'
+# A press held before this notify chains; a press after it draws again at WEAPON_REVEAL_SECONDS (spec AC5, AC6).
+CHAIN_OPEN_NOTIFY = 'FlaskChainOpen'
+CHAIN_OPEN_TRACK = 'FlaskChainOpen'
+# 1.65 -> 0.85 s makes the chain heal interval 0.8 s (user 2026-12-10). Pose difference 9.21 cm max (index_02_l), 3.61 cm mean (impl-1).
+CHAIN_REWIND_SECONDS = 0.85
+# A press from here is held until the chain (user 2026-12-10); before it the press expires after the 0.35 s buffer.
+INPUT_OPEN_SECONDS = 0.65
 ACTION_OPEN_SECONDS = 1.65
 # The sword comes back 0.5 s after the actions open (user request 2026-12-10). An attack or guard cancel at or after
 # ACTION_OPEN_SECONDS ends the montage and its windows, so the sword shows at the cancel.
 WEAPON_REVEAL_SECONDS = 2.15
+# AC3 guard after the stow bake: the drink up to START_SECONDS stays the unbaked clip, and no arm bone changes length.
+STOW_GUARD_CM = 0.01
+STOW_GUARD_DEGREES = 0.01
 # A held move input ends the drink from MOVE_OPEN_SECONDS (user decision 2026-12-10). Until then the drink keeps the walk speed
 # and no sprint. At 1.65 s the move cancel cut the upper body with the arm still raised (sword over the head, head turning
 # 196 deg/s). Starts at the sword
 # time and is tuned apart from it.
 MOVE_OPEN_SECONDS = 2.15
-# The bottle is in the hand while the sword is away (coordinator brief 2026-12-10). Tuned apart from the sword if needed.
-FLASK_SHOW_SECONDS = 0.0
+# The bottle shows when the right hand stops behind the right hip (user 2026-12-10, premise 1: 31 ~ 34 cm from thigh_r in PIE).
+FLASK_SHOW_SECONDS = 0.27
 FLASK_HIDE_SECONDS = WEAPON_REVEAL_SECONDS
 CHAIN_BLEND_IN_SECONDS = 0.2
 WINDOWS = [
     ('WeaponHidden', 'State.WeaponHidden', 0.0, WEAPON_REVEAL_SECONDS),
     ('FlaskVisible', 'State.FlaskVisible', FLASK_SHOW_SECONDS, FLASK_HIDE_SECONDS),
-    ('CancelWindowFlask', 'State.CancelWindow.Flask', HEAL_SECONDS, ACTION_OPEN_SECONDS),
+    ('InputWindowFlask', 'State.InputWindow.Flask', INPUT_OPEN_SECONDS, WEAPON_REVEAL_SECONDS),
+    ('CancelWindowFlask', 'State.CancelWindow.Flask', WEAPON_REVEAL_SECONDS, None),
     ('CancelWindowAttack', 'State.CancelWindow.Attack', ACTION_OPEN_SECONDS, None),
     ('CancelWindowGuard', 'State.CancelWindow.Guard', ACTION_OPEN_SECONDS, None),
     ('CancelWindowMove', 'State.CancelWindow.Move', MOVE_OPEN_SECONDS, None),
@@ -207,7 +235,7 @@ def _fix_mirrored_translations(sequence, names):
     anim = unreal.AnimationLibrary
     source = unreal.load_asset(SOURCE_CLIP)
     keys = anim.get_num_keys(sequence)
-    fixed = []
+    fixed = {}
     for name in names:
         if name == GRIP_BONE:
             continue  # written back as the grip in _build_clip
@@ -217,8 +245,366 @@ def _fix_mirrored_translations(sequence, names):
         dst = [anim.get_bone_pose_for_frame(sequence, name, f, False) for f in range(keys)]
         src = [anim.get_bone_pose_for_frame(source, partner, f, False).translation * -1.0 for f in range(keys)]
         sequence.controller.set_bone_track_keys(name, src, [t.rotation for t in dst], [t.scale3d for t in dst], True)
-        fixed.append(name)
+        fixed[name] = (src, [t.rotation for t in dst])
     return fixed
+
+
+def _ease(name, x, keys_file=None):
+    if name == 'smooth':
+        return x * x * (3.0 - 2.0 * x)
+    if name == 'in':
+        return x * x
+    if name == 'out':
+        return 1.0 - (1.0 - x) * (1.0 - x)
+    if name == 'settle':
+        # Rate 12 x (1 - x)^2: from rest, peak at a third of the way, then a long slowing tail into the end.
+        return x * x * (6.0 - 8.0 * x + 3.0 * x * x)
+    if name == 'lead':
+        # Rate (1 + LEAD) at the start falling to (1 - LEAD) at the end: quick off the start, settling into the end.
+        return x + keys_file['LEAD'] * x * (1.0 - x)
+    return x
+
+
+def _curve(keys, t, keys_file=None):
+    if t <= keys[0][0]:
+        return keys[0][1]
+    for (t0, v0, _), (t1, v1, ease) in zip(keys, keys[1:]):
+        if t <= t1:
+            return v0 + (v1 - v0) * _ease(ease, (t - t0) / (t1 - t0), keys_file)
+    return keys[-1][1]
+
+
+# Plain tuples for the bake: quaternions (x, y, z, w) with the engine's order (a * b applies b first), vectors (x, y, z).
+def _qmul(a, b):
+    ax, ay, az, aw = a
+    bx, by, bz, bw = b
+    return (aw * bx + ax * bw + ay * bz - az * by, aw * by - ax * bz + ay * bw + az * bx,
+            aw * bz + ax * by - ay * bx + az * bw, aw * bw - ax * bx - ay * by - az * bz)
+
+
+def _qinv(a):
+    return (-a[0], -a[1], -a[2], a[3])
+
+
+def _qrot(q, v):
+    return _qmul(_qmul(q, (v[0], v[1], v[2], 0.0)), _qinv(q))[:3]
+
+
+def _qnorm(q):
+    n = math.sqrt(sum(x * x for x in q))
+    return tuple(x / n for x in q)
+
+
+def _qslerp(a, b, alpha):
+    dot = sum(x * y for x, y in zip(a, b))
+    if dot < 0.0:
+        b, dot = tuple(-x for x in b), -dot
+    if dot > 0.9995:
+        return _qnorm(tuple(x + (y - x) * alpha for x, y in zip(a, b)))
+    theta = math.acos(dot)
+    sa, sb = math.sin((1.0 - alpha) * theta) / math.sin(theta), math.sin(alpha * theta) / math.sin(theta)
+    return _qnorm(tuple(x * sa + y * sb for x, y in zip(a, b)))
+
+
+def _vsub(a, b):
+    return (a[0] - b[0], a[1] - b[1], a[2] - b[2])
+
+
+def _vadd(a, b):
+    return (a[0] + b[0], a[1] + b[1], a[2] + b[2])
+
+
+def _vscale(a, k):
+    return (a[0] * k, a[1] * k, a[2] * k)
+
+
+def _vdot(a, b):
+    return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+
+
+def _vlen(a):
+    return math.sqrt(_vdot(a, a))
+
+
+def _vnorm(a):
+    n = _vlen(a)
+    return _vscale(a, 1.0 / n) if n > 1e-9 else (0.0, 0.0, 0.0)
+
+
+def _vlerp(a, b, alpha):
+    return _vadd(a, _vscale(_vsub(b, a), alpha))
+
+
+def _qbetween(u, v):
+    # Shortest arc turning direction u onto direction v.
+    u, v = _vnorm(u), _vnorm(v)
+    d = _vdot(u, v)
+    if d > 0.999999:
+        return (0.0, 0.0, 0.0, 1.0)
+    c = (u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0])
+    return _qnorm((c[0], c[1], c[2], 1.0 + d))
+
+
+def _parents(sequence):
+    # Parent of each bone, read from the clip's pose: the parent is the bone whose component transform composed with the
+    # bone's local transform gives the bone's component transform. SK_DarkKnight lacks the 71 corrective bones of the
+    # skeleton (wrist_outer_r, upperarm_bicep_r), so the mesh hierarchy cannot be used; Python has no skeleton hierarchy call.
+    ape, opt = unreal.AnimPoseExtensions, unreal.AnimPoseEvaluationOptions()
+    pose = ape.get_anim_pose_at_time(sequence, sequence.get_play_length() * 0.5, opt)
+    names = [str(n) for n in ape.get_bone_names(pose)]
+    world = {n: ape.get_bone_pose(pose, n, unreal.AnimPoseSpaces.WORLD) for n in names}
+    local = {n: ape.get_bone_pose(pose, n, unreal.AnimPoseSpaces.LOCAL) for n in names}
+    parents = {}
+    for name in names:
+        best, best_error = None, 0.01
+        for candidate in names:
+            if candidate == name:
+                continue
+            composed = local[name] * world[candidate]
+            error = (composed.translation - world[name].translation).length() + (1.0 - abs(sum(
+                a * b for a, b in zip((composed.rotation.x, composed.rotation.y, composed.rotation.z, composed.rotation.w),
+                                      (world[name].rotation.x, world[name].rotation.y, world[name].rotation.z, world[name].rotation.w))))) * 100.0
+            if error < best_error:
+                best, best_error = candidate, error
+        parents[name] = best
+    parents[names[0]] = None  # bone index 0 is the root; at the origin it also matches bones that sit there (ik_hand_root)
+    return parents
+
+
+def _chain_bones(sequence, root):
+    # Tracks at or under root in the skeleton hierarchy (not a name filter: spine_04_latissimus_r is not in the arm).
+    parents = _parents(sequence)
+    chain = []
+    for name in [str(n) for n in unreal.AnimationLibrary.get_animation_track_names(sequence)]:
+        bone, seen = name, set()
+        while bone and bone not in seen:
+            if bone == root:
+                chain.append(name)
+                break
+            seen.add(bone)
+            bone = parents.get(bone)
+    return chain
+
+
+def _bake_stow(sequence, report, baseline, raw_translations):
+    # AC3: the stow path from the ADR 0014 key file, baked after the mirror step so a rebuild gives the same keys.
+    # The hand follows the draw's path relative to the right hip backwards (TIME_REMAP), starting from where the drink leaves
+    # it and landing on the draw's spot (plus LANDING_OFFSET) at the sword reveal. Two-bone IK on upperarm_r and lowerarm_r puts
+    # it there; the elbow keeps the side of a reversed-draw pose. The hand turns in component space from the drink's
+    # orientation to the draw's, so the bottle does not tip through an in-between angle. The other bones under CHAIN_ROOT
+    # (pass 3: spine_01, so the spine, neck, clavicles, both arms, fingers and weapon_r) blend their local rotations from the clip
+    # to the reversed draw, so the chest turns with the arm as it does in the draw.
+    # Translations stay the clip's (the arm bone lengths), so the fingers keep their length.
+    keys_file = {}
+    exec(open(unreal.Paths.project_dir() + STOW_KEYS, encoding='utf-8').read(), keys_file)
+    anim = unreal.AnimationLibrary
+    count = anim.get_num_keys(sequence)
+    fps = (count - 1) / sequence.get_play_length()
+    parents = _parents(sequence)
+    names = [str(n) for n in anim.get_animation_track_names(sequence)]
+    upper, lower, hand, hip = keys_file['IK_UPPER'], keys_file['IK_LOWER'], keys_file['IK_HAND'], keys_file['HIP_BONE']
+    chain = _chain_bones(sequence, keys_file['CHAIN_ROOT'])
+    for need in (upper, lower, hand):
+        if need not in chain:
+            raise RuntimeError('stow chain under %s lacks %s: %s' % (keys_file['CHAIN_ROOT'], need, chain))
+
+    # Local poses of the saved, unbaked clip as the engine plays them (tuples). get_bone_pose_for_frame applies the skeleton's
+    # translation retargeting (weapon_r plays at 1/6 of its key), so a read translation is not a key: the keys written back are
+    # raw_translations where this build knows them, and the guard after the save checks that the played poses did not move.
+    local = {name: (baseline[name][0], [_qnorm(q) for q in baseline[name][1]], baseline[name][2]) for name in names}
+
+    def world(frame_local, name, cache):
+        if name in cache:
+            return cache[name]
+        parent = parents.get(name)
+        t, q = frame_local(name)
+        if parent is None or parent not in local:
+            result = (t, q)
+        else:
+            pt, pq = world(frame_local, parent, cache)
+            result = (_vadd(pt, _qrot(pq, t)), _qmul(pq, q))
+        cache[name] = result
+        return result
+
+    def at_frame(f):
+        return lambda name: (local[name][0][f], local[name][1][f])
+
+    def at_time(seconds):
+        # Interpolated clip keys at a clip time (the draw).
+        x = min(max(seconds * fps, 0.0), count - 1.0)
+        lo = int(math.floor(x))
+        hi = min(lo + 1, count - 1)
+        a = x - lo
+        return lambda name: (_vlerp(local[name][0][lo], local[name][0][hi], a), _qslerp(local[name][1][lo], local[name][1][hi], a))
+
+    def rel_hand(frame_local):
+        cache = {}
+        return _vsub(world(frame_local, hand, cache)[0], world(frame_local, hip, cache)[0])
+
+    # Pass 4: after SETTLE_SECONDS the upper body eases from its pose there into the neutral pose (NEUTRAL_CLIP at NEUTRAL_FRAME)
+    # on SETTLE_WEIGHT. The neutral locals are the neutral clip's; CHAIN_ROOT's is set so its component rotation is the neutral
+    # clip's on this clip's hips, so every chain bone reaches the neutral clip's component (mesh space) rotation, which is what
+    # the upper body layer blends.
+    neutral = None
+    if keys_file.get('NEUTRAL_CLIP'):
+        neutral_clip = unreal.load_asset(keys_file['NEUTRAL_CLIP'])
+        nf = keys_file.get('NEUTRAL_FRAME', 0)
+        neutral_names = set(str(n) for n in anim.get_animation_track_names(neutral_clip))
+        n_local = {}
+        for name in names:
+            if name in neutral_names:
+                r = anim.get_bone_pose_for_frame(neutral_clip, name, nf, False).rotation
+                n_local[name] = _qnorm((r.x, r.y, r.z, r.w))
+            else:
+                n_local[name] = local[name][1][0]
+
+        def n_comp(name):
+            parent = parents.get(name)
+            q = n_local[name]
+            return q if parent is None or parent not in n_local else _qmul(n_comp(parent), q)
+        root_name = keys_file['CHAIN_ROOT']
+        neutral = {'local': n_local, 'root_comp': n_comp(root_name), 'root': root_name}
+    settle_start = keys_file.get('SETTLE_SECONDS')
+
+    start = keys_file['START_SECONDS']
+    f0 = int(round(start * fps))
+    start_offset = _vsub(rel_hand(at_frame(f0)), rel_hand(at_time(_curve(keys_file['TIME_REMAP'], start))))
+    out = {name: ([], []) for name in chain}
+    hand_path = []
+    for f in range(count):
+        t = f / fps
+        clip_frame = at_frame(f)
+        if t <= start + 1e-6:
+            for name in chain:
+                out[name][0].append(local[name][0][f])
+                out[name][1].append(local[name][1][f])
+            continue
+        draw_time = _curve(keys_file['TIME_REMAP'], t, keys_file)
+        drawn = at_time(draw_time)
+        limb = _curve(keys_file['LIMB_WEIGHT'], t, keys_file)
+        # Blended locals: clip rotation -> reversed-draw rotation; the clip's translation.
+        blend = {}
+        for name in chain:
+            blend[name] = (local[name][0][f], _qslerp(local[name][1][f], drawn(name)[1], limb))
+
+        def mixed(name):
+            return blend[name] if name in blend else clip_frame(name)
+
+        cache = {}
+        hip_pos = world(clip_frame, hip, {})[0]
+        target = _vadd(hip_pos, _vadd(rel_hand(drawn), _vadd(
+            _vscale(start_offset, _curve(keys_file['START_OFFSET_WEIGHT'], t, keys_file)),
+            _vscale(tuple(keys_file['LANDING_OFFSET']), _curve(keys_file['LANDING_WEIGHT'], t, keys_file)))))
+        draw_cache = {}
+        hand_rot = _qslerp(world(clip_frame, hand, {})[1], world(drawn, hand, draw_cache)[1],
+                           _curve(keys_file['HAND_ROTATION_WEIGHT'], t, keys_file))
+        # Two-bone IK. Shoulder from the blended clavicle; the pole is the blended elbow.
+        upper_world = world(mixed, upper, cache)
+        lower_world = world(mixed, lower, cache)
+        shoulder, elbow_hint = upper_world[0], lower_world[0]
+        l1 = _vlen(blend[lower][0])
+        l2 = _vlen(blend[hand][0])
+        to_target = _vsub(target, shoulder)
+        d = min(_vlen(to_target), (l1 + l2) * 0.999)
+        n = _vnorm(to_target)
+        target = _vadd(shoulder, _vscale(n, d))
+        a = (l1 * l1 - l2 * l2 + d * d) / (2.0 * d)
+        h = math.sqrt(max(l1 * l1 - a * a, 0.0))
+        pole = _vsub(elbow_hint, shoulder)
+        pole = _vnorm(_vsub(pole, _vscale(n, _vdot(pole, n))))
+        elbow = _vadd(shoulder, _vadd(_vscale(n, a), _vscale(pole, h)))
+        upper_rot = _qmul(_qbetween(_vsub(elbow_hint, shoulder), _vsub(elbow, shoulder)), upper_world[1])
+        lower_dir_now = _qrot(_qmul(upper_rot, blend[lower][1]), blend[hand][0])
+        lower_rot = _qmul(_qbetween(lower_dir_now, _vsub(target, elbow)), _qmul(upper_rot, blend[lower][1]))
+        clavicle_rot = world(mixed, parents[upper], cache)[1]
+        blend[upper] = (blend[upper][0], _qnorm(_qmul(_qinv(clavicle_rot), upper_rot)))
+        blend[lower] = (blend[lower][0], _qnorm(_qmul(_qinv(upper_rot), lower_rot)))
+        blend[hand] = (blend[hand][0], _qnorm(_qmul(_qinv(lower_rot), hand_rot)))
+        hand_path.append((round(t, 4), [round(x, 2) for x in _vsub(target, hip_pos)]))
+        if neutral and settle_start is not None and t > settle_start + 1e-6:
+            w = _curve(keys_file['SETTLE_WEIGHT'], t, keys_file)
+            root_parent_rot = world(clip_frame, parents[neutral['root']], {})[1]
+            for name in chain:
+                goal = neutral['local'][name]
+                if name == neutral['root']:
+                    goal = _qnorm(_qmul(_qinv(root_parent_rot), neutral['root_comp']))
+                blend[name] = (blend[name][0], _qnorm(_qslerp(blend[name][1], goal, w)))
+        for name in chain:
+            out[name][0].append(blend[name][0])
+            out[name][1].append(blend[name][1])
+    for name in chain:
+        keys = raw_translations[name] if name in raw_translations else out[name][0]
+        sequence.controller.set_bone_track_keys(name, [unreal.Vector(*v) for v in keys],
+                                                [unreal.Quat(*q) for q in out[name][1]], [unreal.Vector(*v) for v in local[name][2]], True)
+    report['stow_chain'] = len(chain)
+    report['stow_hand_target_at_reveal'] = [p for p in hand_path if abs(p[0] - WEAPON_REVEAL_SECONDS) < 0.5 / fps]
+
+
+def _snapshot(sequence):
+    # Every track's local keys as tuples. Read only after a save: before it the reads return stale keys.
+    anim = unreal.AnimationLibrary
+    count = anim.get_num_keys(sequence)
+    result = {}
+    for name in [str(n) for n in anim.get_animation_track_names(sequence)]:
+        poses = [anim.get_bone_pose_for_frame(sequence, name, f, False) for f in range(count)]
+        result[name] = ([(p.translation.x, p.translation.y, p.translation.z) for p in poses],
+                        [(p.rotation.x, p.rotation.y, p.rotation.z, p.rotation.w) for p in poses],
+                        [(p.scale3d.x, p.scale3d.y, p.scale3d.z) for p in poses])
+    return result
+
+
+def _stow_guard(sequence, baseline, final, source_bones):
+    # AC3: the stow changes only the arm's rotations after START_SECONDS. Played poses compared with the saved unbaked clip: every
+    # track's translation, rotation and scale up to START_SECONDS, every track's translation (bone length) and scale at all times,
+    # and tracks outside the arm after it. The bones whose translations the mirror fix takes from the Fab source clip (the hand
+    # and fingers) are also compared with that clip, which this build never writes, so a stretched baseline is caught too.
+    keys_file = {}
+    exec(open(unreal.Paths.project_dir() + STOW_KEYS, encoding='utf-8').read(), keys_file)
+    anim = unreal.AnimationLibrary
+    count = anim.get_num_keys(sequence)
+    fps = (count - 1) / sequence.get_play_length()
+    last_drink = int(math.floor(keys_file['START_SECONDS'] * fps + 1e-6))
+    chain = set(_chain_bones(sequence, keys_file['CHAIN_ROOT']))
+
+    def degrees(a, b):
+        dot = min(1.0, abs(sum(x * y for x, y in zip(_qnorm(a), _qnorm(b)))))
+        return math.degrees(2.0 * math.acos(dot))
+
+    worst = {'drink_translation_cm': (0.0, ''), 'drink_rotation_degrees': (0.0, ''), 'translation_cm': (0.0, ''),
+             'scale': (0.0, ''), 'outside_arm_rotation_degrees': (0.0, ''), 'arm_length_vs_source_cm': (0.0, '')}
+
+    def note(key, value, where):
+        if value > worst[key][0]:
+            worst[key] = (value, where)
+
+    for name, (tr, rot, scale) in final.items():
+        b_tr, b_rot, b_scale = baseline[name]
+        for f in range(count):
+            dt = _vlen(_vsub(tr[f], b_tr[f]))
+            dr = degrees(rot[f], b_rot[f])
+            note('translation_cm', dt, '%s@%d' % (name, f))
+            note('scale', _vlen(_vsub(scale[f], b_scale[f])), '%s@%d' % (name, f))
+            if f <= last_drink:
+                note('drink_translation_cm', dt, '%s@%d' % (name, f))
+                note('drink_rotation_degrees', dr, '%s@%d' % (name, f))
+            elif name not in chain:
+                note('outside_arm_rotation_degrees', dr, '%s@%d' % (name, f))
+    source = unreal.load_asset(SOURCE_CLIP)
+    source_names = set(str(n) for n in anim.get_animation_track_names(source))
+    for name in sorted(source_bones):
+        partner = _mirror_partner(name)
+        if partner not in source_names:
+            continue
+        for f in range(count):
+            length = anim.get_bone_pose_for_frame(source, partner, f, False).translation.length()
+            note('arm_length_vs_source_cm', abs(_vlen(final[name][0][f]) - length), '%s@%d' % (name, f))
+    limits = {'drink_translation_cm': STOW_GUARD_CM, 'drink_rotation_degrees': STOW_GUARD_DEGREES, 'translation_cm': STOW_GUARD_CM,
+              'scale': 1e-4, 'outside_arm_rotation_degrees': STOW_GUARD_DEGREES, 'arm_length_vs_source_cm': STOW_GUARD_CM}
+    result = {key: [round(value, 6), where] for key, (value, where) in worst.items()}
+    failed = [key for key in limits if worst[key][0] > limits[key]]
+    if failed:
+        raise RuntimeError('stow guard failed %s: %s' % (failed, result))
+    return result
 
 
 def _build_clip(report):
@@ -247,9 +633,20 @@ def _build_clip(report):
     if not unreal.BFAnimationAuthoringLibrary.apply_animation_modifier(modifier, sequence):
         raise RuntimeError('could not mirror ' + CLIP)
     sequence.controller.set_bone_track_keys(GRIP_BONE, [t.translation for t in grip], [t.rotation for t in grip], [t.scale3d for t in grip], True)
-    report['translations_fixed'] = _fix_mirrored_translations(sequence, swap_changed)
+    written = _fix_mirrored_translations(sequence, swap_changed)
+    report['translations_fixed'] = list(written)
+    # A read pose is not a key (impl-1: the stow bake wrote read translations back as keys, so weapon_r was scaled again by the
+    # skeleton's 1/6 retargeting and the bottle left the mouth, and the right fingers were written stretched). The bake writes
+    # the translation keys this build set (the mirror fix and weapon_r) and the guard checks the played poses after the save.
+    raw_translations = {name: [(v.x, v.y, v.z) for v in tr] for name, (tr, _) in written.items()}
+    raw_translations[GRIP_BONE] = [(t.translation.x, t.translation.y, t.translation.z) for t in grip]
     EAL.save_loaded_asset(sequence, False)
     sequence = unreal.load_asset(path)
+    baseline = _snapshot(sequence)
+    _bake_stow(sequence, report, baseline, raw_translations)
+    EAL.save_loaded_asset(sequence, False)
+    sequence = unreal.load_asset(path)
+    report['stow_guard'] = _stow_guard(sequence, baseline, _snapshot(sequence), list(written))
     after = unreal.AnimationLibrary.get_bone_pose_for_frame(sequence, GRIP_BONE, keys // 2, False)
     report[CLIP] = {
         'keys': keys,
@@ -355,6 +752,16 @@ async def _build_montage(call_tool, clip, report):
     if not notify:
         raise RuntimeError('could not add %s to %s' % (HEAL_NOTIFY, MONTAGE))
     notify.set_editor_property('notify_name', HEAL_NOTIFY)
+    anim.add_animation_notify_track(montage, CHAIN_REWIND_TRACK)
+    rewind = anim.add_animation_notify_event(montage, CHAIN_REWIND_TRACK, CHAIN_REWIND_SECONDS, unreal.AnimNotify_PlayMontageNotify)
+    if not rewind:
+        raise RuntimeError('could not add %s to %s' % (CHAIN_REWIND_NOTIFY, MONTAGE))
+    rewind.set_editor_property('notify_name', CHAIN_REWIND_NOTIFY)
+    anim.add_animation_notify_track(montage, CHAIN_OPEN_TRACK)
+    chain_open = anim.add_animation_notify_event(montage, CHAIN_OPEN_TRACK, ACTION_OPEN_SECONDS, unreal.AnimNotify_PlayMontageNotify)
+    if not chain_open:
+        raise RuntimeError('could not add %s to %s' % (CHAIN_OPEN_NOTIFY, MONTAGE))
+    chain_open.set_editor_property('notify_name', CHAIN_OPEN_NOTIFY)
     states = []
     for track, tag, start, end in WINDOWS:
         anim.add_animation_notify_track(montage, track)
@@ -484,6 +891,8 @@ async def _build_ability(call_tool, montage, saved, report):
     await _set(call_tool, _cdo(ABILITY_FOLDER, ABILITY), {
         'FlaskMontage': {'refPath': montage.get_path_name()},
         'HealNotifyName': HEAL_NOTIFY,
+        'ChainRewindNotifyName': CHAIN_REWIND_NOTIFY,
+        'ChainOpenNotifyName': CHAIN_OPEN_NOTIFY,
         'HealEffect': {'refPath': _class(DATA_FOLDER, HEAL_EFFECT)},
         'ChargeCostEffect': {'refPath': _class(DATA_FOLDER, CHARGE_EFFECT)},
     })
@@ -503,6 +912,8 @@ async def _build_ability(call_tool, montage, saved, report):
     report[ABILITY] = {
         'montage': cdo.get_editor_property('flask_montage').get_name(),
         'heal_notify': str(cdo.get_editor_property('heal_notify_name')),
+        'chain_rewind_notify': str(cdo.get_editor_property('chain_rewind_notify_name')),
+        'chain_open_notify': str(cdo.get_editor_property('chain_open_notify_name')),
         'heal_effect': cdo.get_editor_property('heal_effect').get_name(),
         'charge_effect': cdo.get_editor_property('charge_cost_effect').get_name(),
         'chain_blend': (str(cdo.get_editor_property('chain_blend_in').get_editor_property('blend_mode')),

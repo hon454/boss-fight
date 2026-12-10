@@ -43,6 +43,7 @@ namespace BFGameplayTags
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(State_CancelWindow_Guard, "State.CancelWindow.Guard", "A held guard may cut in.");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(State_InputWindow, "State.InputWindow", "Root of input window tags. A montage notify grants one per kind of action whose buffered input waits for its Cancel Window.");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(State_InputWindow_Dodge, "State.InputWindow.Dodge", "Dodge input window of an attack. A Dodge Roll or Backstep pressed inside it does not expire and runs when the dodge Cancel Window opens.");
+	UE_DEFINE_GAMEPLAY_TAG_COMMENT(State_InputWindow_Flask, "State.InputWindow.Flask", "Flask input window of the Flask montage. A Flask pressed inside it does not expire: held at the chain open notify it chains the drink, pressed later it runs when State.CancelWindow.Flask opens.");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(State_HitWindow, "State.HitWindow", "Hit Window. The weapon sweep is on.");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(State_TurnWindow, "State.TurnWindow", "Turn Window of an attack. The body turns toward the input direction or the Lock-On target at the attack turn rate.");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(State_HitReact, "State.HitReact", "The actor is in a hit reaction. Attacks, Dodge Rolls, Backsteps and Sprint wait for their Cancel Window of the hit reaction montage.");
@@ -51,7 +52,7 @@ namespace BFGameplayTags
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(State_GuardHit, "State.GuardHit", "The actor plays a blocked hit. Stamina does not regenerate.");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(State_GuardBreak, "State.GuardBreak", "Guard Break. The guard is down; Dodge Rolls and Backsteps wait for their Cancel Window and other actions wait for the end. Stamina regenerates once the regen delay from the breaking hit is over.");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(State_Recovering, "State.Recovering", "The actor drinks a Flask. Attacks, guard and Sprint wait for their Cancel Window of the Flask montage; Dodge Roll and Backstep cut in at any time.");
-	UE_DEFINE_GAMEPLAY_TAG_COMMENT(State_CancelWindow_Flask, "State.CancelWindow.Flask", "A Flask may cut in. Inside the Flask montage it is the window that chains the next drink.");
+	UE_DEFINE_GAMEPLAY_TAG_COMMENT(State_CancelWindow_Flask, "State.CancelWindow.Flask", "A Flask may cut in. Inside the Flask montage it opens when the bottle is put away and a held press draws it again; the chain drink runs at the chain open notify instead.");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(State_WeaponHidden, "State.WeaponHidden", "The weapon mesh is hidden. Its sockets and the hit sweep stay as they are.");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(State_FlaskVisible, "State.FlaskVisible", "The Flask bottle mesh shows in the right hand.");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Damage, "Damage", "Root of damage type tags and of tags that mark a damage effect spec.");
@@ -85,7 +86,7 @@ namespace BFGameplayTags
 			Ability_Player_Reaction_HitReact, Ability_Player_Reaction_Death, Ability_Player_Guard, Ability_Player_Guard_Shield, Ability_Player_Reaction_GuardHit, Ability_Player_Reaction_GuardBreak,
 			Ability_Player_Recover, Ability_Player_Recover_Flask,
 			State, State_Sprint, State_LockOn, State_Dodge, State_IFrames, State_StaminaRegenDelay,
-			State_Attack, State_CancelWindow, State_CancelWindow_Attack, State_CancelWindow_Dodge, State_CancelWindow_Move, State_InputWindow, State_InputWindow_Dodge, State_HitWindow, State_TurnWindow,
+			State_Attack, State_CancelWindow, State_CancelWindow_Attack, State_CancelWindow_Dodge, State_CancelWindow_Move, State_InputWindow, State_InputWindow_Dodge, State_InputWindow_Flask, State_HitWindow, State_TurnWindow,
 			State_HitReact, State_Dead, State_CancelWindow_Guard, State_Guard, State_GuardHit, State_GuardBreak, State_Recovering, State_CancelWindow_Flask, State_WeaponHidden, State_FlaskVisible,
 			Damage, Damage_Guarded, Hitzone, Event, Event_Hit, Event_Damaged, Event_Death, Event_GuardHit, Event_GuardBreak, SetByCaller, SetByCaller_AttackMultiplier, SetByCaller_StaminaCost, Cooldown, GameplayCue_HitStop, GameplayCue_Death_Dissolve };
 		return All;

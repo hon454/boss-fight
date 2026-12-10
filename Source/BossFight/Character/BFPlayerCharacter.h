@@ -122,7 +122,7 @@ private:
 	void UpdateDodgeTurn(float DeltaSeconds);
 	void UpdateAttackTurn(float DeltaSeconds);
 	void UpdateMoveCancel();
-	bool IsFlaskChainQueued() const;
+	bool IsFlaskPressQueued() const;
 	TOptional<float> GetLockOnTargetYaw() const;
 	void UpdateBraking();
 	void LatchStopBraking(float Speed);

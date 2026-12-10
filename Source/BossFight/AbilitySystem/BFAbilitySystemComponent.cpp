@@ -246,6 +246,18 @@ void UBFAbilitySystemComponent::CloseAllMontageWindows()
 	OpenMontageWindows.Reset();
 }
 
+bool UBFAbilitySystemComponent::TakeInputHeldForCancelWindow(FGameplayAbilitySpecHandle Handle)
+{
+	const TOptional<FBFBufferedInput>& Stored = InputBuffer.GetStored();
+	if (!Stored.IsSet() || !Stored->WaitsForCancelWindow() || !FindSpecsBoundToInputTag(Stored->InputTag).Contains(Handle))
+	{
+		return false;
+	}
+	UE_LOG(LogBossFight, Log, TEXT("%s: input buffer taken by ability %s frame=%llu"), *GetNameSafe(GetOwner()), *Stored->InputTag.ToString(), GFrameCounter);
+	InputBuffer.Clear();
+	return true;
+}
+
 void UBFAbilitySystemComponent::ClearInputBuffer()
 {
 	const TOptional<FBFBufferedInput>& Stored = InputBuffer.GetStored();

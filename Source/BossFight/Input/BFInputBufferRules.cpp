@@ -50,6 +50,11 @@ namespace BFInputBufferRules
 		return NowSeconds - PressedSeconds > ValidSeconds;
 	}
 
+	bool IsHeldForCancelWindow(const TOptional<FBFBufferedInput>& Stored, const FGameplayTag& InputTag)
+	{
+		return Stored.IsSet() && Stored->WaitsForCancelWindow() && Stored->InputTag.MatchesTagExact(InputTag);
+	}
+
 	bool ShouldMoveInputEndAction(bool bHasMoveInput, const FGameplayTagContainer& OwnedTags, const FGameplayTag& MoveCancelWindowTag, bool bFollowUpQueued)
 	{
 		return bHasMoveInput && !bFollowUpQueued && MoveCancelWindowTag.IsValid() && OwnedTags.HasTag(MoveCancelWindowTag);

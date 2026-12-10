@@ -9,12 +9,11 @@
 # texture ends at column 18 and starts again at column 481, so the fill meets the rim with no gap. The frame is a
 # Box brush with 21/500 side margins so its end caps keep their size when the bar length changes. The frame sits below
 # the fills. The delayed fill is drawn under the HP fill in a plain colour.
-# The Stamina bar sits under the HP bar and is built the same way from MI_UI_PlayerStaminaFill and the frame T_UI_Battle_BarFrameS (132x20).
-# MI_UI_PlayerStaminaFill is a child of the Fab MI_UI_Battle_SP (left unchanged) that sets its Tint parameter to STAMINA_FILL_TINT:
-# the gauge colour is in the fill texture, so the tint turns its yellow green.
-# Its end decoration covers columns 0-18 and 113-131, so the Box margin is 18/132 and the decoration never stretches. The texture
-# reports 32x32 to code (streaming mip), so its size is the constant STAMINA_FRAME_SIZE, not read. Its translucent inside spans
-# columns 16-115 and rows 5-15, which gives the fill padding. Length is MaxStamina x 3.0 px (DA_PlayerStaminaBar).
+# The Stamina bar sits under the HP bar with the same frame (T_UI_Battle_BarFrameL, Box margins 21/500) and the same fill
+# padding, so the left ends of the two frames and fills line up and only the fill colour differs (user 2026-12-10, spec
+# 2026-12-10-flask-draw-drink-stow AC7). Its fill is MI_UI_PlayerStaminaFill, a child of the Fab MI_UI_Battle_SP (left unchanged)
+# that sets its Tint parameter to STAMINA_FILL_TINT: the gauge colour is in the fill texture, so the tint turns its yellow green.
+# Length is MaxStamina x 3.0 px (DA_PlayerStaminaBar).
 # The Flask count is a number on T_UI_Battle_ConsumableBoxSingle at the bottom left. The box has no Flask picture yet (M4).
 # The ViewModels are Manual: ABFHUD creates them and sets them on the widget with UMVVMView::SetViewModelByClass. HP and Stamina
 # use two classes of the same gauge ViewModel, so each class appears once in the widget.
@@ -29,7 +28,6 @@ FILL_MATERIAL = '/Game/Fab/DarkFantasyUI/Materials/Gauges/MI_UI_Battle_HP'
 VIEW_MODEL_CLASS = '/Script/BossFight.BFHealthBarViewModel'
 STAMINA_VIEW_MODEL_CLASS = '/Script/BossFight.BFStaminaBarViewModel'
 FLASK_VIEW_MODEL_CLASS = '/Script/BossFight.BFFlaskViewModel'
-STAMINA_FRAME_TEXTURE = '/Game/Fab/DarkFantasyUI/Textures/Battle/T_UI_Battle_BarFrameS'
 STAMINA_FILL_SOURCE = '/Game/Fab/DarkFantasyUI/Materials/Gauges/MI_UI_Battle_SP'
 STAMINA_FILL = 'MI_UI_PlayerStaminaFill'
 # Linear Tint multiplied into the yellow T_UI_Battle_SPFill.
@@ -61,9 +59,7 @@ FRAME_SIDE_MARGIN = 21.0 / 500.0
 FILL_PADDING = (19.0, 6.0, 19.0, 5.0)
 DELAYED_FILL_COLOR = (1.0, 0.78, 0.45, 0.85)
 STAMINA_BAR_POSITION = (60.0, 74.0)
-STAMINA_FRAME_SIZE = (132.0, 20.0)
-STAMINA_FRAME_SIDE_MARGIN = 18.0 / 132.0
-STAMINA_FILL_PADDING = (16.0, 5.0, 16.0, 4.0)
+FRAME_SIZE = (500.0, 20.0)
 FLASK_BOX_SIZE = (96.0, 96.0)  # the texture is 57x57
 FLASK_BOX_POSITION = (60.0, -156.0)
 FLASK_FONT_SIZE = 30
@@ -207,7 +203,7 @@ async def _build_tree(call_tool, widget):
     brush.set_editor_property('resource_object', unreal.load_asset(FRAME_TEXTURE))
     brush.set_editor_property('draw_as', unreal.SlateBrushDrawType.BOX)
     brush.set_editor_property('margin', unreal.Margin(FRAME_SIDE_MARGIN, 0.0, FRAME_SIDE_MARGIN, 0.0))
-    brush.set_editor_property('image_size', unreal.DeprecateSlateVector2D(500.0, 20.0))
+    brush.set_editor_property('image_size', unreal.DeprecateSlateVector2D(*FRAME_SIZE))
     frame_obj.set_editor_property('brush', brush)
     _fill_both(_obj(frame, 'slot'))
 
@@ -250,16 +246,16 @@ async def _build_stamina_bar(call_tool, widget, root):
 
     frame_obj = _obj(frame)
     brush = frame_obj.get_editor_property('brush')
-    brush.set_editor_property('resource_object', unreal.load_asset(STAMINA_FRAME_TEXTURE))
+    brush.set_editor_property('resource_object', unreal.load_asset(FRAME_TEXTURE))
     brush.set_editor_property('draw_as', unreal.SlateBrushDrawType.BOX)
-    brush.set_editor_property('margin', unreal.Margin(STAMINA_FRAME_SIDE_MARGIN, 0.0, STAMINA_FRAME_SIDE_MARGIN, 0.0))
-    brush.set_editor_property('image_size', unreal.DeprecateSlateVector2D(*STAMINA_FRAME_SIZE))
+    brush.set_editor_property('margin', unreal.Margin(FRAME_SIDE_MARGIN, 0.0, FRAME_SIDE_MARGIN, 0.0))
+    brush.set_editor_property('image_size', unreal.DeprecateSlateVector2D(*FRAME_SIZE))
     frame_obj.set_editor_property('brush', brush)
     _fill_both(_obj(frame, 'slot'))
 
     fills_slot = _obj(fills, 'slot')
     _fill_both(fills_slot)
-    fills_slot.set_editor_property('padding', unreal.Margin(*STAMINA_FILL_PADDING))
+    fills_slot.set_editor_property('padding', unreal.Margin(*FILL_PADDING))
     _style_progress_bar(_obj(delayed), None, DELAYED_FILL_COLOR)
     _fill_both(_obj(delayed, 'slot'))
     _style_progress_bar(_obj(stamina), _find_or_create_stamina_fill(), (1.0, 1.0, 1.0, 1.0))

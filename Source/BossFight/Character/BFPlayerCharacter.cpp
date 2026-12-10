@@ -1,7 +1,6 @@
 #include "Character/BFPlayerCharacter.h"
 
 #include "AbilitySystem/BFCombatAttributeSet.h"
-#include "AbilitySystem/BFFlaskAbility.h"
 #include "AbilitySystem/BFFlaskRules.h"
 #include "Camera/BFCameraRequestComponent.h"
 #include "AbilitySystem/BFGameplayTags.h"
@@ -716,7 +715,7 @@ void ABFPlayerCharacter::UpdateMoveCancel()
 	UBFAbilitySystemComponent* ASC = GetBFAbilitySystemComponent();
 	FGameplayTagContainer OwnedTags;
 	ASC->GetOwnedGameplayTags(OwnedTags);
-	if (!BFInputBufferRules::ShouldMoveInputEndAction(BFPlayerMovementRules::HasMoveInput(MoveInput), OwnedTags, BFGameplayTags::State_CancelWindow_Move, IsFlaskChainQueued()))
+	if (!BFInputBufferRules::ShouldMoveInputEndAction(BFPlayerMovementRules::HasMoveInput(MoveInput), OwnedTags, BFGameplayTags::State_CancelWindow_Move, IsFlaskPressQueued()))
 	{
 		return;
 	}
@@ -729,29 +728,10 @@ void ABFPlayerCharacter::UpdateMoveCancel()
 	ASC->CancelAbilities(&MoveCancelledAbilityTags);
 }
 
-bool ABFPlayerCharacter::IsFlaskChainQueued() const
+bool ABFPlayerCharacter::IsFlaskPressQueued() const
 {
 	const UBFAbilitySystemComponent* ASC = GetBFAbilitySystemComponent();
-	if (!ASC)
-	{
-		return false;
-	}
-	for (const FGameplayAbilitySpec& Spec : ASC->GetActivatableAbilities())
-	{
-		if (!Spec.IsActive() || !Cast<UBFFlaskAbility>(Spec.Ability))
-		{
-			continue;
-		}
-		for (const UGameplayAbility* Instance : Spec.GetAbilityInstances())
-		{
-			const UBFFlaskAbility* Flask = Cast<UBFFlaskAbility>(Instance);
-			if (Flask && Flask->IsActive() && Flask->IsChainQueued())
-			{
-				return true;
-			}
-		}
-	}
-	return false;
+	return ASC && ASC->HasMatchingGameplayTag(BFGameplayTags::State_Recovering) && BFInputBufferRules::IsHeldForCancelWindow(ASC->GetBufferedInput(), BFGameplayTags::InputTag_Flask);
 }
 
 void ABFPlayerCharacter::UpdateAttackTurn(float DeltaSeconds)

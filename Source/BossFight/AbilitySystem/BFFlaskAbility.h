@@ -25,6 +25,15 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Flask")
 	FName HealNotifyName;
 
+	// A chain drink plays the montage again from this notify, before the heal notify.
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Flask")
+	FName ChainRewindNotifyName;
+
+	// At this notify a press the input buffer held through State.InputWindow.Flask chains the drink. A notify fires at its montage
+	// position however long the frame is; a press after it waits for State.CancelWindow.Flask and draws the bottle again.
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Flask")
+	FName ChainOpenNotifyName;
+
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Flask")
 	TSubclassOf<UGameplayEffect> HealEffect;
 
@@ -45,8 +54,9 @@ public:
 	FGameplayTagContainer MontageWindowTags;
 
 	TOptional<float> FindHealMontagePosition() const;
+	TOptional<float> FindChainRewindMontagePosition() const;
+	TOptional<float> FindChainOpenMontagePosition() const;
 	int32 GetDrinkCount() const { return DrinkCount; }
-	bool IsChainQueued() const { return bChainQueued; }
 
 protected:
 	virtual void ActivateAbility(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo, const FGameplayAbilityActivationInfo ActivationInfo, const FGameplayEventData* TriggerEventData) override;
@@ -54,13 +64,16 @@ protected:
 
 private:
 	float GetFlaskCharges() const;
+	bool IsFlaskInHand() const;
+	TOptional<float> FindNotifyMontagePosition(FName NotifyName) const;
 	bool PlayDrink(float StartPosition, const FMontageBlendSettings* BlendIn);
+	void RunPress(bool bHeldBeforeChainOpen, float UsedThisFrame);
+	void ChainHeldPress();
 	void Heal(const TCHAR* Trigger);
 	void CloseOwnMontageWindows();
 	void BindMontageEvents(UAnimInstance& AnimInstance);
 	void UnbindMontageEvents();
 	void OnMontageBlendingOut(UAnimMontage* Montage, bool bInterrupted, int32 Generation);
-	void OnChainWindowChanged(const FGameplayTag Tag, int32 NewCount);
 
 	UFUNCTION()
 	void OnMontageNotifyBegin(FName NotifyName, const FBranchingPointNotifyPayload& Payload);
@@ -70,6 +83,4 @@ private:
 	int32 MontageGeneration = 0;
 	int32 DrinkCount = 0;
 	bool bHealedThisDrink = false;
-	bool bChainQueued = false;
-	FDelegateHandle ChainWindowHandle;
 };

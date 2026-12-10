@@ -115,6 +115,16 @@ bool FBFInputBufferMoveCancelTest::RunTest(const FString& Parameters)
 	TestFalse(TEXT("The dodge cancel window does not let move input end the action"), BFInputBufferRules::ShouldMoveInputEndAction(true, InDodgeWindow, MoveWindow, false));
 	TestFalse(TEXT("An invalid window tag never ends the action"), BFInputBufferRules::ShouldMoveInputEndAction(true, InMoveWindow, FGameplayTag(), false));
 	TestFalse(TEXT("A queued follow-up (chain drink) runs before move input ends the action"), BFInputBufferRules::ShouldMoveInputEndAction(true, InMoveWindow, MoveWindow, true));
+
+	FGameplayTagContainer Recovering;
+	Recovering.AddTag(BFGameplayTags::State_Recovering);
+	FBFInputBuffer Buffer;
+	TestFalse(TEXT("An empty buffer holds no follow-up"), BFInputBufferRules::IsHeldForCancelWindow(Buffer.GetStored(), BFGameplayTags::InputTag_Flask));
+	Buffer.Store(BFGameplayTags::InputTag_Flask, 0.0);
+	TestFalse(TEXT("A Flask press that will expire is not a follow-up"), BFInputBufferRules::IsHeldForCancelWindow(Buffer.GetStored(), BFGameplayTags::InputTag_Flask));
+	Buffer.Store(BFGameplayTags::InputTag_Flask, 0.0, Recovering);
+	TestTrue(TEXT("A Flask press waiting for its cancel window is a follow-up"), BFInputBufferRules::IsHeldForCancelWindow(Buffer.GetStored(), BFGameplayTags::InputTag_Flask));
+	TestFalse(TEXT("Another input is not a Flask follow-up"), BFInputBufferRules::IsHeldForCancelWindow(Buffer.GetStored(), BFGameplayTags::InputTag_Dodge_DodgeRoll));
 	return true;
 }
 
