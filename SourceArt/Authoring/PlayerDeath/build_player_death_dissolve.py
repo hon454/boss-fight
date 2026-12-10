@@ -1,6 +1,6 @@
 # Builds the player's death dissolve materials (spec 2026-12-09-player-death-presentation AC2).
 # Run through unreal-mcp execute_python:
-#   exec(open(r'G:/BossFight/SourceArt/Authoring/PlayerDeath/build_player_death_dissolve.py', encoding='utf-8').read())
+#   exec(open(unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_dir())+'SourceArt/Authoring/PlayerDeath/build_player_death_dissolve.py', encoding='utf-8').read())
 #   result = await build_player_death_dissolve(call_tool)
 # MF_DeathDissolve ports the noise dissolve of the NiagaraExamples M_Mannequin (panned noise on world aligned screen
 # coordinates, remapped by Dissolve Width, dithered into the opacity mask, the partly dissolved band glowing) into a

@@ -7,7 +7,7 @@
 # Run add_player_bones.py first: the sockets sit on the shield_l and weapon_r bones.
 # A socket named like a bone hides that bone from get_bone_transform: zero the socket before reading the bone.
 # Run through unreal-mcp execute_python:
-#   exec(open(r'G:/BossFight/SourceArt/Authoring/PlayerAnimation/set_weapon_sockets.py', encoding='utf-8').read())
+#   exec(open(unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_dir())+'SourceArt/Authoring/PlayerAnimation/set_weapon_sockets.py', encoding='utf-8').read())
 #   result = await set_weapon_sockets(call_tool)
 # The values and how they were found are in docs/references/owned-fab-assets.md, "무기 소켓".
 # Python cannot rename or reparent a skeleton socket, so a socket that has to move to another bone is

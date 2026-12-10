@@ -3,7 +3,7 @@
 # The lock-on direction ranges and the body turn rate go to DA_PlayerMovement.
 # A montage whose source clip is not the listed clip is deleted and made again.
 # Run through unreal-mcp execute_python after duplicate_player_clips.py:
-#   exec(open(r'G:/BossFight/SourceArt/Authoring/PlayerAnimation/build_player_dodge.py', encoding='utf-8').read())
+#   exec(open(unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_dir())+'SourceArt/Authoring/PlayerAnimation/build_player_dodge.py', encoding='utf-8').read())
 #   result = await build_player_dodge(call_tool)
 # I-Frames start on the first frame.
 # Clips play at rate 1.0 and keep their root motion distance (Roll about 450 cm, Dodge_03_B about 350 cm).

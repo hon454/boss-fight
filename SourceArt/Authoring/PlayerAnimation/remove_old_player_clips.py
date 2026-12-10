@@ -3,7 +3,7 @@
 # that the lock-on strafe no longer uses, and the untracked trial folders.
 # AS_Player_Idle is not in the list: duplicate_player_clips.py replaced it with the Essential Idle.
 # Run through unreal-mcp execute_python after build_player_locomotion.py and build_player_dodge.py:
-#   exec(open(r'G:/BossFight/SourceArt/Authoring/PlayerAnimation/remove_old_player_clips.py', encoding='utf-8').read())
+#   exec(open(unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_dir())+'SourceArt/Authoring/PlayerAnimation/remove_old_player_clips.py', encoding='utf-8').read())
 #   result = remove_old_player_clips()
 import unreal
 

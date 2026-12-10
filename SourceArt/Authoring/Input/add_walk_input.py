@@ -1,7 +1,7 @@
 # Adds the keyboard walk key: IA_Walk, its Left Alt mapping in IMC_Player and the InputTag.Walk native mapping in DA_InputConfig.
 # The gamepad has no walk button; it walks by stick tilt (WalkInputThreshold in DA_PlayerMovement).
 # Run through unreal-mcp execute_python:
-#   exec(open(r'G:/BossFight/SourceArt/Authoring/Input/add_walk_input.py', encoding='utf-8').read())
+#   exec(open(unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_dir())+'SourceArt/Authoring/Input/add_walk_input.py', encoding='utf-8').read())
 #   result = await add_walk_input(call_tool)
 # Running it again keeps one action, one mapping and one native entry.
 import json

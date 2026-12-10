@@ -1,6 +1,6 @@
 # Builds the Stamina GameplayEffects and wires them to the dodge abilities, the sprint, the Light Attack and BP_PlayerCharacter.
 # Run through unreal-mcp execute_python after build_player_dodge.py and build_player_attacks.py:
-#   exec(open(r'G:/BossFight/SourceArt/Authoring/PlayerAbilities/build_player_stamina.py', encoding='utf-8').read())
+#   exec(open(unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_dir())+'SourceArt/Authoring/PlayerAbilities/build_player_stamina.py', encoding='utf-8').read())
 #   result = await build_player_stamina(call_tool)
 # The values are provisional. The user tunes them at the first game-feel check.
 # Spending Stamina restarts GE_Player_StaminaRegenDelay from ABFPlayerCharacter. While it is active the target

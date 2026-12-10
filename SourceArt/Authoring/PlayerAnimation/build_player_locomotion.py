@@ -19,7 +19,7 @@
 # stand 50 degrees from the locomotion Idle hips (25 degrees from walking hips). Mesh space at full weight from spine_01 put that
 # whole difference into the pelvis-spine_01 joint (48 degrees, impl-3); local space kept the clip's bend but turned the chest and
 # head with the locomotion hips, so the character drank looking to the side (chest 21, head 36-43 degrees off the front, impl-4).
-# The ramp keeps the head on the clip's facing and spreads the twist over the spine (Saved/Evidence/2026-12-09-flask-stamina-bar/impl-4).
+# The ramp keeps the head on the clip's facing and spreads the twist over the spine (G:/BossFightShared/Evidence/2026-12-09-flask-stamina-bar/impl-4).
 # The slot is in the skeleton's DefaultGroup, so a full body montage started on the
 # default slot stops it, as a Dodge Roll should.
 # The machine's transitions are standard crossfades, so a state keeps updating while it blends out. Lyra ABP_Mannequin_Base
@@ -34,7 +34,7 @@
 # The entry functions are Become Relevant, as in Lyra: Initial Update ran only on the first entry even with
 # Always Reset On Entry (MoveEntryCount and StopEntryCount stayed at 1 over several stops in one PIE session).
 # Run duplicate_player_clips.py first, then through unreal-mcp execute_python:
-#   exec(open(r'G:/BossFight/SourceArt/Authoring/PlayerAnimation/build_player_locomotion.py', encoding='utf-8').read())
+#   exec(open(unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_dir())+'SourceArt/Authoring/PlayerAnimation/build_player_locomotion.py', encoding='utf-8').read())
 #   result = await build_player_locomotion(call_tool)
 #   result = await apply_player_movement(call_tool)
 #   result = await build_player_anim_blueprint(call_tool)

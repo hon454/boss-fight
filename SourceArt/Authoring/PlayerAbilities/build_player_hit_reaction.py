@@ -1,7 +1,7 @@
 # Builds the player's hit reaction and death montages, their abilities and DA_DamageReaction, and grants the abilities to
 # BP_PlayerCharacter (spec 2026-12-09-player-hit-reaction-death-hp-bar AC2, AC4, AC5).
 # Run through unreal-mcp execute_python after duplicate_player_clips.py:
-#   exec(open(r'G:/BossFight/SourceArt/Authoring/PlayerAbilities/build_player_hit_reaction.py', encoding='utf-8').read())
+#   exec(open(unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_dir())+'SourceArt/Authoring/PlayerAbilities/build_player_hit_reaction.py', encoding='utf-8').read())
 #   result = await build_player_hit_reaction(call_tool)
 # Hurt_Light_F/B/L/R are named for the side the hit comes from. Each hit reaction montage blends in over 0 s, so the
 # hit frame shows the hit pose. Each has a dodge Cancel Window from 0.5 s, attack and move Cancel Windows from 0.7 s,

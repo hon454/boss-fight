@@ -2,7 +2,7 @@
 # The keys (LeftMouseButton, Gamepad_RightShoulder) are already in IMC_Player; this script only checks them.
 # Spec 2026-12-08-melee-attack-foundation, AC3.
 # Run through unreal-mcp execute_python:
-#   exec(open(r'G:/BossFight/SourceArt/Authoring/Input/bind_attack_light_input.py', encoding='utf-8').read())
+#   exec(open(unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_dir())+'SourceArt/Authoring/Input/bind_attack_light_input.py', encoding='utf-8').read())
 #   result = await bind_attack_light_input(call_tool)
 # Running it again keeps one ability entry for IA_AttackLight with the same tag.
 import json

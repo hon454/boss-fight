@@ -5,7 +5,7 @@
 # writing its six modifiers back through SetProperties fails (EGameplayModEvaluationChannel 0 is refused for added elements).
 # Run through unreal-mcp execute_python after build_player_locomotion.py build_player_anim_blueprint (it registers the
 # UpperBody slot and puts it on the upper body layer):
-#   exec(open(r'G:/BossFight/SourceArt/Authoring/PlayerAbilities/build_player_flask.py', encoding='utf-8').read())
+#   exec(open(unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_dir())+'SourceArt/Authoring/PlayerAbilities/build_player_flask.py', encoding='utf-8').read())
 #   result = await build_player_flask(call_tool)
 # The source clip drinks with the left (shield) hand. The user chose the right hand (2026-12-09), so the clip
 # is copied from the Fab original, moved to SKEL_DarkKnight, and mirrored left to right with a Mirror Data Table that pairs every

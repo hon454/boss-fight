@@ -5,12 +5,12 @@
 # not reach disk, so it was entered here). It grips the shield's handle with hand_l in Guard_Idle.
 # First value, replaced by the user's: the shield_l socket transform composed with the ShieldMesh relative transform fitted
 # to the user's drawing (location (16.18, 2.49, -20.38), pitch -90), which gave location (0.7965, -3.3331, -7.3441),
-# roll 10.12 pitch -35.48 yaw 162.48 (Saved/Evidence/2026-12-09-guard-flask-stamina-bar/premise-1/shield-first/two-methods/NOTES.md).
+# roll 10.12 pitch -35.48 yaw 162.48 (G:/BossFightShared/Evidence/2026-12-09-guard-flask-stamina-bar/premise-1/shield-first/two-methods/NOTES.md).
 # Running this script writes GUARD_SOCKET over the socket: copy any newer hand-tuned value here first.
 # The clip duplicates are preview only. Which guard clips the game uses is not decided yet.
 # The shield preview mesh is attached by hand in the editor: Python cannot reach the preview attached asset list.
 # Run through unreal-mcp execute_python:
-#   exec(open(r'G:/BossFight/SourceArt/Authoring/PlayerAnimation/add_guard_shield_socket.py', encoding='utf-8').read())
+#   exec(open(unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_dir())+'SourceArt/Authoring/PlayerAnimation/add_guard_shield_socket.py', encoding='utf-8').read())
 #   result = await add_guard_shield_socket(call_tool)
 import unreal
 

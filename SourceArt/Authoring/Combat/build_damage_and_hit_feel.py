@@ -1,7 +1,7 @@
 # Builds the damage effect, the hit feel settings and the hit stop cue, and wires them to the Light Attack ability.
 # Also writes the Training Dummy's HP refill delay.
 # Run through unreal-mcp execute_python after PlayerAbilities/build_player_attacks.py:
-#   exec(open(r'G:/BossFight/SourceArt/Authoring/Combat/build_damage_and_hit_feel.py', encoding='utf-8').read())
+#   exec(open(unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_dir())+'SourceArt/Authoring/Combat/build_damage_and_hit_feel.py', encoding='utf-8').read())
 #   result = await build_damage_and_hit_feel(call_tool)
 # The values are the proposals of spec 2026-12-08-melee-attack-foundation ("제안값"). The user tunes them at the M1 gate.
 # HIT_SHAKE_FREQUENCY is not in the proposal table. It is provisional. 0 gives a single decaying push.

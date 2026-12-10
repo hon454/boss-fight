@@ -1,6 +1,6 @@
 # Records one move of the PIE player as an MP4 for visual review.
 # Run through unreal-mcp execute_python, with the editor on the map to record in:
-#   exec(open(r'G:/BossFight/SourceArt/Authoring/VisualReview/capture.py', encoding='utf-8').read())
+#   exec(open(unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_dir())+'SourceArt/Authoring/VisualReview/capture.py', encoding='utf-8').read())
 #   job = launch(call_tool, evidence=EVIDENCE, name='run_side', view='side', inputs=[move(0, 1, 3.0)], seconds=3.0, slow=True)
 #   frame='body' frames the side view tighter for moves that stay close to the body (run, backstep); the default 'full' fits attacks and rolls.
 #   frame='dragon' with anchor='BFBossCharacter' frames the whole dragon in the side and top views; the camera rides on the dragon.
@@ -47,7 +47,7 @@ PREPARE_SETTLE_SECONDS = 0.8
 SIDE_FOV = 50.0
 # Side frames: (square side in cm at the aim point, aim height above the capsule centre in cm).
 # The centre square of the video (side = video height) holds the move: 'full' fits the light combo, rolls and the backstep;
-# 'body' fits run and the backstep only (walk was not measured). Measured 2026-12-08 (Saved/Evidence/2026-12-08-capture-side-framing).
+# 'body' fits run and the backstep only (walk was not measured). Measured 2026-12-08 (G:/BossFightShared/Evidence/2026-12-08-capture-side-framing).
 # 'dragon' rides on the anchor actor (see ANCHOR_FRAMES) and its aim height is measured from the anchor's floor instead.
 SIDE_FRAMES = {'full': (430.0, 45.0), 'body': (310.0, 25.0), 'dragon': (6000.0, None)}
 # Frames that need an anchor actor: (side square cm, side aim height above the floor cm, top square cm, aim along the anchor's
@@ -64,7 +64,7 @@ TOP_FRAMES = {'dragon': ANCHOR_FRAMES['dragon'][2]}
 ZOOM_FOV = 40.0
 # Zoom frames: square side in cm at the aim. The camera stays on the capsule, so the side must hold how far the part travels from
 # its start: feet reach 0.75 x 90 cm in run, backstep and the light combo; hands 0.95 x 90 cm in the light combo. Rolls do not fit
-# (feet 1.44, hands 1.25 x 90 cm): use the side view. Measured 2026-12-09 (Saved/Evidence/2026-12-09-capture-top-zoom-fov).
+# (feet 1.44, hands 1.25 x 90 cm): use the side view. Measured 2026-12-09 (G:/BossFightShared/Evidence/2026-12-09-capture-top-zoom-fov).
 ZOOM_FRAMES = {'foot': 150.0, 'hand': 200.0}
 FOOT_NEAR_FLOOR = 40.0  # a zoom bone this close to the floor at the start counts as a foot
 ZOOM_DOWN_DEGREES = 12.0

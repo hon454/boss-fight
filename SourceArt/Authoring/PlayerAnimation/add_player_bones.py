@@ -2,7 +2,7 @@
 # shield hangs on, and weapon_r, which the sword hangs on. SKEL_DarkKnight already has weapon_r, but the mesh copy
 # does not, so the bone was never evaluated and the sword could not follow the clips' weapon angle.
 # Run through unreal-mcp execute_python:
-#   exec(open(r'G:/BossFight/SourceArt/Authoring/PlayerAnimation/add_player_bones.py', encoding='utf-8').read())
+#   exec(open(unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_dir())+'SourceArt/Authoring/PlayerAnimation/add_player_bones.py', encoding='utf-8').read())
 #   result = add_player_bones()
 # Content/Fab is read only. The reference pose is read from the pack mannequin, so the bones match the clips.
 # A bone the mesh already has is left alone.

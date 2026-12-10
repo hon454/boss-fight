@@ -3,7 +3,7 @@
 # (spec 2026-12-09-guard-and-guard-break AC1, AC3 ~ AC5).
 # Run through unreal-mcp execute_python after duplicate_player_clips.py, then build_player_stamina.py for the guard effects
 # and build_player_locomotion.py build_player_anim_blueprint for the upper body layer:
-#   exec(open(r'G:/BossFight/SourceArt/Authoring/PlayerAbilities/build_player_guard.py', encoding='utf-8').read())
+#   exec(open(unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_dir())+'SourceArt/Authoring/PlayerAbilities/build_player_guard.py', encoding='utf-8').read())
 #   result = await build_player_guard(call_tool)
 # The guard pose is not a montage. ABP_Player plays Guard_Begin, Guard_Idle and Guard_End in a state machine on its upper body
 # layer. The guard hit and Guard Break montages play on the default slot, over the whole body.

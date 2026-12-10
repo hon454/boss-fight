@@ -4,7 +4,7 @@
 # BP_PlayerCharacter. ABFPlayerCharacter attaches the bottle to the socket at BeginPlay and shows it while State.FlaskVisible
 # is open (the window is built by build_player_flask.py).
 # The bottle was cut out, optimized and rebaked
-# outside the repo; G:/BossFightAssets/PlayerFlask/final/NOTES.md holds the import settings and the material values below.
+# outside the repo; G:/BossFightShared/Clips/Player/Flask/final/NOTES.md holds the import settings and the material values below.
 # The FBX is at the source bottle's size (glass 11.435 x 11.435 x 22.784 cm, pivot 8.571 cm above the bottom, where the fist holds
 # it, as NOTES.md says). The import scales it uniformly by FLASK_IMPORT_SCALE: the user set 0.8 for the hand on 2026-12-10, so the
 # imported bottle is 9.148 x 9.148 x 18.227 cm with the pivot 6.857 cm above the bottom (Z -6.857 to +11.370 cm).
@@ -15,7 +15,7 @@
 # hand in the skeletal mesh editor; FLASK_SOCKET holds that value for rebuilding the socket. The socket scale is 1. This script writes the socket transform only when it creates the socket, so a
 # rerun keeps the user's value. Copy a hand-set value into FLASK_SOCKET with read_flask_socket() if the socket must be rebuilt.
 # Run through unreal-mcp execute_python:
-#   exec(open(r'G:/BossFight/SourceArt/Authoring/PlayerAbilities/build_player_flask_bottle.py', encoding='utf-8').read())
+#   exec(open(unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_dir())+'SourceArt/Authoring/PlayerAbilities/build_player_flask_bottle.py', encoding='utf-8').read())
 #   result = await build_player_flask_bottle(call_tool)
 # To prepare the socket placement: open SK_DarkKnight and pause the preview on the drink clip.
 #   prepare_socket_placement()
@@ -23,7 +23,7 @@ import json
 
 import unreal
 
-SOURCE_FOLDER = 'G:/BossFightAssets/PlayerFlask/final'
+SOURCE_FOLDER = 'G:/BossFightShared/Clips/Player/Flask/final'
 FOLDER = '/Game/_BossFight/Player/Flask'
 PLAYER = '/Game/_BossFight/Player/BP_PlayerCharacter'
 PLAYER_MESH = '/Game/_BossFight/Player/Mesh/SK_DarkKnight'
