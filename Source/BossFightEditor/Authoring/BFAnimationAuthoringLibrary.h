@@ -9,6 +9,8 @@ class UAnimSequence;
 class UEdGraph;
 class UEdGraphNode;
 class USkeleton;
+class USkeletalMesh;
+class UMirrorDataTable;
 
 UENUM(BlueprintType)
 enum class EBFAnimNodeFunction : uint8
@@ -68,4 +70,19 @@ public:
 
 	UFUNCTION(BlueprintCallable, Category = "BossFight|Authoring")
 	static bool ApplyAnimationModifier(UAnimationModifier* Modifier, UAnimSequence* Sequence);
+
+	UFUNCTION(BlueprintCallable, Category = "BossFight|Authoring")
+	static bool AddSlotToGroup(USkeleton* Skeleton, FName SlotName, FName GroupName);
+
+	UFUNCTION(BlueprintCallable, Category = "BossFight|Authoring")
+	static FName GetSlotGroupName(const USkeleton* Skeleton, FName SlotName);
+
+	UFUNCTION(BlueprintCallable, Category = "BossFight|Authoring")
+	static UMirrorDataTable* CreateMirrorDataTable(USkeleton* Skeleton, const FString& PackagePath, const FString& AssetName);
+
+	UFUNCTION(BlueprintCallable, Category = "BossFight|Authoring")
+	static bool AddPreviewAttachedAsset(USkeletalMesh* Mesh, UObject* Asset, FName AttachPointName);
+
+	UFUNCTION(BlueprintCallable, Category = "BossFight|Authoring")
+	static bool SetSkeletalMeshEditorPreviewAnimation(USkeletalMesh* Mesh, UAnimationAsset* Animation, float Position);
 };

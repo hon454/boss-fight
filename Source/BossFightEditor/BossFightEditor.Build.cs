@@ -13,12 +13,15 @@ public class BossFightEditor : ModuleRules
 			"CoreUObject",
 			"Engine",
 			"UnrealEd",
+			"AssetRegistry",
 			"AnimGraph",
 			"AnimGraphRuntime",
 			"BlueprintGraph",
 			"AnimationModifiers",
 			"AnimationBlueprintLibrary",
 			"GameplayCameras",
+			"Persona",
+			"SkeletalMeshEditor",
 			"BossFight"
 		});
 	}

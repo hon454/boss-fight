@@ -9,7 +9,7 @@
 # Clips play at rate 1.0 and keep their root motion distance (Roll about 450 cm, Dodge_03_B about 350 cm).
 # Each montage has an attack, a dodge, a move and a guard Cancel Window to the montage end, and a dodge input window from its start time to the
 # dodge Cancel Window (spec 2026-12-08-melee-attack-variants AC1, AC3, AC4). The guard Cancel Window opens with the move one
-# (spec 2026-12-09-guard-and-guard-break AC1). A dodge pressed in the input window starts
+# (spec 2026-12-09-guard-and-guard-break AC1), and so does the Flask one (spec 2026-12-09-flask-stamina-bar AC1). A dodge pressed in the input window starts
 # when the dodge Cancel Window opens. Each window is a UBFAnimNotifyState_GrantTag on its own track.
 # AnimMontageFactory stores the clip length without the clip RateScale, and PostLoad corrects it, so each
 # montage is reloaded once after it is saved.
@@ -28,6 +28,7 @@ WINDOW_TRACKS = [
     ('CancelWindowDodge', 'State.CancelWindow.Dodge', 'dodge_cancel'),
     ('CancelWindowMove', 'State.CancelWindow.Move', 'move_cancel'),
     ('CancelWindowGuard', 'State.CancelWindow.Guard', 'move_cancel'),
+    ('CancelWindowFlask', 'State.CancelWindow.Flask', 'move_cancel'),
     ('DodgeInputWindow', 'State.InputWindow.Dodge', 'dodge_input'),
 ]
 

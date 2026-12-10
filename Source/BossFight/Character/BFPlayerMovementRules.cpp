@@ -24,9 +24,9 @@ namespace BFPlayerMovementRules
 		return GroundSpeed > MoveSpeedThreshold;
 	}
 
-	float SelectMaxWalkSpeed(bool bSprinting, bool bLockedOn, bool bWalkInput, bool bGuarding, const FBFMaxWalkSpeeds& Speeds)
+	float SelectMaxWalkSpeed(bool bSprinting, bool bLockedOn, bool bWalkInput, bool bForceWalk, const FBFMaxWalkSpeeds& Speeds)
 	{
-		if (bGuarding)
+		if (bForceWalk)
 		{
 			return bLockedOn ? Speeds.LockOnWalk : Speeds.Walk;
 		}

@@ -1,6 +1,8 @@
 #include "Character/BFPlayerCharacter.h"
 
 #include "AbilitySystem/BFCombatAttributeSet.h"
+#include "AbilitySystem/BFFlaskAbility.h"
+#include "AbilitySystem/BFFlaskRules.h"
 #include "Camera/BFCameraRequestComponent.h"
 #include "AbilitySystem/BFGameplayTags.h"
 #include "AbilitySystem/BFPlayerAttributeSet.h"
@@ -8,6 +10,7 @@
 #include "Animation/AnimInstance.h"
 #include "BossFight.h"
 #include "Character/BFDamageReactionSettings.h"
+#include "Character/BFFlaskDefinition.h"
 #include "Character/BFPlayerMovementRules.h"
 #include "Combat/BFCollisionChannels.h"
 #include "GameFramework/GameModeBase.h"
@@ -23,6 +26,8 @@
 #include "Combat/BFLockOnComponent.h"
 #include "Combat/BFWeaponDefinition.h"
 #include "Components/SkeletalMeshComponent.h"
+#include "Components/StaticMeshComponent.h"
+#include "Materials/MaterialInterface.h"
 #include "EnhancedInputComponent.h"
 #include "EnhancedInputSubsystems.h"
 #include "Engine/CollisionProfile.h"
@@ -64,6 +69,13 @@ ABFPlayerCharacter::ABFPlayerCharacter(const FObjectInitializer& ObjectInitializ
 	HitSweep = CreateDefaultSubobject<UBFHitSweepComponent>(TEXT("HitSweep"));
 	WeaponMesh = CreateEquipmentMesh(*this, TEXT("WeaponMesh"), WeaponSocketName);
 	ShieldMesh = CreateEquipmentMesh(*this, TEXT("ShieldMesh"), ShieldSocketName);
+	// FlaskDefinition names the socket, so BeginPlay attaches the bottle to it. Hidden until State.FlaskVisible opens.
+	FlaskMesh = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("FlaskMesh"));
+	FlaskMesh->SetupAttachment(GetMesh());
+	FlaskMesh->SetCollisionProfileName(UCollisionProfile::NoCollision_ProfileName);
+	FlaskMesh->SetGenerateOverlapEvents(false);
+	FlaskMesh->SetCanEverAffectNavigation(false);
+	FlaskMesh->SetVisibility(false);
 
 	bUseControllerRotationYaw = false;
 	bUseControllerRotationPitch = false;
@@ -91,6 +103,9 @@ void ABFPlayerCharacter::BeginPlay()
 	}
 	UpdateStaminaRegenHold();
 	ASC->RegisterGameplayTagEvent(BFGameplayTags::State_Dead, EGameplayTagEventType::NewOrRemoved).AddUObject(this, &ThisClass::OnDeadTagChanged);
+	ASC->RegisterGameplayTagEvent(BFGameplayTags::State_WeaponHidden, EGameplayTagEventType::NewOrRemoved).AddUObject(this, &ThisClass::OnWeaponHiddenTagChanged);
+	ASC->RegisterGameplayTagEvent(BFGameplayTags::State_FlaskVisible, EGameplayTagEventType::NewOrRemoved).AddUObject(this, &ThisClass::OnFlaskVisibleTagChanged);
+	InitializeFlaskMesh();
 	StartTransform = GetActorTransform();
 	if (CombatSettings)
 	{
@@ -297,7 +312,12 @@ void ABFPlayerCharacter::InputTagReleased(FGameplayTag InputTag)
 
 void ABFPlayerCharacter::Move(const FInputActionValue& Value)
 {
-	MoveInput = Value.Get<FVector2D>();
+	ApplyMoveInput(Value.Get<FVector2D>());
+}
+
+void ABFPlayerCharacter::ApplyMoveInput(const FVector2D& Input)
+{
+	MoveInput = Input;
 	if (IsActing())
 	{
 		return;
@@ -355,6 +375,43 @@ void ABFPlayerCharacter::OnDeadTagChanged(const FGameplayTag Tag, int32 NewCount
 	}
 }
 
+void ABFPlayerCharacter::OnWeaponHiddenTagChanged(const FGameplayTag Tag, int32 NewCount)
+{
+	WeaponMesh->SetVisibility(NewCount <= 0);
+	UE_LOG(LogBossFight, Log, TEXT("BFWeapon visible=%d frame=%llu time=%.4f"), NewCount <= 0 ? 1 : 0, GFrameCounter, GetWorld()->GetTimeSeconds());
+}
+
+void ABFPlayerCharacter::OnFlaskVisibleTagChanged(const FGameplayTag Tag, int32 NewCount)
+{
+	FlaskMesh->SetVisibility(NewCount > 0);
+	UE_LOG(LogBossFight, Log, TEXT("BFFlask visible=%d frame=%llu time=%.4f"), NewCount > 0 ? 1 : 0, GFrameCounter, GetWorld()->GetTimeSeconds());
+}
+
+void ABFPlayerCharacter::InitializeFlaskMesh()
+{
+	FlaskMesh->SetVisibility(false);
+	if (!FlaskDefinition)
+	{
+		return;
+	}
+	FlaskMesh->SetStaticMesh(FlaskDefinition->Mesh);
+	FlaskMesh->AttachToComponent(GetMesh(), FAttachmentTransformRules::SnapToTargetNotIncludingScale, FlaskDefinition->SocketName);
+	SetFlaskFilled(true);
+}
+
+void ABFPlayerCharacter::SetFlaskFilled(bool bFilled)
+{
+	bFlaskFilled = bFilled;
+	if (!FlaskDefinition)
+	{
+		return;
+	}
+	for (const TPair<FName, TObjectPtr<UMaterialInterface>>& Slot : bFilled ? FlaskDefinition->FullMaterials : FlaskDefinition->EmptyMaterials)
+	{
+		FlaskMesh->SetMaterialByName(Slot.Key, Slot.Value);
+	}
+}
+
 void ABFPlayerCharacter::ScheduleRespawn(float DelaySeconds)
 {
 	GetWorldTimerManager().SetTimer(RespawnTimer, this, &ThisClass::Respawn, FMath::Max(DelaySeconds, UE_KINDA_SMALL_NUMBER), false);
@@ -382,6 +439,8 @@ void ABFPlayerCharacter::Respawn()
 	DodgeButton = FBFPressDurationClassifier();
 	bGuardHeld = false;
 	ShieldMesh->SetRelativeTransform(FTransform::Identity);
+	WeaponMesh->SetVisibility(true);
+	FlaskMesh->SetVisibility(false);
 	SetSprintInputHeld(false);
 	bSprintExhausted = false;
 	DodgeTurnYaw.Reset();
@@ -432,7 +491,8 @@ void ABFPlayerCharacter::UpdateSprintRequest()
 		return;
 	}
 
-	if (HasStateTag(BFGameplayTags::State_Guard) || HasStateTag(BFGameplayTags::State_GuardHit) || HasStateTag(BFGameplayTags::State_GuardBreak))
+	if (HasStateTag(BFGameplayTags::State_Guard) || HasStateTag(BFGameplayTags::State_GuardHit) || HasStateTag(BFGameplayTags::State_GuardBreak)
+		|| (HasStateTag(BFGameplayTags::State_Recovering) && !HasStateTag(BFGameplayTags::State_CancelWindow_Move)))
 	{
 		SetSprintInputHeld(false);
 		return;
@@ -545,7 +605,9 @@ void ABFPlayerCharacter::UpdateMovementMode()
 	const bool bDodging = HasStateTag(BFGameplayTags::State_Dodge);
 	const bool bAttacking = HasStateTag(BFGameplayTags::State_Attack) || HasStateTag(BFGameplayTags::State_HitReact) || HasStateTag(BFGameplayTags::State_Dead)
 		|| HasStateTag(BFGameplayTags::State_GuardHit) || HasStateTag(BFGameplayTags::State_GuardBreak);
-	const bool bGuarding = HasStateTag(BFGameplayTags::State_Guard);
+	FGameplayTagContainer OwnedTags;
+	GetBFAbilitySystemComponent()->GetOwnedGameplayTags(OwnedTags);
+	const bool bForceWalk = BFFlaskRules::ShouldForceWalk(OwnedTags, BFGameplayTags::State_Guard, BFGameplayTags::State_Recovering);
 	const bool bWalkInput = BFPlayerMovementRules::ShouldWalk(bWalkHeld, MoveInput, MovementSettings->WalkInputThreshold);
 
 	FBFMaxWalkSpeeds Speeds;
@@ -554,7 +616,7 @@ void ABFPlayerCharacter::UpdateMovementMode()
 	Speeds.Sprint = MovementSettings->SprintSpeed;
 	Speeds.LockOnWalk = MovementSettings->LockOnWalkSpeed;
 	Speeds.LockOnRun = MovementSettings->LockOnRunSpeed;
-	Movement->MaxWalkSpeed = BFPlayerMovementRules::SelectMaxWalkSpeed(bSprinting, bLockedOn, bWalkInput, bGuarding, Speeds);
+	Movement->MaxWalkSpeed = BFPlayerMovementRules::SelectMaxWalkSpeed(bSprinting, bLockedOn, bWalkInput, bForceWalk, Speeds);
 
 	Movement->MaxAcceleration = MovementSettings->MaxAcceleration;
 	UpdateBraking();
@@ -654,7 +716,7 @@ void ABFPlayerCharacter::UpdateMoveCancel()
 	UBFAbilitySystemComponent* ASC = GetBFAbilitySystemComponent();
 	FGameplayTagContainer OwnedTags;
 	ASC->GetOwnedGameplayTags(OwnedTags);
-	if (!BFInputBufferRules::ShouldMoveInputEndAction(BFPlayerMovementRules::HasMoveInput(MoveInput), OwnedTags, BFGameplayTags::State_CancelWindow_Move))
+	if (!BFInputBufferRules::ShouldMoveInputEndAction(BFPlayerMovementRules::HasMoveInput(MoveInput), OwnedTags, BFGameplayTags::State_CancelWindow_Move, IsFlaskChainQueued()))
 	{
 		return;
 	}
@@ -663,7 +725,33 @@ void ABFPlayerCharacter::UpdateMoveCancel()
 	MoveCancelledAbilityTags.AddTag(BFGameplayTags::Ability_Player_Dodge_DodgeRoll);
 	MoveCancelledAbilityTags.AddTag(BFGameplayTags::Ability_Player_Dodge_Backstep);
 	MoveCancelledAbilityTags.AddTag(BFGameplayTags::Ability_Player_Reaction_HitReact);
+	MoveCancelledAbilityTags.AddTag(BFGameplayTags::Ability_Player_Recover);
 	ASC->CancelAbilities(&MoveCancelledAbilityTags);
+}
+
+bool ABFPlayerCharacter::IsFlaskChainQueued() const
+{
+	const UBFAbilitySystemComponent* ASC = GetBFAbilitySystemComponent();
+	if (!ASC)
+	{
+		return false;
+	}
+	for (const FGameplayAbilitySpec& Spec : ASC->GetActivatableAbilities())
+	{
+		if (!Spec.IsActive() || !Cast<UBFFlaskAbility>(Spec.Ability))
+		{
+			continue;
+		}
+		for (const UGameplayAbility* Instance : Spec.GetAbilityInstances())
+		{
+			const UBFFlaskAbility* Flask = Cast<UBFFlaskAbility>(Instance);
+			if (Flask && Flask->IsActive() && Flask->IsChainQueued())
+			{
+				return true;
+			}
+		}
+	}
+	return false;
 }
 
 void ABFPlayerCharacter::UpdateAttackTurn(float DeltaSeconds)

@@ -11,8 +11,17 @@
 # pose difference decays, instead of a cut or a crossfade that delays the clip. Raising works the same way: the locomotion
 # idle drifts up to 7 cm from Guard_Begin's first pose. Begin and End hand over when their clip ends,
 # and End hands back to the locomotion pose by inertialization too. The legs keep the locomotion below the layer. Full body montages (guard hit, Guard Break, attacks)
-# play on the default slot after the layer, which keeps updating the pose under it. The Flask spec adds its upper body montage
-# slot to this layer.
+# play on the default slot after the layer, which keeps updating the pose under it. After the Guard layer sits the Flask layer
+# (spec 2026-12-09-flask-stamina-bar AC2): the Guard layer's pose is cached once, and a second Layered blend per bone
+# (spine_01 and its children, mesh space rotation with a ramp of weights up the spine, see FLASK_LAYER_BLEND_DEPTH) puts the slot
+# UPPER_BODY_SLOT over it, so the Flask montage reaches only spine_01 and its children and the legs keep walking. With no montage
+# on the slot both inputs are the same pose, so the Guard layer passes through unchanged. The Flask clip is mirrored, so its hips
+# stand 50 degrees from the locomotion Idle hips (25 degrees from walking hips). Mesh space at full weight from spine_01 put that
+# whole difference into the pelvis-spine_01 joint (48 degrees, impl-3); local space kept the clip's bend but turned the chest and
+# head with the locomotion hips, so the character drank looking to the side (chest 21, head 36-43 degrees off the front, impl-4).
+# The ramp keeps the head on the clip's facing and spreads the twist over the spine (Saved/Evidence/2026-12-09-flask-stamina-bar/impl-4).
+# The slot is in the skeleton's DefaultGroup, so a full body montage started on the
+# default slot stops it, as a Dodge Roll should.
 # The machine's transitions are standard crossfades, so a state keeps updating while it blends out. Lyra ABP_Mannequin_Base
 # has one Inertialization node; where it sits was not read. Here it is after the slot so montage blends reach it too.
 # UBFPlayerAnimInstance decides the transitions, the lock-on clip direction and the warp angle; the graph only reads them.
@@ -88,6 +97,20 @@ BLUEPRINT_TOOLS = 'BlueprintToolsets.BlueprintToolset.'
 LOCOMOTION_CACHE = 'Locomotion'
 GUARD_STATE_MACHINE = 'Guard'
 UPPER_BODY_ROOT_BONE = 'spine_01'
+UPPER_BODY_SLOT = 'UpperBody'
+UPPER_BODY_CACHE = 'UpperBodyBase'
+# Flask layer weights: a ramp up the spine in mesh space, after Lyra's upper body mask (ABP_Mannequin_Base, SK_Mannequin
+# UpperBodyLowerBodySplitMask, mesh space rotation: spine_01..05 0.2..0.6, clavicles and neck_01 0.75, arms and head 1.0).
+# Here spine_01 at depth 6 gives spine_01..05 1/6..5/6 and 1.0 from the clavicles and neck_01 up. Lyra's 0.75 on the clavicles
+# and neck moved the drinking hand against the head (hand_r in the Head frame 4.3 cm off the clip, nearest hand to Head 28.4 ->
+# 23.0 cm, impl-4), so every bone above spine_05 takes the clip at full weight: arms, neck and head keep the clip's pose to each
+# other (0.6 cm) and the flask stays where the clip puts it. The head keeps the clip's facing (front), and the twist between the locomotion hips and the clip chest is spread over
+# spine_01..05 (8-11 deg a joint standing). The clip itself drinks with the chest 24 deg off the front and the head turned to the
+# front, so the chest stays 15 deg (standing) to 18 deg (walking) off the front; turning it to the front would turn the head away.
+# The pelvis stays on locomotion so the feet do not move.
+FLASK_LAYER_BLEND_DEPTH = 6
+FLASK_LAYER_MESH_SPACE_ROTATION = True
+UPPER_BODY_SLOT_GROUP = 'DefaultGroup'
 GUARD_RAISE_BLEND_SECONDS = 0.3
 GUARD_LOWER_BLEND_SECONDS = 0.3
 GUARD_END_TO_DOWN_BLEND_SECONDS = 0.2
@@ -463,7 +486,15 @@ async def _build_guard_state_machine(call_tool, graph, save_cached_pose):
     return machine, machine_graph
 
 
+def _register_upper_body_slot():
+    skeleton = unreal.load_asset(SKELETON)
+    if not unreal.BFAnimationAuthoringLibrary.add_slot_to_group(skeleton, UPPER_BODY_SLOT, UPPER_BODY_SLOT_GROUP):
+        raise RuntimeError('could not add the slot %s to %s' % (UPPER_BODY_SLOT, SKELETON))
+    unreal.EditorAssetLibrary.save_loaded_asset(skeleton, False)
+
+
 async def _build_upper_body_layer(call_tool, blueprint, graph, source):
+    _register_upper_body_slot()
     authoring = unreal.BFAnimationAuthoringLibrary
     anim_graph = unreal.find_object(None, graph['refPath'])
     save = authoring.add_save_cached_pose(anim_graph, LOCOMOTION_CACHE, unreal.Vector2D(-50.0, 0.0))
@@ -485,7 +516,26 @@ async def _build_upper_body_layer(call_tool, blueprint, graph, source):
     await _connect(call_tool, base_ref, 0, layered, pins['BasePose'])
     await _connect(call_tool, guard, 0, layered, pins['BlendPoses_0'])
     await call_tool(BLUEPRINT_TOOLS + 'SetPinValue', pin=_pin(layered, pins['BlendWeights_0'], 'EGPD_Input'), value='1.0')
-    return layered, guard_graph
+
+    upper_save = authoring.add_save_cached_pose(anim_graph, UPPER_BODY_CACHE, unreal.Vector2D(650.0, 0.0))
+    upper_base = authoring.add_use_cached_pose(anim_graph, upper_save, unreal.Vector2D(850.0, 0.0)) if upper_save else None
+    upper_source = authoring.add_use_cached_pose(anim_graph, upper_save, unreal.Vector2D(650.0, 250.0)) if upper_save else None
+    if not upper_save or not upper_base or not upper_source:
+        raise RuntimeError('could not add the upper body cached pose')
+    await _connect(call_tool, layered, 0, {'refPath': upper_save.get_path_name()}, 0)
+    flask = await _create(call_tool, graph, next(t for t in types if t.startswith('Animation|') and 'perbone' in t.replace(' ', '').lower()), 1050, 0)
+    await _set_node(call_tool, flask, {'Node': {
+        'LayerSetup': [{'BranchFilters': [{'BoneName': UPPER_BODY_ROOT_BONE, 'BlendDepth': FLASK_LAYER_BLEND_DEPTH}]}],
+        'bMeshSpaceRotationBlend': FLASK_LAYER_MESH_SPACE_ROTATION,
+    }})
+    flask_pins = await _input_pins(call_tool, flask)
+    await _connect(call_tool, {'refPath': upper_base.get_path_name()}, 0, flask, flask_pins['BasePose'])
+    upper_slot = await _create(call_tool, graph, "Animation|Montage|Slot'DefaultSlot'", 850, 250)
+    await _set_node(call_tool, upper_slot, {'Node': {'SlotName': UPPER_BODY_SLOT, 'bAlwaysUpdateSourcePose': True}})
+    await _connect(call_tool, {'refPath': upper_source.get_path_name()}, 0, upper_slot, 0)
+    await _connect(call_tool, upper_slot, 0, flask, flask_pins['BlendPoses_0'])
+    await call_tool(BLUEPRINT_TOOLS + 'SetPinValue', pin=_pin(flask, flask_pins['BlendWeights_0'], 'EGPD_Input'), value='1.0')
+    return flask, guard_graph
 
 
 async def build_player_anim_blueprint(call_tool):
@@ -521,12 +571,12 @@ async def build_player_anim_blueprint(call_tool):
 
     strafe = await _create(call_tool, graph, 'Animation|Blends|BlendPosesbybool', -250, 0)
     is_strafing = await _create(call_tool, graph, 'Variables|Locomotion|GetIsStrafing', -450, 500)
-    slot = await _create(call_tool, graph, "Animation|Montage|Slot'DefaultSlot'", 700, 0)
+    slot = await _create(call_tool, graph, "Animation|Montage|Slot'DefaultSlot'", 1300, 0)
     # A full body montage (guard hit) holds the slot at weight 1. Without this the layer under it stops updating, and the Guard
     # state machine restarts from Down when the montage blends out, replaying Guard_Begin under a raised guard.
     await _set_node(call_tool, slot, {'Node': {'bAlwaysUpdateSourcePose': True}})
     inertialization_types = await call_tool(BLUEPRINT_TOOLS + 'FindNodeTypes', graph=graph, typeIdFilter='Inertialization')
-    inertialization = await _create(call_tool, graph, next(t for t in inertialization_types if t.startswith('Animation|') and t.endswith('Inertialization')), 900, 0)
+    inertialization = await _create(call_tool, graph, next(t for t in inertialization_types if t.startswith('Animation|') and t.endswith('Inertialization')), 1500, 0)
     await _connect(call_tool, to_local, 0, strafe, 0)
     await _connect(call_tool, machine, 0, strafe, 1)
     await _connect(call_tool, is_strafing, 0, strafe, 4)

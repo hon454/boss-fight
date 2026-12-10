@@ -23,6 +23,7 @@ UBFDodgeAbility::UBFDodgeAbility()
 	CancelAbilitiesWithTag.AddTag(BFGameplayTags::Ability_Player_Guard);
 	CancelAbilitiesWithTag.AddTag(BFGameplayTags::Ability_Player_Reaction_GuardHit);
 	CancelAbilitiesWithTag.AddTag(BFGameplayTags::Ability_Player_Reaction_GuardBreak);
+	CancelAbilitiesWithTag.AddTag(BFGameplayTags::Ability_Player_Recover);
 	InputBufferBlockingTags.AddTag(BFGameplayTags::State_Attack);
 	InputBufferBlockingTags.AddTag(BFGameplayTags::State_Dodge);
 	InputBufferBlockingTags.AddTag(BFGameplayTags::State_HitReact);
@@ -34,6 +35,7 @@ UBFDodgeAbility::UBFDodgeAbility()
 	MontageWindowTags.AddTag(BFGameplayTags::State_CancelWindow_Dodge);
 	MontageWindowTags.AddTag(BFGameplayTags::State_CancelWindow_Move);
 	MontageWindowTags.AddTag(BFGameplayTags::State_CancelWindow_Guard);
+	MontageWindowTags.AddTag(BFGameplayTags::State_CancelWindow_Flask);
 	MontageWindowTags.AddTag(BFGameplayTags::State_InputWindow_Dodge);
 }
 

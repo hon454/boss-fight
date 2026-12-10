@@ -14,6 +14,7 @@ namespace BFGameplayTags
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(InputTag_Dodge_Backstep, "InputTag.Dodge.Backstep", "Short release of the dodge button without movement input.");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(InputTag_Dodge_Sprint, "InputTag.Dodge.Sprint", "Long hold of the dodge button while moving.");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(InputTag_Guard, "InputTag.Guard", "Guard button. Held, it keeps the shield raised; not buffered.");
+	UE_DEFINE_GAMEPLAY_TAG_COMMENT(InputTag_Flask, "InputTag.Flask", "Flask button. Drinks a Flask charge; buffered.");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Ability, "Ability", "Root of ability identity and blocking tags. Ability.<Owner>.<Kind>.<Name>.");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Ability_Player_Dodge_DodgeRoll, "Ability.Player.Dodge.DodgeRoll", "Player Dodge Roll ability.");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Ability_Player_Dodge_Backstep, "Ability.Player.Dodge.Backstep", "Player Backstep ability.");
@@ -26,6 +27,8 @@ namespace BFGameplayTags
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Ability_Player_Reaction_Death, "Ability.Player.Reaction.Death", "Player death ability. Runs until the player respawns.");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Ability_Player_Reaction_GuardHit, "Ability.Player.Reaction.GuardHit", "Player guard hit ability. Plays the blocked hit montage while the guard stays up.");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Ability_Player_Reaction_GuardBreak, "Ability.Player.Reaction.GuardBreak", "Player Guard Break ability. A blocked hit emptied Stamina; the guard drops and the player is open.");
+	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Ability_Player_Recover, "Ability.Player.Recover", "Player recovery abilities. A Dodge Roll, Backstep, hit reaction, death, attack, guard or movement in their Cancel Windows cancels them.");
+	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Ability_Player_Recover_Flask, "Ability.Player.Recover.Flask", "Player Flask ability. Drinks one charge and restores HP at the montage's heal notify.");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(State, "State", "Root of state tags attached to actors.");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(State_Sprint, "State.Sprint", "The actor is sprinting.");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(State_LockOn, "State.LockOn", "The actor is locked on to a target.");
@@ -47,6 +50,10 @@ namespace BFGameplayTags
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(State_Guard, "State.Guard", "The actor holds its guard up. Hits from the front guard arc are blocked.");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(State_GuardHit, "State.GuardHit", "The actor plays a blocked hit. Stamina does not regenerate.");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(State_GuardBreak, "State.GuardBreak", "Guard Break. The guard is down; Dodge Rolls and Backsteps wait for their Cancel Window and other actions wait for the end. Stamina regenerates once the regen delay from the breaking hit is over.");
+	UE_DEFINE_GAMEPLAY_TAG_COMMENT(State_Recovering, "State.Recovering", "The actor drinks a Flask. Attacks, guard and Sprint wait for their Cancel Window of the Flask montage; Dodge Roll and Backstep cut in at any time.");
+	UE_DEFINE_GAMEPLAY_TAG_COMMENT(State_CancelWindow_Flask, "State.CancelWindow.Flask", "A Flask may cut in. Inside the Flask montage it is the window that chains the next drink.");
+	UE_DEFINE_GAMEPLAY_TAG_COMMENT(State_WeaponHidden, "State.WeaponHidden", "The weapon mesh is hidden. Its sockets and the hit sweep stay as they are.");
+	UE_DEFINE_GAMEPLAY_TAG_COMMENT(State_FlaskVisible, "State.FlaskVisible", "The Flask bottle mesh shows in the right hand.");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Damage, "Damage", "Root of damage type tags and of tags that mark a damage effect spec.");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Damage_Guarded, "Damage.Guarded", "Dynamic tag of a damage effect spec whose hit the target blocked. The damage execution applies the guarded damage negation and the target sends no Event.Damaged.");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Hitzone, "Hitzone", "Root of hitzone tags.");
@@ -73,12 +80,13 @@ namespace BFGameplayTags
 	{
 		static const FGameplayTag All[] = {
 			InputTag, InputTag_Attack_Light, InputTag_Move, InputTag_Look_Stick, InputTag_Look_Mouse, InputTag_LockOn, InputTag_Walk,
-			InputTag_Dodge, InputTag_Dodge_DodgeRoll, InputTag_Dodge_Backstep, InputTag_Dodge_Sprint, InputTag_Guard,
+			InputTag_Dodge, InputTag_Dodge_DodgeRoll, InputTag_Dodge_Backstep, InputTag_Dodge_Sprint, InputTag_Guard, InputTag_Flask,
 			Ability, Ability_Player_Dodge_DodgeRoll, Ability_Player_Dodge_Backstep, Ability_Player_Movement_Sprint, Ability_Player_Attack, Ability_Player_Attack_Light,
 			Ability_Player_Reaction_HitReact, Ability_Player_Reaction_Death, Ability_Player_Guard, Ability_Player_Guard_Shield, Ability_Player_Reaction_GuardHit, Ability_Player_Reaction_GuardBreak,
+			Ability_Player_Recover, Ability_Player_Recover_Flask,
 			State, State_Sprint, State_LockOn, State_Dodge, State_IFrames, State_StaminaRegenDelay,
 			State_Attack, State_CancelWindow, State_CancelWindow_Attack, State_CancelWindow_Dodge, State_CancelWindow_Move, State_InputWindow, State_InputWindow_Dodge, State_HitWindow, State_TurnWindow,
-			State_HitReact, State_Dead, State_CancelWindow_Guard, State_Guard, State_GuardHit, State_GuardBreak,
+			State_HitReact, State_Dead, State_CancelWindow_Guard, State_Guard, State_GuardHit, State_GuardBreak, State_Recovering, State_CancelWindow_Flask, State_WeaponHidden, State_FlaskVisible,
 			Damage, Damage_Guarded, Hitzone, Event, Event_Hit, Event_Damaged, Event_Death, Event_GuardHit, Event_GuardBreak, SetByCaller, SetByCaller_AttackMultiplier, SetByCaller_StaminaCost, Cooldown, GameplayCue_HitStop, GameplayCue_Death_Dissolve };
 		return All;
 	}

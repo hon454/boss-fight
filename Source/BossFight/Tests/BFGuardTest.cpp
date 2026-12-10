@@ -56,6 +56,8 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFGuardBreakHitTest, "BossFight.Guard.HitDurin
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFGuardRegenTest, "BossFight.Guard.StaminaRegen",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFGuardMashRegenTest, "BossFight.Guard.MashDoesNotRegenFaster",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
 
 namespace BFGuardTestData
 {
@@ -406,6 +408,7 @@ bool FBFGuardDataTest::RunTest(const FString& Parameters)
 		}
 		TestEqual(TEXT("The guard regen is half the regen"), GuardRegenTick, RegenTick * GuardRegenScale, 0.0001f);
 		TestEqual(TEXT("The guard regen ticks like the regen"), GuardRegen->Period.GetValue(), Regen->Period.GetValue(), 0.0001f);
+		TestTrue(TEXT("Lowering the guard does not restart the regen period"), Regen->PeriodicInhibitionPolicy == EGameplayEffectPeriodInhibitionRemovedPolicy::NeverReset);
 		bool bHasRegen = false;
 		bool bHasGuardRegen = false;
 		for (const TSubclassOf<UGameplayEffect>& Effect : PlayerDefaults->StartupEffects)
@@ -866,6 +869,58 @@ bool FBFGuardRegenTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("Free regen runs at the regen rate"), FreeRate, RegenPerSecond, RegenPerSecond * 0.1f);
 	TestEqual(TEXT("Guard regen runs at half the rate"), GuardRate, RegenPerSecond * GuardRegenScale, RegenPerSecond * 0.1f);
 	Fixture.LowerGuard();
+	return true;
+}
+
+bool FBFGuardMashRegenTest::RunTest(const FString& Parameters)
+{
+	using namespace BFGuardTestData;
+
+	constexpr double WindowSeconds = 1.0;
+	constexpr float StartStamina = 10.f;
+	const double MashPeriods[] = { 0.0333, 0.07, 0.1, 0.2 };
+
+	float IdleGain = 0.f;
+	{
+		FFixture Fixture;
+		if (!Fixture.Spawn(*this))
+		{
+			return false;
+		}
+		Fixture.SetStamina(StartStamina);
+		Fixture.AdvanceFor(RegenDelaySeconds + 0.05);
+		const float Start = Fixture.Stamina();
+		Fixture.AdvanceFor(WindowSeconds);
+		IdleGain = Fixture.Stamina() - Start;
+		const float MaxStamina = Fixture.ASC->GetNumericAttribute(UBFPlayerAttributeSet::GetMaxStaminaAttribute());
+		TestTrue(TEXT("Standing still does not reach MaxStamina inside the window"), Fixture.Stamina() < MaxStamina);
+		TestTrue(TEXT("Standing still regens"), IdleGain > 0.f);
+	}
+	for (const double Period : MashPeriods)
+	{
+		FFixture Fixture;
+		if (!Fixture.Spawn(*this))
+		{
+			return false;
+		}
+		Fixture.SetStamina(StartStamina);
+		Fixture.AdvanceFor(RegenDelaySeconds + 0.05);
+		const float Start = Fixture.Stamina();
+		const double End = Fixture.Now() + WindowSeconds;
+		int32 Raises = 0;
+		while (Fixture.Now() + TickSeconds * 0.5 < End)
+		{
+			Fixture.RaiseGuard();
+			Fixture.AdvanceFor(FMath::Min(Period * 0.5, End - Fixture.Now()));
+			Raises += Fixture.Has(BFGameplayTags::State_Guard) ? 1 : 0;
+			Fixture.LowerGuard();
+			Fixture.AdvanceFor(FMath::Max(0.0, FMath::Min(Period * 0.5, End - Fixture.Now())));
+		}
+		const float Gain = Fixture.Stamina() - Start;
+		AddInfo(FString::Printf(TEXT("Mash period %.4f s: %d guards, gain %.2f, idle gain %.2f"), Period, Raises, Gain, IdleGain));
+		TestTrue(FString::Printf(TEXT("Mashing with a %.4f s period raises the guard"), Period), Raises > 0);
+		TestTrue(FString::Printf(TEXT("Mashing with a %.4f s period regens no more than standing still"), Period), Gain <= IdleGain + 0.01f);
+	}
 	return true;
 }
 

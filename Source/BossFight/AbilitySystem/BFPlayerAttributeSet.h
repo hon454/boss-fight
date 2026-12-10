@@ -11,6 +11,8 @@ class BOSSFIGHT_API UBFPlayerAttributeSet : public UBFAttributeSet
 public:
 	BF_ATTRIBUTE_ACCESSORS(UBFPlayerAttributeSet, Stamina);
 	BF_ATTRIBUTE_ACCESSORS(UBFPlayerAttributeSet, MaxStamina);
+	BF_ATTRIBUTE_ACCESSORS(UBFPlayerAttributeSet, FlaskCharges);
+	BF_ATTRIBUTE_ACCESSORS(UBFPlayerAttributeSet, MaxFlaskCharges);
 
 	virtual void FillVitalsToMax() override;
 	void SetActiveStaminaFloor(float Floor) { ActiveStaminaFloor = FMath::Min(Floor, 0.f); }
@@ -29,4 +31,10 @@ private:
 
 	UPROPERTY(BlueprintReadOnly, Category = "Player", meta = (AllowPrivateAccess = true))
 	FGameplayAttributeData MaxStamina;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Player", meta = (AllowPrivateAccess = true))
+	FGameplayAttributeData FlaskCharges;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Player", meta = (AllowPrivateAccess = true))
+	FGameplayAttributeData MaxFlaskCharges;
 };

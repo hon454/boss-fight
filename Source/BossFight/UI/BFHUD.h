@@ -5,7 +5,9 @@
 
 class APawn;
 class UBFHealthBarSettings;
+class UBFFlaskViewModel;
 class UBFHealthBarViewModel;
+class UBFStaminaBarViewModel;
 class UUserWidget;
 
 UCLASS()
@@ -19,6 +21,8 @@ public:
 	virtual void Tick(float DeltaSeconds) override;
 
 	UBFHealthBarViewModel* GetPlayerHealthBar() const { return PlayerHealthBar; }
+	UBFStaminaBarViewModel* GetPlayerStaminaBar() const { return PlayerStaminaBar; }
+	UBFFlaskViewModel* GetPlayerFlask() const { return PlayerFlask; }
 	UUserWidget* GetPlayerHUDWidget() const { return PlayerHUDWidget; }
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "HUD")
@@ -26,6 +30,9 @@ public:
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "HUD")
 	TObjectPtr<const UBFHealthBarSettings> PlayerHealthBarSettings;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "HUD")
+	TObjectPtr<const UBFHealthBarSettings> PlayerStaminaBarSettings;
 
 protected:
 	virtual void BeginPlay() override;
@@ -39,6 +46,12 @@ private:
 
 	UPROPERTY()
 	TObjectPtr<UBFHealthBarViewModel> PlayerHealthBar;
+
+	UPROPERTY()
+	TObjectPtr<UBFStaminaBarViewModel> PlayerStaminaBar;
+
+	UPROPERTY()
+	TObjectPtr<UBFFlaskViewModel> PlayerFlask;
 
 	TWeakObjectPtr<APawn> BoundPawn;
 };

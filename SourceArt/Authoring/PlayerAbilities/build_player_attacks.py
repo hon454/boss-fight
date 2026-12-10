@@ -9,6 +9,7 @@
 # attack 3 opens 0.2 s after the hit window ends.
 # The dodge and move Cancel Windows keep the values of spec 2026-12-08-melee-attack-foundation.
 # The guard Cancel Window opens with the move Cancel Window (spec 2026-12-09-guard-and-guard-break AC1).
+# The Flask Cancel Window opens with the move Cancel Window too (spec 2026-12-09-flask-stamina-bar AC1).
 # The dodge input window runs from the attack's start position to the dodge Cancel Window.
 # Each window is a UBFAnimNotifyState_GrantTag on its own track. The hit window is its subclass UBFAnimNotifyState_HitWindow.
 # Running it again rewrites the tracks and the values.
@@ -42,6 +43,7 @@ WINDOW_TRACKS = [
     ('CancelWindowDodge', 'State.CancelWindow.Dodge', 'dodge_cancel', 'BFAnimNotifyState_GrantTag'),
     ('CancelWindowMove', 'State.CancelWindow.Move', 'move', 'BFAnimNotifyState_GrantTag'),
     ('CancelWindowGuard', 'State.CancelWindow.Guard', 'move', 'BFAnimNotifyState_GrantTag'),
+    ('CancelWindowFlask', 'State.CancelWindow.Flask', 'move', 'BFAnimNotifyState_GrantTag'),
     ('DodgeInputWindow', 'State.InputWindow.Dodge', 'dodge_input', 'BFAnimNotifyState_GrantTag'),
 ]
 

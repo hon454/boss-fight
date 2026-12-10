@@ -1,9 +1,9 @@
-#include "UI/BFHealthBarViewModel.h"
+#include "UI/BFGaugeViewModel.h"
 
 #include "AbilitySystemComponent.h"
 #include "UI/BFHealthBarSettings.h"
 
-void UBFHealthBarViewModel::Bind(UAbilitySystemComponent* InAbilitySystem, const FGameplayAttribute& InCurrentAttribute, const FGameplayAttribute& InMaxAttribute, const UBFHealthBarSettings* InSettings)
+void UBFGaugeViewModel::Bind(UAbilitySystemComponent* InAbilitySystem, const FGameplayAttribute& InCurrentAttribute, const FGameplayAttribute& InMaxAttribute, const UBFHealthBarSettings* InSettings)
 {
 	Unbind();
 	AbilitySystem = InAbilitySystem;
@@ -19,7 +19,7 @@ void UBFHealthBarViewModel::Bind(UAbilitySystemComponent* InAbilitySystem, const
 	SetDelayedFill(FBFDelayedFill{FillPercent, 0.f});
 }
 
-void UBFHealthBarViewModel::Unbind()
+void UBFGaugeViewModel::Unbind()
 {
 	if (UAbilitySystemComponent* ASC = AbilitySystem.Get())
 	{
@@ -31,23 +31,23 @@ void UBFHealthBarViewModel::Unbind()
 	MaxChangedHandle.Reset();
 }
 
-void UBFHealthBarViewModel::Tick(float DeltaSeconds)
+void UBFGaugeViewModel::Tick(float DeltaSeconds)
 {
 	const float DrainPerSecond = Settings ? Settings->DelayedDrainPerSecond : 0.f;
 	SetDelayedFill(BFHealthBarRules::Advance(Delayed, FillPercent, DeltaSeconds, DrainPerSecond));
 }
 
-void UBFHealthBarViewModel::OnCurrentChanged(const FOnAttributeChangeData& Data)
+void UBFGaugeViewModel::OnCurrentChanged(const FOnAttributeChangeData& Data)
 {
 	Refresh();
 }
 
-void UBFHealthBarViewModel::OnMaxChanged(const FOnAttributeChangeData& Data)
+void UBFGaugeViewModel::OnMaxChanged(const FOnAttributeChangeData& Data)
 {
 	Refresh();
 }
 
-void UBFHealthBarViewModel::Refresh()
+void UBFGaugeViewModel::Refresh()
 {
 	const UAbilitySystemComponent* ASC = AbilitySystem.Get();
 	const float Current = ASC ? ASC->GetNumericAttribute(CurrentAttribute) : 0.f;
@@ -64,7 +64,7 @@ void UBFHealthBarViewModel::Refresh()
 	SetDelayedFill(BFHealthBarRules::OnFillChanged(Delayed, OldFill, NewFill, Settings ? Settings->DelayedHoldSeconds : 0.f));
 }
 
-void UBFHealthBarViewModel::SetDelayedFill(const FBFDelayedFill& NewDelayed)
+void UBFGaugeViewModel::SetDelayedFill(const FBFDelayedFill& NewDelayed)
 {
 	Delayed = NewDelayed;
 	UE_MVVM_SET_PROPERTY_VALUE(DelayedFillPercent, Delayed.Percent);

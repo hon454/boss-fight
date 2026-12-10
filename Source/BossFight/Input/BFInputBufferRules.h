@@ -29,5 +29,6 @@ namespace BFInputBufferRules
 	BOSSFIGHT_API FGameplayTagContainer KeepNoExpiryWhileTags(const FGameplayTagContainer& OwnedTags, const FBFInputCancelPolicy& Policy, const FBFBufferedInput& Input);
 	BOSSFIGHT_API EBFBufferedInputDecision DecideStoredInput(const FGameplayTagContainer& OwnedTags, const FBFInputCancelPolicy& Policy, bool bCanPayCost, const FBFBufferedInput& Input, double NowSeconds, double ValidSeconds);
 	BOSSFIGHT_API bool IsExpired(double PressedSeconds, double NowSeconds, double ValidSeconds);
-	BOSSFIGHT_API bool ShouldMoveInputEndAction(bool bHasMoveInput, const FGameplayTagContainer& OwnedTags, const FGameplayTag& MoveCancelWindowTag);
+	// A queued follow-up of the current action (a chain drink) runs before move input can end the action.
+	BOSSFIGHT_API bool ShouldMoveInputEndAction(bool bHasMoveInput, const FGameplayTagContainer& OwnedTags, const FGameplayTag& MoveCancelWindowTag, bool bFollowUpQueued);
 }

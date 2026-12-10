@@ -50,8 +50,8 @@ namespace BFInputBufferRules
 		return NowSeconds - PressedSeconds > ValidSeconds;
 	}
 
-	bool ShouldMoveInputEndAction(bool bHasMoveInput, const FGameplayTagContainer& OwnedTags, const FGameplayTag& MoveCancelWindowTag)
+	bool ShouldMoveInputEndAction(bool bHasMoveInput, const FGameplayTagContainer& OwnedTags, const FGameplayTag& MoveCancelWindowTag, bool bFollowUpQueued)
 	{
-		return bHasMoveInput && MoveCancelWindowTag.IsValid() && OwnedTags.HasTag(MoveCancelWindowTag);
+		return bHasMoveInput && !bFollowUpQueued && MoveCancelWindowTag.IsValid() && OwnedTags.HasTag(MoveCancelWindowTag);
 	}
 }

@@ -16,6 +16,8 @@ class UBFPlayerMovementSettings;
 class UBFCombatSettings;
 class UBFDamageReactionSettings;
 class UBFShieldDefinition;
+class UBFFlaskDefinition;
+class UStaticMeshComponent;
 class UBFWeaponDefinition;
 class UBFInputConfig;
 class UInputMappingContext;
@@ -36,6 +38,8 @@ public:
 	virtual void HandleGuardedHit(const UBFAttackDefinition& Attack, AActor* Attacker) override;
 
 	FVector2D GetMoveInput() const { return MoveInput; }
+	// Sets the move input as the Move action does. Automation tests use it to walk without Enhanced Input.
+	void ApplyMoveInput(const FVector2D& Input);
 	EBFLocomotionGait GetLocomotionGait() const { return LocomotionGait; }
 	FVector GetMoveInputWorldDirection() const;
 	void TurnDuringDodge(float Yaw);
@@ -44,6 +48,10 @@ public:
 	UBFLockOnComponent* GetLockOn() const { return LockOn; }
 	USkeletalMeshComponent* GetWeaponMesh() const { return WeaponMesh; }
 	USkeletalMeshComponent* GetShieldMesh() const { return ShieldMesh; }
+	UStaticMeshComponent* GetFlaskMesh() const { return FlaskMesh; }
+	// Puts the full or the empty materials of FlaskDefinition on the bottle. Only the full bottle is used for now.
+	void SetFlaskFilled(bool bFilled);
+	bool IsFlaskFilled() const { return bFlaskFilled; }
 	bool IsRespawnPending() const;
 	void ScheduleRespawn(float DelaySeconds);
 	void Respawn();
@@ -69,6 +77,9 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat")
 	TObjectPtr<const UBFShieldDefinition> ShieldDefinition;
 
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Flask")
+	TObjectPtr<const UBFFlaskDefinition> FlaskDefinition;
+
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Stamina")
 	TSubclassOf<UGameplayEffect> GuardCostEffect;
 
@@ -85,6 +96,9 @@ protected:
 
 private:
 	void OnDeadTagChanged(const FGameplayTag Tag, int32 NewCount);
+	void OnWeaponHiddenTagChanged(const FGameplayTag Tag, int32 NewCount);
+	void OnFlaskVisibleTagChanged(const FGameplayTag Tag, int32 NewCount);
+	void InitializeFlaskMesh();
 	bool IsActing() const;
 	FTransform FindRespawnTransform() const;
 
@@ -108,6 +122,7 @@ private:
 	void UpdateDodgeTurn(float DeltaSeconds);
 	void UpdateAttackTurn(float DeltaSeconds);
 	void UpdateMoveCancel();
+	bool IsFlaskChainQueued() const;
 	TOptional<float> GetLockOnTargetYaw() const;
 	void UpdateBraking();
 	void LatchStopBraking(float Speed);
@@ -134,6 +149,9 @@ private:
 	UPROPERTY(VisibleAnywhere, Category = "Equipment")
 	TObjectPtr<USkeletalMeshComponent> ShieldMesh;
 
+	UPROPERTY(VisibleAnywhere, Category = "Equipment")
+	TObjectPtr<UStaticMeshComponent> FlaskMesh;
+
 	UPROPERTY(VisibleAnywhere, Category = "Abilities")
 	TObjectPtr<UBFCombatAttributeSet> CombatAttributes;
 
@@ -153,6 +171,7 @@ private:
 	float StopBrakingDeceleration = 0.f;
 	float StopBrakingFriction = 0.f;
 	bool bWasMovingByInput = false;
+	bool bFlaskFilled = true;
 	bool bWasStopBraking = false;
 	bool bSprintExhausted = false;
 	bool bSprintInputHeld = false;

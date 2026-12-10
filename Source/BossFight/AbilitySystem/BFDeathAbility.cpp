@@ -27,6 +27,7 @@ UBFDeathAbility::UBFDeathAbility()
 	CancelAbilitiesWithTag.AddTag(BFGameplayTags::Ability_Player_Guard);
 	CancelAbilitiesWithTag.AddTag(BFGameplayTags::Ability_Player_Reaction_GuardHit);
 	CancelAbilitiesWithTag.AddTag(BFGameplayTags::Ability_Player_Reaction_GuardBreak);
+	CancelAbilitiesWithTag.AddTag(BFGameplayTags::Ability_Player_Recover);
 	bBlockedByHitReaction = false;
 
 	FAbilityTriggerData Trigger;

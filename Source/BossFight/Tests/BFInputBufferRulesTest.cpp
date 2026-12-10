@@ -109,11 +109,12 @@ bool FBFInputBufferMoveCancelTest::RunTest(const FString& Parameters)
 	const FGameplayTagContainer InMoveWindow = Tags({ BFGameplayTags::State_Attack, MoveWindow });
 	const FGameplayTagContainer InDodgeWindow = Tags({ BFGameplayTags::State_Attack, BFGameplayTags::State_CancelWindow_Dodge });
 
-	TestTrue(TEXT("Move input inside the move cancel window ends the action"), BFInputBufferRules::ShouldMoveInputEndAction(true, InMoveWindow, MoveWindow));
-	TestFalse(TEXT("No move input lets the action play out"), BFInputBufferRules::ShouldMoveInputEndAction(false, InMoveWindow, MoveWindow));
-	TestFalse(TEXT("Move input before the move cancel window does not end the action"), BFInputBufferRules::ShouldMoveInputEndAction(true, Attacking, MoveWindow));
-	TestFalse(TEXT("The dodge cancel window does not let move input end the action"), BFInputBufferRules::ShouldMoveInputEndAction(true, InDodgeWindow, MoveWindow));
-	TestFalse(TEXT("An invalid window tag never ends the action"), BFInputBufferRules::ShouldMoveInputEndAction(true, InMoveWindow, FGameplayTag()));
+	TestTrue(TEXT("Move input inside the move cancel window ends the action"), BFInputBufferRules::ShouldMoveInputEndAction(true, InMoveWindow, MoveWindow, false));
+	TestFalse(TEXT("No move input lets the action play out"), BFInputBufferRules::ShouldMoveInputEndAction(false, InMoveWindow, MoveWindow, false));
+	TestFalse(TEXT("Move input before the move cancel window does not end the action"), BFInputBufferRules::ShouldMoveInputEndAction(true, Attacking, MoveWindow, false));
+	TestFalse(TEXT("The dodge cancel window does not let move input end the action"), BFInputBufferRules::ShouldMoveInputEndAction(true, InDodgeWindow, MoveWindow, false));
+	TestFalse(TEXT("An invalid window tag never ends the action"), BFInputBufferRules::ShouldMoveInputEndAction(true, InMoveWindow, FGameplayTag(), false));
+	TestFalse(TEXT("A queued follow-up (chain drink) runs before move input ends the action"), BFInputBufferRules::ShouldMoveInputEndAction(true, InMoveWindow, MoveWindow, true));
 	return true;
 }
 

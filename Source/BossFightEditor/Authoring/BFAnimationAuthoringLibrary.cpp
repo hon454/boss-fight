@@ -10,6 +10,8 @@
 #include "AnimStateTransitionNode.h"
 #include "Animation/AnimationAsset.h"
 #include "Animation/AnimSequence.h"
+#include "Animation/MirrorDataTable.h"
+#include "AssetRegistry/AssetRegistryModule.h"
 #include "Animation/Skeleton.h"
 #include "AnimationModifier.h"
 #include "AnimationStateMachineGraph.h"
@@ -20,6 +22,13 @@
 #include "Engine/Blueprint.h"
 #include "K2Node_VariableGet.h"
 #include "Kismet2/BlueprintEditorUtils.h"
+#include "AnimPreviewInstance.h"
+#include "Animation/DebugSkelMeshComponent.h"
+#include "Engine/SkeletalMesh.h"
+#include "IPersonaPreviewScene.h"
+#include "IPersonaToolkit.h"
+#include "ISkeletalMeshEditor.h"
+#include "Subsystems/AssetEditorSubsystem.h"
 
 namespace
 {
@@ -347,5 +356,83 @@ bool UBFAnimationAuthoringLibrary::ApplyAnimationModifier(UAnimationModifier* Mo
 	Sequence->Modify();
 	Modifier->ApplyToAnimationSequence(Sequence);
 	Sequence->MarkPackageDirty();
+	return true;
+}
+
+bool UBFAnimationAuthoringLibrary::AddSlotToGroup(USkeleton* Skeleton, FName SlotName, FName GroupName)
+{
+	if (!Skeleton || SlotName.IsNone() || GroupName.IsNone())
+	{
+		return false;
+	}
+	Skeleton->Modify();
+	Skeleton->AddSlotGroupName(GroupName);
+	Skeleton->SetSlotGroupName(SlotName, GroupName);
+	Skeleton->MarkPackageDirty();
+	return Skeleton->ContainsSlotName(SlotName) && Skeleton->GetSlotGroupName(SlotName) == GroupName;
+}
+
+FName UBFAnimationAuthoringLibrary::GetSlotGroupName(const USkeleton* Skeleton, FName SlotName)
+{
+	return Skeleton && Skeleton->ContainsSlotName(SlotName) ? Skeleton->GetSlotGroupName(SlotName) : NAME_None;
+}
+
+UMirrorDataTable* UBFAnimationAuthoringLibrary::CreateMirrorDataTable(USkeleton* Skeleton, const FString& PackagePath, const FString& AssetName)
+{
+	if (!Skeleton || PackagePath.IsEmpty() || AssetName.IsEmpty())
+	{
+		return nullptr;
+	}
+	const FString PackageName = PackagePath / AssetName;
+	if (FindPackage(nullptr, *PackageName) || FPackageName::DoesPackageExist(PackageName))
+	{
+		UE_LOG(LogBossFightEditor, Warning, TEXT("CreateMirrorDataTable %s already exists"), *PackageName);
+		return nullptr;
+	}
+	UPackage* Package = CreatePackage(*PackageName);
+	UMirrorDataTable* Table = NewObject<UMirrorDataTable>(Package, *AssetName, RF_Public | RF_Standalone | RF_Transactional);
+	Table->RowStruct = FMirrorTableRow::StaticStruct();
+	Table->Skeleton = Skeleton;
+	FAssetRegistryModule::AssetCreated(Table);
+	Table->MarkPackageDirty();
+	return Table;
+}
+
+bool UBFAnimationAuthoringLibrary::AddPreviewAttachedAsset(USkeletalMesh* Mesh, UObject* Asset, FName AttachPointName)
+{
+	if (!Mesh || !Asset || AttachPointName.IsNone())
+	{
+		return false;
+	}
+	FPreviewAssetAttachContainer& Container = Mesh->GetPreviewAttachedAssetContainer();
+	if (Container.GetAttachedObjectByAttachName(AttachPointName) == Asset)
+	{
+		return true;
+	}
+	Mesh->Modify();
+	Container.AddUniqueAttachedObject(Asset, AttachPointName);
+	UE_LOG(LogBossFightEditor, Log, TEXT("AddPreviewAttachedAsset %s on %s.%s"), *Asset->GetPathName(), *Mesh->GetPathName(), *AttachPointName.ToString());
+	return true;
+}
+
+bool UBFAnimationAuthoringLibrary::SetSkeletalMeshEditorPreviewAnimation(USkeletalMesh* Mesh, UAnimationAsset* Animation, float Position)
+{
+	UAssetEditorSubsystem* AssetEditors = GEditor ? GEditor->GetEditorSubsystem<UAssetEditorSubsystem>() : nullptr;
+	IAssetEditorInstance* Editor = AssetEditors && Mesh ? AssetEditors->FindEditorForAsset(Mesh, false) : nullptr;
+	if (!Editor || !Animation || Editor->GetEditorName() != FName(TEXT("SkeletalMeshEditor")))
+	{
+		UE_LOG(LogBossFightEditor, Warning, TEXT("SetSkeletalMeshEditorPreviewAnimation: no open skeletal mesh editor"));
+		return false;
+	}
+	ISkeletalMeshEditor* MeshEditor = static_cast<ISkeletalMeshEditor*>(static_cast<FAssetEditorToolkit*>(Editor));
+	TSharedRef<IPersonaPreviewScene> PreviewScene = MeshEditor->GetPersonaToolkit()->GetPreviewScene();
+	PreviewScene->SetPreviewAnimationAsset(Animation);
+	UDebugSkelMeshComponent* Component = PreviewScene->GetPreviewMeshComponent();
+	if (!Component || !Component->PreviewInstance || PreviewScene->GetPreviewAnimationAsset() != Animation)
+	{
+		return false;
+	}
+	Component->PreviewInstance->SetPosition(Position);
+	Component->PreviewInstance->SetPlaying(false);
 	return true;
 }

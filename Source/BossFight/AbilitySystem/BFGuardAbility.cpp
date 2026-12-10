@@ -16,8 +16,10 @@ UBFGuardAbility::UBFGuardAbility()
 	CancelAbilitiesWithTag.AddTag(BFGameplayTags::Ability_Player_Attack);
 	CancelAbilitiesWithTag.AddTag(BFGameplayTags::Ability_Player_Dodge_DodgeRoll);
 	CancelAbilitiesWithTag.AddTag(BFGameplayTags::Ability_Player_Dodge_Backstep);
+	CancelAbilitiesWithTag.AddTag(BFGameplayTags::Ability_Player_Recover);
 	GuardCancelWindowActionTags.AddTag(BFGameplayTags::State_Attack);
 	GuardCancelWindowActionTags.AddTag(BFGameplayTags::State_Dodge);
+	GuardCancelWindowActionTags.AddTag(BFGameplayTags::State_Recovering);
 	GuardCancelWindowTag = BFGameplayTags::State_CancelWindow_Guard;
 }
 

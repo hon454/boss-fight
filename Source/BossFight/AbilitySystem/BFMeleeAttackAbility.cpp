@@ -24,10 +24,12 @@ UBFMeleeAttackAbility::UBFMeleeAttackAbility()
 	CancelAbilitiesWithTag.AddTag(BFGameplayTags::Ability_Player_Reaction_HitReact);
 	CancelAbilitiesWithTag.AddTag(BFGameplayTags::Ability_Player_Guard);
 	CancelAbilitiesWithTag.AddTag(BFGameplayTags::Ability_Player_Reaction_GuardHit);
+	CancelAbilitiesWithTag.AddTag(BFGameplayTags::Ability_Player_Recover);
 	InputBufferBlockingTags.AddTag(BFGameplayTags::State_Attack);
 	InputBufferBlockingTags.AddTag(BFGameplayTags::State_Dodge);
 	InputBufferBlockingTags.AddTag(BFGameplayTags::State_HitReact);
 	InputBufferBlockingTags.AddTag(BFGameplayTags::State_GuardBreak);
+	InputBufferBlockingTags.AddTag(BFGameplayTags::State_Recovering);
 	InputCancelWindowTag = BFGameplayTags::State_CancelWindow_Attack;
 	HitReactionCancelWindowTag = BFGameplayTags::State_CancelWindow_Attack;
 	MontageWindowTags.AddTag(BFGameplayTags::State_HitWindow);
@@ -36,6 +38,7 @@ UBFMeleeAttackAbility::UBFMeleeAttackAbility()
 	MontageWindowTags.AddTag(BFGameplayTags::State_CancelWindow_Dodge);
 	MontageWindowTags.AddTag(BFGameplayTags::State_CancelWindow_Move);
 	MontageWindowTags.AddTag(BFGameplayTags::State_CancelWindow_Guard);
+	MontageWindowTags.AddTag(BFGameplayTags::State_CancelWindow_Flask);
 	MontageWindowTags.AddTag(BFGameplayTags::State_InputWindow_Dodge);
 }
 

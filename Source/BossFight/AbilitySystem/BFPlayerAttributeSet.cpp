@@ -7,6 +7,7 @@ void UBFPlayerAttributeSet::FillVitalsToMax()
 	if (UAbilitySystemComponent* ASC = GetOwningAbilitySystemComponent())
 	{
 		ASC->SetNumericAttributeBase(GetStaminaAttribute(), GetMaxStamina());
+		ASC->SetNumericAttributeBase(GetFlaskChargesAttribute(), GetMaxFlaskCharges());
 	}
 }
 
@@ -29,6 +30,10 @@ void UBFPlayerAttributeSet::PostAttributeChange(const FGameplayAttribute& Attrib
 	{
 		ClampCurrentToMax(GetStaminaAttribute(), GetStamina(), NewValue);
 	}
+	else if (Attribute == GetMaxFlaskChargesAttribute())
+	{
+		ClampCurrentToMax(GetFlaskChargesAttribute(), GetFlaskCharges(), NewValue);
+	}
 }
 
 void UBFPlayerAttributeSet::ClampAttribute(const FGameplayAttribute& Attribute, float& NewValue) const
@@ -37,8 +42,12 @@ void UBFPlayerAttributeSet::ClampAttribute(const FGameplayAttribute& Attribute, 
 	{
 		NewValue = BFStaminaRules::ClampStamina(NewValue, GetStamina(), GetMaxStamina(), ActiveStaminaFloor);
 	}
-	else if (Attribute == GetMaxStaminaAttribute())
+	else if (Attribute == GetMaxStaminaAttribute() || Attribute == GetMaxFlaskChargesAttribute())
 	{
 		NewValue = FMath::Max(NewValue, 0.f);
+	}
+	else if (Attribute == GetFlaskChargesAttribute())
+	{
+		NewValue = ClampToRange(NewValue, GetMaxFlaskCharges());
 	}
 }

@@ -6,7 +6,7 @@
 # MAX_SWEEP_SUBDIVISIONS is 16, not the proposal 8. The coordinator chose it at stage D1 because with 8 the 2nd attack missed
 # a dummy the blade tip enters by 10 cm at 15fps for some frame phases (spec "구현 중에 확인한 것").
 # WAIVE_STAMINA_COST is the default of the Stamina cost cheat (spec 2026-12-08-melee-attack-variants AC7). The console variable
-# bf.Cheat.WaiveStaminaCost overrides it while running. Turn it off when the Stamina bar exists (end of M2b).
+# bf.Cheat.WaiveStaminaCost overrides it while running. It is off since the Stamina bar exists (spec 2026-12-09-flask-stamina-bar AC9).
 # Running it again keeps one asset and writes the same values.
 import json
 
@@ -20,7 +20,7 @@ INPUT_BUFFER_SECONDS = 0.35
 ATTACK_TURN_RATE_YAW = 720.0
 SWEEP_SUBDIVISION_DISTANCE = 20.0
 MAX_SWEEP_SUBDIVISIONS = 16
-WAIVE_STAMINA_COST = True
+WAIVE_STAMINA_COST = False
 
 
 def _find_or_create_settings():

@@ -412,55 +412,53 @@ bool FBFStaminaCostWaivedTest::RunTest(const FString& Parameters)
 		return false;
 	}
 	const UBFCombatSettings* Settings = Fixture.Player->CombatSettings;
-	if (!TestNotNull(TEXT("Player has combat settings"), Settings) || !TestTrue(TEXT("DA_Combat waives the Stamina cost by default"), Settings->bWaiveStaminaCost))
+	if (!TestNotNull(TEXT("Player has combat settings"), Settings) || !TestFalse(TEXT("DA_Combat spends Stamina by default"), Settings->bWaiveStaminaCost))
 	{
 		return false;
 	}
-	TestTrue(TEXT("The cheat follows DA_Combat"), Fixture.ASC->IsStaminaCostWaived());
+	TestFalse(TEXT("The cheat follows DA_Combat"), Fixture.ASC->IsStaminaCostWaived());
 
 	const float Full = GetStamina(Fixture.ASC);
 	TestTrue(TEXT("Dodge Roll activates"), Fixture.ASC->TryActivateAbility(Fixture.DodgeRoll));
-	TestEqual(TEXT("Dodge Roll spends no Stamina with the cheat on"), GetStamina(Fixture.ASC), Full);
-	AdvanceWhileTagged(World.Get(), Fixture.ASC, BFGameplayTags::State_Dodge, MaxDodgeSeconds);
-
-	const FGameplayAbilitySpec* AttackSpec = FindAttackSpec(*Fixture.ASC);
-	if (TestNotNull(TEXT("Player is granted the Light Attack"), AttackSpec))
-	{
-		const FGameplayAbilitySpecHandle Attack = AttackSpec->Handle;
-		TestTrue(TEXT("The Light Attack activates"), Fixture.ASC->TryActivateAbility(Attack));
-		TestEqual(TEXT("The Light Attack spends no Stamina with the cheat on"), GetStamina(Fixture.ASC), Full);
-		Fixture.ASC->CancelAbilityHandle(Attack);
-	}
-
-	const FGameplayAbilitySpec* SprintSpec = nullptr;
-	for (const FGameplayAbilitySpec& Spec : Fixture.ASC->GetActivatableAbilities())
-	{
-		if (Spec.Ability && Spec.Ability->IsA<UBFSprintAbility>())
-		{
-			SprintSpec = &Spec;
-		}
-	}
-	if (TestNotNull(TEXT("Player is granted the Sprint"), SprintSpec))
-	{
-		const FGameplayAbilitySpecHandle Sprint = SprintSpec->Handle;
-		TestTrue(TEXT("Sprint activates"), Fixture.ASC->TryActivateAbility(Sprint));
-		Advance(World.Get(), HeldActionSeconds);
-		TestEqual(TEXT("Sprint drains no Stamina with the cheat on"), GetStamina(Fixture.ASC), Full);
-		Fixture.ASC->CancelAbilityHandle(Sprint);
-	}
-
-	SetStamina(Fixture.ASC, 0.f);
-	TestTrue(TEXT("Dodge Roll activates at zero Stamina with the cheat on"), Fixture.ASC->TryActivateAbility(Fixture.DodgeRoll));
+	TestEqual(TEXT("Dodge Roll spends its cost by default"), GetStamina(Fixture.ASC), Full - Fixture.DodgeRollCost);
 	AdvanceWhileTagged(World.Get(), Fixture.ASC, BFGameplayTags::State_Dodge, MaxDodgeSeconds);
 
 	{
-		const FBFScopedStaminaCostWaive CheatOff(0);
-		TestFalse(TEXT("The console variable turns the cheat off while running"), Fixture.ASC->IsStaminaCostWaived());
+		const FBFScopedStaminaCostWaive CheatOn(1);
+		TestTrue(TEXT("The console variable turns the cheat on while running"), Fixture.ASC->IsStaminaCostWaived());
 		SetStamina(Fixture.ASC, Full);
-		TestTrue(TEXT("Dodge Roll activates with the cheat off"), Fixture.ASC->TryActivateAbility(Fixture.DodgeRoll));
-		TestEqual(TEXT("Dodge Roll spends its cost with the cheat off"), GetStamina(Fixture.ASC), Full - Fixture.DodgeRollCost);
+
+		const FGameplayAbilitySpec* AttackSpec = FindAttackSpec(*Fixture.ASC);
+		if (TestNotNull(TEXT("Player is granted the Light Attack"), AttackSpec))
+		{
+			const FGameplayAbilitySpecHandle Attack = AttackSpec->Handle;
+			TestTrue(TEXT("The Light Attack activates"), Fixture.ASC->TryActivateAbility(Attack));
+			TestEqual(TEXT("The Light Attack spends no Stamina with the cheat on"), GetStamina(Fixture.ASC), Full);
+			Fixture.ASC->CancelAbilityHandle(Attack);
+		}
+
+		const FGameplayAbilitySpec* SprintSpec = nullptr;
+		for (const FGameplayAbilitySpec& Spec : Fixture.ASC->GetActivatableAbilities())
+		{
+			if (Spec.Ability && Spec.Ability->IsA<UBFSprintAbility>())
+			{
+				SprintSpec = &Spec;
+			}
+		}
+		if (TestNotNull(TEXT("Player is granted the Sprint"), SprintSpec))
+		{
+			const FGameplayAbilitySpecHandle Sprint = SprintSpec->Handle;
+			TestTrue(TEXT("Sprint activates"), Fixture.ASC->TryActivateAbility(Sprint));
+			Advance(World.Get(), HeldActionSeconds);
+			TestEqual(TEXT("Sprint drains no Stamina with the cheat on"), GetStamina(Fixture.ASC), Full);
+			Fixture.ASC->CancelAbilityHandle(Sprint);
+		}
+
+		SetStamina(Fixture.ASC, 0.f);
+		TestTrue(TEXT("Dodge Roll activates at zero Stamina with the cheat on"), Fixture.ASC->TryActivateAbility(Fixture.DodgeRoll));
+		AdvanceWhileTagged(World.Get(), Fixture.ASC, BFGameplayTags::State_Dodge, MaxDodgeSeconds);
 	}
-	TestTrue(TEXT("Restoring the console variable follows DA_Combat again"), Fixture.ASC->IsStaminaCostWaived());
+	TestFalse(TEXT("Restoring the console variable follows DA_Combat again"), Fixture.ASC->IsStaminaCostWaived());
 	return true;
 }
 
