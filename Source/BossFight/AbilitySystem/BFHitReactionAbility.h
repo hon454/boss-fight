@@ -17,9 +17,6 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Hit Reaction")
 	TMap<EBFHitDirection, TObjectPtr<UAnimMontage>> HitReactionMontages;
 
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Hit Reaction", meta = (Categories = "State"))
-	FGameplayTagContainer MontageWindowTags;
-
 	EBFHitDirection GetLastHitDirection() const { return LastHitDirection; }
 
 protected:
@@ -28,12 +25,9 @@ protected:
 
 private:
 	EBFHitDirection SelectDirection(const AActor& Avatar, const AActor* Attacker) const;
-	void OpenMontageWindowsAtStart(const UAnimMontage& Montage);
-	void CloseOwnMontageWindows();
 
 	UFUNCTION()
 	void OnMontageEnded();
 
-	int32 MontageInstanceID = INDEX_NONE;
 	EBFHitDirection LastHitDirection = EBFHitDirection::Front;
 };

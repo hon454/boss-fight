@@ -26,9 +26,6 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Dodge")
 	TMap<EBFDodgeRollDirection, TObjectPtr<UAnimMontage>> LockOnDodgeRollMontages;
 
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Dodge", meta = (Categories = "State"))
-	FGameplayTagContainer MontageWindowTags;
-
 protected:
 	virtual void ActivateAbility(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo, const FGameplayAbilityActivationInfo ActivationInfo, const FGameplayEventData* TriggerEventData) override;
 	virtual void EndAbility(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo, const FGameplayAbilityActivationInfo ActivationInfo, bool bReplicateEndAbility, bool bWasCancelled) override;
@@ -38,12 +35,7 @@ private:
 	UAnimMontage* PrepareLockOnDodgeRoll(class ABFPlayerCharacter& Player) const;
 	void TurnToMoveInput(AActor& Avatar) const;
 	bool CanStartFromOwnedTags(const FGameplayAbilityActorInfo* ActorInfo) const;
-	void ClearMontageWindowTags() const;
-	void OpenMontageWindowsAtStart(const UAnimMontage& Montage);
-	void CloseOwnMontageWindows();
 
 	UFUNCTION()
 	void OnMontageEnded();
-
-	int32 MontageInstanceID = INDEX_NONE;
 };

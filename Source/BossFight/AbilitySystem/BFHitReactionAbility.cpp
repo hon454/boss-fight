@@ -1,9 +1,8 @@
 #include "AbilitySystem/BFHitReactionAbility.h"
 
-#include "Abilities/Tasks/AbilityTask_PlayMontageAndWait.h"
 #include "AbilitySystem/BFAbilitySystemComponent.h"
+#include "AbilitySystem/BFAbilityTask_PlayMontageWithWindows.h"
 #include "AbilitySystem/BFGameplayTags.h"
-#include "Animation/AnimInstance.h"
 #include "Animation/AnimMontage.h"
 #include "BossFight.h"
 #include "Character/BFDamageReactionSettings.h"
@@ -27,11 +26,6 @@ UBFHitReactionAbility::UBFHitReactionAbility()
 	CancelAbilitiesWithTag.AddTag(BFGameplayTags::Ability_Player_Recover);
 	bRetriggerInstancedAbility = true;
 	bBlockedByHitReaction = false;
-	MontageWindowTags.AddTag(BFGameplayTags::State_CancelWindow_Attack);
-	MontageWindowTags.AddTag(BFGameplayTags::State_CancelWindow_Dodge);
-	MontageWindowTags.AddTag(BFGameplayTags::State_CancelWindow_Move);
-	MontageWindowTags.AddTag(BFGameplayTags::State_CancelWindow_Guard);
-	MontageWindowTags.AddTag(BFGameplayTags::State_InputWindow_Dodge);
 
 	FAbilityTriggerData Trigger;
 	Trigger.TriggerTag = BFGameplayTags::Event_Damaged;
@@ -47,11 +41,9 @@ void UBFHitReactionAbility::ActivateAbility(const FGameplayAbilitySpecHandle Han
 		return;
 	}
 
-	UBFAbilitySystemComponent* ASC = Cast<UBFAbilitySystemComponent>(GetAbilitySystemComponentFromActorInfo());
-	if (ASC)
+	if (UBFAbilitySystemComponent* ASC = Cast<UBFAbilitySystemComponent>(GetAbilitySystemComponentFromActorInfo()))
 	{
 		ASC->ClearInputBuffer();
-		ASC->CloseMontageWindows(MontageWindowTags);
 	}
 
 	const AActor* Avatar = ActorInfo ? ActorInfo->AvatarActor.Get() : nullptr;
@@ -69,12 +61,11 @@ void UBFHitReactionAbility::ActivateAbility(const FGameplayAbilitySpecHandle Han
 		return;
 	}
 
-	UAbilityTask_PlayMontageAndWait* MontageTask = UAbilityTask_PlayMontageAndWait::CreatePlayMontageAndWaitProxy(this, NAME_None, Montage);
+	UBFAbilityTask_PlayMontageWithWindows* MontageTask = UBFAbilityTask_PlayMontageWithWindows::PlayMontageWithWindows(this, NAME_None, Montage);
 	MontageTask->OnCompleted.AddDynamic(this, &ThisClass::OnMontageEnded);
 	MontageTask->OnInterrupted.AddDynamic(this, &ThisClass::OnMontageEnded);
 	MontageTask->OnCancelled.AddDynamic(this, &ThisClass::OnMontageEnded);
 	MontageTask->ReadyForActivation();
-	OpenMontageWindowsAtStart(*Montage);
 }
 
 void UBFHitReactionAbility::EndAbility(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo, const FGameplayAbilityActivationInfo ActivationInfo, bool bReplicateEndAbility, bool bWasCancelled)
@@ -84,7 +75,6 @@ void UBFHitReactionAbility::EndAbility(const FGameplayAbilitySpecHandle Handle, 
 		const AActor* Avatar = ActorInfo ? ActorInfo->AvatarActor.Get() : nullptr;
 		UE_LOG(LogBossFight, Log, TEXT("BFHitReact ended ability=%s frame=%llu time=%.4f cancelled=%d"), *GetName(), GFrameCounter,
 			Avatar ? Avatar->GetWorld()->GetTimeSeconds() : 0.0, bWasCancelled ? 1 : 0);
-		CloseOwnMontageWindows();
 	}
 	Super::EndAbility(Handle, ActorInfo, ActivationInfo, bReplicateEndAbility, bWasCancelled);
 }
@@ -102,28 +92,6 @@ EBFHitDirection UBFHitReactionAbility::SelectDirection(const AActor& Avatar, con
 	UE_LOG(LogBossFight, Log, TEXT("BFHitReact direction angle=%.2f front_limit=%.2f back_limit=%.2f direction=%s"), Angle, Settings->HitDirectionFrontLimit,
 		Settings->HitDirectionBackLimit, *UEnum::GetValueAsString(Direction));
 	return Direction;
-}
-
-void UBFHitReactionAbility::OpenMontageWindowsAtStart(const UAnimMontage& Montage)
-{
-	UBFAbilitySystemComponent* ASC = Cast<UBFAbilitySystemComponent>(GetAbilitySystemComponentFromActorInfo());
-	const UAnimInstance* AnimInstance = CurrentActorInfo ? CurrentActorInfo->GetAnimInstance() : nullptr;
-	const FAnimMontageInstance* MontageInstance = AnimInstance ? AnimInstance->GetActiveInstanceForMontage(&Montage) : nullptr;
-	MontageInstanceID = MontageInstance ? MontageInstance->GetInstanceID() : INDEX_NONE;
-	if (ASC && MontageInstance)
-	{
-		ASC->OpenMontageWindowsAt(Montage, 0.f, MontageInstanceID);
-	}
-}
-
-void UBFHitReactionAbility::CloseOwnMontageWindows()
-{
-	UBFAbilitySystemComponent* ASC = Cast<UBFAbilitySystemComponent>(GetAbilitySystemComponentFromActorInfo());
-	if (ASC && MontageInstanceID != INDEX_NONE)
-	{
-		ASC->CloseMontageWindows(MontageInstanceID, MontageWindowTags);
-	}
-	MontageInstanceID = INDEX_NONE;
 }
 
 void UBFHitReactionAbility::OnMontageEnded()

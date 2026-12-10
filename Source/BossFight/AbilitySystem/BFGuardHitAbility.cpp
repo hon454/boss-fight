@@ -1,6 +1,6 @@
 #include "AbilitySystem/BFGuardHitAbility.h"
 
-#include "Abilities/Tasks/AbilityTask_PlayMontageAndWait.h"
+#include "AbilitySystem/BFAbilityTask_PlayMontageWithWindows.h"
 #include "AbilitySystem/BFGameplayTags.h"
 #include "Animation/AnimMontage.h"
 #include "BossFight.h"
@@ -45,7 +45,7 @@ void UBFGuardHitAbility::ActivateAbility(const FGameplayAbilitySpecHandle Handle
 		return;
 	}
 
-	UAbilityTask_PlayMontageAndWait* MontageTask = UAbilityTask_PlayMontageAndWait::CreatePlayMontageAndWaitProxy(this, NAME_None, Montage);
+	UBFAbilityTask_PlayMontageWithWindows* MontageTask = UBFAbilityTask_PlayMontageWithWindows::PlayMontageWithWindows(this, NAME_None, Montage);
 	MontageTask->OnCompleted.AddDynamic(this, &ThisClass::OnMontageEnded);
 	MontageTask->OnInterrupted.AddDynamic(this, &ThisClass::OnMontageEnded);
 	MontageTask->OnCancelled.AddDynamic(this, &ThisClass::OnMontageEnded);

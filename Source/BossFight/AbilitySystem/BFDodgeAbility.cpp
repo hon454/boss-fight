@@ -1,9 +1,7 @@
 #include "AbilitySystem/BFDodgeAbility.h"
 
-#include "Abilities/Tasks/AbilityTask_PlayMontageAndWait.h"
-#include "AbilitySystem/BFAbilitySystemComponent.h"
+#include "AbilitySystem/BFAbilityTask_PlayMontageWithWindows.h"
 #include "AbilitySystem/BFGameplayTags.h"
-#include "Animation/AnimInstance.h"
 #include "Animation/AnimMontage.h"
 #include "BossFight.h"
 #include "Character/BFPlayerCharacter.h"
@@ -31,12 +29,6 @@ UBFDodgeAbility::UBFDodgeAbility()
 	InputCancelWindowTag = BFGameplayTags::State_CancelWindow_Dodge;
 	HitReactionCancelWindowTag = BFGameplayTags::State_CancelWindow_Dodge;
 	InputWindowTag = BFGameplayTags::State_InputWindow_Dodge;
-	MontageWindowTags.AddTag(BFGameplayTags::State_CancelWindow_Attack);
-	MontageWindowTags.AddTag(BFGameplayTags::State_CancelWindow_Dodge);
-	MontageWindowTags.AddTag(BFGameplayTags::State_CancelWindow_Move);
-	MontageWindowTags.AddTag(BFGameplayTags::State_CancelWindow_Guard);
-	MontageWindowTags.AddTag(BFGameplayTags::State_CancelWindow_Flask);
-	MontageWindowTags.AddTag(BFGameplayTags::State_InputWindow_Dodge);
 }
 
 bool UBFDodgeAbility::CanActivateAbility(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo, const FGameplayTagContainer* SourceTags, const FGameplayTagContainer* TargetTags, FGameplayTagContainer* OptionalRelevantTags) const
@@ -89,13 +81,11 @@ void UBFDodgeAbility::ActivateAbility(const FGameplayAbilitySpecHandle Handle, c
 		return;
 	}
 
-	ClearMontageWindowTags();
-	UAbilityTask_PlayMontageAndWait* MontageTask = UAbilityTask_PlayMontageAndWait::CreatePlayMontageAndWaitProxy(this, NAME_None, Montage);
+	UBFAbilityTask_PlayMontageWithWindows* MontageTask = UBFAbilityTask_PlayMontageWithWindows::PlayMontageWithWindows(this, NAME_None, Montage);
 	MontageTask->OnCompleted.AddDynamic(this, &ThisClass::OnMontageEnded);
 	MontageTask->OnInterrupted.AddDynamic(this, &ThisClass::OnMontageEnded);
 	MontageTask->OnCancelled.AddDynamic(this, &ThisClass::OnMontageEnded);
 	MontageTask->ReadyForActivation();
-	OpenMontageWindowsAtStart(*Montage);
 }
 
 void UBFDodgeAbility::EndAbility(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo, const FGameplayAbilityActivationInfo ActivationInfo, bool bReplicateEndAbility, bool bWasCancelled)
@@ -105,7 +95,6 @@ void UBFDodgeAbility::EndAbility(const FGameplayAbilitySpecHandle Handle, const 
 	{
 		UE_LOG(LogBossFight, Log, TEXT("BFDodge ended ability=%s frame=%llu time=%.4f cancelled=%d"), *GetName(), GFrameCounter,
 			Avatar ? Avatar->GetWorld()->GetTimeSeconds() : 0.0, bWasCancelled ? 1 : 0);
-		CloseOwnMontageWindows();
 	}
 	Super::EndAbility(Handle, ActorInfo, ActivationInfo, bReplicateEndAbility, bWasCancelled);
 }
@@ -160,36 +149,6 @@ void UBFDodgeAbility::TurnToMoveInput(AActor& Avatar) const
 	{
 		Avatar.SetActorRotation(Direction.Rotation());
 	}
-}
-
-void UBFDodgeAbility::ClearMontageWindowTags() const
-{
-	if (UBFAbilitySystemComponent* ASC = Cast<UBFAbilitySystemComponent>(GetAbilitySystemComponentFromActorInfo()))
-	{
-		ASC->CloseMontageWindows(MontageWindowTags);
-	}
-}
-
-void UBFDodgeAbility::OpenMontageWindowsAtStart(const UAnimMontage& Montage)
-{
-	UBFAbilitySystemComponent* ASC = Cast<UBFAbilitySystemComponent>(GetAbilitySystemComponentFromActorInfo());
-	const UAnimInstance* AnimInstance = CurrentActorInfo ? CurrentActorInfo->GetAnimInstance() : nullptr;
-	const FAnimMontageInstance* MontageInstance = AnimInstance ? AnimInstance->GetActiveInstanceForMontage(&Montage) : nullptr;
-	MontageInstanceID = MontageInstance ? MontageInstance->GetInstanceID() : INDEX_NONE;
-	if (ASC && MontageInstance)
-	{
-		ASC->OpenMontageWindowsAt(Montage, 0.f, MontageInstanceID);
-	}
-}
-
-void UBFDodgeAbility::CloseOwnMontageWindows()
-{
-	UBFAbilitySystemComponent* ASC = Cast<UBFAbilitySystemComponent>(GetAbilitySystemComponentFromActorInfo());
-	if (ASC && MontageInstanceID != INDEX_NONE)
-	{
-		ASC->CloseMontageWindows(MontageInstanceID, MontageWindowTags);
-	}
-	MontageInstanceID = INDEX_NONE;
 }
 
 void UBFDodgeAbility::OnMontageEnded()

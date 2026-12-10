@@ -220,20 +220,16 @@ void UBFAbilitySystemComponent::CloseMontageWindow(int32 MontageInstanceID, cons
 	}
 }
 
-void UBFAbilitySystemComponent::CloseMontageWindows(const FGameplayTagContainer& Tags)
+void UBFAbilitySystemComponent::CloseMontageInstanceWindows(int32 MontageInstanceID)
 {
-	OpenMontageWindows.RemoveAll([&Tags](const TPair<int32, FGameplayTag>& Window) { return Tags.HasTagExact(Window.Value); });
-	for (const FGameplayTag& Tag : Tags)
+	for (int32 Index = OpenMontageWindows.Num() - 1; Index >= 0; --Index)
 	{
-		SetLooseGameplayTagCount(Tag, 0);
-	}
-}
-
-void UBFAbilitySystemComponent::CloseMontageWindows(int32 MontageInstanceID, const FGameplayTagContainer& Tags)
-{
-	for (const FGameplayTag& Tag : Tags)
-	{
-		CloseMontageWindow(MontageInstanceID, Tag);
+		if (OpenMontageWindows[Index].Key == MontageInstanceID)
+		{
+			const FGameplayTag Tag = OpenMontageWindows[Index].Value;
+			OpenMontageWindows.RemoveAt(Index);
+			RemoveLooseGameplayTag(Tag);
+		}
 	}
 }
 

@@ -1,12 +1,10 @@
 #include "AbilitySystem/BFMeleeAttackAbility.h"
 
-#include "Abilities/Tasks/AbilityTask_PlayMontageAndWait.h"
 #include "Abilities/Tasks/AbilityTask_WaitGameplayEvent.h"
 #include "AbilitySystemComponent.h"
 #include "AbilitySystemGlobals.h"
-#include "AbilitySystem/BFAbilitySystemComponent.h"
+#include "AbilitySystem/BFAbilityTask_PlayMontageWithWindows.h"
 #include "AbilitySystem/BFGameplayTags.h"
-#include "Animation/AnimInstance.h"
 #include "Animation/AnimMontage.h"
 #include "BossFight.h"
 #include "Combat/BFAttackRules.h"
@@ -32,14 +30,6 @@ UBFMeleeAttackAbility::UBFMeleeAttackAbility()
 	InputBufferBlockingTags.AddTag(BFGameplayTags::State_Recovering);
 	InputCancelWindowTag = BFGameplayTags::State_CancelWindow_Attack;
 	HitReactionCancelWindowTag = BFGameplayTags::State_CancelWindow_Attack;
-	MontageWindowTags.AddTag(BFGameplayTags::State_HitWindow);
-	MontageWindowTags.AddTag(BFGameplayTags::State_TurnWindow);
-	MontageWindowTags.AddTag(BFGameplayTags::State_CancelWindow_Attack);
-	MontageWindowTags.AddTag(BFGameplayTags::State_CancelWindow_Dodge);
-	MontageWindowTags.AddTag(BFGameplayTags::State_CancelWindow_Move);
-	MontageWindowTags.AddTag(BFGameplayTags::State_CancelWindow_Guard);
-	MontageWindowTags.AddTag(BFGameplayTags::State_CancelWindow_Flask);
-	MontageWindowTags.AddTag(BFGameplayTags::State_InputWindow_Dodge);
 }
 
 void UBFMeleeAttackAbility::ActivateAbility(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo, const FGameplayAbilityActivationInfo ActivationInfo, const FGameplayEventData* TriggerEventData)
@@ -87,7 +77,6 @@ void UBFMeleeAttackAbility::EndAbility(const FGameplayAbilitySpecHandle Handle, 
 		const AActor* Avatar = ActorInfo ? ActorInfo->AvatarActor.Get() : nullptr;
 		UE_LOG(LogBossFight, Log, TEXT("BFAttack ended ability=%s attack=%s frame=%llu time=%.4f yaw=%.2f cancelled=%d"), *GetName(), *GetNameSafe(CurrentAttack), GFrameCounter,
 			Avatar ? Avatar->GetWorld()->GetTimeSeconds() : 0.0, Avatar ? Avatar->GetActorRotation().Yaw : 0.0, bWasCancelled ? 1 : 0);
-		ClearMontageWindowTags();
 		StopHitWindow();
 	}
 	MontageTask = nullptr;
@@ -141,7 +130,6 @@ const UBFAttackDefinition* UBFMeleeAttackAbility::SelectNextAttack() const
 bool UBFMeleeAttackAbility::StartAttack(const UBFAttackDefinition* Attack)
 {
 	EndMontageTask();
-	ClearMontageWindowTags();
 	StopHitWindow();
 	CurrentAttack = Attack;
 	bAttackerHitStopped = false;
@@ -156,12 +144,11 @@ bool UBFMeleeAttackAbility::StartAttack(const UBFAttackDefinition* Attack)
 		return false;
 	}
 
-	MontageTask = UAbilityTask_PlayMontageAndWait::CreatePlayMontageAndWaitProxy(this, NAME_None, Attack->Montage, Attack->PlayRate, NAME_None, true, 1.f, Attack->MontageStartSeconds, true);
+	MontageTask = UBFAbilityTask_PlayMontageWithWindows::PlayMontageWithWindows(this, NAME_None, Attack->Montage, Attack->PlayRate, NAME_None, true, 1.f, Attack->MontageStartSeconds, true);
 	MontageTask->OnCompleted.AddDynamic(this, &ThisClass::OnMontageCompleted);
 	MontageTask->OnInterrupted.AddDynamic(this, &ThisClass::OnMontageInterrupted);
 	MontageTask->OnCancelled.AddDynamic(this, &ThisClass::OnMontageInterrupted);
 	MontageTask->ReadyForActivation();
-	OpenMontageWindowsAtStart(*Attack);
 	SpendStamina(*Attack);
 	return true;
 }
@@ -199,25 +186,6 @@ void UBFMeleeAttackAbility::EndMontageTask()
 	MontageTask->OnCancelled.RemoveAll(this);
 	MontageTask->EndTask();
 	MontageTask = nullptr;
-}
-
-void UBFMeleeAttackAbility::ClearMontageWindowTags() const
-{
-	if (UBFAbilitySystemComponent* ASC = Cast<UBFAbilitySystemComponent>(GetAbilitySystemComponentFromActorInfo()))
-	{
-		ASC->CloseMontageWindows(MontageWindowTags);
-	}
-}
-
-void UBFMeleeAttackAbility::OpenMontageWindowsAtStart(const UBFAttackDefinition& Attack) const
-{
-	UBFAbilitySystemComponent* ASC = Cast<UBFAbilitySystemComponent>(GetAbilitySystemComponentFromActorInfo());
-	const UAnimInstance* AnimInstance = CurrentActorInfo ? CurrentActorInfo->GetAnimInstance() : nullptr;
-	const FAnimMontageInstance* MontageInstance = AnimInstance ? AnimInstance->GetActiveInstanceForMontage(Attack.Montage) : nullptr;
-	if (ASC && MontageInstance)
-	{
-		ASC->OpenMontageWindowsAt(*Attack.Montage, Attack.MontageStartSeconds, MontageInstance->GetInstanceID());
-	}
 }
 
 void UBFMeleeAttackAbility::ListenForHits()

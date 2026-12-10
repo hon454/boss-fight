@@ -28,6 +28,7 @@
 #include "GameplayEffect.h"
 #include "Tests/BFTestAttackRules.h"
 #include "Tests/BFTestHitSweepActor.h"
+#include "Tests/BFTestMontageWindows.h"
 #include "Tests/BFTestStaminaCheat.h"
 #include "Tests/BFTestWorld.h"
 #include "UI/BFFlaskViewModel.h"
@@ -83,6 +84,9 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFStaminaBarViewModelTest, "BossFight.StaminaB
 
 namespace BFFlaskTestData
 {
+	using BFTestMontageWindows::FBFTestMontageWindow;
+	using BFTestMontageWindows::ReadGrantTagWindows;
+
 	const TCHAR* PlayerClassPath = TEXT("/Game/_BossFight/Player/BP_PlayerCharacter.BP_PlayerCharacter_C");
 	const TCHAR* DamageEffectClassPath = TEXT("/Game/_BossFight/Shared/GE_Damage.GE_Damage_C");
 	const TCHAR* FlaskClassPath = TEXT("/Game/_BossFight/Player/Abilities/GA_Player_Flask.GA_Player_Flask_C");
@@ -136,25 +140,6 @@ namespace BFFlaskTestData
 
 		virtual FString DiagnosticMessage() override { return TEXT("BFFlaskTest action"); }
 	};
-
-	struct FWindow
-	{
-		float Start = 0.f;
-		float End = 0.f;
-	};
-
-	TMap<FGameplayTag, TArray<FWindow>> ReadGrantTagWindows(const UAnimMontage& Montage)
-	{
-		TMap<FGameplayTag, TArray<FWindow>> Windows;
-		for (const FAnimNotifyEvent& Event : Montage.Notifies)
-		{
-			if (const UBFAnimNotifyState_GrantTag* GrantTag = Cast<UBFAnimNotifyState_GrantTag>(Event.NotifyStateClass))
-			{
-				Windows.FindOrAdd(GrantTag->GrantedTag).Add({ Event.GetTriggerTime(), Event.GetEndTriggerTime() });
-			}
-		}
-		return Windows;
-	}
 
 	struct FFixture
 	{
@@ -473,21 +458,21 @@ bool FBFFlaskDataTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("The chain opens at 1.65 s"), ChainOpenPosition.Get(-1.f), ActionsOpenSeconds, WindowTolerance);
 	TestEqual(TEXT("A chain heals 0.8 s after the previous heal"), (ChainOpenPosition.Get(-1.f) - HealSeconds) + (HealSeconds - RewindPosition.Get(-1.f)), ChainHealIntervalSeconds, WindowTolerance);
 
-	const TMap<FGameplayTag, TArray<FWindow>> Windows = ReadGrantTagWindows(*Montage);
+	const TMap<FGameplayTag, TArray<FBFTestMontageWindow>> Windows = ReadGrantTagWindows(*Montage);
 	const auto ExpectWindow = [&](const FGameplayTag& Tag, float Start, float End)
 	{
-		const TArray<FWindow>* Found = Windows.Find(Tag);
+		const TArray<FBFTestMontageWindow>* Found = Windows.Find(Tag);
 		if (TestTrue(FString::Printf(TEXT("%s has one window"), *Tag.ToString()), Found && Found->Num() == 1))
 		{
 			TestEqual(FString::Printf(TEXT("%s opens at %.2f s"), *Tag.ToString(), Start), (*Found)[0].Start, Start, WindowTolerance);
 			TestEqual(FString::Printf(TEXT("%s closes at %.2f s"), *Tag.ToString(), End), (*Found)[0].End, End, WindowTolerance);
 		}
 	};
-	const auto ExpectWindows = [&](const FGameplayTag& Tag, const TArray<FWindow>& Expected)
+	const auto ExpectWindows = [&](const FGameplayTag& Tag, const TArray<FBFTestMontageWindow>& Expected)
 	{
-		const TArray<FWindow>* Found = Windows.Find(Tag);
-		TArray<FWindow> Sorted = Found ? *Found : TArray<FWindow>();
-		Sorted.Sort([](const FWindow& A, const FWindow& B) { return A.Start < B.Start; });
+		const TArray<FBFTestMontageWindow>* Found = Windows.Find(Tag);
+		TArray<FBFTestMontageWindow> Sorted = Found ? *Found : TArray<FBFTestMontageWindow>();
+		Sorted.Sort([](const FBFTestMontageWindow& A, const FBFTestMontageWindow& B) { return A.Start < B.Start; });
 		if (TestEqual(FString::Printf(TEXT("%s has %d windows"), *Tag.ToString(), Expected.Num()), Sorted.Num(), Expected.Num()))
 		{
 			for (int32 Index = 0; Index < Expected.Num(); ++Index)
@@ -499,8 +484,19 @@ bool FBFFlaskDataTest::RunTest(const FString& Parameters)
 	};
 	ExpectWindow(BFGameplayTags::State_WeaponHidden, 0.f, WeaponRevealSeconds);
 	ExpectWindow(BFGameplayTags::State_FlaskVisible, FlaskShowSeconds, FlaskHideSeconds);
-	TestTrue(TEXT("A cancel closes State.FlaskVisible with the other Flask windows"), Flask->MontageWindowTags.HasTagExact(BFGameplayTags::State_FlaskVisible));
-	TestTrue(TEXT("A cancel closes State.InputWindow.Flask with the other Flask windows"), Flask->MontageWindowTags.HasTagExact(BFGameplayTags::State_InputWindow_Flask));
+	{
+		FFixture Fixture;
+		if (Fixture.Spawn(*this) && Fixture.Drink(*this))
+		{
+			const bool bOpen = Fixture.TickUntil([&]() { return Fixture.Has(BFGameplayTags::State_FlaskVisible) && Fixture.Has(BFGameplayTags::State_InputWindow_Flask); }, 1.0);
+			TestTrue(TEXT("State.FlaskVisible and State.InputWindow.Flask open during the drink"), bOpen);
+			Fixture.Press(BFGameplayTags::InputTag_Dodge_DodgeRoll);
+			Fixture.TickUntil([&]() { return Fixture.Has(BFGameplayTags::State_Dodge); }, 0.5);
+			TestFalse(TEXT("A roll cancels the drink"), Fixture.IsDrinking());
+			TestFalse(TEXT("A cancel closes State.FlaskVisible"), Fixture.Has(BFGameplayTags::State_FlaskVisible));
+			TestFalse(TEXT("A cancel closes State.InputWindow.Flask"), Fixture.Has(BFGameplayTags::State_InputWindow_Flask));
+		}
+	}
 	TestTrue(TEXT("The Flask input window tag is State.InputWindow.Flask"), Flask->InputWindowTag == BFGameplayTags::State_InputWindow_Flask);
 	TestTrue(TEXT("The Flask cancel window tag is State.CancelWindow.Flask"), Flask->InputCancelWindowTag == BFGameplayTags::State_CancelWindow_Flask);
 	// A press from 0.65 s is held without expiring; one held at the chain open notify (1.65 s) chains, a later one runs at 2.15 s.
@@ -527,9 +523,9 @@ bool FBFFlaskDataTest::RunTest(const FString& Parameters)
 		{
 			continue;
 		}
-		const TMap<FGameplayTag, TArray<FWindow>> ActionWindows = ReadGrantTagWindows(*Action);
-		const TArray<FWindow>* Move = ActionWindows.Find(BFGameplayTags::State_CancelWindow_Move);
-		const TArray<FWindow>* FlaskWindow = ActionWindows.Find(BFGameplayTags::State_CancelWindow_Flask);
+		const TMap<FGameplayTag, TArray<FBFTestMontageWindow>> ActionWindows = ReadGrantTagWindows(*Action);
+		const TArray<FBFTestMontageWindow>* Move = ActionWindows.Find(BFGameplayTags::State_CancelWindow_Move);
+		const TArray<FBFTestMontageWindow>* FlaskWindow = ActionWindows.Find(BFGameplayTags::State_CancelWindow_Flask);
 		if (TestTrue(FString::Printf(TEXT("%s has one move and one Flask window"), MontageName), Move && FlaskWindow && Move->Num() == 1 && FlaskWindow->Num() == 1))
 		{
 			TestEqual(FString::Printf(TEXT("%s: the Flask window opens with the move window"), MontageName), (*FlaskWindow)[0].Start, (*Move)[0].Start, WindowTolerance);

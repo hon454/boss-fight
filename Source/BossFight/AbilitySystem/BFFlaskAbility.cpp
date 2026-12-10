@@ -1,6 +1,7 @@
 #include "AbilitySystem/BFFlaskAbility.h"
 
 #include "AbilitySystem/BFAbilitySystemComponent.h"
+#include "AbilitySystem/BFAbilityTask_PlayMontageWithWindows.h"
 #include "AbilitySystem/BFAnimNotifyState_GrantTag.h"
 #include "AbilitySystem/BFCombatAttributeSet.h"
 #include "AbilitySystem/BFFlaskRules.h"
@@ -35,13 +36,6 @@ UBFFlaskAbility::UBFFlaskAbility()
 	FlaskCancelWindowActionTags.AddTag(BFGameplayTags::State_Attack);
 	FlaskCancelWindowActionTags.AddTag(BFGameplayTags::State_Dodge);
 	FlaskCancelWindowActionTags.AddTag(BFGameplayTags::State_GuardHit);
-	MontageWindowTags.AddTag(BFGameplayTags::State_WeaponHidden);
-	MontageWindowTags.AddTag(BFGameplayTags::State_FlaskVisible);
-	MontageWindowTags.AddTag(BFGameplayTags::State_CancelWindow_Flask);
-	MontageWindowTags.AddTag(BFGameplayTags::State_InputWindow_Flask);
-	MontageWindowTags.AddTag(BFGameplayTags::State_CancelWindow_Attack);
-	MontageWindowTags.AddTag(BFGameplayTags::State_CancelWindow_Guard);
-	MontageWindowTags.AddTag(BFGameplayTags::State_CancelWindow_Move);
 	ChainBlendIn.BlendMode = EMontageBlendMode::Inertialization;
 	ChainBlendIn.Blend.BlendTime = 0.2f;
 	CancelBlendOut.BlendTime = 0.5f;
@@ -79,10 +73,6 @@ void UBFFlaskAbility::ActivateAbility(const FGameplayAbilitySpecHandle Handle, c
 	}
 	DrinkCount = 0;
 	bHealedThisDrink = false;
-	if (UBFAbilitySystemComponent* ASC = Cast<UBFAbilitySystemComponent>(GetAbilitySystemComponentFromActorInfo()))
-	{
-		ASC->CloseMontageWindows(MontageWindowTags);
-	}
 	UE_LOG(LogBossFight, Log, TEXT("BFFlask activated ability=%s montage=%s charges=%.0f frame=%llu time=%.4f"), *GetName(), *GetNameSafe(FlaskMontage), GetFlaskCharges(), GFrameCounter,
 		GetWorld() ? GetWorld()->GetTimeSeconds() : 0.0);
 	if (!PlayDrink(0.f, nullptr))
@@ -124,7 +114,7 @@ void UBFFlaskAbility::ChainHeldPress()
 	// new play the weight update it missed, with this frame's time.
 	if (FAnimMontageInstance* Chained = AnimInstance && FlaskMontage ? AnimInstance->GetActiveInstanceForMontage(FlaskMontage) : nullptr)
 	{
-		if (Chained->GetInstanceID() == MontageInstanceID && Chained->GetWeight() <= ZERO_ANIMWEIGHT_THRESH)
+		if (Chained->GetInstanceID() == GetDrinkInstanceID() && Chained->GetWeight() <= ZERO_ANIMWEIGHT_THRESH)
 		{
 			Chained->UpdateWeight(GetWorld()->GetDeltaSeconds());
 		}
@@ -177,41 +167,54 @@ bool UBFFlaskAbility::IsFlaskInHand() const
 bool UBFFlaskAbility::PlayDrink(float StartPosition, const FMontageBlendSettings* BlendIn)
 {
 	UAnimInstance* AnimInstance = CurrentActorInfo ? CurrentActorInfo->GetAnimInstance() : nullptr;
-	UBFAbilitySystemComponent* ASC = Cast<UBFAbilitySystemComponent>(GetAbilitySystemComponentFromActorInfo());
-	if (!FlaskMontage || !AnimInstance || !ASC)
+	if (!FlaskMontage || !AnimInstance)
 	{
 		return false;
 	}
 
-	CloseOwnMontageWindows();
-	++MontageGeneration;
-	const float Length = BlendIn ? AnimInstance->Montage_PlayWithBlendSettings(FlaskMontage, *BlendIn, 1.f, EMontagePlayReturnType::MontageLength, StartPosition)
-		: AnimInstance->Montage_Play(FlaskMontage, 1.f, EMontagePlayReturnType::MontageLength, StartPosition);
-	const FAnimMontageInstance* MontageInstance = Length > 0.f ? AnimInstance->GetActiveInstanceForMontage(FlaskMontage) : nullptr;
-	if (!MontageInstance)
+	EndDrinkTask();
+	DrinkTask = UBFAbilityTask_PlayMontageWithWindows::PlayMontageWithBlendSettings(this, NAME_None, FlaskMontage, CancelBlendOut,
+		BlendIn ? TOptional<FMontageBlendSettings>(*BlendIn) : TOptional<FMontageBlendSettings>(), StartPosition);
+	DrinkTask->OnBlendOut.AddDynamic(this, &ThisClass::OnDrinkBlendOut);
+	DrinkTask->OnInterrupted.AddDynamic(this, &ThisClass::OnDrinkInterrupted);
+	DrinkTask->ReadyForActivation();
+	if (GetDrinkInstanceID() == INDEX_NONE)
 	{
 		return false;
 	}
-	MontageInstanceID = MontageInstance->GetInstanceID();
-	BindMontageEvents(*AnimInstance);
-	ASC->OpenMontageWindowsAt(*FlaskMontage, StartPosition, MontageInstanceID);
+	BindMontageNotifies(*AnimInstance);
 	++DrinkCount;
 	return true;
 }
 
-void UBFFlaskAbility::BindMontageEvents(UAnimInstance& AnimInstance)
+void UBFFlaskAbility::EndDrinkTask()
 {
-	FOnMontageBlendingOutStarted BlendingOut = FOnMontageBlendingOutStarted::CreateUObject(this, &ThisClass::OnMontageBlendingOut, MontageGeneration);
-	AnimInstance.Montage_SetBlendingOutDelegate(BlendingOut, FlaskMontage);
+	if (!DrinkTask)
+	{
+		return;
+	}
+	DrinkTask->OnBlendOut.RemoveAll(this);
+	DrinkTask->OnInterrupted.RemoveAll(this);
+	DrinkTask->EndTask();
+	DrinkTask = nullptr;
+}
+
+int32 UBFFlaskAbility::GetDrinkInstanceID() const
+{
+	return DrinkTask ? DrinkTask->GetMontageInstanceID() : INDEX_NONE;
+}
+
+void UBFFlaskAbility::BindMontageNotifies(UAnimInstance& AnimInstance)
+{
 	if (BoundAnimInstance.Get() != &AnimInstance)
 	{
-		UnbindMontageEvents();
+		UnbindMontageNotifies();
 		AnimInstance.OnPlayMontageNotifyBegin.AddDynamic(this, &ThisClass::OnMontageNotifyBegin);
 		BoundAnimInstance = &AnimInstance;
 	}
 }
 
-void UBFFlaskAbility::UnbindMontageEvents()
+void UBFFlaskAbility::UnbindMontageNotifies()
 {
 	if (UAnimInstance* AnimInstance = BoundAnimInstance.Get())
 	{
@@ -222,7 +225,7 @@ void UBFFlaskAbility::UnbindMontageEvents()
 
 void UBFFlaskAbility::OnMontageNotifyBegin(FName NotifyName, const FBranchingPointNotifyPayload& Payload)
 {
-	if (Payload.SequenceAsset != FlaskMontage || Payload.MontageInstanceID != MontageInstanceID)
+	if (Payload.SequenceAsset != FlaskMontage || Payload.MontageInstanceID != GetDrinkInstanceID())
 	{
 		return;
 	}
@@ -236,14 +239,16 @@ void UBFFlaskAbility::OnMontageNotifyBegin(FName NotifyName, const FBranchingPoi
 	}
 }
 
-void UBFFlaskAbility::OnMontageBlendingOut(UAnimMontage* Montage, bool bInterrupted, int32 Generation)
+void UBFFlaskAbility::OnDrinkBlendOut()
 {
-	if (Generation != MontageGeneration || !IsActive())
-	{
-		return;
-	}
-	UE_LOG(LogBossFight, Log, TEXT("BFFlask montage blending out ability=%s interrupted=%d frame=%llu time=%.4f"), *GetName(), bInterrupted ? 1 : 0, GFrameCounter, GetWorld()->GetTimeSeconds());
-	EndAbility(CurrentSpecHandle, CurrentActorInfo, CurrentActivationInfo, true, bInterrupted);
+	UE_LOG(LogBossFight, Log, TEXT("BFFlask montage blending out ability=%s interrupted=0 frame=%llu time=%.4f"), *GetName(), GFrameCounter, GetWorld()->GetTimeSeconds());
+	EndAbility(CurrentSpecHandle, CurrentActorInfo, CurrentActivationInfo, true, false);
+}
+
+void UBFFlaskAbility::OnDrinkInterrupted()
+{
+	UE_LOG(LogBossFight, Log, TEXT("BFFlask montage blending out ability=%s interrupted=1 frame=%llu time=%.4f"), *GetName(), GFrameCounter, GetWorld()->GetTimeSeconds());
+	EndAbility(CurrentSpecHandle, CurrentActorInfo, CurrentActivationInfo, true, true);
 }
 
 void UBFFlaskAbility::Heal(const TCHAR* Trigger)
@@ -274,15 +279,9 @@ void UBFFlaskAbility::EndAbility(const FGameplayAbilitySpecHandle Handle, const 
 	{
 		UE_LOG(LogBossFight, Log, TEXT("BFFlask ended ability=%s drinks=%d healed=%d frame=%llu time=%.4f cancelled=%d"), *GetName(), DrinkCount, bHealedThisDrink ? 1 : 0, GFrameCounter,
 			GetWorld() ? GetWorld()->GetTimeSeconds() : 0.0, bWasCancelled ? 1 : 0);
-		++MontageGeneration;
-		UAnimInstance* AnimInstance = ActorInfo ? ActorInfo->GetAnimInstance() : nullptr;
-		if (bWasCancelled && AnimInstance && FlaskMontage && AnimInstance->Montage_IsActive(FlaskMontage))
-		{
-			AnimInstance->Montage_StopWithBlendOut(CancelBlendOut, FlaskMontage);
-		}
-		UnbindMontageEvents();
-		CloseOwnMontageWindows();
+		UnbindMontageNotifies();
 	}
+	DrinkTask = nullptr;
 	Super::EndAbility(Handle, ActorInfo, ActivationInfo, bReplicateEndAbility, bWasCancelled);
 }
 
@@ -322,14 +321,4 @@ float UBFFlaskAbility::GetFlaskCharges() const
 {
 	const UAbilitySystemComponent* ASC = GetAbilitySystemComponentFromActorInfo();
 	return ASC ? ASC->GetNumericAttribute(UBFPlayerAttributeSet::GetFlaskChargesAttribute()) : 0.f;
-}
-
-void UBFFlaskAbility::CloseOwnMontageWindows()
-{
-	UBFAbilitySystemComponent* ASC = Cast<UBFAbilitySystemComponent>(GetAbilitySystemComponentFromActorInfo());
-	if (ASC && MontageInstanceID != INDEX_NONE)
-	{
-		ASC->CloseMontageWindows(MontageInstanceID, MontageWindowTags);
-	}
-	MontageInstanceID = INDEX_NONE;
 }

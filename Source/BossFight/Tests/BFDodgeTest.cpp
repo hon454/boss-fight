@@ -7,6 +7,7 @@
 #include "AbilitySystem/BFDodgeAbility.h"
 #include "AbilitySystem/BFGameplayTags.h"
 #include "AbilitySystem/BFPlayerAttributeSet.h"
+#include "Animation/AnimInstance.h"
 #include "Animation/AnimMontage.h"
 #include "Character/BFPlayerCharacter.h"
 #include "Character/BFPlayerMovementRules.h"
@@ -14,6 +15,7 @@
 #include "Engine/Level.h"
 #include "Engine/World.h"
 #include "GameFramework/CharacterMovementComponent.h"
+#include "Tests/BFTestMontageWindows.h"
 #include "Tests/BFTestStaminaCheat.h"
 #include "Tests/BFTestWorld.h"
 
@@ -34,13 +36,15 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFDodgeRollAttackBufferTest, "BossFight.Moveme
 
 namespace BFDodgeTestData
 {
+	using BFTestMontageWindows::FBFTestMontageWindow;
+	using BFTestMontageWindows::ReadGrantTagWindows;
+
 	const TCHAR* PlayerCharacterClassPath = TEXT("/Game/_BossFight/Player/BP_PlayerCharacter.BP_PlayerCharacter_C");
 	const TCHAR* DodgeRollAbilityClassPath = TEXT("/Game/_BossFight/Player/Abilities/GA_Player_DodgeRoll.GA_Player_DodgeRoll_C");
 	const TCHAR* BackstepAbilityClassPath = TEXT("/Game/_BossFight/Player/Abilities/GA_Player_Backstep.GA_Player_Backstep_C");
 	constexpr float TickSeconds = 1.f / 60.f;
 	constexpr float WindowTolerance = 0.002f;
 	constexpr float TimingTolerance = 0.03f;
-	constexpr int32 FakeMontageInstanceID = 0x7fff0000;
 
 	constexpr float RollDodgeCancelSeconds = 0.767f;
 	constexpr float RollAttackCancelSeconds = 0.733f;
@@ -62,12 +66,6 @@ namespace BFDodgeTestData
 	constexpr float LateAttackPressSeconds = 0.47f;
 	constexpr float RollEndSeconds = 1.2f;
 	const TCHAR* LightAttackAbilityClassName = TEXT("GA_Player_AttackLight_C");
-
-	struct FWindow
-	{
-		float Start = 0.f;
-		float End = 0.f;
-	};
 
 	struct FActivation
 	{
@@ -209,20 +207,6 @@ namespace BFDodgeTestData
 		}
 	};
 
-	TMap<FGameplayTag, TArray<FWindow>> ReadGrantTagWindows(const UAnimMontage& Montage)
-	{
-		TMap<FGameplayTag, TArray<FWindow>> Windows;
-		for (const FAnimNotifyEvent& Event : Montage.Notifies)
-		{
-			const UBFAnimNotifyState_GrantTag* GrantTag = Cast<UBFAnimNotifyState_GrantTag>(Event.NotifyStateClass);
-			if (GrantTag)
-			{
-				Windows.FindOrAdd(GrantTag->GrantedTag).Add({ Event.GetTriggerTime(), Event.GetEndTriggerTime() });
-			}
-		}
-		return Windows;
-	}
-
 	struct FExpectedDodgeWindows
 	{
 		float AttackCancel = 0.f;
@@ -239,10 +223,10 @@ namespace BFDodgeTestData
 		}
 		const FString Name = Montage->GetName();
 		const float Length = Montage->GetPlayLength();
-		const TMap<FGameplayTag, TArray<FWindow>> Windows = ReadGrantTagWindows(*Montage);
+		const TMap<FGameplayTag, TArray<FBFTestMontageWindow>> Windows = ReadGrantTagWindows(*Montage);
 		const auto ExpectWindow = [&](const FGameplayTag& Tag, float Start, float End)
 		{
-			const TArray<FWindow>* Found = Windows.Find(Tag);
+			const TArray<FBFTestMontageWindow>* Found = Windows.Find(Tag);
 			if (!Test.TestEqual(FString::Printf(TEXT("%s has one %s window"), *Name, *Tag.ToString()), Found ? Found->Num() : 0, 1))
 			{
 				return;
@@ -260,6 +244,40 @@ namespace BFDodgeTestData
 		Test.TestFalse(FString::Printf(TEXT("%s: the dodge input window is not open at the start"), *Name), AtStart.HasTagExact(BFGameplayTags::State_InputWindow_Dodge));
 		Test.TestFalse(FString::Printf(TEXT("%s: no cancel window is open at the start"), *Name),
 			AtStart.HasTagExact(BFGameplayTags::State_CancelWindow_Attack) || AtStart.HasTagExact(BFGameplayTags::State_CancelWindow_Dodge) || AtStart.HasTagExact(BFGameplayTags::State_CancelWindow_Move));
+	}
+
+	void TestDodgeStartsWithoutAttackWindows(FAutomationTestBase& Test, const FGameplayTag& DodgeInput, const FString& Name)
+	{
+		FFixture Fixture;
+		if (!Fixture.Spawn(Test))
+		{
+			return;
+		}
+		Fixture.Begin(BFGameplayTags::InputTag_Attack_Light);
+		while (!Fixture.ASC->HasMatchingGameplayTag(BFGameplayTags::State_CancelWindow_Dodge) && Fixture.Now() < RollEndSeconds)
+		{
+			Fixture.Tick();
+		}
+		const UAnimInstance* AnimInstance = Fixture.Player->GetMesh()->GetAnimInstance();
+		const UAnimMontage* AttackMontage = AnimInstance ? AnimInstance->GetCurrentActiveMontage() : nullptr;
+		const FAnimMontageInstance* AttackInstance = AnimInstance && AttackMontage ? AnimInstance->GetActiveInstanceForMontage(AttackMontage) : nullptr;
+		if (!Test.TestNotNull(FString::Printf(TEXT("%s: the light attack opens its dodge cancel window"), *Name), AttackInstance))
+		{
+			return;
+		}
+		const int32 AttackInstanceID = AttackInstance->GetInstanceID();
+		Fixture.PressInFrame(DodgeInput);
+		Test.TestEqual(FString::Printf(TEXT("%s starts from the light attack's dodge cancel window"), *Name), Fixture.Activations.Num(), 2);
+		for (const FGameplayTag Tag : { FGameplayTag(BFGameplayTags::State_CancelWindow_Attack), FGameplayTag(BFGameplayTags::State_CancelWindow_Dodge), FGameplayTag(BFGameplayTags::State_CancelWindow_Move), FGameplayTag(BFGameplayTags::State_InputWindow_Dodge) })
+		{
+			Test.TestEqual(FString::Printf(TEXT("%s starts without %s open"), *Name, *Tag.ToString()), Fixture.ASC->GetTagCount(Tag), 0);
+		}
+		int32 AttackWindows = 0;
+		for (const TPair<int32, FGameplayTag>& Window : Fixture.ASC->GetOpenMontageWindowsForTest())
+		{
+			AttackWindows += Window.Key == AttackInstanceID ? 1 : 0;
+		}
+		Test.TestEqual(FString::Printf(TEXT("%s starts with no window of the light attack's montage instance"), *Name), AttackWindows, 0);
 	}
 }
 
@@ -317,11 +335,9 @@ bool FBFDodgeMontageWindowsTest::RunTest(const FString& Parameters)
 		const FGameplayTagContainer* CancelTags = CancelProperty ? CancelProperty->ContainerPtrToValuePtr<FGameplayTagContainer>(Ability) : nullptr;
 		TestTrue(FString::Printf(TEXT("%s cancels the Dodge Roll"), *Name), CancelTags && CancelTags->HasTagExact(BFGameplayTags::Ability_Player_Dodge_DodgeRoll));
 		TestTrue(FString::Printf(TEXT("%s cancels the Backstep"), *Name), CancelTags && CancelTags->HasTagExact(BFGameplayTags::Ability_Player_Dodge_Backstep));
-		for (const FGameplayTag Tag : { FGameplayTag(BFGameplayTags::State_CancelWindow_Attack), FGameplayTag(BFGameplayTags::State_CancelWindow_Dodge), FGameplayTag(BFGameplayTags::State_CancelWindow_Move), FGameplayTag(BFGameplayTags::State_InputWindow_Dodge) })
-		{
-			TestTrue(FString::Printf(TEXT("%s clears %s when it starts"), *Name, *Tag.ToString()), Ability->MontageWindowTags.HasTagExact(Tag));
-		}
 	}
+	TestDodgeStartsWithoutAttackWindows(*this, BFGameplayTags::InputTag_Dodge_DodgeRoll, Roll->GetClass()->GetName());
+	TestDodgeStartsWithoutAttackWindows(*this, BFGameplayTags::InputTag_Dodge_Backstep, Backstep->GetClass()->GetName());
 	return true;
 }
 
@@ -415,12 +431,25 @@ bool FBFDodgeRestartOncePerWindowTest::RunTest(const FString& Parameters)
 			return false;
 		}
 		Fixture.Begin(BFGameplayTags::InputTag_Dodge_DodgeRoll);
-		Fixture.AdvanceTo(0.3);
-		Fixture.ASC->OpenMontageWindow(FakeMontageInstanceID, BFGameplayTags::State_CancelWindow_Dodge);
+		while (!Fixture.ASC->HasMatchingGameplayTag(BFGameplayTags::State_CancelWindow_Dodge) && Fixture.Now() < RollEndSeconds)
+		{
+			Fixture.Tick();
+		}
+		const UAnimInstance* AnimInstance = Fixture.Player->GetMesh()->GetAnimInstance();
+		const UAnimMontage* OldMontage = AnimInstance ? AnimInstance->GetCurrentActiveMontage() : nullptr;
+		const FAnimMontageInstance* OldInstance = AnimInstance && OldMontage ? AnimInstance->GetActiveInstanceForMontage(OldMontage) : nullptr;
+		const int32 OldInstanceID = OldInstance ? OldInstance->GetInstanceID() : INDEX_NONE;
+		TestTrue(TEXT("The roll opens its own dodge cancel window"), OldInstanceID != INDEX_NONE && Fixture.ASC->IsMontageWindowOpen(OldInstanceID, BFGameplayTags::State_CancelWindow_Dodge));
 		Fixture.Press(BFGameplayTags::InputTag_Dodge_DodgeRoll);
 		TestEqual(TEXT("A roll in an open dodge cancel window restarts"), Fixture.Activations.Num(), 2);
 		TestFalse(TEXT("The restarted roll does not keep the old dodge cancel window"), Fixture.ASC->HasMatchingGameplayTag(BFGameplayTags::State_CancelWindow_Dodge));
 		TestFalse(TEXT("The restarted roll does not keep the old dodge input window"), Fixture.ASC->HasMatchingGameplayTag(BFGameplayTags::State_InputWindow_Dodge));
+		int32 OldInstanceWindows = 0;
+		for (const TPair<int32, FGameplayTag>& Window : Fixture.ASC->GetOpenMontageWindowsForTest())
+		{
+			OldInstanceWindows += Window.Key == OldInstanceID ? 1 : 0;
+		}
+		TestEqual(TEXT("No window of the old roll's montage instance is left after the restart"), OldInstanceWindows, 0);
 		Fixture.Press(BFGameplayTags::InputTag_Dodge_DodgeRoll);
 		Fixture.Tick();
 		Fixture.Press(BFGameplayTags::InputTag_Dodge_DodgeRoll);

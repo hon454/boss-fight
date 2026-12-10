@@ -6,7 +6,7 @@
 #include "Combat/BFDamageApplication.h"
 #include "BFMeleeAttackAbility.generated.h"
 
-class UAbilityTask_PlayMontageAndWait;
+class UBFAbilityTask_PlayMontageWithWindows;
 class UBFHitSweepComponent;
 class UBFWeaponDefinition;
 class UGameplayEffect;
@@ -26,9 +26,6 @@ public:
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Attack")
 	EBFAttackInput AttackInput = EBFAttackInput::Light;
-
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Attack", meta = (Categories = "State"))
-	FGameplayTagContainer MontageWindowTags;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Damage")
 	TSubclassOf<UGameplayEffect> DamageEffect;
@@ -51,8 +48,6 @@ private:
 	const UBFAttackDefinition* SelectNextAttack() const;
 	bool StartAttack(const UBFAttackDefinition* Attack);
 	void EndMontageTask();
-	void ClearMontageWindowTags() const;
-	void OpenMontageWindowsAtStart(const UBFAttackDefinition& Attack) const;
 	void ListenForHits();
 
 	UFUNCTION()
@@ -68,7 +63,7 @@ private:
 	TObjectPtr<const UBFAttackDefinition> CurrentAttack;
 
 	UPROPERTY()
-	TObjectPtr<UAbilityTask_PlayMontageAndWait> MontageTask;
+	TObjectPtr<UBFAbilityTask_PlayMontageWithWindows> MontageTask;
 
 	int32 ChainIndex = 0;
 	bool bAttackerHitStopped = false;

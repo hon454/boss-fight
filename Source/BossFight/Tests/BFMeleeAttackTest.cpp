@@ -11,6 +11,10 @@
 #include "Character/BFPlayerCharacter.h"
 #include "Combat/BFAttackRules.h"
 #include "Combat/BFWeaponDefinition.h"
+#include "Components/SkeletalMeshComponent.h"
+#include "Engine/World.h"
+#include "GameFramework/CharacterMovementComponent.h"
+#include "Tests/BFTestMontageWindows.h"
 #include "Tests/BFTestWorld.h"
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFAttackFacingYawTest, "BossFight.Attack.Rules.FacingYaw",
@@ -30,20 +34,55 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFLightComboSpacingTest, "BossFight.Attack.Lig
 
 namespace BFMeleeAttackTestData
 {
+	using BFTestMontageWindows::FBFTestMontageWindow;
+	using BFTestMontageWindows::ReadGrantTagWindows;
+
 	const TCHAR* PlayerBlueprintPath = TEXT("/Game/_BossFight/Player/BP_PlayerCharacter.BP_PlayerCharacter_C");
 	constexpr int32 MaxComboLength = 16;
+	constexpr float TickSeconds = 1.f / 60.f;
+	constexpr int32 MaxAttackFrames = 180;
 	constexpr float WindowTolerance = 0.001f;
-
-	struct FWindow
-	{
-		float Start = 0.f;
-		float End = 0.f;
-	};
 
 	const ABFPlayerCharacter* LoadPlayerDefaults(FAutomationTestBase& Test)
 	{
 		const UClass* PlayerClass = LoadClass<ABFPlayerCharacter>(nullptr, PlayerBlueprintPath);
 		return Test.TestNotNull(TEXT("BP_PlayerCharacter loads"), PlayerClass) ? GetDefault<ABFPlayerCharacter>(PlayerClass) : nullptr;
+	}
+
+	void TestLightAttackCancelClosesWindow(FAutomationTestBase& Test, const FGameplayTag& Tag)
+	{
+		FBFTestWorld World;
+		UClass* PlayerClass = LoadClass<ABFPlayerCharacter>(nullptr, PlayerBlueprintPath);
+		FActorSpawnParameters Params;
+		Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+		ABFPlayerCharacter* Player = PlayerClass ? World.Get()->SpawnActor<ABFPlayerCharacter>(PlayerClass, FTransform::Identity, Params) : nullptr;
+		if (!Test.TestNotNull(TEXT("BP_PlayerCharacter spawns"), Player))
+		{
+			return;
+		}
+		Player->GetCharacterMovement()->GravityScale = 0.f;
+		Player->GetMesh()->VisibilityBasedAnimTickOption = EVisibilityBasedAnimTickOption::AlwaysTickPoseAndRefreshBones;
+		UBFAbilitySystemComponent* ASC = Player->GetBFAbilitySystemComponent();
+		const auto Tick = [&World]()
+		{
+			++GFrameCounter;
+			World.Get()->Tick(LEVELTICK_All, TickSeconds);
+		};
+		Tick();
+		ASC->AbilityInputTagPressed(BFGameplayTags::InputTag_Attack_Light);
+		ASC->AbilityInputTagReleased(BFGameplayTags::InputTag_Attack_Light);
+		for (int32 Frame = 0; Frame < MaxAttackFrames && !ASC->HasMatchingGameplayTag(Tag); ++Frame)
+		{
+			Tick();
+		}
+		const FGameplayAbilitySpec* AttackSpec = ASC->GetActivatableAbilities().FindByPredicate([](const FGameplayAbilitySpec& Spec) { return Spec.Ability && Spec.Ability->IsA<UBFMeleeAttackAbility>(); });
+		if (!Test.TestTrue(FString::Printf(TEXT("The light attack opens %s"), *Tag.ToString()), AttackSpec && AttackSpec->IsActive() && ASC->HasMatchingGameplayTag(Tag)))
+		{
+			return;
+		}
+		ASC->CancelAbilityHandle(AttackSpec->Handle);
+		Test.TestEqual(FString::Printf(TEXT("The light attack closes %s when it is cancelled"), *Tag.ToString()), ASC->GetTagCount(Tag), 0);
+		Test.TestEqual(FString::Printf(TEXT("The light attack cancelled in %s leaves no window"), *Tag.ToString()), ASC->GetOpenMontageWindowsForTest().Num(), 0);
 	}
 
 	TArray<const UBFAttackDefinition*> FollowLightCombo(const UBFAttackDefinition* FirstAttack)
@@ -54,24 +93,6 @@ namespace BFMeleeAttackTestData
 			Combo.Add(Attack);
 		}
 		return Combo;
-	}
-
-	TMap<FGameplayTag, TArray<FWindow>> ReadGrantTagWindows(const UAnimMontage& Montage)
-	{
-		TMap<FGameplayTag, TArray<FWindow>> Windows;
-		for (const FAnimNotifyEvent& Event : Montage.Notifies)
-		{
-			const UBFAnimNotifyState_GrantTag* GrantTag = Cast<UBFAnimNotifyState_GrantTag>(Event.NotifyStateClass);
-			if (!GrantTag)
-			{
-				continue;
-			}
-			FWindow Window;
-			Window.Start = Event.GetTriggerTime();
-			Window.End = Event.GetEndTriggerTime();
-			Windows.FindOrAdd(GrantTag->GrantedTag).Add(Window);
-		}
-		return Windows;
 	}
 
 	bool HasAttackAbility(const UBFAbilitySystemComponent& ASC)
@@ -194,7 +215,7 @@ bool FBFPlayerWeaponDataTest::RunTest(const FString& Parameters)
 			const FGameplayTag WindowTags[] = { BFGameplayTags::State_HitWindow, BFGameplayTags::State_TurnWindow, BFGameplayTags::State_CancelWindow_Attack, BFGameplayTags::State_CancelWindow_Dodge, BFGameplayTags::State_CancelWindow_Move, BFGameplayTags::State_InputWindow_Dodge };
 			for (const FGameplayTag& Tag : WindowTags)
 			{
-				TestTrue(FString::Printf(TEXT("The light attack clears %s when it ends"), *Tag.ToString()), Ability->MontageWindowTags.HasTagExact(Tag));
+				TestLightAttackCancelClosesWindow(*this, Tag);
 			}
 		}
 	}
@@ -260,12 +281,12 @@ bool FBFAttackMontageWindowsTest::RunTest(const FString& Parameters)
 			continue;
 		}
 		const FString Name = Montage->GetName();
-		const TMap<FGameplayTag, TArray<FWindow>> Windows = ReadGrantTagWindows(*Montage);
+		const TMap<FGameplayTag, TArray<FBFTestMontageWindow>> Windows = ReadGrantTagWindows(*Montage);
 		bool bAllPresent = true;
 		const FGameplayTag WindowTags[] = { Hit, Turn, CancelAttack, CancelDodge, CancelMove, DodgeInput };
 		for (const FGameplayTag& Tag : WindowTags)
 		{
-			const TArray<FWindow>* Found = Windows.Find(Tag);
+			const TArray<FBFTestMontageWindow>* Found = Windows.Find(Tag);
 			bAllPresent &= TestEqual(FString::Printf(TEXT("%s has one %s window"), *Name, *Tag.ToString()), Found ? Found->Num() : 0, 1);
 		}
 		if (!bAllPresent)
@@ -273,12 +294,12 @@ bool FBFAttackMontageWindowsTest::RunTest(const FString& Parameters)
 			continue;
 		}
 
-		const FWindow& HitWindow = Windows[Hit][0];
-		const FWindow& TurnWindow = Windows[Turn][0];
-		const FWindow& AttackWindow = Windows[CancelAttack][0];
-		const FWindow& DodgeWindow = Windows[CancelDodge][0];
-		const FWindow& MoveWindow = Windows[CancelMove][0];
-		const FWindow& DodgeInputWindow = Windows[DodgeInput][0];
+		const FBFTestMontageWindow& HitWindow = Windows[Hit][0];
+		const FBFTestMontageWindow& TurnWindow = Windows[Turn][0];
+		const FBFTestMontageWindow& AttackWindow = Windows[CancelAttack][0];
+		const FBFTestMontageWindow& DodgeWindow = Windows[CancelDodge][0];
+		const FBFTestMontageWindow& MoveWindow = Windows[CancelMove][0];
+		const FBFTestMontageWindow& DodgeInputWindow = Windows[DodgeInput][0];
 		const float Length = Montage->GetPlayLength();
 
 		TestTrue(FString::Printf(TEXT("%s: the Hit Window has a length"), *Name), HitWindow.End > HitWindow.Start);
@@ -287,7 +308,7 @@ bool FBFAttackMontageWindowsTest::RunTest(const FString& Parameters)
 		TestTrue(FString::Printf(TEXT("%s: the attack Cancel Window opens after the Hit Window ends"), *Name), AttackWindow.Start >= HitWindow.End - WindowTolerance);
 		TestTrue(FString::Printf(TEXT("%s: the dodge Cancel Window opens after the Hit Window ends"), *Name), DodgeWindow.Start >= HitWindow.End - WindowTolerance);
 		TestTrue(FString::Printf(TEXT("%s: the move Cancel Window opens after the dodge Cancel Window"), *Name), MoveWindow.Start > DodgeWindow.Start + WindowTolerance);
-		for (const FWindow* CancelWindow : { &AttackWindow, &DodgeWindow, &MoveWindow })
+		for (const FBFTestMontageWindow* CancelWindow : { &AttackWindow, &DodgeWindow, &MoveWindow })
 		{
 			TestEqual(FString::Printf(TEXT("%s: a Cancel Window lasts to the montage end"), *Name), CancelWindow->End, Length, WindowTolerance);
 		}
@@ -335,11 +356,11 @@ bool FBFAttackWindowsOpenAtStartTest::RunTest(const FString& Parameters)
 		TestFalse(FString::Printf(TEXT("%s: no cancel window is open at the start position"), *Name),
 			AtStart.HasTagExact(BFGameplayTags::State_CancelWindow_Attack) || AtStart.HasTagExact(BFGameplayTags::State_CancelWindow_Dodge) || AtStart.HasTagExact(BFGameplayTags::State_CancelWindow_Move));
 
-		const TMap<FGameplayTag, TArray<FWindow>> Windows = ReadGrantTagWindows(*Montage);
-		const TArray<FWindow>* HitWindows = Windows.Find(BFGameplayTags::State_HitWindow);
+		const TMap<FGameplayTag, TArray<FBFTestMontageWindow>> Windows = ReadGrantTagWindows(*Montage);
+		const TArray<FBFTestMontageWindow>* HitWindows = Windows.Find(BFGameplayTags::State_HitWindow);
 		if (HitWindows && HitWindows->Num() > 0)
 		{
-			const FWindow& HitWindow = (*HitWindows)[0];
+			const FBFTestMontageWindow& HitWindow = (*HitWindows)[0];
 			const FGameplayTagContainer InHit = UBFAnimNotifyState_GrantTag::GetTagsOpenAt(*Montage, (HitWindow.Start + HitWindow.End) / 2.f);
 			TestTrue(FString::Printf(TEXT("%s: the hit window is open inside its range"), *Name), InHit.HasTagExact(BFGameplayTags::State_HitWindow));
 		}
@@ -382,9 +403,9 @@ bool FBFLightComboSpacingTest::RunTest(const FString& Parameters)
 		{
 			return false;
 		}
-		const TMap<FGameplayTag, TArray<FWindow>> Windows = ReadGrantTagWindows(*Montage);
-		const TArray<FWindow>* Hit = Windows.Find(BFGameplayTags::State_HitWindow);
-		const TArray<FWindow>* Cancel = Windows.Find(BFGameplayTags::State_CancelWindow_Attack);
+		const TMap<FGameplayTag, TArray<FBFTestMontageWindow>> Windows = ReadGrantTagWindows(*Montage);
+		const TArray<FBFTestMontageWindow>* Hit = Windows.Find(BFGameplayTags::State_HitWindow);
+		const TArray<FBFTestMontageWindow>* Cancel = Windows.Find(BFGameplayTags::State_CancelWindow_Attack);
 		if (!TestTrue(FString::Printf(TEXT("%s has a hit window and an attack cancel window"), *Montage->GetName()), Hit && Hit->Num() == 1 && Cancel && Cancel->Num() == 1))
 		{
 			return false;

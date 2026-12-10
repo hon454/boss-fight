@@ -71,11 +71,13 @@ public:
 
 	void OpenMontageWindow(int32 MontageInstanceID, const FGameplayTag& Tag);
 	void CloseMontageWindow(int32 MontageInstanceID, const FGameplayTag& Tag);
-	void CloseMontageWindows(const FGameplayTagContainer& Tags);
-	void CloseMontageWindows(int32 MontageInstanceID, const FGameplayTagContainer& Tags);
+	void CloseMontageInstanceWindows(int32 MontageInstanceID);
 	void CloseAllMontageWindows();
 	void OpenMontageWindowsAt(const UAnimSequenceBase& Montage, float Position, int32 MontageInstanceID);
 	bool IsMontageWindowOpen(int32 MontageInstanceID, const FGameplayTag& Tag) const;
+#if WITH_DEV_AUTOMATION_TESTS
+	const TArray<TPair<int32, FGameplayTag>>& GetOpenMontageWindowsForTest() const { return OpenMontageWindows; }
+#endif
 
 protected:
 	virtual void RegisterComponentTickFunctions(bool bRegister) override;

@@ -25,6 +25,7 @@
 #include "GameplayEffect.h"
 #include "Tests/BFTestAttackRules.h"
 #include "Tests/BFTestHitSweepActor.h"
+#include "Tests/BFTestMontageWindows.h"
 #include "Tests/BFTestStaminaCheat.h"
 #include "Tests/BFTestWorld.h"
 
@@ -61,6 +62,9 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFGuardMashRegenTest, "BossFight.Guard.MashDoe
 
 namespace BFGuardTestData
 {
+	using BFTestMontageWindows::FBFTestMontageWindow;
+	using BFTestMontageWindows::ReadGrantTagWindows;
+
 	const TCHAR* PlayerClassPath = TEXT("/Game/_BossFight/Player/BP_PlayerCharacter.BP_PlayerCharacter_C");
 	const TCHAR* DamageEffectClassPath = TEXT("/Game/_BossFight/Shared/GE_Damage.GE_Damage_C");
 	const TCHAR* AbilityFolder = TEXT("/Game/_BossFight/Player/Abilities");
@@ -276,24 +280,6 @@ namespace BFGuardTestData
 	const FVector FromBack(-1.f, 0.f, 0.f);
 	const FVector FromRight(0.f, 1.f, 0.f);
 
-	struct FWindow
-	{
-		float Start = 0.f;
-		float End = 0.f;
-	};
-
-	TMap<FGameplayTag, TArray<FWindow>> ReadGrantTagWindows(const UAnimMontage& Montage)
-	{
-		TMap<FGameplayTag, TArray<FWindow>> Windows;
-		for (const FAnimNotifyEvent& Event : Montage.Notifies)
-		{
-			if (const UBFAnimNotifyState_GrantTag* GrantTag = Cast<UBFAnimNotifyState_GrantTag>(Event.NotifyStateClass))
-			{
-				Windows.FindOrAdd(GrantTag->GrantedTag).Add({ Event.GetTriggerTime(), Event.GetEndTriggerTime() });
-			}
-		}
-		return Windows;
-	}
 }
 
 bool FBFGuardDataTest::RunTest(const FString& Parameters)
@@ -356,8 +342,8 @@ bool FBFGuardDataTest::RunTest(const FString& Parameters)
 		const UAnimMontage* Montage = GuardBreak->GuardBreakMontage;
 		TestEqual(TEXT("Guard Break lasts 2.0 s"), Montage->GetPlayLength(), GuardBreakSeconds, 0.01f);
 		TestEqual(TEXT("Guard Break blends out from its end"), Montage->BlendOutTriggerTime, 0.f);
-		const TMap<FGameplayTag, TArray<FWindow>> Windows = ReadGrantTagWindows(*Montage);
-		const TArray<FWindow>* Dodge = Windows.Find(BFGameplayTags::State_CancelWindow_Dodge);
+		const TMap<FGameplayTag, TArray<FBFTestMontageWindow>> Windows = ReadGrantTagWindows(*Montage);
+		const TArray<FBFTestMontageWindow>* Dodge = Windows.Find(BFGameplayTags::State_CancelWindow_Dodge);
 		if (TestEqual(TEXT("Guard Break has one dodge window"), Dodge ? Dodge->Num() : 0, 1))
 		{
 			TestEqual(TEXT("The dodge window opens at 1.5 s"), (*Dodge)[0].Start, GuardBreakDodgeSeconds, WindowTolerance);
@@ -383,9 +369,9 @@ bool FBFGuardDataTest::RunTest(const FString& Parameters)
 		{
 			continue;
 		}
-		const TMap<FGameplayTag, TArray<FWindow>> Windows = ReadGrantTagWindows(*Montage);
-		const TArray<FWindow>* Move = Windows.Find(BFGameplayTags::State_CancelWindow_Move);
-		const TArray<FWindow>* Guard = Windows.Find(BFGameplayTags::State_CancelWindow_Guard);
+		const TMap<FGameplayTag, TArray<FBFTestMontageWindow>> Windows = ReadGrantTagWindows(*Montage);
+		const TArray<FBFTestMontageWindow>* Move = Windows.Find(BFGameplayTags::State_CancelWindow_Move);
+		const TArray<FBFTestMontageWindow>* Guard = Windows.Find(BFGameplayTags::State_CancelWindow_Guard);
 		if (TestTrue(FString::Printf(TEXT("%s has one move and one guard window"), MontageName), Move && Guard && Move->Num() == 1 && Guard->Num() == 1))
 		{
 			TestEqual(FString::Printf(TEXT("%s: the guard window opens with the move window"), MontageName), (*Guard)[0].Start, (*Move)[0].Start, WindowTolerance);

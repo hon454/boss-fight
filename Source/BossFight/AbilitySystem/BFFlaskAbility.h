@@ -4,6 +4,7 @@
 #include "Animation/AnimMontage.h"
 #include "BFFlaskAbility.generated.h"
 
+class UBFAbilityTask_PlayMontageWithWindows;
 class UGameplayEffect;
 struct FBranchingPointNotifyPayload;
 
@@ -50,9 +51,6 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Flask", meta = (Categories = "State"))
 	FGameplayTagContainer FlaskCancelWindowActionTags;
 
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Flask", meta = (Categories = "State"))
-	FGameplayTagContainer MontageWindowTags;
-
 	TOptional<float> FindHealMontagePosition() const;
 	TOptional<float> FindChainRewindMontagePosition() const;
 	TOptional<float> FindChainOpenMontagePosition() const;
@@ -70,17 +68,24 @@ private:
 	void RunPress(bool bHeldBeforeChainOpen, float UsedThisFrame);
 	void ChainHeldPress();
 	void Heal(const TCHAR* Trigger);
-	void CloseOwnMontageWindows();
-	void BindMontageEvents(UAnimInstance& AnimInstance);
-	void UnbindMontageEvents();
-	void OnMontageBlendingOut(UAnimMontage* Montage, bool bInterrupted, int32 Generation);
+	void EndDrinkTask();
+	int32 GetDrinkInstanceID() const;
+	void BindMontageNotifies(UAnimInstance& AnimInstance);
+	void UnbindMontageNotifies();
+
+	UFUNCTION()
+	void OnDrinkBlendOut();
+
+	UFUNCTION()
+	void OnDrinkInterrupted();
 
 	UFUNCTION()
 	void OnMontageNotifyBegin(FName NotifyName, const FBranchingPointNotifyPayload& Payload);
 
+	UPROPERTY()
+	TObjectPtr<UBFAbilityTask_PlayMontageWithWindows> DrinkTask;
+
 	TWeakObjectPtr<UAnimInstance> BoundAnimInstance;
-	int32 MontageInstanceID = INDEX_NONE;
-	int32 MontageGeneration = 0;
 	int32 DrinkCount = 0;
 	bool bHealedThisDrink = false;
 };

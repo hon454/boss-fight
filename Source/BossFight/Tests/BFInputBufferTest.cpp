@@ -3,6 +3,7 @@
 #if WITH_EDITOR && WITH_DEV_AUTOMATION_TESTS
 
 #include "AbilitySystem/BFAbilitySystemComponent.h"
+#include "AbilitySystem/BFAnimNotifyState_GrantTag.h"
 #include "AbilitySystem/BFDodgeAbility.h"
 #include "AbilitySystem/BFGameplayTags.h"
 #include "AbilitySystem/BFMeleeAttackAbility.h"
@@ -497,7 +498,6 @@ bool FBFInputBufferChainStartWindowTest::RunTest(const FString& Parameters)
 	constexpr int32 PreviousAttackInstance = 1;
 	constexpr int32 NextAttackInstance = 2;
 	const FGameplayTag DodgeInput = BFGameplayTags::State_InputWindow_Dodge;
-	const FGameplayTagContainer AttackWindowTags = GetDefault<UBFMeleeAttackAbility>()->MontageWindowTags;
 	const UAnimMontage* NextAttack = LoadObject<UAnimMontage>(nullptr, TEXT("/Game/_BossFight/Player/Animation/AM_Player_AttackLight_2.AM_Player_AttackLight_2"));
 	if (!TestNotNull(TEXT("The second light attack montage loads"), NextAttack))
 	{
@@ -519,7 +519,7 @@ bool FBFInputBufferChainStartWindowTest::RunTest(const FString& Parameters)
 
 		Fixture.Block();
 		ASC->OpenMontageWindow(PreviousAttackInstance, DodgeInput);
-		ASC->CloseMontageWindows(AttackWindowTags);
+		ASC->CloseMontageInstanceWindows(PreviousAttackInstance);
 		ASC->OpenMontageWindowsAt(*NextAttack, 0.f, NextAttackInstance);
 		TestEqual(TEXT("The next attack opens its dodge input window in the frame it starts"), ASC->GetTagCount(DodgeInput), 1);
 
@@ -552,13 +552,16 @@ bool FBFInputBufferChainStartWindowTest::RunTest(const FString& Parameters)
 		UBFAbilitySystemComponent* ASC = Fixture.ASC;
 
 		ASC->OpenMontageWindowsAt(*NextAttack, 0.f, NextAttackInstance);
-		ASC->CloseMontageWindows(AttackWindowTags);
+		const FGameplayTagContainer StartWindows = UBFAnimNotifyState_GrantTag::GetTagsOpenAt(*NextAttack, 0.f);
+		TestFalse(TEXT("The attack opens windows at its start"), StartWindows.IsEmpty());
+		ASC->CloseMontageInstanceWindows(NextAttackInstance);
 		bool bAnyLeft = false;
-		for (const FGameplayTag& Tag : AttackWindowTags)
+		for (const FGameplayTag& Tag : StartWindows)
 		{
 			bAnyLeft |= ASC->GetTagCount(Tag) > 0 || ASC->IsMontageWindowOpen(NextAttackInstance, Tag);
 		}
 		TestFalse(TEXT("No window opened at the start is left after the attack ends"), bAnyLeft);
+		TestEqual(TEXT("The window record is empty after the attack ends"), ASC->GetOpenMontageWindowsForTest().Num(), 0);
 
 		ASC->CloseMontageWindow(NextAttackInstance, DodgeInput);
 		ASC->OpenMontageWindow(NextAttackInstance + 1, DodgeInput);

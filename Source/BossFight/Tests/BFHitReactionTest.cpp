@@ -26,6 +26,7 @@
 #include "GameplayEffect.h"
 #include "Tests/BFTestAttackRules.h"
 #include "Tests/BFTestHitSweepActor.h"
+#include "Tests/BFTestMontageWindows.h"
 #include "Tests/BFTestStaminaCheat.h"
 #include "Tests/BFTestWorld.h"
 
@@ -56,6 +57,9 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFPlayerRespawnTest, "BossFight.Death.Respawn"
 
 namespace BFHitReactionTestData
 {
+	using BFTestMontageWindows::FBFTestMontageWindow;
+	using BFTestMontageWindows::ReadGrantTagWindows;
+
 	const TCHAR* PlayerClassPath = TEXT("/Game/_BossFight/Player/BP_PlayerCharacter.BP_PlayerCharacter_C");
 	const TCHAR* DamageEffectClassPath = TEXT("/Game/_BossFight/Shared/GE_Damage.GE_Damage_C");
 	const TCHAR* AbilityFolder = TEXT("/Game/_BossFight/Player/Abilities");
@@ -321,25 +325,6 @@ namespace BFHitReactionTestData
 	const FVector FromRight(0.f, 1.f, 0.f);
 	const FVector FromLeft(0.f, -1.f, 0.f);
 
-	struct FWindow
-	{
-		float Start = 0.f;
-		float End = 0.f;
-	};
-
-	TMap<FGameplayTag, TArray<FWindow>> ReadGrantTagWindows(const UAnimMontage& Montage)
-	{
-		TMap<FGameplayTag, TArray<FWindow>> Windows;
-		for (const FAnimNotifyEvent& Event : Montage.Notifies)
-		{
-			if (const UBFAnimNotifyState_GrantTag* GrantTag = Cast<UBFAnimNotifyState_GrantTag>(Event.NotifyStateClass))
-			{
-				Windows.FindOrAdd(GrantTag->GrantedTag).Add({ Event.GetTriggerTime(), Event.GetEndTriggerTime() });
-			}
-		}
-		return Windows;
-	}
-
 	const FGameplayTagContainer& GetAbilityTagContainer(const UGameplayAbility& Ability, const TCHAR* PropertyName)
 	{
 		static const FGameplayTagContainer Empty;
@@ -382,10 +367,10 @@ bool FBFHitReactionDataTest::RunTest(const FString& Parameters)
 		TestEqual(FString::Printf(TEXT("%s blends in over 0 s"), *Name), Montage->BlendIn.GetBlendTime(), 0.f);
 		TestTrue(FString::Printf(TEXT("%s has root motion"), *Name), Montage->HasRootMotion());
 		const float Length = Montage->GetPlayLength();
-		const TMap<FGameplayTag, TArray<FWindow>> Windows = ReadGrantTagWindows(*Montage);
+		const TMap<FGameplayTag, TArray<FBFTestMontageWindow>> Windows = ReadGrantTagWindows(*Montage);
 		const auto ExpectWindow = [&](const FGameplayTag& Tag, float Start, float End)
 		{
-			const TArray<FWindow>* Found = Windows.Find(Tag);
+			const TArray<FBFTestMontageWindow>* Found = Windows.Find(Tag);
 			if (TestEqual(FString::Printf(TEXT("%s has one %s window"), *Name, *Tag.ToString()), Found ? Found->Num() : 0, 1))
 			{
 				TestEqual(FString::Printf(TEXT("%s: %s starts"), *Name, *Tag.ToString()), (*Found)[0].Start, Start, WindowTolerance);
