@@ -18,6 +18,8 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFGuardDamageTest, "BossFight.Guard.Rules.Dama
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFGuardShieldBlendTest, "BossFight.Guard.Rules.ShieldBlend",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFGuardHitSizeRuleTest, "BossFight.Guard.Rules.GuardHitSize",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
 
 namespace BFGuardRulesTestData
 {
@@ -178,6 +180,22 @@ bool FBFGuardShieldBlendTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("Alpha 0.5 is half way in location"), Half.GetLocation().Equals(Offset.GetLocation() * 0.5f, 0.01f));
 	TestTrue(TEXT("Alpha above 1 clamps"), BlendShieldRelativeTransform(Offset, 2.f).Equals(BlendShieldRelativeTransform(Offset, 1.f), 0.0001f));
 	TestTrue(TEXT("Alpha below 0 clamps"), BlendShieldRelativeTransform(Offset, -1.f).Equals(FTransform::Identity, 0.0001f));
+	return true;
+}
+
+bool FBFGuardHitSizeRuleTest::RunTest(const FString& Parameters)
+{
+	using BFGuardRules::SelectGuardHitSize;
+
+	for (const EBFGuardHitSize Size : { EBFGuardHitSize::Small, EBFGuardHitSize::Large })
+	{
+		const FString Name = UEnum::GetValueAsString(Size);
+		TestTrue(*FString::Printf(TEXT("Stagger keeps the attack guard hit size %s"), *Name), SelectGuardHitSize(EBFHitGrade::Stagger, Size) == Size);
+		for (const EBFHitGrade Grade : { EBFHitGrade::SmallBlow, EBFHitGrade::LargeBlow, EBFHitGrade::Faceplant })
+		{
+			TestTrue(*FString::Printf(TEXT("%s over %s is a large guard hit"), *UEnum::GetValueAsString(Grade), *Name), SelectGuardHitSize(Grade, Size) == EBFGuardHitSize::Large);
+		}
+	}
 	return true;
 }
 

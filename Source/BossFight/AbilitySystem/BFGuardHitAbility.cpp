@@ -4,6 +4,7 @@
 #include "AbilitySystem/BFGameplayTags.h"
 #include "Animation/AnimMontage.h"
 #include "BossFight.h"
+#include "Combat/BFGuardRules.h"
 #include "Engine/World.h"
 
 UBFGuardHitAbility::UBFGuardHitAbility()
@@ -31,12 +32,13 @@ void UBFGuardHitAbility::ActivateAbility(const FGameplayAbilitySpecHandle Handle
 	}
 
 	const UBFAttackDefinition* Attack = TriggerEventData ? Cast<UBFAttackDefinition>(TriggerEventData->OptionalObject.Get()) : nullptr;
-	LastGuardHitSize = Attack ? Attack->GuardHitSize : EBFGuardHitSize::Small;
+	LastGuardHitSize = Attack ? BFGuardRules::SelectGuardHitSize(Attack->HitGrade, Attack->GuardHitSize) : EBFGuardHitSize::Small;
 	const TObjectPtr<UAnimMontage>* Found = GuardHitMontages.Find(LastGuardHitSize);
 	UAnimMontage* Montage = Found ? Found->Get() : nullptr;
 	const AActor* Avatar = ActorInfo ? ActorInfo->AvatarActor.Get() : nullptr;
-	UE_LOG(LogBossFight, Log, TEXT("BFGuardHit activated ability=%s attacker=%s size=%s montage=%s frame=%llu time=%.4f"), *GetName(),
-		*GetNameSafe(TriggerEventData ? TriggerEventData->Instigator.Get() : nullptr), *UEnum::GetValueAsString(LastGuardHitSize), *GetNameSafe(Montage), GFrameCounter,
+	UE_LOG(LogBossFight, Log, TEXT("BFGuardHit activated ability=%s attacker=%s grade=%s size=%s montage=%s frame=%llu time=%.4f"), *GetName(),
+		*GetNameSafe(TriggerEventData ? TriggerEventData->Instigator.Get() : nullptr), Attack ? *UEnum::GetValueAsString(Attack->HitGrade) : TEXT("none"),
+		*UEnum::GetValueAsString(LastGuardHitSize), *GetNameSafe(Montage), GFrameCounter,
 		Avatar ? Avatar->GetWorld()->GetTimeSeconds() : 0.0);
 
 	if (!Montage)

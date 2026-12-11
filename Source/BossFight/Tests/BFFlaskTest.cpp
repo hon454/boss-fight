@@ -239,13 +239,10 @@ namespace BFFlaskTestData
 		void HitFromFront()
 		{
 			const FVector Direction(1.f, 0.f, 0.f);
-			const FVector Center = Player->GetActorLocation();
-			const FVector Side = FVector::CrossProduct(FVector::UpVector, Direction).GetSafeNormal();
-			const FVector AttackerLocation = Center + Direction * BFTestAttackRules::AttackerDistance;
+			const FVector AttackerLocation = Player->GetActorLocation() + Direction * BFTestAttackRules::AttackerDistance;
 			Attacker->SetActorLocation(AttackerLocation);
-			const FVector Chest(0.f, 0.f, BFTestAttackRules::ChestHeight);
-			Attacker->SweepStart = Center - Side * BFTestAttackRules::SweepHalfWidth + Chest - AttackerLocation;
-			Attacker->SweepEnd = Center + Side * BFTestAttackRules::SweepHalfWidth + Chest - AttackerLocation;
+			Attacker->SweepStart = ABFTestHitSweepActor::GetChestPoint(*Player) - AttackerLocation;
+			Attacker->SweepEnd = Attacker->SweepStart;
 			PostPhysicsTick.Action = [this]() { Attacker->FireSweep(); };
 			Tick();
 		}

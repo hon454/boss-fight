@@ -87,9 +87,7 @@ namespace BFHitReactionTestData
 	constexpr float HitAttackPower = BFTestAttackRules::AttackPower;
 	constexpr float LethalAttackPower = 100000.f;
 	constexpr float AttackerDistance = BFTestAttackRules::AttackerDistance;
-	constexpr float SweepHalfWidth = BFTestAttackRules::SweepHalfWidth;
 	constexpr float SweepRadius = BFTestAttackRules::SweepRadius;
-	constexpr float ChestHeight = BFTestAttackRules::ChestHeight;
 	constexpr float RollIFramesEndSeconds = 0.43f;
 
 	FString AbilityClassPath(const TCHAR* Name)
@@ -231,12 +229,10 @@ namespace BFHitReactionTestData
 
 		void AimFrom(const FVector& Direction) const
 		{
-			const FVector Center = Player->GetActorLocation();
-			const FVector Side = FVector::CrossProduct(FVector::UpVector, Direction).GetSafeNormal();
-			const FVector AttackerLocation = Center + Direction * AttackerDistance;
+			const FVector AttackerLocation = Player->GetActorLocation() + Direction * AttackerDistance;
 			Attacker->SetActorLocation(AttackerLocation);
-			Attacker->SweepStart = Center - Side * SweepHalfWidth + FVector(0.f, 0.f, ChestHeight) - AttackerLocation;
-			Attacker->SweepEnd = Center + Side * SweepHalfWidth + FVector(0.f, 0.f, ChestHeight) - AttackerLocation;
+			Attacker->SweepStart = ABFTestHitSweepActor::GetChestPoint(*Player) - AttackerLocation;
+			Attacker->SweepEnd = Attacker->SweepStart;
 		}
 
 		int32 HitFrom(const FVector& Direction) const
@@ -480,8 +476,8 @@ bool FBFPlayerHitTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("The hit starts the hit reaction"), Fixture.Count(HitReactionClassName), 1);
 	TestTrue(TEXT("State.HitReact is on"), Fixture.Has(BFGameplayTags::State_HitReact));
 
-	Fixture.Attacker->SweepStart = FVector(0.f, -SweepHalfWidth, 500.f);
-	Fixture.Attacker->SweepEnd = FVector(0.f, SweepHalfWidth, 500.f);
+	Fixture.Attacker->SweepStart = Fixture.Player->GetActorLocation() + FVector(0.f, 0.f, 500.f) - Fixture.Attacker->GetActorLocation();
+	Fixture.Attacker->SweepEnd = Fixture.Attacker->SweepStart;
 	TestEqual(TEXT("A sweep above the player misses"), Fixture.Attacker->FireSweep(), 0);
 	return true;
 }

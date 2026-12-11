@@ -47,6 +47,8 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFGuardLargeHitTest, "BossFight.Guard.LargeGua
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFGuardBreakTest, "BossFight.Guard.GuardBreak",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFGuardGradeHitTest, "BossFight.Guard.GradeGuardHit",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFGuardBreakOverflowTest, "BossFight.Guard.GuardBreakOverflow",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFGuardStaminaFloorTest, "BossFight.Guard.StaminaFloor",
@@ -210,13 +212,10 @@ namespace BFGuardTestData
 
 		void AimFrom(const FVector& Direction) const
 		{
-			const FVector Center = Player->GetActorLocation();
-			const FVector Side = FVector::CrossProduct(FVector::UpVector, Direction).GetSafeNormal();
-			const FVector AttackerLocation = Center + Direction * BFTestAttackRules::AttackerDistance;
+			const FVector AttackerLocation = Player->GetActorLocation() + Direction * BFTestAttackRules::AttackerDistance;
 			Attacker->SetActorLocation(AttackerLocation);
-			const FVector Chest(0.f, 0.f, BFTestAttackRules::ChestHeight);
-			Attacker->SweepStart = Center - Side * BFTestAttackRules::SweepHalfWidth + Chest - AttackerLocation;
-			Attacker->SweepEnd = Center + Side * BFTestAttackRules::SweepHalfWidth + Chest - AttackerLocation;
+			Attacker->SweepStart = ABFTestHitSweepActor::GetChestPoint(*Player) - AttackerLocation;
+			Attacker->SweepEnd = Attacker->SweepStart;
 		}
 
 		void HitInFrame(const FVector& Direction)
@@ -623,6 +622,59 @@ bool FBFGuardLargeHitTest::RunTest(const FString& Parameters)
 	AddInfo(FString::Printf(TEXT("Large guard hit moved %.1f cm"), FVector::Dist2D(Start, Fixture.Player->GetActorLocation())));
 	TestTrue(TEXT("The large guard hit plays a root motion montage"), Montage && Montage->HasRootMotion());
 	Fixture.LowerGuard();
+	return true;
+}
+
+bool FBFGuardGradeHitTest::RunTest(const FString& Parameters)
+{
+	using namespace BFGuardTestData;
+
+	struct FCase
+	{
+		EBFHitGrade Grade;
+		EBFGuardHitSize AttackSize;
+		const TCHAR* Montage;
+	};
+	for (const FCase& Case : { FCase{ EBFHitGrade::Stagger, EBFGuardHitSize::Small, TEXT("AM_Player_GuardHit_Small") },
+		FCase{ EBFHitGrade::Stagger, EBFGuardHitSize::Large, TEXT("AM_Player_GuardHit_Large") },
+		FCase{ EBFHitGrade::SmallBlow, EBFGuardHitSize::Small, TEXT("AM_Player_GuardHit_Large") },
+		FCase{ EBFHitGrade::LargeBlow, EBFGuardHitSize::Small, TEXT("AM_Player_GuardHit_Large") },
+		FCase{ EBFHitGrade::Faceplant, EBFGuardHitSize::Small, TEXT("AM_Player_GuardHit_Large") } })
+	{
+		const FString Name = FString::Printf(TEXT("%s with %s"), *UEnum::GetValueAsString(Case.Grade), *UEnum::GetValueAsString(Case.AttackSize));
+		FFixture Fixture;
+		if (!Fixture.Spawn(*this) || !Fixture.RaiseGuardAndWait(*this))
+		{
+			return false;
+		}
+		Fixture.Attack->HitGrade = Case.Grade;
+		Fixture.Attack->GuardHitSize = Case.AttackSize;
+		Fixture.HitInFrame(FromFront);
+		const UAnimMontage* Montage = Fixture.ActiveMontage();
+		TestTrue(*FString::Printf(TEXT("%s: the hit is blocked"), *Name), Fixture.Attacker->WasLastHitGuarded());
+		TestTrue(*FString::Printf(TEXT("%s: %s plays"), *Name, Case.Montage), Montage && Montage->GetName() == Case.Montage);
+		TestTrue(*FString::Printf(TEXT("%s: a guard hit, not a hit reaction"), *Name), Fixture.Has(BFGameplayTags::State_GuardHit) && !Fixture.Has(BFGameplayTags::State_HitReact));
+		TestFalse(*FString::Printf(TEXT("%s: no State.IFrames from a small blow montage"), *Name), Fixture.Has(BFGameplayTags::State_IFrames));
+		Fixture.LowerGuard();
+	}
+
+	for (const EBFHitGrade Grade : { EBFHitGrade::SmallBlow, EBFHitGrade::LargeBlow, EBFHitGrade::Faceplant })
+	{
+		const FString Name = UEnum::GetValueAsString(Grade);
+		FFixture Fixture;
+		if (!Fixture.Spawn(*this) || !Fixture.RaiseGuardAndWait(*this))
+		{
+			return false;
+		}
+		Fixture.Attack->HitGrade = Grade;
+		Fixture.SetStamina(GuardCost * 0.5f);
+		Fixture.HitInFrame(FromFront);
+		const UAnimMontage* Montage = Fixture.ActiveMontage();
+		TestTrue(*FString::Printf(TEXT("%s without enough Stamina: Guard Break starts"), *Name), Fixture.Has(BFGameplayTags::State_GuardBreak) && !Fixture.Has(BFGameplayTags::State_GuardHit));
+		TestTrue(*FString::Printf(TEXT("%s without enough Stamina: the Guard Break montage plays"), *Name), Montage && Montage->GetName() == TEXT("AM_Player_GuardBreak"));
+		TestFalse(*FString::Printf(TEXT("%s without enough Stamina: no hit reaction"), *Name), Fixture.Has(BFGameplayTags::State_HitReact));
+		Fixture.LowerGuard();
+	}
 	return true;
 }
 

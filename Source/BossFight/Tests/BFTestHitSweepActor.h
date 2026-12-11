@@ -37,6 +37,8 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Test Hit Sweep")
 	int32 FireSweep();
 
+	static FVector GetChestPoint(const AActor& Target);
+
 	UFUNCTION(BlueprintCallable, Category = "Test Hit Sweep")
 	AActor* GetLastHitTarget() const { return LastHitTarget.Get(); }
 

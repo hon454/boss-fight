@@ -46,6 +46,18 @@ namespace BFTestAttackRules
 			return {};
 		}
 
+		TOptional<EBFHitGrade> ParseHitGrade(const FString& Text)
+		{
+			for (const EBFHitGrade Grade : { EBFHitGrade::Stagger, EBFHitGrade::SmallBlow, EBFHitGrade::LargeBlow, EBFHitGrade::Faceplant })
+			{
+				if (Text.Equals(StaticEnum<EBFHitGrade>()->GetNameStringByValue(static_cast<int64>(Grade)), ESearchCase::IgnoreCase))
+				{
+					return Grade;
+				}
+			}
+			return {};
+		}
+
 		TOptional<float> ParseNonNegative(const FString& Text)
 		{
 			if (!Text.IsNumeric())
@@ -74,7 +86,7 @@ namespace BFTestAttackRules
 		{
 			return Command;
 		}
-		if (Args.Num() > 5)
+		if (Args.Num() > 6)
 		{
 			return {};
 		}
@@ -124,6 +136,15 @@ namespace BFTestAttackRules
 			}
 			Command.GuardHitSize = *Size;
 		}
+		if (Args.Num() > 5)
+		{
+			const TOptional<EBFHitGrade> Grade = ParseHitGrade(Args[5]);
+			if (!Grade)
+			{
+				return {};
+			}
+			Command.HitGrade = *Grade;
+		}
 		return Command;
 	}
 
@@ -157,15 +178,12 @@ namespace BFTestAttackRules
 		}
 	}
 
-	FBFTestAttackPlacement MakePlacement(EBFHitDirection Direction, float Distance, float HalfWidth, float Height)
+	FBFTestAttackPlacement MakePlacement(EBFHitDirection Direction, float Distance, const FVector& ChestOffset)
 	{
-		const FVector Toward = GetDirectionVector(Direction);
-		const FVector Side = FVector::CrossProduct(FVector::UpVector, Toward);
 		FBFTestAttackPlacement Placement;
-		Placement.AttackerOffset = Toward * Distance;
-		const FVector Chest(0.f, 0.f, Height);
-		Placement.SweepStart = Chest - Side * HalfWidth - Placement.AttackerOffset;
-		Placement.SweepEnd = Chest + Side * HalfWidth - Placement.AttackerOffset;
+		Placement.AttackerOffset = GetDirectionVector(Direction) * Distance;
+		Placement.SweepStart = ChestOffset - Placement.AttackerOffset;
+		Placement.SweepEnd = Placement.SweepStart;
 		return Placement;
 	}
 }

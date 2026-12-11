@@ -14,8 +14,10 @@
 #include "Combat/BFDamageApplication.h"
 #include "Combat/BFHitDetectionRules.h"
 #include "Components/SceneComponent.h"
+#include "Components/SkeletalMeshComponent.h"
 #include "DrawDebugHelpers.h"
 #include "Engine/World.h"
+#include "GameFramework/Character.h"
 #include "GameplayEffect.h"
 #include "Tests/BFTestAttackRules.h"
 
@@ -82,12 +84,23 @@ void ABFTestHitSweepActor::PlaceAroundFollowTarget()
 	{
 		return;
 	}
-	const BFTestAttackRules::FBFTestAttackPlacement Placement = BFTestAttackRules::MakePlacement(FollowDirection, BFTestAttackRules::AttackerDistance, BFTestAttackRules::SweepHalfWidth,
-		BFTestAttackRules::ChestHeight);
 	const FRotator Yaw(0.f, Target->GetActorRotation().Yaw, 0.f);
+	const FVector ChestOffset = Yaw.UnrotateVector(GetChestPoint(*Target) - Target->GetActorLocation());
+	const BFTestAttackRules::FBFTestAttackPlacement Placement = BFTestAttackRules::MakePlacement(FollowDirection, BFTestAttackRules::AttackerDistance, ChestOffset);
 	SetActorLocationAndRotation(Target->GetActorLocation() + Yaw.RotateVector(Placement.AttackerOffset), Yaw);
 	SweepStart = Placement.SweepStart;
 	SweepEnd = Placement.SweepEnd;
+}
+
+FVector ABFTestHitSweepActor::GetChestPoint(const AActor& Target)
+{
+	const ACharacter* Character = Cast<ACharacter>(&Target);
+	const USkeletalMeshComponent* Mesh = Character ? Character->GetMesh() : nullptr;
+	if (Mesh && Mesh->GetBoneIndex(BFTestAttackRules::ChestBoneName) != INDEX_NONE)
+	{
+		return Mesh->GetBoneLocation(BFTestAttackRules::ChestBoneName);
+	}
+	return Target.GetActorLocation() + FVector(0.f, 0.f, BFTestAttackRules::ChestHeight);
 }
 
 void ABFTestHitSweepActor::BeginPlay()
@@ -149,8 +162,11 @@ int32 ABFTestHitSweepActor::FireSweep()
 	{
 		const FColor Color = NewHits.IsEmpty() ? FColor::Red : FColor::Green;
 		DrawDebugSphere(GetWorld(), Start, Radius, 16, Color, false, DebugDrawSeconds);
-		DrawDebugSphere(GetWorld(), End, Radius, 16, Color, false, DebugDrawSeconds);
-		DrawDebugLine(GetWorld(), Start, End, Color, false, DebugDrawSeconds);
+		if (!Start.Equals(End))
+		{
+			DrawDebugSphere(GetWorld(), End, Radius, 16, Color, false, DebugDrawSeconds);
+			DrawDebugLine(GetWorld(), Start, End, Color, false, DebugDrawSeconds);
+		}
 	}
 
 	for (const FHitResult& Hit : NewHits)

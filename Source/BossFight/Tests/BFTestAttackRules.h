@@ -4,14 +4,15 @@
 
 #include "Combat/BFAttackDefinition.h"
 #include "Combat/BFHitDirection.h"
+#include "Combat/BFHitGrade.h"
 #include "CoreMinimal.h"
 
 namespace BFTestAttackRules
 {
 	constexpr float AttackerDistance = 200.f;
-	constexpr float SweepHalfWidth = 80.f;
 	constexpr float ChestHeight = 30.f;
 	constexpr float SweepRadius = 40.f;
+	constexpr const TCHAR* ChestBoneName = TEXT("spine_04");
 	constexpr float AttackPower = 100.f;
 	constexpr float GuardStaminaCost = 30.f;
 	constexpr float IntervalSeconds = 2.f;
@@ -26,6 +27,7 @@ namespace BFTestAttackRules
 		EBFHitDirection Direction = EBFHitDirection::Front;
 		float GuardStaminaCost = BFTestAttackRules::GuardStaminaCost;
 		EBFGuardHitSize GuardHitSize = EBFGuardHitSize::Small;
+		EBFHitGrade HitGrade = EBFHitGrade::Stagger;
 	};
 
 	struct FBFTestAttackPlacement
@@ -38,7 +40,7 @@ namespace BFTestAttackRules
 	TOptional<FBFTestAttackCommand> ParseCommand(const TArray<FString>& Args);
 	EBFHitDirection GetNextDirection(EBFHitDirection Direction);
 	FVector GetDirectionVector(EBFHitDirection Direction);
-	FBFTestAttackPlacement MakePlacement(EBFHitDirection Direction, float Distance, float HalfWidth, float Height);
+	FBFTestAttackPlacement MakePlacement(EBFHitDirection Direction, float Distance, const FVector& ChestOffset);
 }
 
 #endif

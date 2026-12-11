@@ -16,6 +16,7 @@
 #include "Animation/AnimMontage.h"
 #include "Character/BFPlayerCharacter.h"
 #include "Combat/BFAttackDefinition.h"
+#include "Combat/BFDamageApplication.h"
 #include "Combat/BFWeaponDefinition.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
@@ -25,6 +26,7 @@
 #include "GameplayEffect.h"
 #include "Tests/BFTestAttackRules.h"
 #include "Tests/BFTestHitSweepActor.h"
+#include "Tests/BFTestMontageWindows.h"
 #include "Tests/BFTestStaminaCheat.h"
 #include "Tests/BFTestWorld.h"
 
@@ -217,6 +219,12 @@ namespace BFMontageWindowLifecycleTestData
 					{
 						AddOwner(Pair.Value, AbilityClass);
 					}
+					AddOwner(HitReaction->SmallBlowMontage, AbilityClass);
+					for (const TPair<EBFHitDirection, TObjectPtr<UAnimMontage>>& Pair : HitReaction->LargeBlowMontages)
+					{
+						AddOwner(Pair.Value, AbilityClass);
+					}
+					AddOwner(HitReaction->FaceplantMontage, AbilityClass);
 				}
 				else if (const UBFDodgeAbility* Dodge = Cast<UBFDodgeAbility>(Ability))
 				{
@@ -535,12 +543,10 @@ namespace BFMontageWindowLifecycleTestData
 
 		void FireFrom(ABFTestHitSweepActor& Shooter, const FVector& Direction) const
 		{
-			const FVector Center = Player->GetActorLocation();
-			const FVector Side = FVector::CrossProduct(FVector::UpVector, Direction).GetSafeNormal();
-			const FVector AttackerLocation = Center + Direction * BFTestAttackRules::AttackerDistance;
+			const FVector AttackerLocation = Player->GetActorLocation() + Direction * BFTestAttackRules::AttackerDistance;
 			Shooter.SetActorLocation(AttackerLocation);
-			Shooter.SweepStart = Center - Side * BFTestAttackRules::SweepHalfWidth + FVector(0.f, 0.f, BFTestAttackRules::ChestHeight) - AttackerLocation;
-			Shooter.SweepEnd = Center + Side * BFTestAttackRules::SweepHalfWidth + FVector(0.f, 0.f, BFTestAttackRules::ChestHeight) - AttackerLocation;
+			Shooter.SweepStart = ABFTestHitSweepActor::GetChestPoint(*Player) - AttackerLocation;
+			Shooter.SweepEnd = Shooter.SweepStart;
 			Shooter.FireSweep();
 			Shooter.SetActorLocation(FVector(0.f, 0.f, -10000.f));
 		}
@@ -1118,6 +1124,564 @@ bool FBFFlaskPlaybackHitTest::RunTest(const FString& Parameters)
 	{
 		return { PressAt(0, BFGameplayTags::InputTag_Flask), HitAt(48) };
 	}, 2, 3.4f);
+}
+
+// Hit grades (2026-12-09 spec). These paths use the fixture above, so they live at the end of this file instead of a moved fixture header.
+namespace BFMontageWindowLifecycleTestData
+{
+	const TCHAR* HitReactionAbilityClassPath = TEXT("/Game/_BossFight/Player/Abilities/GA_Player_HitReaction.GA_Player_HitReaction_C");
+	const TCHAR* HitReactionClassName = TEXT("GA_Player_HitReaction_C");
+	const TCHAR* FlaskClassName = TEXT("GA_Player_Flask_C");
+	constexpr float GradeWindowTolerance = 0.002f;
+	constexpr float GradeFrameTolerance = TickSeconds + 0.002f;
+	constexpr float GradeBlendOutSeconds = 0.2f;
+
+	struct FGradeCase
+	{
+		EBFHitGrade Grade;
+		EBFHitDirection Direction;
+		FVector From;
+		const TCHAR* Montage;
+		float Length;
+		float GetupStartSeconds;
+		float DodgeSeconds;
+	};
+
+	// Fall clip + 0.3 s lying + getup clip. The dodge opens at the getup dodge time (Getup_01 1.033 s, Getup_02 1.683 s) after the getup starts.
+	const TArray<FGradeCase>& GetGradeCases()
+	{
+		static const TArray<FGradeCase> Cases = {
+			{ EBFHitGrade::SmallBlow, EBFHitDirection::Front, FVector(1.f, 0.f, 0.f), TEXT("AM_Player_SmallBlow"), 3.1333f, 1.3f, 2.333f },
+			{ EBFHitGrade::LargeBlow, EBFHitDirection::Front, FVector(1.f, 0.f, 0.f), TEXT("AM_Player_LargeBlow_F"), 3.7f, 1.7f, 3.383f },
+			{ EBFHitGrade::LargeBlow, EBFHitDirection::Back, FVector(-1.f, 0.f, 0.f), TEXT("AM_Player_LargeBlow_B"), 3.7f, 1.7f, 3.383f },
+			{ EBFHitGrade::LargeBlow, EBFHitDirection::Left, FVector(0.f, -1.f, 0.f), TEXT("AM_Player_LargeBlow_L"), 3.7f, 1.7f, 3.383f },
+			{ EBFHitGrade::LargeBlow, EBFHitDirection::Right, FVector(0.f, 1.f, 0.f), TEXT("AM_Player_LargeBlow_R"), 3.7f, 1.7f, 3.383f },
+			{ EBFHitGrade::Faceplant, EBFHitDirection::Front, FVector(1.f, 0.f, 0.f), TEXT("AM_Player_Faceplant"), 3.3f, 1.3f, 2.983f },
+		};
+		return Cases;
+	}
+
+	// One case per montage shape: SmallBlow, one LargeBlow direction, Faceplant.
+	TArray<FGradeCase> GetGradeShapeCases()
+	{
+		const TArray<FGradeCase>& Cases = GetGradeCases();
+		return { Cases[0], Cases[1], Cases[5] };
+	}
+
+	FString GradeCaseName(const FGradeCase& Case)
+	{
+		return FString::Printf(TEXT("%s_%s"), *StaticEnum<EBFHitGrade>()->GetNameStringByValue(static_cast<int64>(Case.Grade)),
+			*StaticEnum<EBFHitDirection>()->GetNameStringByValue(static_cast<int64>(Case.Direction)));
+	}
+
+	bool SpawnGraded(FFixture& Fixture, FAutomationTestBase& Test, const FString& Path, EBFHitGrade Grade)
+	{
+		if (!Fixture.Spawn(Test, Path))
+		{
+			return false;
+		}
+		Fixture.Attacker->AttackDefinition->HitGrade = Grade;
+		return true;
+	}
+
+	void HitInFrame(FFixture& Fixture, const FVector& From)
+	{
+		Fixture.PostPhysicsTick.Action = [&Fixture, From]() { Fixture.FireFrom(*Fixture.Attacker, From); };
+		Fixture.Tick();
+	}
+
+	void PressInFrame(FFixture& Fixture, const FGameplayTag& InputTag)
+	{
+		Fixture.PrePhysicsTick.Action = [&Fixture, InputTag]() { Fixture.Press(InputTag); };
+		Fixture.Tick();
+	}
+
+	float MontagePosition(const FFixture& Fixture, const UAnimMontage* Montage)
+	{
+		const UAnimInstance* AnimInstance = Fixture.GetAnimInstance();
+		return AnimInstance && Montage ? AnimInstance->Montage_GetPosition(Montage) : -1.f;
+	}
+
+	const UAnimMontage* ActiveMontage(const FFixture& Fixture)
+	{
+		const UAnimInstance* AnimInstance = Fixture.GetAnimInstance();
+		return AnimInstance ? AnimInstance->GetCurrentActiveMontage() : nullptr;
+	}
+
+	bool TickUntil(FFixture& Fixture, TFunction<bool(const FFixture&)> Condition, int32 MaxFrames = MaxTailFrames)
+	{
+		for (int32 Count = 0; Count < MaxFrames; ++Count)
+		{
+			if (Condition(Fixture))
+			{
+				return true;
+			}
+			Fixture.Tick();
+		}
+		return Condition(Fixture);
+	}
+
+	bool RunGradePath(FAutomationTestBase& Test, const FString& Path, EBFHitGrade Grade, TArray<FStep> Steps, int32 MinEndedAbilities)
+	{
+		FFixture Fixture;
+		if (!SpawnGraded(Fixture, Test, Path, Grade))
+		{
+			return false;
+		}
+		Fixture.Run(MoveTemp(Steps));
+		Fixture.Finish(MinEndedAbilities);
+		return true;
+	}
+
+	bool RunSmallBlowIFramesExit(FAutomationTestBase& Test, const FString& Path, int32 ExitFrame, EIFramesExit Exit)
+	{
+		FFixture Fixture;
+		if (!SpawnGraded(Fixture, Test, Path, EBFHitGrade::SmallBlow))
+		{
+			return false;
+		}
+		const UClass* HitReactionClass = Fixture.FindAbilityClass(HitReactionClassName);
+		if (!Test.TestNotNull(FString::Printf(TEXT("%s: the player has %s"), *Path, HitReactionClassName), HitReactionClass))
+		{
+			return false;
+		}
+		const auto ExpectClosed = [HitReactionClass](const FFixture& Running, const TCHAR* When)
+		{
+			const FGameplayAbilitySpec* Spec = Running.FindSpec(HitReactionClass);
+			Running.Test->TestFalse(FString::Printf(TEXT("%s: the small blow is over %s"), *Running.Path, When), Spec && Spec->IsActive());
+			Running.Test->TestEqual(FString::Printf(TEXT("%s: State.IFrames is closed %s"), *Running.Path, When), Running.ASC->GetTagCount(BFGameplayTags::State_IFrames), 0);
+			Running.Test->TestEqual(FString::Printf(TEXT("%s: no window of the small blow montage instance is left %s"), *Running.Path, When), Running.CountOwnWindows(HitReactionClass), 0);
+		};
+		Fixture.Run({
+			HitAt(0),
+			AtFrame(ExitFrame, [HitReactionClass, Exit, ExpectClosed](FFixture& Running)
+			{
+				Running.Test->TestTrue(FString::Printf(TEXT("%s: State.IFrames is open before the small blow ends"), *Running.Path), Running.Has(BFGameplayTags::State_IFrames));
+				const UAnimMontage* Montage = ActiveMontage(Running);
+				Running.Test->TestTrue(FString::Printf(TEXT("%s: the small blow montage plays"), *Running.Path), Montage && Montage->GetName() == TEXT("AM_Player_SmallBlow"));
+				if (Exit == EIFramesExit::Cancel)
+				{
+					if (const FGameplayAbilitySpec* Spec = Running.FindSpec(HitReactionClass))
+					{
+						Running.ASC->CancelAbilityHandle(Spec->Handle);
+					}
+				}
+				else if (UAnimInstance* AnimInstance = Running.GetAnimInstance())
+				{
+					AnimInstance->Montage_Stop(0.f, AnimInstance->GetCurrentActiveMontage());
+				}
+				ExpectClosed(Running, TEXT("right after it ends"));
+			}),
+			AtFrame(ExitFrame + 1, [ExpectClosed](FFixture& Running) { ExpectClosed(Running, TEXT("on the frame after it ends")); }),
+		});
+		Fixture.Finish(1);
+		return true;
+	}
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFHitGradeDataTest, "BossFight.HitGrades.Data", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+bool FBFHitGradeDataTest::RunTest(const FString& Parameters)
+{
+	using BFTestMontageWindows::FBFTestMontageWindow;
+	const UClass* HitReactionClass = LoadClass<UBFHitReactionAbility>(nullptr, HitReactionAbilityClassPath);
+	if (!TestNotNull(TEXT("GA_Player_HitReaction loads"), HitReactionClass))
+	{
+		return false;
+	}
+	const UBFHitReactionAbility* HitReaction = GetDefault<UBFHitReactionAbility>(HitReactionClass);
+	TestEqual(TEXT("The stagger keeps its four direction montages"), HitReaction->HitReactionMontages.Num(), 4);
+	TestEqual(TEXT("LargeBlow has four direction montages"), HitReaction->LargeBlowMontages.Num(), 4);
+	for (const FGradeCase& Case : GetGradeCases())
+	{
+		const FString Name = GradeCaseName(Case);
+		const UAnimMontage* Montage = HitReaction->FindMontage(Case.Grade, Case.Direction);
+		if (!TestTrue(FString::Printf(TEXT("%s plays %s"), *Name, Case.Montage), Montage && Montage->GetName() == Case.Montage))
+		{
+			continue;
+		}
+		TestEqual(FString::Printf(TEXT("%s is %.4f s long"), *Name, Case.Length), Montage->GetPlayLength(), Case.Length, GradeWindowTolerance);
+		TestEqual(FString::Printf(TEXT("%s blends in over 0 s"), *Name), Montage->BlendIn.GetBlendTime(), 0.f);
+		TestEqual(FString::Printf(TEXT("%s has one slot track"), *Name), Montage->SlotAnimTracks.Num(), 1);
+		const TMap<FGameplayTag, TArray<FBFTestMontageWindow>> Windows = BFTestMontageWindows::ReadGrantTagWindows(*Montage);
+		const auto Expect = [this, &Windows, &Name](const FGameplayTag& Tag, float Start, float End)
+		{
+			const TArray<FBFTestMontageWindow>* Found = Windows.Find(Tag);
+			if (TestTrue(FString::Printf(TEXT("%s has one %s window"), *Name, *Tag.ToString()), Found && Found->Num() == 1))
+			{
+				TestEqual(FString::Printf(TEXT("%s %s starts at %.3f"), *Name, *Tag.ToString(), Start), (*Found)[0].Start, Start, GradeWindowTolerance);
+				TestEqual(FString::Printf(TEXT("%s %s ends at %.3f"), *Name, *Tag.ToString(), End), (*Found)[0].End, End, GradeWindowTolerance);
+			}
+		};
+		Expect(BFGameplayTags::State_IFrames, 0.f, Case.DodgeSeconds);
+		Expect(BFGameplayTags::State_CancelWindow_Dodge, Case.DodgeSeconds, Case.Length);
+		Expect(BFGameplayTags::State_InputWindow_Dodge, Case.GetupStartSeconds, Case.DodgeSeconds);
+		for (const FGameplayTag& Tag : { FGameplayTag(BFGameplayTags::State_CancelWindow_Attack), FGameplayTag(BFGameplayTags::State_CancelWindow_Move),
+			FGameplayTag(BFGameplayTags::State_CancelWindow_Guard), FGameplayTag(BFGameplayTags::State_CancelWindow_Flask) })
+		{
+			TestFalse(FString::Printf(TEXT("%s has no %s window"), *Name, *Tag.ToString()), Windows.Contains(Tag));
+		}
+	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFHitGradeMontageTest, "BossFight.HitGrades.GradeMontage", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+bool FBFHitGradeMontageTest::RunTest(const FString& Parameters)
+{
+	TArray<FGradeCase> Cases = GetGradeCases();
+	Cases.Add({ EBFHitGrade::Stagger, EBFHitDirection::Front, FVector(1.f, 0.f, 0.f), TEXT("AM_Player_HitReact_F"), 0.f, 0.f, 0.f });
+	Cases.Add({ EBFHitGrade::Stagger, EBFHitDirection::Left, FVector(0.f, -1.f, 0.f), TEXT("AM_Player_HitReact_L"), 0.f, 0.f, 0.f });
+	for (const FGradeCase& Case : Cases)
+	{
+		const FString Path = FString::Printf(TEXT("grade_montage_%s"), *GradeCaseName(Case));
+		FFixture Fixture;
+		if (!SpawnGraded(Fixture, *this, Path, Case.Grade))
+		{
+			return false;
+		}
+		HitInFrame(Fixture, Case.From);
+		const UAnimMontage* Montage = ActiveMontage(Fixture);
+		TestTrue(FString::Printf(TEXT("%s: %s plays"), *Path, Case.Montage), Montage && Montage->GetName() == Case.Montage);
+		TestTrue(FString::Printf(TEXT("%s: State.HitReact is on"), *Path), Fixture.Has(BFGameplayTags::State_HitReact));
+		TestEqual(FString::Printf(TEXT("%s: the player does not turn"), *Path), static_cast<float>(Fixture.Player->GetActorRotation().Yaw), 0.f, 0.01f);
+		Fixture.Run({}, Fixture.Frame);
+		Fixture.Finish(1);
+	}
+
+	// SmallBlow turns the player to face the attacker before the one backward fall.
+	for (const TPair<FVector, float>& Turn : { TPair<FVector, float>(FVector(-1.f, 0.f, 0.f), 180.f), TPair<FVector, float>(FVector(0.f, 1.f, 0.f), 90.f),
+		TPair<FVector, float>(FVector(0.f, -1.f, 0.f), -90.f) })
+	{
+		const FString Path = FString::Printf(TEXT("grade_smallblow_turn_%.0f"), Turn.Value);
+		FFixture Fixture;
+		if (!SpawnGraded(Fixture, *this, Path, EBFHitGrade::SmallBlow))
+		{
+			return false;
+		}
+		HitInFrame(Fixture, Turn.Key);
+		const UAnimMontage* Montage = ActiveMontage(Fixture);
+		TestTrue(FString::Printf(TEXT("%s: AM_Player_SmallBlow plays"), *Path), Montage && Montage->GetName() == TEXT("AM_Player_SmallBlow"));
+		TestEqual(FString::Printf(TEXT("%s: the player turns to the attacker"), *Path),
+			static_cast<float>(FMath::Abs(FRotator::NormalizeAxis(Fixture.Player->GetActorRotation().Yaw - Turn.Value))), 0.f, 0.5f);
+		Fixture.Run({}, Fixture.Frame);
+		Fixture.Finish(1);
+	}
+
+	// A hit that takes HP to 0 is death whatever the grade.
+	for (const EBFHitGrade Grade : { EBFHitGrade::SmallBlow, EBFHitGrade::LargeBlow, EBFHitGrade::Faceplant })
+	{
+		const FString Path = FString::Printf(TEXT("grade_lethal_%s"), *StaticEnum<EBFHitGrade>()->GetNameStringByValue(static_cast<int64>(Grade)));
+		FFixture Fixture;
+		if (!Fixture.Spawn(*this, Path))
+		{
+			return false;
+		}
+		Fixture.LethalAttacker->AttackDefinition->HitGrade = Grade;
+		Fixture.PostPhysicsTick.Action = [&Fixture]() { Fixture.FireFrom(*Fixture.LethalAttacker, FromFront); };
+		Fixture.Tick();
+		const UAnimMontage* Montage = ActiveMontage(Fixture);
+		TestTrue(FString::Printf(TEXT("%s: the lethal hit starts the death"), *Path), Fixture.Has(BFGameplayTags::State_Dead));
+		TestFalse(FString::Printf(TEXT("%s: no hit reaction"), *Path), Fixture.Has(BFGameplayTags::State_HitReact));
+		TestTrue(FString::Printf(TEXT("%s: no grade montage plays (%s)"), *Path, *GetNameSafe(Montage)),
+			!Montage || !(Montage->GetName().StartsWith(TEXT("AM_Player_SmallBlow")) || Montage->GetName().StartsWith(TEXT("AM_Player_LargeBlow")) || Montage->GetName() == TEXT("AM_Player_Faceplant")));
+	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFHitGradeIFramesSpanTest, "BossFight.HitGrades.IFramesSpan", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+bool FBFHitGradeIFramesSpanTest::RunTest(const FString& Parameters)
+{
+	for (const FGradeCase& Case : GetGradeShapeCases())
+	{
+		const FString Path = FString::Printf(TEXT("iframes_span_%s"), *GradeCaseName(Case));
+		FFixture Fixture;
+		if (!SpawnGraded(Fixture, *this, Path, Case.Grade))
+		{
+			return false;
+		}
+		HitInFrame(Fixture, Case.From);
+		const UAnimMontage* Montage = ActiveMontage(Fixture);
+		if (!TestTrue(FString::Printf(TEXT("%s: %s plays"), *Path, Case.Montage), Montage && Montage->GetName() == Case.Montage))
+		{
+			return false;
+		}
+		TestTrue(FString::Printf(TEXT("%s: State.IFrames is on in the frame the hit reaction starts"), *Path), Fixture.Has(BFGameplayTags::State_IFrames));
+		int32 FirstDodgeFrame = INDEX_NONE;
+		int32 FirstOffFrame = INDEX_NONE;
+		int32 MissingFrames = 0;
+		int32 ReopenedFrames = 0;
+		bool bDodgeOpenWhenOff = false;
+		float DodgePosition = -1.f;
+		float PreviousPosition = 0.f;
+		while (Fixture.Has(BFGameplayTags::State_HitReact) && Fixture.Frame < MaxTailFrames)
+		{
+			const bool bIFrames = Fixture.Has(BFGameplayTags::State_IFrames);
+			const bool bDodge = Fixture.Has(BFGameplayTags::State_CancelWindow_Dodge);
+			const float Position = MontagePosition(Fixture, Montage);
+			if (FirstDodgeFrame == INDEX_NONE && bDodge)
+			{
+				FirstDodgeFrame = Fixture.Frame;
+				DodgePosition = Position;
+				AddInfo(FString::Printf(TEXT("%s: the dodge opens at frame %d between montage positions %.4f and %.4f"), *Path, FirstDodgeFrame, PreviousPosition, Position));
+			}
+			MissingFrames += FirstDodgeFrame == INDEX_NONE && !bIFrames ? 1 : 0;
+			if (FirstOffFrame == INDEX_NONE && !bIFrames)
+			{
+				FirstOffFrame = Fixture.Frame;
+				bDodgeOpenWhenOff = bDodge;
+			}
+			ReopenedFrames += FirstOffFrame != INDEX_NONE && bIFrames ? 1 : 0;
+			PreviousPosition = Position;
+			Fixture.Tick();
+		}
+		TestEqual(FString::Printf(TEXT("%s: State.IFrames is on in every frame before the dodge opens"), *Path), MissingFrames, 0);
+		if (TestTrue(FString::Printf(TEXT("%s: the dodge opens"), *Path), FirstDodgeFrame != INDEX_NONE))
+		{
+			TestTrue(FString::Printf(TEXT("%s: the dodge opens at %.3f s of the montage"), *Path, Case.DodgeSeconds),
+				DodgePosition >= Case.DodgeSeconds - GradeWindowTolerance && DodgePosition <= Case.DodgeSeconds + GradeFrameTolerance);
+			TestEqual(FString::Printf(TEXT("%s: State.IFrames drops exactly in the frame after the dodge opens (dodge %d, off %d)"), *Path, FirstDodgeFrame, FirstOffFrame),
+				FirstOffFrame, FirstDodgeFrame + 1);
+		}
+		TestTrue(FString::Printf(TEXT("%s: the dodge window is open in the frame State.IFrames drops"), *Path), bDodgeOpenWhenOff);
+		TestEqual(FString::Printf(TEXT("%s: State.IFrames stays off after it drops"), *Path), ReopenedFrames, 0);
+		Fixture.Run({}, Fixture.Frame);
+		Fixture.Finish(1);
+	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFHitGradeHitWhileDownTest, "BossFight.HitGrades.HitWhileDown", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+bool FBFHitGradeHitWhileDownTest::RunTest(const FString& Parameters)
+{
+	for (const FGradeCase& Case : GetGradeShapeCases())
+	{
+		const FString Path = FString::Printf(TEXT("hit_while_down_%s"), *GradeCaseName(Case));
+		FFixture Fixture;
+		if (!SpawnGraded(Fixture, *this, Path, Case.Grade))
+		{
+			return false;
+		}
+		const auto HP = [&Fixture]() { return Fixture.ASC->GetNumericAttribute(UBFCombatAttributeSet::GetHPAttribute()); };
+		const auto Apply = [&Fixture]()
+		{
+			Fixture.Attacker->SetActorLocation(Fixture.Player->GetActorLocation() + FromFront * BFTestAttackRules::AttackerDistance);
+			const EBFAttackHitResult Result = BFDamageApplication::ApplyAttackDamage(*Fixture.Attacker->GetAbilitySystemComponent(), *Fixture.ASC, Fixture.Attacker->DamageEffect,
+				*Fixture.Attacker->AttackDefinition, 1.f, nullptr);
+			Fixture.Attacker->SetActorLocation(FVector(0.f, 0.f, -10000.f));
+			return Result;
+		};
+		const float HPBefore = HP();
+		HitInFrame(Fixture, Case.From);
+		const UAnimMontage* Montage = ActiveMontage(Fixture);
+		TestTrue(FString::Printf(TEXT("%s: the grade hit takes HP"), *Path), HP() < HPBefore);
+		const float GetupStart = Case.GetupStartSeconds;
+		const float LyingSeconds = GetupStart - 0.15f;
+		if (!TestTrue(FString::Printf(TEXT("%s: the player lies down"), *Path), TickUntil(Fixture, [Montage, LyingSeconds](const FFixture& Running)
+		{
+			return MontagePosition(Running, Montage) >= LyingSeconds;
+		})))
+		{
+			return false;
+		}
+		const float HPDown = HP();
+		const float PositionDown = MontagePosition(Fixture, Montage);
+		TestTrue(FString::Printf(TEXT("%s: a hit while down is negated"), *Path), Apply() == EBFAttackHitResult::Negated);
+		TestEqual(FString::Printf(TEXT("%s: a hit while down takes no HP"), *Path), HP(), HPDown);
+		TestTrue(FString::Printf(TEXT("%s: a hit while down does not restart the montage"), *Path),
+			ActiveMontage(Fixture) == Montage && MontagePosition(Fixture, Montage) >= PositionDown);
+
+		if (!TestTrue(FString::Printf(TEXT("%s: the getup dodge opens"), *Path), TickUntil(Fixture, [](const FFixture& Running)
+		{
+			return Running.Has(BFGameplayTags::State_CancelWindow_Dodge) && !Running.Has(BFGameplayTags::State_IFrames);
+		})))
+		{
+			return false;
+		}
+		Fixture.Attacker->AttackDefinition->HitGrade = EBFHitGrade::Stagger;
+		const float HPUp = HP();
+		TestTrue(FString::Printf(TEXT("%s: a hit after the dodge opens lands"), *Path), Apply() == EBFAttackHitResult::Hit);
+		TestTrue(FString::Printf(TEXT("%s: a hit after the dodge opens takes HP"), *Path), HP() < HPUp);
+		const UAnimMontage* After = ActiveMontage(Fixture);
+		TestTrue(FString::Printf(TEXT("%s: a hit after the dodge opens starts a new hit reaction (%s)"), *Path, *GetNameSafe(After)),
+			Fixture.Has(BFGameplayTags::State_HitReact) && After && After->GetName().StartsWith(TEXT("AM_Player_HitReact_")));
+		Fixture.Run({}, Fixture.Frame);
+		Fixture.Finish(2);
+	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFHitGradeRollOpensTest, "BossFight.HitGrades.RollOpens", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+bool FBFHitGradeRollOpensTest::RunTest(const FString& Parameters)
+{
+	TArray<TPair<FGradeCase, FGameplayTag>> Rolls;
+	for (const FGradeCase& Case : GetGradeShapeCases())
+	{
+		Rolls.Add({ Case, BFGameplayTags::InputTag_Dodge_DodgeRoll });
+	}
+	Rolls.Add({ GetGradeCases()[0], BFGameplayTags::InputTag_Dodge_Backstep });
+	for (const TPair<FGradeCase, FGameplayTag>& Roll : Rolls)
+	{
+		const FGradeCase& Case = Roll.Key;
+		const FString Path = FString::Printf(TEXT("roll_opens_%s_%s"), *GradeCaseName(Case), *Roll.Value.ToString());
+		FFixture Fixture;
+		if (!SpawnGraded(Fixture, *this, Path, Case.Grade))
+		{
+			return false;
+		}
+		HitInFrame(Fixture, Case.From);
+		const UAnimMontage* Montage = ActiveMontage(Fixture);
+		if (!TestTrue(FString::Printf(TEXT("%s: the dodge input window opens in the getup"), *Path), TickUntil(Fixture, [](const FFixture& Running)
+		{
+			return Running.Has(BFGameplayTags::State_InputWindow_Dodge);
+		})))
+		{
+			return false;
+		}
+		const float PressPosition = MontagePosition(Fixture, Montage);
+		TestTrue(FString::Printf(TEXT("%s: the press comes after the getup starts (%.4f)"), *Path, PressPosition), PressPosition >= Case.GetupStartSeconds - GradeWindowTolerance);
+		PressInFrame(Fixture, Roll.Value);
+		TestFalse(FString::Printf(TEXT("%s: the dodge does not start before its window"), *Path), Fixture.Has(BFGameplayTags::State_Dodge));
+		// The buffered dodge starts in the pre-physics part of a tick, before the mesh advances the montage. So the montage
+		// position when it starts is the one read before that tick, and the tick before ends one frame earlier. AC7 passes when
+		// the dodge time lies between those two positions.
+		float EarlierPosition = MontagePosition(Fixture, Montage);
+		float StartPosition = EarlierPosition;
+		while (!Fixture.Has(BFGameplayTags::State_Dodge) && Fixture.Has(BFGameplayTags::State_HitReact) && Fixture.Frame < MaxTailFrames)
+		{
+			EarlierPosition = StartPosition;
+			StartPosition = MontagePosition(Fixture, Montage);
+			Fixture.Tick();
+		}
+		AddInfo(FString::Printf(TEXT("%s: the dodge starts at montage position %.4f; the tick before ends at %.4f"), *Path, StartPosition, EarlierPosition));
+		if (TestTrue(FString::Printf(TEXT("%s: the buffered dodge starts"), *Path), Fixture.Has(BFGameplayTags::State_Dodge)))
+		{
+			TestTrue(FString::Printf(TEXT("%s: the dodge does not start before %.3f s of the montage (%.4f)"), *Path, Case.DodgeSeconds, StartPosition),
+				StartPosition >= Case.DodgeSeconds - GradeWindowTolerance);
+			TestTrue(FString::Printf(TEXT("%s: the dodge starts in the first tick after %.3f s of the montage (%.4f, %.4f)"), *Path, Case.DodgeSeconds, EarlierPosition, StartPosition),
+				EarlierPosition <= Case.DodgeSeconds + GradeWindowTolerance && StartPosition - EarlierPosition <= GradeFrameTolerance);
+			TestFalse(FString::Printf(TEXT("%s: the dodge ends the hit reaction"), *Path), Fixture.Has(BFGameplayTags::State_HitReact));
+		}
+		Fixture.Run({}, Fixture.Frame);
+		Fixture.Finish(2);
+	}
+
+	// Attack, guard, Flask and move wait for the montage to end.
+	for (const FGradeCase& Case : GetGradeShapeCases())
+	{
+		const FString Path = FString::Printf(TEXT("others_wait_%s"), *GradeCaseName(Case));
+		FFixture Fixture;
+		if (!SpawnGraded(Fixture, *this, Path, Case.Grade))
+		{
+			return false;
+		}
+		HitInFrame(Fixture, Case.From);
+		const UAnimMontage* Montage = ActiveMontage(Fixture);
+		const UClass* FlaskClass = Fixture.FindAbilityClass(FlaskClassName);
+		TestNotNull(FString::Printf(TEXT("%s: the player has the Flask"), *Path), FlaskClass);
+		const auto FlaskActive = [&Fixture, FlaskClass]()
+		{
+			const FGameplayAbilitySpec* Spec = FlaskClass ? Fixture.FindSpec(FlaskClass) : nullptr;
+			return Spec && Spec->IsActive();
+		};
+		const auto TryOthers = [this, &Fixture, &Path, &FlaskActive](const TCHAR* When)
+		{
+			PressInFrame(Fixture, BFGameplayTags::InputTag_Attack_Light);
+			TestFalse(FString::Printf(TEXT("%s: no attack %s"), *Path, When), Fixture.Has(BFGameplayTags::State_Attack));
+			Fixture.PrePhysicsTick.Action = [&Fixture]() { Fixture.ASC->AbilityInputTagPressed(BFGameplayTags::InputTag_Guard); };
+			Fixture.Tick();
+			TestFalse(FString::Printf(TEXT("%s: no guard %s"), *Path, When), Fixture.Has(BFGameplayTags::State_Guard));
+			Fixture.ASC->AbilityInputTagReleased(BFGameplayTags::InputTag_Guard);
+			PressInFrame(Fixture, BFGameplayTags::InputTag_Flask);
+			TestFalse(FString::Printf(TEXT("%s: no Flask %s"), *Path, When), FlaskActive());
+			Fixture.ASC->ClearInputBuffer();
+		};
+		TickUntil(Fixture, [](const FFixture& Running) { return Running.Has(BFGameplayTags::State_InputWindow_Dodge); });
+		TryOthers(TEXT("during the getup"));
+		TickUntil(Fixture, [](const FFixture& Running) { return Running.Has(BFGameplayTags::State_CancelWindow_Dodge); });
+		TryOthers(TEXT("after the dodge opens"));
+		Fixture.Player->ApplyMoveInput(FVector2D(0.f, 1.f));
+		// The position reads 0 once the montage blends out, so keep the furthest position it reached.
+		float LastPosition = 0.f;
+		while (Fixture.Has(BFGameplayTags::State_HitReact) && Fixture.Frame < MaxTailFrames)
+		{
+			LastPosition = FMath::Max(LastPosition, MontagePosition(Fixture, Montage));
+			Fixture.Tick();
+		}
+		Fixture.Player->ApplyMoveInput(FVector2D::ZeroVector);
+		TestTrue(FString::Printf(TEXT("%s: move input does not end the montage early (last position %.4f of %.4f)"), *Path, LastPosition, Case.Length),
+			LastPosition >= Case.Length - GradeBlendOutSeconds - 2.f * TickSeconds);
+		Fixture.Tick();
+		Fixture.ASC->ClearInputBuffer();
+		PressInFrame(Fixture, BFGameplayTags::InputTag_Attack_Light);
+		TestTrue(FString::Printf(TEXT("%s: an attack starts after the montage ends"), *Path), Fixture.Has(BFGameplayTags::State_Attack));
+		Fixture.Run({}, Fixture.Frame);
+		Fixture.Finish(2);
+	}
+	return true;
+}
+
+BF_MONTAGE_WINDOW_PATH_TEST(FBFWindowSmallBlowFullTest, "SmallBlowFull")
+bool FBFWindowSmallBlowFullTest::RunTest(const FString& Parameters)
+{
+	return RunGradePath(*this, TEXT("smallblow_full"), EBFHitGrade::SmallBlow, { HitAt(0) }, 1);
+}
+
+BF_MONTAGE_WINDOW_PATH_TEST(FBFWindowSmallBlowRollTest, "SmallBlowToRoll")
+bool FBFWindowSmallBlowRollTest::RunTest(const FString& Parameters)
+{
+	return RunGradePath(*this, TEXT("smallblow_roll"), EBFHitGrade::SmallBlow, {
+		HitAt(0),
+		WhenTag(BFGameplayTags::State_CancelWindow_Dodge, [](FFixture& Fixture) { Fixture.Press(BFGameplayTags::InputTag_Dodge_DodgeRoll); }),
+	}, 2);
+}
+
+BF_MONTAGE_WINDOW_PATH_TEST(FBFWindowSmallBlowDeathTest, "SmallBlowToDeath")
+bool FBFWindowSmallBlowDeathTest::RunTest(const FString& Parameters)
+{
+	// A hit inside the I-Frames deals no damage, so the lethal hit lands once the getup dodge window is open.
+	return RunGradePath(*this, TEXT("smallblow_death"), EBFHitGrade::SmallBlow, {
+		HitAt(0),
+		LethalHitWhen(TEXT("the getup dodge window is open"), [](const FFixture& Fixture)
+		{
+			return Fixture.Has(BFGameplayTags::State_HitReact) && Fixture.Has(BFGameplayTags::State_CancelWindow_Dodge) && !Fixture.Has(BFGameplayTags::State_IFrames);
+		}),
+	}, 2);
+}
+
+BF_MONTAGE_WINDOW_PATH_TEST(FBFWindowSmallBlowHitTest, "SmallBlowHitWhileGettingUp")
+bool FBFWindowSmallBlowHitTest::RunTest(const FString& Parameters)
+{
+	return RunGradePath(*this, TEXT("smallblow_hit_getup"), EBFHitGrade::SmallBlow, {
+		HitAt(0),
+		{ [](const FFixture& Fixture) { return Fixture.Has(BFGameplayTags::State_CancelWindow_Dodge) && !Fixture.Has(BFGameplayTags::State_IFrames); }, nullptr,
+			[](FFixture& Fixture) { Fixture.FireFrom(*Fixture.Attacker, FromFront); } },
+	}, 2);
+}
+
+BF_MONTAGE_WINDOW_PATH_TEST(FBFWindowLargeBlowFullTest, "LargeBlowFull")
+bool FBFWindowLargeBlowFullTest::RunTest(const FString& Parameters)
+{
+	return RunGradePath(*this, TEXT("largeblow_full"), EBFHitGrade::LargeBlow, { HitAt(0) }, 1);
+}
+
+BF_MONTAGE_WINDOW_PATH_TEST(FBFWindowFaceplantFullTest, "FaceplantFull")
+bool FBFWindowFaceplantFullTest::RunTest(const FString& Parameters)
+{
+	return RunGradePath(*this, TEXT("faceplant_full"), EBFHitGrade::Faceplant, { HitAt(0) }, 1);
+}
+
+// Frame 30 is inside the small blow I-Frames (0 to 2.333 s of the montage).
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFIFramesSmallBlowCancelTest, "BossFight.MontageWindows.IFrames.SmallBlowCancelled",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+bool FBFIFramesSmallBlowCancelTest::RunTest(const FString& Parameters)
+{
+	return RunSmallBlowIFramesExit(*this, TEXT("SmallBlowCancelled"), 30, EIFramesExit::Cancel);
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFIFramesSmallBlowMontageStopTest, "BossFight.MontageWindows.IFrames.SmallBlowEndedByMontageStop",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+bool FBFIFramesSmallBlowMontageStopTest::RunTest(const FString& Parameters)
+{
+	return RunSmallBlowIFramesExit(*this, TEXT("SmallBlowEndedByMontageStop"), 30, EIFramesExit::MontageStop);
 }
 
 #undef BF_FLASK_PLAYBACK_TEST

@@ -2,6 +2,7 @@
 
 #include "AbilitySystem/BFGameplayAbility.h"
 #include "Combat/BFHitDirection.h"
+#include "Combat/BFHitGrade.h"
 #include "BFHitReactionAbility.generated.h"
 
 class UAnimMontage;
@@ -17,7 +18,19 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Hit Reaction")
 	TMap<EBFHitDirection, TObjectPtr<UAnimMontage>> HitReactionMontages;
 
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Hit Reaction|Grades")
+	TObjectPtr<UAnimMontage> SmallBlowMontage;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Hit Reaction|Grades")
+	TMap<EBFHitDirection, TObjectPtr<UAnimMontage>> LargeBlowMontages;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Hit Reaction|Grades")
+	TObjectPtr<UAnimMontage> FaceplantMontage;
+
+	UAnimMontage* FindMontage(EBFHitGrade Grade, EBFHitDirection Direction) const;
+
 	EBFHitDirection GetLastHitDirection() const { return LastHitDirection; }
+	EBFHitGrade GetLastHitGrade() const { return LastHitGrade; }
 
 protected:
 	virtual void ActivateAbility(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo, const FGameplayAbilityActivationInfo ActivationInfo, const FGameplayEventData* TriggerEventData) override;
@@ -30,4 +43,5 @@ private:
 	void OnMontageEnded();
 
 	EBFHitDirection LastHitDirection = EBFHitDirection::Front;
+	EBFHitGrade LastHitGrade = EBFHitGrade::Stagger;
 };

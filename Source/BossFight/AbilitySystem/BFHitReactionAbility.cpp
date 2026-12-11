@@ -46,14 +46,23 @@ void UBFHitReactionAbility::ActivateAbility(const FGameplayAbilitySpecHandle Han
 		ASC->ClearInputBuffer();
 	}
 
-	const AActor* Avatar = ActorInfo ? ActorInfo->AvatarActor.Get() : nullptr;
+	AActor* Avatar = ActorInfo ? ActorInfo->AvatarActor.Get() : nullptr;
 	const AActor* Attacker = TriggerEventData ? TriggerEventData->Instigator.Get() : nullptr;
-	LastHitDirection = Avatar ? SelectDirection(*Avatar, Attacker) : EBFHitDirection::Front;
-	const TObjectPtr<UAnimMontage>* Found = HitReactionMontages.Find(LastHitDirection);
-	UAnimMontage* Montage = Found ? Found->Get() : nullptr;
-	UE_LOG(LogBossFight, Log, TEXT("BFHitReact activated ability=%s attacker=%s direction=%s montage=%s damage=%.2f frame=%llu time=%.4f"), *GetName(), *GetNameSafe(Attacker),
-		*UEnum::GetValueAsString(LastHitDirection), *GetNameSafe(Montage), TriggerEventData ? TriggerEventData->EventMagnitude : 0.f, GFrameCounter,
-		Avatar ? Avatar->GetWorld()->GetTimeSeconds() : 0.0);
+	const EBFHitDirection HitDirection = Avatar ? SelectDirection(*Avatar, Attacker) : EBFHitDirection::Front;
+	const FBFHitGradeReaction Reaction = BFHitReactionRules::SelectGradeReaction(
+		BFHitReactionRules::GetHitGrade(TriggerEventData ? TriggerEventData->ContextHandle.GetSourceObject() : nullptr), HitDirection);
+	LastHitGrade = Reaction.Grade;
+	LastHitDirection = Reaction.Direction;
+	if (Reaction.bTurnToAttacker && Avatar && Attacker)
+	{
+		const float Yaw = BFHitReactionRules::GetYawToward(Avatar->GetActorLocation(), Attacker->GetActorLocation(), Avatar->GetActorRotation().Yaw);
+		Avatar->SetActorRotation(FRotator(0.f, Yaw, 0.f));
+	}
+	UAnimMontage* Montage = FindMontage(Reaction.Grade, Reaction.Direction);
+	UE_LOG(LogBossFight, Log, TEXT("BFHitReact activated ability=%s attacker=%s grade=%s hit_direction=%s direction=%s turned=%d yaw=%.2f montage=%s damage=%.2f frame=%llu time=%.4f"),
+		*GetName(), *GetNameSafe(Attacker), *UEnum::GetValueAsString(Reaction.Grade), *UEnum::GetValueAsString(HitDirection), *UEnum::GetValueAsString(LastHitDirection),
+		Reaction.bTurnToAttacker && Avatar && Attacker ? 1 : 0, Avatar ? Avatar->GetActorRotation().Yaw : 0.f, *GetNameSafe(Montage),
+		TriggerEventData ? TriggerEventData->EventMagnitude : 0.f, GFrameCounter, Avatar ? Avatar->GetWorld()->GetTimeSeconds() : 0.0);
 
 	if (!Montage)
 	{
@@ -77,6 +86,27 @@ void UBFHitReactionAbility::EndAbility(const FGameplayAbilitySpecHandle Handle, 
 			Avatar ? Avatar->GetWorld()->GetTimeSeconds() : 0.0, bWasCancelled ? 1 : 0);
 	}
 	Super::EndAbility(Handle, ActorInfo, ActivationInfo, bReplicateEndAbility, bWasCancelled);
+}
+
+UAnimMontage* UBFHitReactionAbility::FindMontage(EBFHitGrade Grade, EBFHitDirection Direction) const
+{
+	switch (Grade)
+	{
+	case EBFHitGrade::SmallBlow:
+		return SmallBlowMontage;
+	case EBFHitGrade::LargeBlow:
+	{
+		const TObjectPtr<UAnimMontage>* Found = LargeBlowMontages.Find(Direction);
+		return Found ? Found->Get() : nullptr;
+	}
+	case EBFHitGrade::Faceplant:
+		return FaceplantMontage;
+	default:
+	{
+		const TObjectPtr<UAnimMontage>* Found = HitReactionMontages.Find(Direction);
+		return Found ? Found->Get() : nullptr;
+	}
+	}
 }
 
 EBFHitDirection UBFHitReactionAbility::SelectDirection(const AActor& Avatar, const AActor* Attacker) const

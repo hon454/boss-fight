@@ -26,6 +26,11 @@ namespace BFGuardRules
 		return -FMath::Max(MaxStamina, 0.f) * FMath::Max(GuardStaminaFloorScale, 0.f);
 	}
 
+	EBFGuardHitSize SelectGuardHitSize(EBFHitGrade Grade, EBFGuardHitSize AttackGuardHitSize)
+	{
+		return Grade == EBFHitGrade::Stagger ? AttackGuardHitSize : EBFGuardHitSize::Large;
+	}
+
 	FBFGuardStaminaResult ResolveGuardStamina(float StaminaBefore, float GuardStaminaCost, bool bCostWaived, float GuardStaminaFloor)
 	{
 		FBFGuardStaminaResult Result;

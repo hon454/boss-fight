@@ -1,5 +1,6 @@
 #pragma once
 
+#include "Combat/BFHitGrade.h"
 #include "Engine/DataAsset.h"
 #include "BFAttackDefinition.generated.h"
 
@@ -51,6 +52,9 @@ public:
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Hit Feel")
 	EBFAttackWeight Weight = EBFAttackWeight::Light;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Hit Reaction")
+	EBFHitGrade HitGrade = EBFHitGrade::Stagger;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Guard", meta = (ClampMin = 0.0))
 	float GuardStaminaCost = 0.f;

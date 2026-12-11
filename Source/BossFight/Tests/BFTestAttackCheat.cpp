@@ -16,7 +16,7 @@
 namespace
 {
 	const TCHAR* DamageEffectClassPath = TEXT("/Game/_BossFight/Shared/GE_Damage.GE_Damage_C");
-	const TCHAR* Usage = TEXT("bf.Cheat.TestAttack [interval_s] [attack_power] [front|back|left|right|rotate] [guard_stamina_cost] [small|large]. Defaults 2 100 front 30 small. No argument or off stops it.");
+	const TCHAR* Usage = TEXT("bf.Cheat.TestAttack [interval_s] [attack_power] [front|back|left|right|rotate] [guard_stamina_cost] [small|large] [stagger|smallblow|largeblow|faceplant]. Defaults 2 100 front 30 small stagger. No argument or off stops it.");
 
 	TMap<TObjectKey<UWorld>, TWeakObjectPtr<ABFTestHitSweepActor>> Attackers;
 
@@ -69,13 +69,14 @@ namespace
 		UBFAttackDefinition* Attack = NewObject<UBFAttackDefinition>(Attacker);
 		Attack->GuardStaminaCost = Command.GuardStaminaCost;
 		Attack->GuardHitSize = Command.GuardHitSize;
+		Attack->HitGrade = Command.HitGrade;
 		Attacker->Configure(Attack, DamageEffectClass, Command.AttackPower, FVector::ZeroVector, FVector::ZeroVector, BFTestAttackRules::SweepRadius,
 			Command.IntervalSeconds, Command.IntervalSeconds, FMath::Min(BFTestAttackRules::DebugDrawSeconds, Command.IntervalSeconds));
 		Attacker->Follow(Player, Command.Direction, Command.bRotate);
 		Attackers.Add(&World, Attacker);
-		UE_LOG(LogBossFight, Log, TEXT("BFTestAttack on world=%s player=%s interval=%.3f attack_power=%.2f direction=%s guard_stamina_cost=%.2f guard_hit=%s"), *World.GetName(),
+		UE_LOG(LogBossFight, Log, TEXT("BFTestAttack on world=%s player=%s interval=%.3f attack_power=%.2f direction=%s guard_stamina_cost=%.2f guard_hit=%s hit_grade=%s"), *World.GetName(),
 			*Player->GetName(), Command.IntervalSeconds, Command.AttackPower, Command.bRotate ? TEXT("rotate") : *UEnum::GetValueAsString(Command.Direction), Command.GuardStaminaCost,
-			*UEnum::GetValueAsString(Command.GuardHitSize));
+			*UEnum::GetValueAsString(Command.GuardHitSize), *UEnum::GetValueAsString(Command.HitGrade));
 	}
 
 	FAutoConsoleCommandWithWorldAndArgs TestAttackCommand(

@@ -55,7 +55,14 @@ bool FBFTestAttackParseTest::RunTest(const FString& Parameters)
 	TestFalse(TEXT("A word for the guard cost is rejected"), ParseCommand({ TEXT("1"), TEXT("5"), TEXT("front"), TEXT("x") }).IsSet());
 	TestFalse(TEXT("A negative guard cost is rejected"), ParseCommand({ TEXT("1"), TEXT("5"), TEXT("front"), TEXT("-3") }).IsSet());
 	TestFalse(TEXT("An unknown guard hit size is rejected"), ParseCommand({ TEXT("1"), TEXT("5"), TEXT("front"), TEXT("30"), TEXT("huge") }).IsSet());
-	TestFalse(TEXT("A sixth argument is rejected"), ParseCommand({ TEXT("1"), TEXT("5"), TEXT("front"), TEXT("30"), TEXT("small"), TEXT("x") }).IsSet());
+	TestTrue(TEXT("The hit grade defaults to stagger"), Full.IsSet() && Full->HitGrade == EBFHitGrade::Stagger);
+	const TOptional<FBFTestAttackCommand> Graded = ParseCommand({ TEXT("2"), TEXT("100"), TEXT("front"), TEXT("30"), TEXT("large"), TEXT("SmallBlow") });
+	TestTrue(TEXT("A sixth argument sets the hit grade"), Graded.IsSet() && Graded->HitGrade == EBFHitGrade::SmallBlow);
+	TestTrue(TEXT("largeblow parses"), ParseCommand({ TEXT("1"), TEXT("5"), TEXT("back"), TEXT("30"), TEXT("small"), TEXT("largeblow") }).IsSet());
+	TestTrue(TEXT("faceplant parses"), ParseCommand({ TEXT("1"), TEXT("5"), TEXT("front"), TEXT("30"), TEXT("small"), TEXT("FACEPLANT") }).IsSet());
+	TestTrue(TEXT("stagger parses"), ParseCommand({ TEXT("1"), TEXT("5"), TEXT("front"), TEXT("30"), TEXT("small"), TEXT("stagger") }).IsSet());
+	TestFalse(TEXT("An unknown hit grade is rejected"), ParseCommand({ TEXT("1"), TEXT("5"), TEXT("front"), TEXT("30"), TEXT("small"), TEXT("x") }).IsSet());
+	TestFalse(TEXT("A seventh argument is rejected"), ParseCommand({ TEXT("1"), TEXT("5"), TEXT("front"), TEXT("30"), TEXT("small"), TEXT("stagger"), TEXT("x") }).IsSet());
 
 	TestTrue(TEXT("rotate goes front, right, back, left and back to front"),
 		GetNextDirection(EBFHitDirection::Front) == EBFHitDirection::Right && GetNextDirection(EBFHitDirection::Right) == EBFHitDirection::Back
@@ -76,16 +83,16 @@ bool FBFTestAttackPlacementTest::RunTest(const FString& Parameters)
 		{
 			const FVector PlayerLocation(300.f, -120.f, 90.f);
 			const FRotator Yaw(0.f, PlayerYaw, 0.f);
-			const FBFTestAttackPlacement Placement = MakePlacement(Direction, AttackerDistance, SweepHalfWidth, ChestHeight);
+			const FVector ChestOffset(4.f, -2.f, 52.f);
+			const FBFTestAttackPlacement Placement = MakePlacement(Direction, AttackerDistance, ChestOffset);
 			const FVector Attacker = PlayerLocation + Yaw.RotateVector(Placement.AttackerOffset);
 			const float Angle = BFHitReactionRules::GetHitFromAngle(PlayerLocation, PlayerYaw, Attacker);
 			TestTrue(*FString::Printf(TEXT("%s at yaw %.0f reads as the same hit direction"), *Name, PlayerYaw),
 				BFHitReactionRules::SelectHitDirection(Angle, FrontLimit, BackLimit) == Direction);
 			const FVector Start = Attacker + Yaw.RotateVector(Placement.SweepStart);
 			const FVector End = Attacker + Yaw.RotateVector(Placement.SweepEnd);
-			const FVector Chest = PlayerLocation + FVector(0.f, 0.f, ChestHeight);
-			TestTrue(*FString::Printf(TEXT("%s at yaw %.0f sweeps across the chest"), *Name, PlayerYaw),
-				((Start + End) * 0.5f).Equals(Chest, 0.01f) && FMath::IsNearlyEqual(FVector::Dist(Start, End), SweepHalfWidth * 2.f, 0.01f));
+			const FVector Chest = PlayerLocation + Yaw.RotateVector(ChestOffset);
+			TestTrue(*FString::Printf(TEXT("%s at yaw %.0f is one sphere on the chest bone"), *Name, PlayerYaw), Start.Equals(Chest, 0.01f) && End.Equals(Chest, 0.01f));
 		}
 	}
 	return true;

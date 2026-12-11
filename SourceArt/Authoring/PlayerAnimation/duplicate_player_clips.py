@@ -9,7 +9,8 @@
 # Each duplicate carries a BFSource metadata tag with its source path. An asset at a target path without
 # the tag is an older clip of another pack: references to it move to the new duplicate and it is deleted.
 # Guard_Hit_02 moves its root 181.5 cm back with root motion off in the source; its duplicate turns root motion on so the
-# guard hit montage carries the capsule. Guard_Begin, Guard_Idle and Guard_End play in the AnimBP's upper body layer, where a
+# guard hit montage carries the capsule. Knockdown_F/B/L/R fling the body about 490 cm with root motion off in the source; their
+# duplicates turn it on so the hit grade montages carry the capsule (spec 2026-12-09-player-hit-grades AC3). Guard_Begin, Guard_Idle and Guard_End play in the AnimBP's upper body layer, where a
 # clip with root motion on pinned the capsule (spec 2026-12-09-guard-and-guard-break premise), so their duplicates keep it off.
 # Move loops turn on root motion with Force Root Lock. The capsule still moves on its own (the AnimBP takes root
 # motion from montages only), and Stride Warping in Graph mode reads the root speed from the clips.
@@ -63,11 +64,19 @@ CLIPS = [
     ('Guard', 'Guard_Hit_01'),
     ('Guard', 'Guard_Hit_02'),
     ('Guard', 'Guard_Break'),
+    ('Hurt', 'Hurt_Heavy'),
+    ('Hurt', 'Getup_01'),
+    ('Hurt', 'Getup_02'),
+    ('Knockdown', 'Knockdown_F'),
+    ('Knockdown', 'Knockdown_B'),
+    ('Knockdown', 'Knockdown_L'),
+    ('Knockdown', 'Knockdown_R'),
+    ('Knockdown', 'Knockdown_D'),
 ]
 
 STOP_CLIPS = {'Walk_Stop_F': False, 'Jog_Stop_F': False, 'Run_Stop_01': True}
 ROOT_LOCKED_CLIPS = ['%s_Loop_%s' % (gait, direction) for gait in ('Walk', 'Jog') for direction in 'FBLR'] + ['Run_01'] + list(STOP_CLIPS)
-ROOT_MOTION_CLIPS = ['Guard_Hit_02']
+ROOT_MOTION_CLIPS = ['Guard_Hit_02', 'Knockdown_F', 'Knockdown_B', 'Knockdown_L', 'Knockdown_R']
 NO_ROOT_MOTION_CLIPS = ['Guard_Begin', 'Guard_Idle', 'Guard_End']
 RETIRED_CLIPS = ['Run_02']
 DISTANCE_CURVE = 'Distance'

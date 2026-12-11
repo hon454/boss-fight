@@ -3,6 +3,7 @@
 #if WITH_EDITOR && WITH_DEV_AUTOMATION_TESTS
 
 #include "AbilitySystem/BFGameplayTags.h"
+#include "Combat/BFAttackDefinition.h"
 #include "Combat/BFDamageRules.h"
 #include "Combat/BFHitReactionRules.h"
 
@@ -13,6 +14,8 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFHitDirectionTest, "BossFight.HitReaction.Rul
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFCanStartDuringHitReactionTest, "BossFight.HitReaction.Rules.CanStartDuringHitReaction",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFHPChangeTest, "BossFight.HitReaction.Rules.HPChange",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFHitGradeRuleTest, "BossFight.HitReaction.Rules.HitGrade",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
 
 namespace BFHitReactionRulesTestData
@@ -92,6 +95,42 @@ bool FBFHPChangeTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("No change is None"), ClassifyHPChange(100.f, 100.f), EBFHPChange::None);
 	TestEqual(TEXT("A heal is None"), ClassifyHPChange(40.f, 100.f), EBFHPChange::None);
 	TestEqual(TEXT("A hit on 0 HP is None"), ClassifyHPChange(0.f, 0.f), EBFHPChange::None);
+	return true;
+}
+
+bool FBFHitGradeRuleTest::RunTest(const FString& Parameters)
+{
+	using namespace BFHitReactionRulesTestData;
+	using namespace BFHitReactionRules;
+
+	for (const EBFHitDirection Direction : { EBFHitDirection::Front, EBFHitDirection::Back, EBFHitDirection::Left, EBFHitDirection::Right })
+	{
+		const FString Name = UEnum::GetValueAsString(Direction);
+		const FBFHitGradeReaction Stagger = SelectGradeReaction(EBFHitGrade::Stagger, Direction);
+		TestTrue(*FString::Printf(TEXT("Stagger from %s keeps the hit direction and does not turn"), *Name),
+			Stagger.Grade == EBFHitGrade::Stagger && Stagger.Direction == Direction && !Stagger.bTurnToAttacker);
+		const FBFHitGradeReaction SmallBlow = SelectGradeReaction(EBFHitGrade::SmallBlow, Direction);
+		TestTrue(*FString::Printf(TEXT("SmallBlow from %s turns to the attacker and plays the front clip"), *Name),
+			SmallBlow.Grade == EBFHitGrade::SmallBlow && SmallBlow.Direction == EBFHitDirection::Front && SmallBlow.bTurnToAttacker);
+		const FBFHitGradeReaction LargeBlow = SelectGradeReaction(EBFHitGrade::LargeBlow, Direction);
+		TestTrue(*FString::Printf(TEXT("LargeBlow from %s keeps the hit direction and does not turn"), *Name),
+			LargeBlow.Grade == EBFHitGrade::LargeBlow && LargeBlow.Direction == Direction && !LargeBlow.bTurnToAttacker);
+		const FBFHitGradeReaction Faceplant = SelectGradeReaction(EBFHitGrade::Faceplant, Direction);
+		TestTrue(*FString::Printf(TEXT("Faceplant from %s plays the one clip and does not turn"), *Name),
+			Faceplant.Grade == EBFHitGrade::Faceplant && Faceplant.Direction == EBFHitDirection::Front && !Faceplant.bTurnToAttacker);
+	}
+
+	TestTrue(TEXT("No source object reads as stagger"), GetHitGrade(nullptr) == EBFHitGrade::Stagger);
+	UBFAttackDefinition* Attack = NewObject<UBFAttackDefinition>();
+	TestTrue(TEXT("A new attack definition is stagger"), GetHitGrade(Attack) == EBFHitGrade::Stagger);
+	Attack->HitGrade = EBFHitGrade::LargeBlow;
+	TestTrue(TEXT("The attack definition grade is read"), GetHitGrade(Attack) == EBFHitGrade::LargeBlow);
+	TestTrue(TEXT("An object that is not an attack definition reads as stagger"), GetHitGrade(GetTransientPackage()) == EBFHitGrade::Stagger);
+
+	TestEqual(TEXT("An attacker ahead keeps yaw 0"), GetYawToward(FVector::ZeroVector, FVector(200.f, 0.f, 0.f), 30.f), 0.f, AngleTolerance);
+	TestEqual(TEXT("An attacker on the right is yaw 90"), GetYawToward(FVector::ZeroVector, FVector(0.f, 200.f, 50.f), 0.f), 90.f, AngleTolerance);
+	TestEqual(TEXT("An attacker behind is yaw 180"), FMath::Abs(GetYawToward(FVector(100.f, 0.f, 0.f), FVector(-100.f, 0.f, 0.f), 0.f)), 180.f, AngleTolerance);
+	TestEqual(TEXT("An attacker on top keeps the current yaw"), GetYawToward(FVector::ZeroVector, FVector(0.f, 0.f, 200.f), 42.f), 42.f, AngleTolerance);
 	return true;
 }
 
