@@ -303,6 +303,57 @@ function Test-BFFolderOverlap {
     return $pairs
 }
 
+function Get-BFGitDirOperations {
+    # Returns the operations in progress in one worktree's git dir: Op (rebase, bisect, merge, cherry-pick,
+    # revert) and Branch (the branch the operation holds, short name, or $null).
+    # During a rebase or bisect git worktree list shows the worktree as detached, but git branch -D still
+    # refuses to delete the branch being rebased or bisected. Release-Spec.ps1 refuses the same way.
+    param([string]$GitDir)
+    $ops = @()
+    foreach ($d in @('rebase-merge', 'rebase-apply')) {
+        $dir = Join-Path $GitDir $d
+        if (Test-Path -LiteralPath $dir) {
+            $b = $null
+            $hn = Join-Path $dir 'head-name'
+            if (Test-Path -LiteralPath $hn) {
+                $v = ([System.IO.File]::ReadAllText($hn)).Trim()
+                if ($v.StartsWith('refs/heads/')) { $b = $v.Substring(11) }
+            }
+            $ops += [pscustomobject]@{ Op = 'rebase'; Branch = $b }
+        }
+    }
+    $bs = Join-Path $GitDir 'BISECT_START'
+    if (Test-Path -LiteralPath $bs) {
+        $v = ([System.IO.File]::ReadAllText($bs)).Trim() -replace '^refs/heads/', ''
+        $ops += [pscustomobject]@{ Op = 'bisect'; Branch = $v }
+    }
+    foreach ($pair in @(@('MERGE_HEAD', 'merge'), @('CHERRY_PICK_HEAD', 'cherry-pick'), @('REVERT_HEAD', 'revert'))) {
+        if (Test-Path -LiteralPath (Join-Path $GitDir $pair[0])) { $ops += [pscustomobject]@{ Op = $pair[1]; Branch = $null } }
+    }
+    return ,$ops
+}
+
+function Get-BFBranchOperationHolders {
+    # Returns one line per worktree whose rebase or bisect holds refs/heads/$Branch, and per operation in
+    # progress in a worktree that has $Branch checked out. Reads the git dirs under the common dir, so a
+    # worktree whose folder is gone is still seen.
+    param([string]$CommonDir, [string]$Branch, [string[]]$CheckedOutGitDirs = @())
+    $dirs = @($CommonDir)
+    $wtRoot = Join-Path $CommonDir 'worktrees'
+    if (Test-Path -LiteralPath $wtRoot) { $dirs += @(Get-ChildItem -LiteralPath $wtRoot -Directory | ForEach-Object { $_.FullName }) }
+    $held = @()
+    foreach ($d in $dirs) {
+        $where = $d
+        $gf = Join-Path $d 'gitdir'
+        if ($d -ne $CommonDir -and (Test-Path -LiteralPath $gf)) { $where = Split-Path ([System.IO.File]::ReadAllText($gf)).Trim() -Parent }
+        $mine = @($CheckedOutGitDirs | Where-Object { (ConvertTo-BFPath $_) -ieq (ConvertTo-BFPath $d) }).Count -gt 0
+        foreach ($o in (Get-BFGitDirOperations -GitDir $d)) {
+            if ($o.Branch -ceq $Branch -or $mine) { $held += ("a {0} is in progress in {1}" -f $o.Op, $where) }
+        }
+    }
+    return ,$held
+}
+
 function Split-BFChunks {
     # Splits a list into chunks so that a git command line stays short.
     param([string[]]$Items, [int]$Size = 80)
@@ -324,17 +375,19 @@ function Get-BFBranchContainment {
     # Anything else is not contained. A path git prints quoted (control characters) cannot be checked and
     # counts as not contained. Returns Contained, Reason, Base, Tip, Changed, Missing ("<state> <path>"),
     # Commits (branch commits that touch a missing path).
+    # $Target is a branch name. Git is always given refs/heads/$Target, so a tag of the same name cannot stand in.
     param([string]$Repo, [string]$Branch, [string]$Target)
     $r = [ordered]@{ Contained = $false; Reason = ''; Base = $null; Tip = $null; Changed = 0; Missing = @(); Commits = @() }
     $ref = "refs/heads/$Branch"
+    $tref = "refs/heads/$Target"
     $r.Tip = @(Invoke-BFGit -Repo $Repo -GitArgs @('rev-parse', $ref))[0]
-    $null = Invoke-BFGit -Repo $Repo -GitArgs @('merge-base', '--is-ancestor', $ref, $Target) -AllowFail
+    $null = Invoke-BFGit -Repo $Repo -GitArgs @('merge-base', '--is-ancestor', $ref, $tref) -AllowFail
     if ($global:BFLastGitExit -eq 0) {
         $r.Contained = $true; $r.Reason = "A: the branch tip is an ancestor of $Target"
         return [pscustomobject]$r
     }
     if ($global:BFLastGitExit -ne 1) { throw "git merge-base --is-ancestor failed: $global:BFLastGitError" }
-    $base = @(Invoke-BFGit -Repo $Repo -GitArgs @('merge-base', $Target, $ref) -AllowFail)
+    $base = @(Invoke-BFGit -Repo $Repo -GitArgs @('merge-base', $tref, $ref) -AllowFail)
     if ($global:BFLastGitExit -ne 0 -or $base.Count -eq 0) {
         $r.Reason = "the branch and $Target have no merge base"
         $r.Commits = @(Invoke-BFGit -Repo $Repo -GitArgs @('log', '--oneline', '--no-decorate', '-n', '20', $ref))
@@ -342,8 +395,9 @@ function Get-BFBranchContainment {
     }
     $r.Base = $base[0]
 
-    # The branch's final state of each path it changed.
-    $want = @{}
+    # The branch's final state of each path it changed. Paths are case-sensitive in git, so both tables compare
+    # keys ordinally: a rename that only changes case is two paths (a PowerShell @{} would merge them into one).
+    $want = New-Object 'System.Collections.Generic.Dictionary[string,string]' ([System.StringComparer]::Ordinal)
     $unreadable = @()
     foreach ($l in @(Invoke-BFGit -Repo $Repo -GitArgs @('diff', '--raw', '--no-renames', '--no-abbrev', $r.Base, $ref))) {
         if (-not $l.StartsWith(':')) { continue }
@@ -358,9 +412,9 @@ function Get-BFBranchContainment {
     foreach ($k in $want.Keys) { [void]$open.Add($k) }
 
     # State at the tip of $Target.
-    $atTip = @{}
+    $atTip = New-Object 'System.Collections.Generic.Dictionary[string,string]' ([System.StringComparer]::Ordinal)
     foreach ($chunk in (Split-BFChunks -Items @($open))) {
-        foreach ($l in @(Invoke-BFGit -Repo $Repo -GitArgs (@('ls-tree', '--full-tree', $Target, '--') + $chunk))) {
+        foreach ($l in @(Invoke-BFGit -Repo $Repo -GitArgs (@('ls-tree', '--full-tree', $tref, '--') + $chunk))) {
             $tab = $l.IndexOf("`t"); $meta = $l.Substring(0, $tab).Split(' ')
             $atTip[$l.Substring($tab + 1)] = ('{0} {1}' -f $meta[0], $meta[2])
         }
@@ -373,7 +427,7 @@ function Get-BFBranchContainment {
     # States that commits in base..$Target wrote (merges against each parent, -m).
     if ($open.Count -gt 0) {
         foreach ($chunk in (Split-BFChunks -Items @($open))) {
-            $lines = @(Invoke-BFGit -Repo $Repo -GitArgs (@('log', '-m', '--raw', '--no-renames', '--no-abbrev', '--format=commit %H', "$($r.Base)..$Target", '--') + $chunk))
+            $lines = @(Invoke-BFGit -Repo $Repo -GitArgs (@('log', '-m', '--raw', '--no-renames', '--no-abbrev', '--format=commit %H', "$($r.Base)..$tref", '--') + $chunk))
             foreach ($l in $lines) {
                 if (-not $l.StartsWith(':')) { continue }
                 $tab = $l.IndexOf("`t"); $meta = $l.Substring(1, $tab - 1).Split(' ')

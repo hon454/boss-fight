@@ -11,7 +11,9 @@
   - the branch is the target branch (main) or is checked out in the main workspace;
   - the branch does not exist;
   - the branch's worktree has an open editor, tracked changes, or untracked files under
-    Content/, Config/, Source/, Plugins/ or BossFight.uproject.
+    Content/, Config/, Source/, Plugins/ or BossFight.uproject;
+  - a worktree is rebasing or bisecting the branch (git worktree list shows it detached), or the branch's
+    worktree has a rebase, bisect, merge, cherry-pick or revert in progress.
   It exits 3 when another merge or release holds the lock file in the git common dir.
 
   Then it decides whether everything the branch changed is on main (Get-BFBranchContainment):
@@ -22,12 +24,14 @@
   It deletes such a branch only with -DiscardUnmerged. A session passes -DiscardUnmerged only after the user
   agreed in the conversation. The script never asks at a prompt.
 
+  It prints the full hash of the branch tip before it changes anything.
   To release, the script switches the worktree to a detached HEAD at main, then deletes the branch with
   git update-ref -d, and only while its tip is still the one it judged (exit 4 and the branch stays otherwise).
-  It prints the branch tip so the branch can be made again (git branch <name> <hash>).
+  Commits that only the branch reached can be pruned by git gc later; the printed hash then no longer opens.
+  Git is always given refs/heads/<name>, so a tag named like a branch is never used instead.
   It never runs reset, stash or clean.
   -DryRun prints the checks, the decision and the steps, and changes nothing. Its exit code is the one the
-  real run would give.
+  real run would give, except exit 4, which only the real run can meet.
 
 .EXAMPLE
   powershell -NoProfile -ExecutionPolicy Bypass -File Tools\Release-Spec.ps1 -Branch 2026-12-10-montage-window-lifecycle -DryRun
@@ -112,12 +116,20 @@ try {
     } else {
         Add-Pass "$name is not checked out in any worktree"
     }
+    # A rebase or bisect of the branch holds it even though the worktree shows as detached.
+    $wtGitDirs = @()
+    if ($wt) { $wtGitDirs = @(Invoke-BFGit -Repo $wt.Path -GitArgs @('rev-parse', '--absolute-git-dir')) }
+    # Plain assignment: the helper returns its list as one array (,$held), which @() would wrap again.
+    $held = Get-BFBranchOperationHolders -CommonDir $commonDir -Branch $name -CheckedOutGitDirs $wtGitDirs
+    if ($held.Count -gt 0) { foreach ($h in $held) { Add-Problem $h } }
+    else { Add-Pass "no rebase, bisect or other operation in progress holds $name" }
 
     if ($problems.Count -gt 0) { Exit-BF ("Not released: {0} problem(s)." -f $problems.Count) 2 }
 
     # Is everything the branch changed on the target branch?
     $c = Get-BFBranchContainment -Repo $MainWorkspace -Branch $name -Target $TargetBranch
     $tipShort = $c.Tip.Substring(0, 9)
+    Write-Host ("Branch tip: {0}   (git branch {1} {0} makes the branch again while git still has the commit)" -f $c.Tip, $name)
     if ($c.Contained) {
         Write-Host ("On {0}: yes. {1}" -f $TargetBranch, $c.Reason)
     } else {
@@ -135,15 +147,15 @@ try {
     }
 
     if ($DryRun) {
-        if ($wt) { Write-Host ("Would run: git -C {0} switch --detach {1}" -f $wt.Path, $TargetBranch) }
-        Write-Host ("Would run: git branch -D {0}   (tip {1})" -f $name, $tipShort)
+        if ($wt) { Write-Host ("Would run: git -C {0} switch --detach refs/heads/{1}" -f $wt.Path, $TargetBranch) }
+        Write-Host ("Would run: git update-ref -d refs/heads/{0} {1}" -f $name, $c.Tip)
         Write-Host 'Dry run: nothing changed.'
         exit 0
     }
 
     # Free the worktree first. If git refuses, the branch stays.
     if ($wt) {
-        Invoke-BFGit -Repo $wt.Path -GitArgs @('switch', '--detach', $TargetBranch) -AllowFail | Out-Null
+        Invoke-BFGit -Repo $wt.Path -GitArgs @('switch', '--detach', "refs/heads/$TargetBranch") -AllowFail | Out-Null
         if ($global:BFLastGitExit -ne 0) {
             [Console]::Error.WriteLine($global:BFLastGitError)
             Exit-BF ("git refused to detach {0} at {1}. The branch {2} was kept. Fix the cause above, then retry." -f $wt.Path, $TargetBranch, $name) 4
@@ -157,6 +169,8 @@ try {
     # or checked it out somewhere.
     $holder = Get-BFWorktrees -Repo $MainWorkspace | Where-Object { $_.Branch -eq $name } | Select-Object -First 1
     if ($holder) { Exit-BF ("{0} is now checked out in {1}. The branch was kept." -f $name, $holder.Path) 4 }
+    $held = Get-BFBranchOperationHolders -CommonDir $commonDir -Branch $name
+    if ($held.Count -gt 0) { Exit-BF ("{0}. The branch was kept." -f ($held -join '; ')) 4 }
     Invoke-BFGit -Repo $MainWorkspace -GitArgs @('update-ref', '-d', "refs/heads/$name", $c.Tip) -AllowFail | Out-Null
     if ($global:BFLastGitExit -ne 0) {
         [Console]::Error.WriteLine($global:BFLastGitError)
