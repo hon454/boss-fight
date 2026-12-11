@@ -78,14 +78,17 @@ CROSS_RIM = 38.0  # transparent rim of the box textures, in texture pixels
 # Top left corner of the dark box of each cell in 1920x1080, and the icon size drawn in it.
 CROSS_CELLS = {
     'Up': ('T_UI_Battle_WeaponBoxUp', (144.0, 805.0), None, None),
-    'Left': ('T_UI_Battle_WeaponBoxLeft', (50.0, 857.0), ICON_SHIELD, (92.0, 92.0)),
-    'Right': ('T_UI_Battle_WeaponBoxRight', (238.0, 857.0), ICON_SWORD, (82.0, 82.0)),
+    'Left': ('T_UI_Battle_WeaponBoxLeft', (50.0, 857.0), ICON_SHIELD, (83.0, 83.0)),
+    'Right': ('T_UI_Battle_WeaponBoxRight', (238.0, 857.0), ICON_SWORD, (94.0, 94.0)),
     'Down': ('T_UI_Battle_WeaponBoxDown', (144.0, 912.0), ICON_FLASK, (84.0, 84.0)),
 }
 CROSS_BOX_SIZE = (84.0, 102.0)  # dark box of one cell
 FLASK_FONT_SIZE = 22
+FLASK_FONT = '/Game/Fab/DarkFantasyUI/Fonts/FF_EBGaramond_Bold_Font'  # Fab font, referenced only
+FLASK_FONT_OUTLINE = 1  # px, black; keeps the digit readable on the bright part of the gold bottle
+FLASK_SHADOW_OFFSET = (1.0, 1.0)
 FLASK_COUNT_SIZE = (44.0, 28.0)
-FLASK_COUNT_MARGIN = (7.0, 3.0)  # right, bottom, from the dark box of the lower cell
+FLASK_COUNT_MARGIN = (1.0, 5.0)  # right, bottom, from the dark box of the lower cell
 
 BINDINGS = [
     ('FillPercent', 'ProgressBar_HP', 'Percent'),
@@ -342,9 +345,16 @@ async def _build_equipment_cross(call_tool, widget, root):
     await _anchor_bottom_left(_obj(count, 'slot'), count_position, FLASK_COUNT_SIZE)
     text = _obj(count)
     font = text.get_editor_property('font')
+    font.set_editor_property('font_object', unreal.load_asset(FLASK_FONT))
     font.set_editor_property('size', FLASK_FONT_SIZE)
+    outline = font.get_editor_property('outline_settings')
+    outline.set_editor_property('outline_size', FLASK_FONT_OUTLINE)
+    outline.set_editor_property('outline_color', unreal.LinearColor(0.0, 0.0, 0.0, 1.0))
+    font.set_editor_property('outline_settings', outline)
     text.set_editor_property('font', font)
     text.set_editor_property('justification', unreal.TextJustify.RIGHT)
+    text.set_editor_property('shadow_offset', unreal.Vector2D(*FLASK_SHADOW_OFFSET))
+    text.set_editor_property('shadow_color_and_opacity', unreal.LinearColor(0.0, 0.0, 0.0, 0.8))
     text.set_editor_property('text', unreal.Text('4'))
     _obj(count, 'slot')
     targets['TextBlock_FlaskCount'] = count
