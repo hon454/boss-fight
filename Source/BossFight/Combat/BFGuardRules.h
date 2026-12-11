@@ -23,6 +23,4 @@ namespace BFGuardRules
 	BOSSFIGHT_API float GetGuardStaminaFloor(float MaxStamina, float GuardStaminaFloorScale);
 	BOSSFIGHT_API EBFGuardHitSize SelectGuardHitSize(EBFHitGrade Grade, EBFGuardHitSize AttackGuardHitSize);
 	BOSSFIGHT_API FBFGuardStaminaResult ResolveGuardStamina(float StaminaBefore, float GuardStaminaCost, bool bCostWaived, float GuardStaminaFloor);
-	BOSSFIGHT_API FTransform GetShieldGuardOffset(const FTransform& RestSocketLocal, const FTransform& GuardSocketLocal);
-	BOSSFIGHT_API FTransform BlendShieldRelativeTransform(const FTransform& GuardOffset, float GuardAlpha);
 }

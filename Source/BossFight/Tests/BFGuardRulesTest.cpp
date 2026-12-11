@@ -16,8 +16,6 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFGuardStaminaTest, "BossFight.Guard.Rules.Sta
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFGuardDamageTest, "BossFight.Guard.Rules.Damage",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFGuardShieldBlendTest, "BossFight.Guard.Rules.ShieldBlend",
-	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFGuardHitSizeRuleTest, "BossFight.Guard.Rules.GuardHitSize",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
 
@@ -156,30 +154,6 @@ bool FBFGuardDamageTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("A guarded loss that leaves HP sends no damage"), ClassifyGuardedHPChange(100.f, 80.f), EBFHPChange::None);
 	TestEqual(TEXT("A guarded loss to 0 is still OutOfHP"), ClassifyGuardedHPChange(15.f, 0.f), EBFHPChange::OutOfHP);
 	TestEqual(TEXT("A guarded hit with no loss is None"), ClassifyGuardedHPChange(100.f, 100.f), EBFHPChange::None);
-	return true;
-}
-
-bool FBFGuardShieldBlendTest::RunTest(const FString& Parameters)
-{
-	using namespace BFGuardRules;
-
-	const FTransform Rest(FRotator(53.29f, 179.57f, 13.85f), FVector(26.79f, -5.99f, -8.13f));
-	const FTransform Guard(FRotator(3.050015f, 177.371917f, 0.605039f), FVector(6.299695f, 1.812488f, 0.637938f));
-	const FTransform Bone(FRotator(10.f, 40.f, -20.f), FVector(30.f, -15.f, 120.f));
-	const FTransform Offset = GetShieldGuardOffset(Rest, Guard);
-
-	const FTransform AtGuard = BlendShieldRelativeTransform(Offset, 1.f) * Rest * Bone;
-	const FTransform GuardWorld = Guard * Bone;
-	TestTrue(TEXT("Alpha 1 puts the shield on the guard socket (location)"), AtGuard.GetLocation().Equals(GuardWorld.GetLocation(), 0.01f));
-	TestTrue(TEXT("Alpha 1 puts the shield on the guard socket (rotation)"), AtGuard.GetRotation().AngularDistance(GuardWorld.GetRotation()) < FMath::DegreesToRadians(0.01f));
-
-	const FTransform AtRest = BlendShieldRelativeTransform(Offset, 0.f);
-	TestTrue(TEXT("Alpha 0 leaves the shield on the rest socket"), AtRest.Equals(FTransform::Identity, 0.0001f));
-
-	const FTransform Half = BlendShieldRelativeTransform(Offset, 0.5f);
-	TestTrue(TEXT("Alpha 0.5 is half way in location"), Half.GetLocation().Equals(Offset.GetLocation() * 0.5f, 0.01f));
-	TestTrue(TEXT("Alpha above 1 clamps"), BlendShieldRelativeTransform(Offset, 2.f).Equals(BlendShieldRelativeTransform(Offset, 1.f), 0.0001f));
-	TestTrue(TEXT("Alpha below 0 clamps"), BlendShieldRelativeTransform(Offset, -1.f).Equals(FTransform::Identity, 0.0001f));
 	return true;
 }
 

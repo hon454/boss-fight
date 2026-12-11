@@ -4,6 +4,9 @@
 # The value is the confirmed hand_r grip (-8.779, 2.620, 2.200), roll -5.455 pitch 24.653 yaw -9.344, re-expressed on the
 # weapon_r bone as PIE evaluates it in Idle at 0.5 seconds. The editor pose evaluation places weapon_r 7.3 cm elsewhere, so
 # the offset is read in PIE, not from AnimPoseExtensions.
+# The shield_l value is the one the user tuned in the mesh editor on 2026-12-09 for the guard stance (it grips the shield's handle
+# with hand_l in Guard_Idle). On 2026-12-11 it replaced the old rest value and the shield_l_guard socket was removed: the shield
+# sits on this one socket all the time.
 # Run add_player_bones.py first: the sockets sit on the shield_l and weapon_r bones.
 # A socket named like a bone hides that bone from get_bone_transform: zero the socket before reading the bone.
 # Run through unreal-mcp execute_python:
@@ -25,8 +28,8 @@ SOCKETS = {
     },
     'shield_l': {
         'bone': 'shield_l',
-        'location': (26.79, -5.99, -8.13),
-        'axes': ((-0.5978, 0.0045, 0.8017), (-0.1992, -0.9694, -0.1431)),
+        'location': (6.299695, 1.812488, 0.637938),
+        'rotation': {'roll': 0.605039, 'pitch': 3.050015, 'yaw': 177.371917},
     },
 }
 

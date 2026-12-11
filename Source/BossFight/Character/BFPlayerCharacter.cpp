@@ -31,7 +31,6 @@
 #include "EnhancedInputComponent.h"
 #include "EnhancedInputSubsystems.h"
 #include "Engine/CollisionProfile.h"
-#include "Engine/SkeletalMeshSocket.h"
 #include "Engine/LocalPlayer.h"
 #include "Engine/World.h"
 #include "GameFramework/CharacterMovementComponent.h"
@@ -45,8 +44,6 @@ namespace
 {
 	const FName WeaponSocketName(TEXT("weapon_r"));
 	const FName ShieldSocketName(TEXT("shield_l"));
-	const FName ShieldGuardSocketName(TEXT("shield_l_guard"));
-	const FName ShieldGuardCurveName(TEXT("ShieldGuard"));
 
 	USkeletalMeshComponent* CreateEquipmentMesh(ACharacter& Owner, FName ComponentName, FName SocketName)
 	{
@@ -121,48 +118,12 @@ void ABFPlayerCharacter::BeginPlay()
 	{
 		ASC->SetNumericAttributeBase(UBFCombatAttributeSet::GetGuardedDamageNegationPhysicalAttribute(), ShieldDefinition->GuardedDamageNegationPhysical);
 	}
-	InitializeShieldGuardOffset();
-	PoseFinalizedHandle = GetMesh()->RegisterOnBoneTransformsFinalizedDelegate(FOnBoneTransformsFinalizedMultiCast::FDelegate::CreateUObject(this, &ThisClass::OnPoseFinalized));
 	GrantWeaponAbilities();
 }
 
 void ABFPlayerCharacter::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
-	if (PoseFinalizedHandle.IsValid())
-	{
-		GetMesh()->UnregisterOnBoneTransformsFinalizedDelegate(PoseFinalizedHandle);
-		PoseFinalizedHandle.Reset();
-	}
 	Super::EndPlay(EndPlayReason);
-}
-
-void ABFPlayerCharacter::InitializeShieldGuardOffset()
-{
-	ShieldGuardOffset = FTransform::Identity;
-	if (!GetMesh()->GetSkeletalMeshAsset())
-	{
-		return;
-	}
-	const USkeletalMeshSocket* RestSocket = GetMesh()->GetSocketByName(ShieldSocketName);
-	const USkeletalMeshSocket* GuardSocket = GetMesh()->GetSocketByName(ShieldGuardSocketName);
-	if (!RestSocket || !GuardSocket || RestSocket->BoneName != GuardSocket->BoneName)
-	{
-		UE_LOG(LogBossFight, Warning, TEXT("BFGuard shield sockets missing or on different bones rest=%s guard=%s"), *GetNameSafe(RestSocket), *GetNameSafe(GuardSocket));
-		return;
-	}
-	ShieldGuardOffset = BFGuardRules::GetShieldGuardOffset(RestSocket->GetSocketLocalTransform(), GuardSocket->GetSocketLocalTransform());
-}
-
-void ABFPlayerCharacter::OnPoseFinalized()
-{
-	UpdateShieldTransform();
-}
-
-void ABFPlayerCharacter::UpdateShieldTransform()
-{
-	const UAnimInstance* AnimInstance = GetMesh()->GetAnimInstance();
-	const float GuardAlpha = AnimInstance ? AnimInstance->GetCurveValue(ShieldGuardCurveName) : 0.f;
-	ShieldMesh->SetRelativeTransform(BFGuardRules::BlendShieldRelativeTransform(ShieldGuardOffset, GuardAlpha));
 }
 
 void ABFPlayerCharacter::GrantWeaponAbilities()

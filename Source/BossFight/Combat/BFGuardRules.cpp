@@ -45,16 +45,4 @@ namespace BFGuardRules
 		Result.Outcome = StaminaBefore <= 0.f || (Cost > 0.f && Result.NewStamina <= 0.f) ? EBFGuardOutcome::GuardBreak : EBFGuardOutcome::GuardHit;
 		return Result;
 	}
-
-	FTransform GetShieldGuardOffset(const FTransform& RestSocketLocal, const FTransform& GuardSocketLocal)
-	{
-		return GuardSocketLocal.GetRelativeTransform(RestSocketLocal);
-	}
-
-	FTransform BlendShieldRelativeTransform(const FTransform& GuardOffset, float GuardAlpha)
-	{
-		FTransform Result;
-		Result.Blend(FTransform::Identity, GuardOffset, FMath::Clamp(GuardAlpha, 0.f, 1.f));
-		return Result;
-	}
 }

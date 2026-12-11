@@ -116,9 +116,6 @@ private:
 	void UpdateSprintRequest();
 	void UpdateGuardRequest();
 	void SpendGuardStamina(float Cost, float Floor);
-	void InitializeShieldGuardOffset();
-	void OnPoseFinalized();
-	void UpdateShieldTransform();
 	void UpdateMovementMode();
 	void UpdateDodgeTurn(float DeltaSeconds);
 	void UpdateAttackTurn(float DeltaSeconds);
@@ -160,8 +157,6 @@ private:
 	TObjectPtr<UBFPlayerAttributeSet> PlayerAttributes;
 
 	FActiveGameplayEffectHandle StaminaRegenDelayHandle;
-	FDelegateHandle PoseFinalizedHandle;
-	FTransform ShieldGuardOffset = FTransform::Identity;
 	FTimerHandle RespawnTimer;
 	FTransform StartTransform;
 	FBFPressDurationClassifier DodgeButton;
