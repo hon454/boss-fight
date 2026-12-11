@@ -4,6 +4,8 @@
 
 #include "AbilitySystem/BFAbilitySystemComponent.h"
 #include "AbilitySystem/BFCombatAttributeSet.h"
+#include "AbilitySystem/BFGameplayTags.h"
+#include "GameplayEffect.h"
 #include "Character/BFTrainingDummy.h"
 #include "Tests/BFTestWorld.h"
 #include "UI/BFHealthBarRules.h"
@@ -30,6 +32,10 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFHealthBarViewModelTest, "BossFight.HealthBar
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFHealthBarViewModelLengthTest, "BossFight.HealthBar.ViewModel.LengthFollowsMaxHP",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFHealthBarViewModelDelayedTest, "BossFight.HealthBar.ViewModel.DelayedFill",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFHealthBarContinuousDrainRuleTest, "BossFight.HealthBar.Rules.ContinuousDrain",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFHealthBarViewModelContinuousDrainTest, "BossFight.HealthBar.ViewModel.ContinuousDrain",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFHealthBarFrameMatchTest, "BossFight.HealthBar.StaminaBarSharesTheFrame",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
@@ -161,6 +167,88 @@ bool FBFHealthBarDelayedRuleTest::RunTest(const FString& Parameters)
 	FBFDelayedFill SmallHeal{0.9f, 0.3f};
 	SmallHeal = OnFillChanged(SmallHeal, 0.5f, 0.6f, HoldSeconds);
 	TestEqual(TEXT("A heal below the delayed fill keeps it"), SmallHeal.Percent, 0.9f, Tolerance);
+	return true;
+}
+
+bool FBFHealthBarContinuousDrainRuleTest::RunTest(const FString& Parameters)
+{
+	using namespace BFHealthBarTestData;
+	using BFHealthBarRules::OnFillChanged;
+
+	for (const TPair<float, float>& Drop : { TPair<float, float>(1.f, 0.99f), TPair<float, float>(0.5f, 0.49f) })
+	{
+		const FBFDelayedFill Result = OnFillChanged(FBFDelayedFill{Drop.Key, 0.f}, Drop.Key, Drop.Value, HoldSeconds, true);
+		TestEqual(TEXT("A continuous drain makes no yellow part"), Result.Percent, Drop.Value, Tolerance);
+		TestEqual(TEXT("A continuous drain starts no hold"), Result.HoldSecondsLeft, 0.f, Tolerance);
+	}
+
+	for (const float HoldLeft : { 0.3f, 0.f })
+	{
+		const FBFDelayedFill Result = OnFillChanged(FBFDelayedFill{1.f, HoldLeft}, 0.7f, 0.69f, HoldSeconds, true);
+		TestEqual(TEXT("A continuous drain keeps an existing yellow part"), Result.Percent, 1.f, Tolerance);
+		TestEqual(TEXT("A continuous drain leaves the remaining hold"), Result.HoldSecondsLeft, HoldLeft, Tolerance);
+	}
+
+	const FBFDelayedFill Old = OnFillChanged(FBFDelayedFill{1.f, 0.f}, 1.f, 0.7f, HoldSeconds);
+	const FBFDelayedFill Explicit = OnFillChanged(FBFDelayedFill{1.f, 0.f}, 1.f, 0.7f, HoldSeconds, false);
+	TestEqual(TEXT("A one-shot spend keeps its delayed fill"), Explicit.Percent, Old.Percent, Tolerance);
+	TestEqual(TEXT("A one-shot spend keeps its hold"), Explicit.HoldSecondsLeft, HoldSeconds, Tolerance);
+	return true;
+}
+
+bool FBFHealthBarViewModelContinuousDrainTest::RunTest(const FString& Parameters)
+{
+	using namespace BFHealthBarTestData;
+	FFixture Fixture;
+	if (!Fixture.Spawn(*this, 1000.f))
+	{
+		return false;
+	}
+	UGameplayEffect* Drain = NewObject<UGameplayEffect>(GetTransientPackage(), TEXT("TestContinuousDrain"));
+	Drain->DurationPolicy = EGameplayEffectDurationType::Instant;
+	FGameplayModifierInfo Modifier;
+	Modifier.Attribute = UBFCombatAttributeSet::GetHPAttribute();
+	Modifier.ModifierOp = EGameplayModOp::Additive;
+	Modifier.ModifierMagnitude = FGameplayEffectModifierMagnitude(FScalableFloat(-10.f));
+	Drain->Modifiers.Add(Modifier);
+	auto ApplyDrain = [&](bool bContinuous)
+	{
+		FGameplayEffectSpec Spec(Drain, Fixture.ASC->MakeEffectContext(), 1.f);
+		if (bContinuous)
+		{
+			Spec.AddDynamicAssetTag(BFGameplayTags::Effect_ContinuousDrain);
+		}
+		Fixture.ASC->ApplyGameplayEffectSpecToSelf(Spec);
+	};
+
+	constexpr float Frame = 0.1f;
+	for (int32 Step = 0; Step < 5; ++Step)
+	{
+		ApplyDrain(true);
+		Fixture.ViewModel->Tick(Frame);
+		TestEqual(TEXT("A tagged drain leaves no yellow part"), Fixture.ViewModel->GetDelayedFillPercent(), Fixture.ViewModel->GetFillPercent(), Tolerance);
+	}
+
+	ApplyDrain(false);
+	const float YellowTop = Fixture.ViewModel->GetDelayedFillPercent();
+	TestTrue(TEXT("An untagged spend makes a yellow part"), YellowTop > Fixture.ViewModel->GetFillPercent() + 0.005f);
+
+	float Elapsed = 0.f;
+	bool bMet = false;
+	for (int32 Step = 0; Step < 100 && !bMet; ++Step)
+	{
+		ApplyDrain(true);
+		Fixture.ViewModel->Tick(Frame);
+		Elapsed += Frame;
+		if (Elapsed <= HoldSeconds - Tolerance)
+		{
+			TestEqual(TEXT("The hold is not stretched by a continuous drain"), Fixture.ViewModel->GetDelayedFillPercent(), YellowTop, Tolerance);
+		}
+		TestTrue(TEXT("The yellow part never goes below the front fill"), Fixture.ViewModel->GetDelayedFillPercent() >= Fixture.ViewModel->GetFillPercent() - Tolerance);
+		bMet = FMath::IsNearlyEqual(Fixture.ViewModel->GetDelayedFillPercent(), Fixture.ViewModel->GetFillPercent(), Tolerance);
+	}
+	TestTrue(TEXT("The yellow part meets the falling front fill"), bMet);
+	TestTrue(TEXT("It meets it after the hold"), Elapsed > HoldSeconds);
 	return true;
 }
 

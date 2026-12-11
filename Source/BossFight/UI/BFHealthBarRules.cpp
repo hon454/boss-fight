@@ -23,9 +23,18 @@ namespace BFHealthBarRules
 		return FMath::Min(Target, Displayed + (Target - Displayed) * Alpha);
 	}
 
-	FBFDelayedFill OnFillChanged(const FBFDelayedFill& Delayed, float OldFill, float NewFill, float HoldSeconds)
+	FBFDelayedFill OnFillChanged(const FBFDelayedFill& Delayed, float OldFill, float NewFill, float HoldSeconds, bool bContinuousDrain)
 	{
 		FBFDelayedFill Result = Delayed;
+		if (bContinuousDrain && NewFill < OldFill)
+		{
+			if (Result.Percent <= OldFill + UE_KINDA_SMALL_NUMBER)
+			{
+				Result.Percent = NewFill;
+				Result.HoldSecondsLeft = 0.f;
+			}
+			return Result;
+		}
 		if (NewFill < OldFill)
 		{
 			Result.HoldSecondsLeft = HoldSeconds;

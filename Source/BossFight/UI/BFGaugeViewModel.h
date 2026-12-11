@@ -27,7 +27,7 @@ public:
 private:
 	void OnCurrentChanged(const FOnAttributeChangeData& Data);
 	void OnMaxChanged(const FOnAttributeChangeData& Data);
-	void Refresh();
+	void Refresh(bool bContinuousDrain);
 	void SetDisplayedFill(float NewFill);
 	void SetDelayedFill(const FBFDelayedFill& NewDelayed);
 

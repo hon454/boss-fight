@@ -1,6 +1,11 @@
 #include "UI/BFGaugeViewModel.h"
 
 #include "AbilitySystemComponent.h"
+#include "AbilitySystem/BFGameplayTags.h"
+#include "GameplayEffectTypes.h"
+#include "GameplayEffectExtension.h"
+#include "GameplayEffect.h"
+#include "GameplayTagContainer.h"
 #include "UI/BFHealthBarSettings.h"
 
 void UBFGaugeViewModel::Bind(UAbilitySystemComponent* InAbilitySystem, const FGameplayAttribute& InCurrentAttribute, const FGameplayAttribute& InMaxAttribute, const UBFHealthBarSettings* InSettings)
@@ -15,7 +20,7 @@ void UBFGaugeViewModel::Bind(UAbilitySystemComponent* InAbilitySystem, const FGa
 		CurrentChangedHandle = InAbilitySystem->GetGameplayAttributeValueChangeDelegate(CurrentAttribute).AddUObject(this, &ThisClass::OnCurrentChanged);
 		MaxChangedHandle = InAbilitySystem->GetGameplayAttributeValueChangeDelegate(MaxAttribute).AddUObject(this, &ThisClass::OnMaxChanged);
 	}
-	Refresh();
+	Refresh(false);
 	SetDelayedFill(FBFDelayedFill{FillPercent, 0.f});
 }
 
@@ -40,15 +45,20 @@ void UBFGaugeViewModel::Tick(float DeltaSeconds)
 
 void UBFGaugeViewModel::OnCurrentChanged(const FOnAttributeChangeData& Data)
 {
-	Refresh();
+	FGameplayTagContainer AssetTags;
+	if (Data.GEModData)
+	{
+		Data.GEModData->EffectSpec.GetAllAssetTags(AssetTags);
+	}
+	Refresh(AssetTags.HasTagExact(BFGameplayTags::Effect_ContinuousDrain));
 }
 
 void UBFGaugeViewModel::OnMaxChanged(const FOnAttributeChangeData& Data)
 {
-	Refresh();
+	Refresh(false);
 }
 
-void UBFGaugeViewModel::Refresh()
+void UBFGaugeViewModel::Refresh(bool bContinuousDrain)
 {
 	const UAbilitySystemComponent* ASC = AbilitySystem.Get();
 	const float Current = ASC ? ASC->GetNumericAttribute(CurrentAttribute) : 0.f;
@@ -63,7 +73,7 @@ void UBFGaugeViewModel::Refresh()
 		UE_MVVM_SET_PROPERTY_VALUE(BarLength, BFHealthBarRules::GetBarLength(Max, Settings->LengthPerPoint, Settings->MaxBarLength));
 		UE_MVVM_SET_PROPERTY_VALUE(BarHeight, Settings->BarHeight);
 	}
-	SetDelayedFill(BFHealthBarRules::OnFillChanged(Delayed, OldFill, NewFill, Settings ? Settings->DelayedHoldSeconds : 0.f));
+	SetDelayedFill(BFHealthBarRules::OnFillChanged(Delayed, OldFill, NewFill, Settings ? Settings->DelayedHoldSeconds : 0.f, bContinuousDrain));
 }
 
 void UBFGaugeViewModel::SetDisplayedFill(float NewFill)
