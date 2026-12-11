@@ -43,6 +43,8 @@ TAIL_GAME_SECONDS = 0.3
 SETTLE_GAME_SECONDS = 2.0
 WARMUP_SECONDS = 1.0
 PREPARE_SETTLE_SECONDS = 0.8
+TAP_SECONDS = 0.1
+TAP_ATTEMPTS = 3
 
 SIDE_FOV = 50.0
 # Side frames: (square side in cm at the aim point, aim height above the capsule centre in cm).
@@ -230,8 +232,16 @@ def camera_pose(view, side_local, aspect, bone_local=None, floor_z=-88.0, frame=
     return None
 
 
+async def _tap(call_tool, action):
+    for attempt in range(TAP_ATTEMPTS):
+        r = await call_tool(APPLY, request={'entries': [_entry(hold(action, TAP_SECONDS))], 'durationSeconds': TAP_SECONDS})
+        if r['entries'][0]['handledTicks'] != 0:
+            return attempt + 1
+    raise RuntimeError('%s tap was not handled in %d attempts' % (action, TAP_ATTEMPTS))
+
+
 async def _prepare_lock_on(call_tool, world, pawn, info):
-    await call_tool(APPLY, entries=[_entry(hold('IA_LockOn', 0.0))], durationSeconds=0.0)
+    info['lock_on_tap_attempts'] = await _tap(call_tool, 'IA_LockOn')
     await asyncio.sleep(PREPARE_SETTLE_SECONDS)
     inst = pawn.get_editor_property('mesh').get_anim_instance()
     try:
@@ -467,7 +477,7 @@ async def _take(call_tool, evidence, name, attempt, view, inputs, seconds, prepa
         async def press(e):
             if e['start'] > 0:
                 await asyncio.sleep(e['start'] / dilation)
-            await call_tool(APPLY, entries=[_entry(e)], durationSeconds=e['seconds'] / dilation)
+            await call_tool(APPLY, request={'entries': [_entry(e)], 'durationSeconds': e['seconds'] / dilation})
 
         tasks = [asyncio.ensure_future(press(e)) for e in entries]
         if action:
