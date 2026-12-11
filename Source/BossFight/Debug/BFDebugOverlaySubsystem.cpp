@@ -32,6 +32,8 @@ namespace BFDebugOverlay
 		TEXT("Shows which Cancel Windows and input windows of the player are open."));
 	TAutoConsoleVariable<bool> CVarDamage(TEXT("BF.Overlay.Damage"), false,
 		TEXT("Shows the HP of each Lock-On target and the last damage it took."));
+	TAutoConsoleVariable<bool> CVarIFrames(TEXT("BF.Overlay.IFrames"), false,
+		TEXT("Draws a yellow sphere around the player while State.IFrames is on."));
 
 	constexpr float TextLeft = 40.f;
 	constexpr float TextTopFraction = 0.2f;
@@ -41,6 +43,9 @@ namespace BFDebugOverlay
 	const FColor HitSweepColor = FColor::Green;
 	const FColor SubstepSweepColor = FColor::Magenta;
 	const FColor HitPointColor = FColor::Yellow;
+	const FColor IFramesColor = FColor::Yellow;
+	constexpr int32 IFramesSphereSegments = 16;
+	constexpr float IFramesSphereThickness = 1.f;
 	const FLinearColor HeadingColor = FLinearColor::White;
 	const FLinearColor OpenColor = FLinearColor::Green;
 	const FLinearColor ClosedColor = FLinearColor::Gray;
@@ -48,7 +53,7 @@ namespace BFDebugOverlay
 
 	bool IsAnyOn()
 	{
-		return CVarSweeps.GetValueOnGameThread() || CVarInputBuffer.GetValueOnGameThread() || CVarWindows.GetValueOnGameThread() || CVarDamage.GetValueOnGameThread();
+		return CVarSweeps.GetValueOnGameThread() || CVarIFrames.GetValueOnGameThread() || CVarInputBuffer.GetValueOnGameThread() || CVarWindows.GetValueOnGameThread() || CVarDamage.GetValueOnGameThread();
 	}
 
 	bool IsTextOn()
@@ -120,6 +125,10 @@ void UBFDebugOverlaySubsystem::Tick(float DeltaTime)
 	{
 		DrawSweeps();
 	}
+	if (BFDebugOverlay::CVarIFrames.GetValueOnGameThread())
+	{
+		DrawIFrames();
+	}
 	if (BFDebugOverlay::CVarDamage.GetValueOnGameThread())
 	{
 		TrackTargets();
@@ -172,6 +181,23 @@ void UBFDebugOverlaySubsystem::DrawSweeps() const
 			}
 		}
 	}
+#endif
+}
+
+void UBFDebugOverlaySubsystem::DrawIFrames() const
+{
+#if ENABLE_DRAW_DEBUG
+	const APawn* Pawn = GetPlayerPawn();
+	const UBFAbilitySystemComponent* AbilitySystem = BFDebugOverlay::GetBFAbilitySystem(Pawn);
+	if (!AbilitySystem || !AbilitySystem->HasMatchingGameplayTag(BFGameplayTags::State_IFrames))
+	{
+		return;
+	}
+	float CollisionRadius = 0.f;
+	float CollisionHalfHeight = 0.f;
+	Pawn->GetSimpleCollisionCylinder(CollisionRadius, CollisionHalfHeight);
+	DrawDebugSphere(GetWorld(), Pawn->GetActorLocation(), FMath::Max(CollisionRadius, CollisionHalfHeight), BFDebugOverlay::IFramesSphereSegments,
+		BFDebugOverlay::IFramesColor, false, -1.f, SDPG_World, BFDebugOverlay::IFramesSphereThickness);
 #endif
 }
 

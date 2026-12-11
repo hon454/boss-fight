@@ -33,6 +33,7 @@ protected:
 private:
 	APawn* GetPlayerPawn() const;
 	void DrawSweeps() const;
+	void DrawIFrames() const;
 	void TrackTargets();
 	void UntrackTargets();
 	void OnTargetHPChanged(const FOnAttributeChangeData& Data, TWeakObjectPtr<UAbilitySystemComponent> AbilitySystem);
