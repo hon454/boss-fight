@@ -14,7 +14,12 @@
 # 2026-12-10-flask-draw-drink-stow AC7). Its fill is MI_UI_PlayerStaminaFill, a child of the Fab MI_UI_Battle_SP (left unchanged)
 # that sets its Tint parameter to STAMINA_FILL_TINT: the gauge colour is in the fill texture, so the tint turns its yellow green.
 # Length is MaxStamina x 3.0 px (DA_PlayerStaminaBar).
-# The Flask count is a number on T_UI_Battle_ConsumableBoxSingle at the bottom left. The box has no Flask picture yet (M4).
+# Layout: an empty square frame
+# (T_UI_Battle_Special, the frame WBP_UI_Battle puts left of its bars) at the top left with the HP and Stamina bars to its right, and a
+# cross of equipment boxes at the bottom left (shield left, sword right, Flask below, an empty box above, no centre box).
+# The cross boxes are T_UI_Battle_WeaponBox* (164x182 with a transparent rim: the opaque frame starts 2 px in and the dark box 38 px in), drawn at
+# CROSS_SCALE. The Flask count is the only text of the HUD, at the lower right of the lower box. The Flask picture is the gold bottle while
+# charges remain and the green one at 0 (UBFFlaskViewModel::bHasCharges, bound to Visibility of the two images).
 # The ViewModels are Manual: ABFHUD creates them and sets them on the widget with UMVVMView::SetViewModelByClass. HP and Stamina
 # use two classes of the same gauge ViewModel, so each class appears once in the widget.
 import json
@@ -33,7 +38,12 @@ STAMINA_FILL = 'MI_UI_PlayerStaminaFill'
 # Linear Tint multiplied into the yellow T_UI_Battle_SPFill.
 # A starting value the user tunes.
 STAMINA_FILL_TINT = (0.12, 1.0, 0.22, 1.0)
-FLASK_BOX_TEXTURE = '/Game/Fab/DarkFantasyUI/Textures/Battle/T_UI_Battle_ConsumableBoxSingle'
+BATTLE_TEXTURES = '/Game/Fab/DarkFantasyUI/Textures/Battle/'
+SQUARE_FRAME_TEXTURE = BATTLE_TEXTURES + 'T_UI_Battle_Special'
+ICON_SHIELD = UI_FOLDER + '/T_UI_Icon_Shield'
+ICON_SWORD = UI_FOLDER + '/T_UI_Icon_Sword'
+ICON_FLASK = UI_FOLDER + '/T_UI_Icon_Flask'
+ICON_FLASK_EMPTY = UI_FOLDER + '/T_UI_Icon_FlaskEmpty'
 
 SETTINGS = 'DA_PlayerHealthBar'
 SETTINGS_VALUES = {
@@ -54,15 +64,28 @@ STAMINA_SETTINGS_VALUES = {
 WIDGET = 'WBP_PlayerHUD'
 HUD = 'BP_HUD'
 
-BAR_POSITION = (60.0, 48.0)
+SQUARE_FRAME_POSITION = (48.0, 24.0)
+SQUARE_FRAME_SIZE = (89.0, 94.0)  # the texture is 94x99
+BAR_POSITION = (142.0, 48.0)
 FRAME_SIDE_MARGIN = 21.0 / 500.0
 FILL_PADDING = (19.0, 6.0, 19.0, 5.0)
 DELAYED_FILL_COLOR = (1.0, 0.78, 0.45, 0.85)
-STAMINA_BAR_POSITION = (60.0, 74.0)
+STAMINA_BAR_POSITION = (142.0, 74.0)
 FRAME_SIZE = (500.0, 20.0)
-FLASK_BOX_SIZE = (96.0, 96.0)  # the texture is 57x57
-FLASK_BOX_POSITION = (60.0, -156.0)
-FLASK_FONT_SIZE = 30
+CROSS_TEXTURE_SIZE = (164.0, 182.0)
+CROSS_SCALE = 0.95
+CROSS_RIM = 38.0  # transparent rim of the box textures, in texture pixels
+# Top left corner of the dark box of each cell in 1920x1080, and the icon size drawn in it.
+CROSS_CELLS = {
+    'Up': ('T_UI_Battle_WeaponBoxUp', (144.0, 805.0), None, None),
+    'Left': ('T_UI_Battle_WeaponBoxLeft', (50.0, 857.0), ICON_SHIELD, (92.0, 92.0)),
+    'Right': ('T_UI_Battle_WeaponBoxRight', (238.0, 857.0), ICON_SWORD, (82.0, 82.0)),
+    'Down': ('T_UI_Battle_WeaponBoxDown', (144.0, 912.0), ICON_FLASK, (84.0, 84.0)),
+}
+CROSS_BOX_SIZE = (84.0, 102.0)  # dark box of one cell
+FLASK_FONT_SIZE = 22
+FLASK_COUNT_SIZE = (44.0, 28.0)
+FLASK_COUNT_MARGIN = (7.0, 3.0)  # right, bottom, from the dark box of the lower cell
 
 BINDINGS = [
     ('FillPercent', 'ProgressBar_HP', 'Percent'),
@@ -77,7 +100,8 @@ STAMINA_BINDINGS = [
     ('BarHeight', 'SizeBox_StaminaBar', 'HeightOverride'),
 ]
 FLASK_BINDINGS = [
-    ('ChargesText', 'TextBlock_FlaskCount', 'Text'),
+    ('ChargesText', 'TextBlock_FlaskCount', 'Text', ''),
+    ('bHasCharges', 'Image_IconFlask', 'Visibility', 'Conv_BoolToSlateVisibility'),
 ]
 
 
@@ -217,7 +241,8 @@ async def _build_tree(call_tool, widget):
     _fill_both(_obj(hp, 'slot'))
 
     stamina = await _build_stamina_bar(call_tool, widget, root)
-    flask = await _build_flask_box(call_tool, widget, root)
+    await _build_square_frame(call_tool, widget, root)
+    flask = await _build_equipment_cross(call_tool, widget, root)
     targets = {'SizeBox_HealthBar': size_box, 'ProgressBar_Delayed': delayed, 'ProgressBar_HP': hp}
     targets.update(stamina)
     targets.update(flask)
@@ -263,38 +288,67 @@ async def _build_stamina_bar(call_tool, widget, root):
     return {'SizeBox_StaminaBar': size_box, 'ProgressBar_StaminaDelayed': delayed, 'ProgressBar_Stamina': stamina}
 
 
-async def _build_flask_box(call_tool, widget, root):
-    size_box = await _add(call_tool, widget, '/Script/UMG.SizeBox', 'SizeBox_Flask', root)
-    overlay = await _add(call_tool, widget, '/Script/UMG.Overlay', 'Overlay_Flask', size_box)
-    box = await _add(call_tool, widget, '/Script/UMG.Image', 'Image_FlaskBox', overlay)
-    count = await _add(call_tool, widget, '/Script/UMG.TextBlock', 'TextBlock_FlaskCount', overlay)
-
-    slot = _obj(size_box, 'slot')
-    slot.set_auto_size(True)
+async def _anchor_bottom_left(slot, position, size):
+    slot.set_auto_size(False)
     slot.set_anchors(unreal.Anchors(minimum=unreal.Vector2D(0.0, 1.0), maximum=unreal.Vector2D(0.0, 1.0)))
-    slot.set_position(unreal.Vector2D(*FLASK_BOX_POSITION))
-    size_box_obj = _obj(size_box)
-    size_box_obj.set_width_override(FLASK_BOX_SIZE[0])
-    size_box_obj.set_height_override(FLASK_BOX_SIZE[1])
+    slot.set_position(unreal.Vector2D(position[0], position[1] - 1080.0))
+    slot.set_size(unreal.Vector2D(*size))
 
-    box_obj = _obj(box)
-    brush = box_obj.get_editor_property('brush')
-    brush.set_editor_property('resource_object', unreal.load_asset(FLASK_BOX_TEXTURE))
+
+def _set_image(obj, texture_path, size):
+    brush = obj.get_editor_property('brush')
+    brush.set_editor_property('resource_object', unreal.load_asset(texture_path))
     brush.set_editor_property('draw_as', unreal.SlateBrushDrawType.IMAGE)
-    brush.set_editor_property('image_size', unreal.DeprecateSlateVector2D(*FLASK_BOX_SIZE))
-    box_obj.set_editor_property('brush', brush)
-    _fill_both(_obj(box, 'slot'))
+    brush.set_editor_property('image_size', unreal.DeprecateSlateVector2D(*size))
+    obj.set_editor_property('brush', brush)
 
+
+async def _build_square_frame(call_tool, widget, root):
+    frame = await _add(call_tool, widget, '/Script/UMG.Image', 'Image_SquareFrame', root)
+    slot = _obj(frame, 'slot')
+    slot.set_auto_size(False)
+    slot.set_anchors(unreal.Anchors(minimum=unreal.Vector2D(0.0, 0.0), maximum=unreal.Vector2D(0.0, 0.0)))
+    slot.set_position(unreal.Vector2D(*SQUARE_FRAME_POSITION))
+    slot.set_size(unreal.Vector2D(*SQUARE_FRAME_SIZE))
+    _set_image(_obj(frame), SQUARE_FRAME_TEXTURE, SQUARE_FRAME_SIZE)
+    return {}
+
+
+async def _build_equipment_cross(call_tool, widget, root):
+    box_size = (CROSS_TEXTURE_SIZE[0] * CROSS_SCALE, CROSS_TEXTURE_SIZE[1] * CROSS_SCALE)
+    rim = CROSS_RIM * CROSS_SCALE
+    targets = {}
+    for cell, (texture, (box_x, box_y), icon, icon_size) in CROSS_CELLS.items():
+        box = await _add(call_tool, widget, '/Script/UMG.Image', 'Image_Box%s' % cell, root)
+        await _anchor_bottom_left(_obj(box, 'slot'), (box_x - rim, box_y - rim), box_size)
+        _set_image(_obj(box), BATTLE_TEXTURES + texture, box_size)
+    for cell, (texture, (box_x, box_y), icon, icon_size) in CROSS_CELLS.items():
+        if not icon:
+            continue
+        centre = (box_x + CROSS_BOX_SIZE[0] * 0.5, box_y + CROSS_BOX_SIZE[1] * 0.5)
+        names = [('Image_Icon%s' % cell, icon)]
+        if cell == 'Down':
+            names = [('Image_IconFlaskEmpty', ICON_FLASK_EMPTY), ('Image_IconFlask', ICON_FLASK)]
+        for name, texture_path in names:
+            image = await _add(call_tool, widget, '/Script/UMG.Image', name, root)
+            await _anchor_bottom_left(_obj(image, 'slot'), (centre[0] - icon_size[0] * 0.5, centre[1] - icon_size[1] * 0.5), icon_size)
+            _set_image(_obj(image), texture_path, icon_size)
+            if cell == 'Down':
+                targets[name] = image
+    down = CROSS_CELLS['Down']
+    count = await _add(call_tool, widget, '/Script/UMG.TextBlock', 'TextBlock_FlaskCount', root)
+    count_position = (down[1][0] + CROSS_BOX_SIZE[0] - FLASK_COUNT_SIZE[0] - FLASK_COUNT_MARGIN[0],
+                      down[1][1] + CROSS_BOX_SIZE[1] - FLASK_COUNT_SIZE[1] - FLASK_COUNT_MARGIN[1])
+    await _anchor_bottom_left(_obj(count, 'slot'), count_position, FLASK_COUNT_SIZE)
     text = _obj(count)
     font = text.get_editor_property('font')
     font.set_editor_property('size', FLASK_FONT_SIZE)
     text.set_editor_property('font', font)
-    text.set_editor_property('justification', unreal.TextJustify.CENTER)
+    text.set_editor_property('justification', unreal.TextJustify.RIGHT)
     text.set_editor_property('text', unreal.Text('4'))
-    count_slot = _obj(count, 'slot')
-    count_slot.set_editor_property('horizontal_alignment', unreal.HorizontalAlignment.H_ALIGN_CENTER)
-    count_slot.set_editor_property('vertical_alignment', unreal.VerticalAlignment.V_ALIGN_CENTER)
-    return {'SizeBox_Flask': size_box, 'TextBlock_FlaskCount': count}
+    _obj(count, 'slot')
+    targets['TextBlock_FlaskCount'] = count
+    return targets
 
 
 async def _bind(call_tool, widget, targets):
@@ -310,10 +364,10 @@ async def _bind_view_model(call_tool, widget, targets, view_model_class, binding
     if not any(view_model_class in json.dumps(entry) for entry in (view_models or [])):
         await call_tool('MVVMToolset.MVVMToolset.AddViewModelToWidget', widgetBlueprint=bp, viewModelClass={'refPath': view_model_class})
     created = {}
-    for source, target, destination in bindings:
+    for source, target, destination, *conversion in bindings:
         guid = await call_tool('MVVMToolset.MVVMToolset.CreateViewBinding', widgetBlueprint=bp, sourceContext={'refPath': view_model_class},
                                sourcePropertyPath=source, destinationContext={'refPath': targets[target]['widget']['refPath']},
-                               destinationPropertyPath=destination, conversionName='')
+                               destinationPropertyPath=destination, conversionName=conversion[0] if conversion else '')
         if not guid or guid.startswith('00000000'):
             raise RuntimeError('could not bind %s to %s.%s' % (source, target, destination))
         created['%s -> %s.%s' % (source, target, destination)] = guid

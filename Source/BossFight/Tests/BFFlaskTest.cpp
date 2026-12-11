@@ -1267,6 +1267,10 @@ bool FBFFlaskViewModelTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("The text follows the charges"), ViewModel->GetChargesText().ToString(), FString(TEXT("2")));
 	Fixture.SetCharges(0.f);
 	TestEqual(TEXT("The text shows 0"), ViewModel->GetChargesText().ToString(), FString(TEXT("0")));
+	TestFalse(TEXT("No charge left is reported"), ViewModel->HasCharges());
+	Fixture.SetCharges(1.f);
+	TestTrue(TEXT("One charge left is reported"), ViewModel->HasCharges());
+	Fixture.SetCharges(0.f);
 	ViewModel->Unbind();
 	Fixture.SetCharges(3.f);
 	TestEqual(TEXT("An unbound view model stops following"), ViewModel->GetCharges(), 0);

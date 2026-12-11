@@ -18,6 +18,7 @@ public:
 
 	int32 GetCharges() const { return Charges; }
 	const FText& GetChargesText() const { return ChargesText; }
+	bool HasCharges() const { return bHasCharges; }
 
 private:
 	void OnChargesChanged(const FOnAttributeChangeData& Data);
@@ -28,6 +29,9 @@ private:
 
 	UPROPERTY(BlueprintReadOnly, FieldNotify, Category = "Flask", meta = (AllowPrivateAccess = true))
 	FText ChargesText;
+
+	UPROPERTY(BlueprintReadOnly, FieldNotify, Category = "Flask", meta = (AllowPrivateAccess = true))
+	bool bHasCharges = false;
 
 	UPROPERTY()
 	TWeakObjectPtr<UAbilitySystemComponent> AbilitySystem;
