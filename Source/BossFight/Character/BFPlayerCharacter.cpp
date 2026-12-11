@@ -726,23 +726,13 @@ void ABFPlayerCharacter::UpdateAttackTurn(float DeltaSeconds)
 
 	const FVector InputDirection = GetMoveInputWorldDirection();
 	const TOptional<float> InputYaw = InputDirection.IsNearlyZero() ? TOptional<float>() : TOptional<float>(InputDirection.Rotation().Yaw);
-	const TOptional<float> FacingYaw = BFAttackRules::SelectAttackFacingYaw(GetLockOnTargetYaw(), InputYaw);
+	const TOptional<float> FacingYaw = BFAttackRules::SelectAttackFacingYaw(LockOn->GetFacingYaw(), InputYaw);
 	if (!FacingYaw.IsSet())
 	{
 		return;
 	}
 	const float NewYaw = BFAttackRules::TurnTowardAttackFacing(GetActorRotation().Yaw, FacingYaw.GetValue(), CombatSettings->AttackTurnRateYaw, DeltaSeconds);
 	SetActorRotation(FRotator(0.f, NewYaw, 0.f));
-}
-
-TOptional<float> ABFPlayerCharacter::GetLockOnTargetYaw() const
-{
-	const AActor* Target = LockOn->IsLockedOn() ? LockOn->GetTarget() : nullptr;
-	if (!Target)
-	{
-		return TOptional<float>();
-	}
-	return (Target->GetActorLocation() - GetActorLocation()).Rotation().Yaw;
 }
 
 bool ABFPlayerCharacter::HasStateTag(const FGameplayTag& Tag) const

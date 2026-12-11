@@ -56,6 +56,49 @@ bool FBFLockOnPointAssetTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("Mouse switch is 8 degrees of yaw"), Settings->SwitchMouseYawDegrees, 8.f);
 	TestEqual(TEXT("Mouse switch window is 0.1 s"), Settings->SwitchMouseWindowSeconds, 0.1f);
 	TestEqual(TEXT("Switch interval is 0.3 s"), Settings->SwitchIntervalSeconds, 0.3f);
+	TestEqual(TEXT("Facing is undefined inside 100 cm horizontally"), Settings->MinFacingHorizontalDistance, 100.f);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFLockOnFacingYawTest, "BossFight.MovementAndCamera.LockOnFacingYaw",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+
+bool FBFLockOnFacingYawTest::RunTest(const FString& Parameters)
+{
+	using namespace BFLockOnPointTestData;
+	constexpr float MinDistance = 100.f;
+	constexpr float YawTolerance = 0.1f;
+
+	USkeletalMesh* DragonMesh = LoadObject<USkeletalMesh>(nullptr, DragonMeshPath);
+	if (!TestNotNull(TEXT("SK_Dragon loads"), DragonMesh))
+	{
+		return false;
+	}
+	FBFTestWorld World;
+	ABFTestLockOnTarget* Target = ABFTestLockOnTarget::SpawnTestTarget(World.Get(), DragonMesh, FTransform(FRotator(0.f, 37.f, 0.f), FVector(1000.f, 500.f, 30.f)), { HeadBone });
+	if (!TestNotNull(TEXT("The test target spawns"), Target))
+	{
+		return false;
+	}
+
+	const FVector Player(0.f, 0.f, 90.f);
+	const FVector Head = BFLockOnTargeting::GetPointLocation(*Target, HeadBone);
+	const float ActorYaw = (Target->GetActorLocation() - Player).Rotation().Yaw;
+	const TOptional<float> PointYaw = BFLockOnTargeting::GetFacingYaw(Player, Head, MinDistance);
+	if (!TestTrue(TEXT("The Head point gives a facing yaw"), PointYaw.IsSet()))
+	{
+		return false;
+	}
+	AddInfo(FString::Printf(TEXT("point_yaw=%.3f actor_yaw=%.3f diff=%.3f"), PointYaw.GetValue(), ActorYaw, FMath::FindDeltaAngleDegrees(ActorYaw, PointYaw.GetValue())));
+	TestTrue(TEXT("The point yaw matches the yaw to the Head position"), FMath::Abs(FMath::FindDeltaAngleDegrees((Head - Player).Rotation().Yaw, PointYaw.GetValue())) <= YawTolerance);
+	TestTrue(TEXT("The point yaw differs from the actor location yaw"), FMath::Abs(FMath::FindDeltaAngleDegrees(ActorYaw, PointYaw.GetValue())) > 1.f);
+
+	const FVector Inside = Player + FVector(99.f, 0.f, 500.f);
+	const FVector Outside = Player + FVector(0.f, 101.f, 500.f);
+	TestFalse(TEXT("A point 99 cm away horizontally has no facing, however high"), BFLockOnTargeting::GetFacingYaw(Player, Inside, MinDistance).IsSet());
+	TestFalse(TEXT("A point straight above has no facing"), BFLockOnTargeting::GetFacingYaw(Player, Player + FVector(0.f, 0.f, 300.f), MinDistance).IsSet());
+	const TOptional<float> OutsideYaw = BFLockOnTargeting::GetFacingYaw(Player, Outside, MinDistance);
+	TestTrue(TEXT("A point 101 cm away horizontally has a facing"), OutsideYaw.IsSet() && FMath::Abs(OutsideYaw.GetValue() - 90.f) <= YawTolerance);
 	return true;
 }
 

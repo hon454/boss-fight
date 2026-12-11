@@ -119,14 +119,14 @@ UAnimMontage* UBFDodgeAbility::PrepareDodge(AActor& Avatar) const
 UAnimMontage* UBFDodgeAbility::PrepareLockOnDodgeRoll(ABFPlayerCharacter& Player) const
 {
 	const UBFPlayerMovementSettings* Settings = Player.MovementSettings;
-	const AActor* Target = Player.GetLockOn()->GetTarget();
+	const TOptional<float> FacingYaw = Player.GetLockOn()->GetFacingYaw();
 	const FVector InputDirection = Player.GetMoveInputWorldDirection();
-	if (!Settings || !Target || InputDirection.IsNearlyZero())
+	if (!Settings || !FacingYaw.IsSet() || InputDirection.IsNearlyZero())
 	{
 		return nullptr;
 	}
 
-	const float TargetYaw = (Target->GetActorLocation() - Player.GetActorLocation()).Rotation().Yaw;
+	const float TargetYaw = FacingYaw.GetValue();
 	const float InputYaw = InputDirection.Rotation().Yaw;
 	const EBFDodgeRollDirection Direction = BFPlayerMovementRules::SelectLockOnDodgeRollDirection(InputYaw - TargetYaw, Settings->LockOnDodgeRollForwardLimit, Settings->LockOnDodgeRollSideLimit);
 	const TObjectPtr<UAnimMontage>* Montage = LockOnDodgeRollMontages.Find(Direction);

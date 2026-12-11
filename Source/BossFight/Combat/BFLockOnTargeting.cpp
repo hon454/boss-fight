@@ -205,6 +205,16 @@ FVector GetPointLocation(const AActor& Target, FName BoneName)
 	return Mesh ? Mesh->GetBoneLocation(BoneName) : Target.GetActorLocation();
 }
 
+TOptional<float> GetFacingYaw(const FVector& PlayerLocation, const FVector& PointLocation, float MinHorizontalDistance)
+{
+	const FVector2D Horizontal(PointLocation.X - PlayerLocation.X, PointLocation.Y - PlayerLocation.Y);
+	if (Horizontal.Size() < MinHorizontalDistance || Horizontal.IsNearlyZero())
+	{
+		return TOptional<float>();
+	}
+	return FMath::RadiansToDegrees(FMath::Atan2(Horizontal.Y, Horizontal.X));
+}
+
 FVector ResolvePointLocation(const AActor& Target, FName BoneName, TSet<TPair<FObjectKey, FName>>& WarnedMissingBones)
 {
 	if (IsMissingBone(Target, BoneName))

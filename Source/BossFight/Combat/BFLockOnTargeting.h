@@ -62,6 +62,7 @@ namespace BFLockOnTargeting
 {
 	BOSSFIGHT_API int32 SelectTarget(const FBFLockOnQuery& Query, TConstArrayView<FVector> PointLocations);
 	BOSSFIGHT_API bool IsBeyondBreakDistance(const FVector& PlayerLocation, const FVector& PointLocation, float BreakDistance);
+	BOSSFIGHT_API TOptional<float> GetFacingYaw(const FVector& PlayerLocation, const FVector& PointLocation, float MinHorizontalDistance);
 	BOSSFIGHT_API float TurnYawToward(float CurrentYaw, float TargetYaw, float TurnSpeed, float DeltaSeconds);
 
 	BOSSFIGHT_API int32 SelectSwitchPoint(const FBFLockOnSwitchQuery& Query, TConstArrayView<FVector> PointLocations, int32 CurrentIndex, EBFLockOnSwitchDirection Direction);

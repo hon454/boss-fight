@@ -24,6 +24,9 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Facing", meta = (ClampMin = 0.0))
 	float YawTurnSpeed = 0.f;
 
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Facing", meta = (ClampMin = 0.0, Units = "cm"))
+	float MinFacingHorizontalDistance = 0.f;
+
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Switch", meta = (ClampMin = 0.0, ClampMax = 1.0))
 	float SwitchStickThreshold = 0.f;
 

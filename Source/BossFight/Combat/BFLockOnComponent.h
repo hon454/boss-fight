@@ -23,6 +23,7 @@ public:
 	bool IsLockedOn() const { return bLocked && Target.IsValid(); }
 	AActor* GetTarget() const { return Target.Get(); }
 	FName GetPointName() const { return PointName; }
+	TOptional<float> GetFacingYaw() const;
 
 	virtual void TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
@@ -49,5 +50,5 @@ private:
 	FName PointName;
 	bool bLocked = false;
 	FBFLockOnSwitchInputState SwitchInput;
-	TSet<TPair<FObjectKey, FName>> WarnedMissingBones;
+	mutable TSet<TPair<FObjectKey, FName>> WarnedMissingBones;
 };

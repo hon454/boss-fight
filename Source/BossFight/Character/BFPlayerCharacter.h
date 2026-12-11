@@ -121,7 +121,6 @@ private:
 	void UpdateAttackTurn(float DeltaSeconds);
 	void UpdateMoveCancel();
 	bool IsFlaskPressQueued() const;
-	TOptional<float> GetLockOnTargetYaw() const;
 	void UpdateBraking();
 	void LatchStopBraking(float Speed);
 	void SetSprintInputHeld(bool bHeld);

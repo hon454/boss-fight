@@ -184,6 +184,17 @@ bool UBFLockOnComponent::TryAcquire()
 	return true;
 }
 
+TOptional<float> UBFLockOnComponent::GetFacingYaw() const
+{
+	const AActor* CurrentTarget = IsLockedOn() ? Target.Get() : nullptr;
+	if (!CurrentTarget || !Settings)
+	{
+		return TOptional<float>();
+	}
+	const FVector PointLocation = BFLockOnTargeting::ResolvePointLocation(*CurrentTarget, PointName, WarnedMissingBones);
+	return BFLockOnTargeting::GetFacingYaw(GetOwner()->GetActorLocation(), PointLocation, Settings->MinFacingHorizontalDistance);
+}
+
 void UBFLockOnComponent::TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction)
 {
 	Super::TickComponent(DeltaTime, TickType, ThisTickFunction);
