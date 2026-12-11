@@ -71,10 +71,10 @@ FRAME_SIDE_MARGIN = 21.0 / 500.0
 FILL_PADDING = (19.0, 6.0, 19.0, 5.0)
 # Linear colour of the delayed fill: the mustard yellow (2026-12-11). First try (0.3208, 0.2251, 0.0237) drew 12% darker in PIE (the frame shading sits over the fill), so it is raised by 1.3x.
 DELAYED_FILL_COLOR = (0.417, 0.293, 0.031, 1.0)
-FP_BAR_POSITION = (142.0, 74.0)
+FP_BAR_POSITION = (142.0, 66.0)
 FP_BAR_LENGTH = 220.0  # about 70% of the Stamina bar (315)
 FP_FILL_MATERIAL = '/Game/Fab/DarkFantasyUI/Materials/Gauges/MI_UI_Battle_MP'
-STAMINA_BAR_POSITION = (142.0, 100.0)
+STAMINA_BAR_POSITION = (142.0, 84.0)
 FRAME_SIZE = (500.0, 20.0)
 CROSS_TEXTURE_SIZE = (164.0, 182.0)
 CROSS_SCALE = 0.95
