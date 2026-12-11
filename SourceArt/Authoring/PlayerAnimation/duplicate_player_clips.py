@@ -2,7 +2,7 @@
 # skeleton to SKEL_DarkKnight. Run add_player_bones.py first so the shield_l and weapon_r tracks survive the swap.
 # Run through unreal-mcp execute_python:
 #   exec(open(unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_dir())+'SourceArt/Authoring/PlayerAnimation/duplicate_player_clips.py', encoding='utf-8').read())
-#   result = duplicate_player_clips()
+#   result = duplicate_player_clips()   # ends by placing the footstep notifies (SourceArt/Authoring/Footstep)
 #   removed = remove_retired_clips()   # after build_player_locomotion.py no longer uses them
 #   report = await compare_player_clips(call_tool)
 # Content/Fab is read only. An existing duplicate is kept and only its skeleton is checked.
@@ -200,7 +200,15 @@ def duplicate_player_clips():
         if clip in STOP_CLIPS:
             result[target]['distance_curve'] = stop_distance_curve(sequence)
             result[target]['curve_compression'] = sequence.get_editor_property('curve_compression_settings').get_name()
+    result['footsteps'] = _generate_footsteps()
     return result
+
+
+def _generate_footsteps():
+    script = unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_dir()) + 'SourceArt/Authoring/Footstep/generate_player_footsteps.py'
+    scope = {}
+    exec(open(script, encoding='utf-8').read(), scope)
+    return scope['generate_player_footsteps']()
 
 
 def stop_distance_curve(sequence):

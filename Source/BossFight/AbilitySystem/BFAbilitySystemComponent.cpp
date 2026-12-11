@@ -4,8 +4,11 @@
 #include "AbilitySystem/BFGameplayAbility.h"
 #include "AbilitySystem/BFGameplayTags.h"
 #include "AbilitySystem/BFStaminaRules.h"
+#include "Animation/AnimSequenceBase.h"
+#include "AbilitySystemGlobals.h"
 #include "BossFight.h"
 #include "Engine/World.h"
+#include "GameplayCueManager.h"
 #include "HAL/IConsoleManager.h"
 
 namespace
@@ -393,6 +396,14 @@ void UBFAbilitySystemComponent::ReleaseBoundAbilities(TConstArrayView<FGameplayA
 		{
 			AbilitySpecInputReleased(*Spec);
 		}
+	}
+}
+
+void UBFAbilitySystemComponent::ExecuteGameplayCueLocal(const FGameplayTag& GameplayCueTag, const FGameplayCueParameters& GameplayCueParameters) const
+{
+	if (UGameplayCueManager* CueManager = UAbilitySystemGlobals::Get().GetGameplayCueManager())
+	{
+		CueManager->HandleGameplayCue(GetAvatarActor_Direct(), GameplayCueTag, EGameplayCueEvent::Executed, GameplayCueParameters);
 	}
 }
 

@@ -5,6 +5,7 @@
 #include "AbilitySystem/BFGameplayTags.h"
 #include "Abilities/GameplayAbilityTypes.h"
 #include "AbilitySystemBlueprintLibrary.h"
+#include "Footstep/BFFootstepComponent.h"
 #include "GameplayEffect.h"
 
 namespace
@@ -16,6 +17,7 @@ ABFCharacterBase::ABFCharacterBase(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 {
 	AbilitySystemComponent = CreateDefaultSubobject<UBFAbilitySystemComponent>(TEXT("AbilitySystemComponent"));
+	FootstepComponent = CreateDefaultSubobject<UBFFootstepComponent>(TEXT("FootstepComponent"));
 }
 
 UAbilitySystemComponent* ABFCharacterBase::GetAbilitySystemComponent() const

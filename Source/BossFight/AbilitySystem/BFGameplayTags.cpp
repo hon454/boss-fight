@@ -72,6 +72,7 @@ namespace BFGameplayTags
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Effect_ContinuousDrain, "Effect.ContinuousDrain", "Asset tag of a gameplay effect that drains a gauge a little each period, such as Sprint. The gauge's delayed fill ignores its drops.");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(GameplayCue_HitStop, "GameplayCue.HitStop", "Hit stop of an attack that hit. Slows the cue target for the attack weight and shakes the mesh of a target that was hit.");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(GameplayCue_Death_Dissolve, "GameplayCue.Death.Dissolve", "Death dissolve of the player. While it is active the body fades to ash, burns away and sheds ash particles; removing it restores the materials.");
+	UE_DEFINE_GAMEPLAY_TAG_COMMENT(GameplayCue_Footstep_Player, "GameplayCue.Footstep.Player", "Footstep of the player. Plays one foot and one armor sound for the surface and strength and writes dust to the footstep data channel.");
 
 	TConstArrayView<FGameplayTag> GetRootTags()
 	{
@@ -90,7 +91,7 @@ namespace BFGameplayTags
 			State, State_Sprint, State_LockOn, State_Dodge, State_IFrames, State_StaminaRegenDelay,
 			State_Attack, State_CancelWindow, State_CancelWindow_Attack, State_CancelWindow_Dodge, State_CancelWindow_Move, State_InputWindow, State_InputWindow_Dodge, State_InputWindow_Flask, State_HitWindow, State_TurnWindow,
 			State_HitReact, State_Dead, State_CancelWindow_Guard, State_Guard, State_GuardHit, State_GuardBreak, State_Recovering, State_CancelWindow_Flask, State_WeaponHidden, State_FlaskVisible,
-			Damage, Damage_Guarded, Hitzone, Event, Event_Hit, Event_Damaged, Event_Death, Event_GuardHit, Event_GuardBreak, SetByCaller, SetByCaller_AttackMultiplier, SetByCaller_StaminaCost, Cooldown, Effect, Effect_ContinuousDrain, GameplayCue_HitStop, GameplayCue_Death_Dissolve };
+			Damage, Damage_Guarded, Hitzone, Event, Event_Hit, Event_Damaged, Event_Death, Event_GuardHit, Event_GuardBreak, SetByCaller, SetByCaller_AttackMultiplier, SetByCaller_StaminaCost, Cooldown, Effect, Effect_ContinuousDrain, GameplayCue_HitStop, GameplayCue_Death_Dissolve, GameplayCue_Footstep_Player };
 		return All;
 	}
 }

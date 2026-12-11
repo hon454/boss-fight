@@ -74,6 +74,7 @@ namespace BFGameplayTags
 	BOSSFIGHT_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Effect_ContinuousDrain);
 	BOSSFIGHT_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(GameplayCue_HitStop);
 	BOSSFIGHT_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(GameplayCue_Death_Dissolve);
+	BOSSFIGHT_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(GameplayCue_Footstep_Player);
 
 	BOSSFIGHT_API TConstArrayView<FGameplayTag> GetRootTags();
 	BOSSFIGHT_API TConstArrayView<FGameplayTag> GetAllTags();

@@ -219,6 +219,9 @@ def _describe_samples(blend_space):
             for sample in blend_space.get_editor_property('sample_data')]
 
 
+NOTIFY_TRIGGER_MODE = 'HighestWeightedAnimation'
+
+
 async def _set(call_tool, asset, values):
     await call_tool('EditorToolset.ObjectToolset.SetProperties', instance={'refPath': asset.get_path_name()}, values=json.dumps(values))
 
@@ -233,6 +236,7 @@ async def _build_move_blend_space(call_tool):
     await _set(call_tool, blend_space, {
         'BlendParameters': [_axis('Speed', 0.0, _axis_max(SPRINT_SPEED), 4, False), _axis('None', 0.0, 100.0, 4, False), _axis('None', 0.0, 100.0, 4, False)],
         'InterpolationParam': [_smoothing(SPEED_SMOOTHING_SECONDS), _smoothing(0.0), _smoothing(0.0)],
+        'NotifyTriggerMode': NOTIFY_TRIGGER_MODE,
     })
     await _set(call_tool, blend_space, {'SampleData': []})
     await _set(call_tool, blend_space, {'SampleData': samples})
@@ -250,6 +254,7 @@ async def build_player_locomotion(call_tool):
     await _set(call_tool, lock_on, {
         'BlendParameters': [_axis('Direction', -180.0, 180.0, 8, True), _axis('Speed', 0.0, _axis_max(LOCK_ON_RUN_SPEED), 4, False), _axis('None', 0.0, 100.0, 4, False)],
         'InterpolationParam': [_smoothing(DIRECTION_SMOOTHING_SECONDS), _smoothing(SPEED_SMOOTHING_SECONDS), _smoothing(0.0)],
+        'NotifyTriggerMode': NOTIFY_TRIGGER_MODE,
     })
     await _set(call_tool, lock_on, {'SampleData': []})
     await _set(call_tool, lock_on, {'SampleData': samples})

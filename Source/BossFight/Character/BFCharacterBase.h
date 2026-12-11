@@ -7,6 +7,7 @@
 #include "BFCharacterBase.generated.h"
 
 class UBFAttackDefinition;
+class UBFFootstepComponent;
 class UGameplayEffect;
 
 UCLASS(Abstract)
@@ -19,6 +20,7 @@ public:
 
 	virtual UAbilitySystemComponent* GetAbilitySystemComponent() const override;
 	UBFAbilitySystemComponent* GetBFAbilitySystemComponent() const { return AbilitySystemComponent; }
+	UBFFootstepComponent* GetFootstepComponent() const { return FootstepComponent; }
 
 	void InitializeAttributes(TConstArrayView<const UGameplayEffect*> Effects);
 
@@ -49,4 +51,7 @@ private:
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Abilities", meta = (AllowPrivateAccess = true))
 	TObjectPtr<UBFAbilitySystemComponent> AbilitySystemComponent;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Footstep", meta = (AllowPrivateAccess = true))
+	TObjectPtr<UBFFootstepComponent> FootstepComponent;
 };

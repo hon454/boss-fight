@@ -66,6 +66,9 @@ public:
 	// Takes the buffered press if it waits for a cancel window and is bound to the ability, so the ability runs it itself.
 	bool TakeInputHeldForCancelWindow(FGameplayAbilitySpecHandle Handle);
 
+	// Runs a GameplayCue on this ASC's avatar on this machine only. Nothing is replicated or predicted.
+	void ExecuteGameplayCueLocal(const FGameplayTag& GameplayCueTag, const FGameplayCueParameters& GameplayCueParameters) const;
+
 	void SetStaminaCostWaivedByDefault(bool bWaived) { bStaminaCostWaivedByDefault = bWaived; }
 	bool IsStaminaCostWaived() const;
 

@@ -1,0 +1,207 @@
+# Builds the player footstep data: physical materials, DA_Player_Footstep, GC_Player_Footstep, the footstep attenuation and
+# concurrency, and the footstep settings on BP_PlayerCharacter. It imports the trimmed waves from PROCESSED into SOUND_FOLDER and fills the cells with them.
+# Run through unreal-mcp execute_python after build_footstep_dust.py and build_footstep_metasound.py:
+#   exec(open(unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_dir())+'SourceArt/Authoring/Footstep/build_player_footstep.py', encoding='utf-8').read())
+#   result = await build_player_footstep(call_tool)
+# Dust values start from the approved shape (spec 2026-12-11-knight-footstep-vfx-sfx, "승인 때 정할 것"): the NS_Footstep_Gravel
+# defaults are dirt Heavy (scale 1), Medium is 0.6 and Light 0.3, and stone is one step weaker than dirt of the same strength.
+# Count, size and speed share the scale. A scale of 0 makes no dust. The M2 gate judges the numbers.
+import json
+import os
+
+import unreal
+
+SHARED = '/Game/_BossFight/Shared'
+PLAYER = '/Game/_BossFight/Player'
+SOUND_FOLDER = PLAYER + '/Audio/Footstep'
+PROCESSED = 'SourceArt/Generated/PlayerFootstep/processed'
+SETTINGS = PLAYER + '/DA_Player_Footstep'
+CUE = PLAYER + '/GC_Player_Footstep'
+CUE_TAG = 'GameplayCue.Footstep.Player'
+CHARACTER = PLAYER + '/BP_PlayerCharacter'
+CHANNEL = SHARED + '/NDC_Footstep'
+METASOUND = SHARED + '/MS_Footstep'
+ATTENUATION = SHARED + '/ATT_Footstep'
+CONCURRENCY = SHARED + '/SCON_Footstep'
+
+SURFACES = {'Stone': 'SURFACE_TYPE1', 'Dirt': 'SURFACE_TYPE2', 'Default': 'SURFACE_TYPE_DEFAULT'}
+STRENGTHS = ('Light', 'Medium', 'Heavy')
+
+DUST_PER_SCALE = 2
+DEBRIS_PER_SCALE = 100
+DUST_SCALE = {
+    ('Dirt', 'Heavy'): 1.0, ('Dirt', 'Medium'): 0.6, ('Dirt', 'Light'): 0.3,
+    ('Stone', 'Heavy'): 0.6, ('Stone', 'Medium'): 0.3, ('Stone', 'Light'): 0.0,
+    ('Default', 'Heavy'): 0.6, ('Default', 'Medium'): 0.3, ('Default', 'Light'): 0.0,
+}
+NO_DEBRIS = {('Dirt', 'Light'), ('Default', 'Heavy'), ('Default', 'Medium'), ('Default', 'Light')}
+DUST_COLOR = {'Stone': (0.35, 0.35, 0.35, 0.5), 'Dirt': (0.36, 0.26, 0.16, 0.5), 'Default': (0.5, 0.5, 0.5, 0.5)}
+
+TRACE_LENGTH_CM = 30.0
+MIN_FOOT_INTERVAL_SECONDS = 0.15
+FOOT_VOLUME_DB = 0.0
+ARMOR_VOLUME_DB = -6.0
+VOLUME_JITTER_DB = 2.0
+PITCH_JITTER = 0.05
+MAX_FOOTSTEPS = 6
+FALLOFF_START_CM = 400.0
+FALLOFF_DISTANCE_CM = 2600.0
+
+
+def import_sounds():
+    folder = unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_dir()) + PROCESSED
+    tasks = []
+    for name in sorted(os.listdir(folder)):
+        if not name.startswith('SW_Player_Footstep_') or not name.endswith('.wav'):
+            continue
+        task = unreal.AssetImportTask()
+        task.set_editor_property('filename', os.path.join(folder, name))
+        task.set_editor_property('destination_path', SOUND_FOLDER)
+        task.set_editor_property('replace_existing', True)
+        task.set_editor_property('automated', True)
+        task.set_editor_property('save', True)
+        tasks.append(task)
+    unreal.AssetToolsHelpers.get_asset_tools().import_asset_tasks(tasks)
+    return [path for task in tasks for path in task.get_editor_property('imported_object_paths')]
+
+
+def sound_name(layer, strength, index):
+    return 'SW_Player_Footstep_%s_%s_%02d' % (layer, strength, index)
+
+
+def _sounds(layer, strength):
+    sounds = []
+    index = 1
+    while unreal.EditorAssetLibrary.does_asset_exist('%s/%s' % (SOUND_FOLDER, sound_name(layer, strength, index))):
+        sounds.append(unreal.load_asset('%s/%s' % (SOUND_FOLDER, sound_name(layer, strength, index))))
+        index += 1
+    return sounds
+
+
+def _create(name, folder, asset_class, factory):
+    path = '%s/%s' % (folder, name)
+    if unreal.EditorAssetLibrary.does_asset_exist(path):
+        return unreal.load_asset(path)
+    asset = unreal.AssetToolsHelpers.get_asset_tools().create_asset(name, folder, asset_class, factory)
+    if not asset:
+        raise RuntimeError('could not create ' + path)
+    return asset
+
+
+def _physical_material(name, surface):
+    material = _create(name, SHARED, unreal.PhysicalMaterial, unreal.PhysicalMaterialFactoryNew())
+    material.set_editor_property('surface_type', getattr(unreal.PhysicalSurface, surface))
+    unreal.EditorAssetLibrary.save_loaded_asset(material, False)
+    return material
+
+
+def _dust(surface, strength):
+    scale = DUST_SCALE[(surface, strength)]
+    dust_count = max(1, int(round(DUST_PER_SCALE * scale))) if scale > 0 else 0
+    debris_count = 0 if (surface, strength) in NO_DEBRIS else int(round(DEBRIS_PER_SCALE * scale))
+    red, green, blue, alpha = DUST_COLOR[surface]
+    return {'DustCount': dust_count, 'DebrisCount': debris_count, 'SizeScale': scale, 'SpeedScale': scale,
+            'Color': {'R': red, 'G': green, 'B': blue, 'A': alpha}}
+
+
+def _sound_paths(layer, strength):
+    return [sound.get_path_name() for sound in _sounds(layer, strength)]
+
+
+def _attenuation():
+    attenuation = _create('ATT_Footstep', SHARED, unreal.SoundAttenuation, unreal.SoundAttenuationFactory())
+    settings = attenuation.get_editor_property('attenuation')
+    settings.set_editor_property('attenuate', True)
+    settings.set_editor_property('spatialize', True)
+    settings.set_editor_property('falloff_distance', FALLOFF_DISTANCE_CM)
+    settings.set_editor_property('attenuation_shape_extents', unreal.Vector(FALLOFF_START_CM, 0.0, 0.0))
+    attenuation.set_editor_property('attenuation', settings)
+    unreal.EditorAssetLibrary.save_loaded_asset(attenuation, False)
+    return attenuation
+
+
+def _concurrency():
+    concurrency = _create('SCON_Footstep', SHARED, unreal.SoundConcurrency, unreal.SoundConcurrencyFactory())
+    settings = concurrency.get_editor_property('concurrency')
+    settings.set_editor_property('max_count', MAX_FOOTSTEPS)
+    settings.set_editor_property('resolution_rule', unreal.MaxConcurrentResolutionRule.STOP_OLDEST)
+    concurrency.set_editor_property('concurrency', settings)
+    unreal.EditorAssetLibrary.save_loaded_asset(concurrency, False)
+    return concurrency
+
+
+async def _settings(call_tool, attenuation, concurrency):
+    if unreal.EditorAssetLibrary.does_asset_exist(SETTINGS):
+        settings = unreal.load_asset(SETTINGS)
+    else:
+        factory = unreal.DataAssetFactory()
+        factory.set_editor_property('data_asset_class', unreal.BFFootstepSettings)
+        settings = unreal.AssetToolsHelpers.get_asset_tools().create_asset('DA_Player_Footstep', PLAYER, unreal.BFFootstepSettings, factory)
+    surface_names = {'Stone': 'SurfaceType1', 'Dirt': 'SurfaceType2', 'Default': 'SurfaceType_Default'}
+    cells = [{'Surface': surface_names[surface], 'Strength': strength, 'Sounds': _sound_paths(surface, strength), 'Dust': _dust(surface, strength)}
+             for surface in SURFACES for strength in STRENGTHS]
+    armor = [{'Strength': strength, 'Sounds': _sound_paths('Armor', strength)} for strength in STRENGTHS]
+    for values in ({'Cells': [], 'ArmorCells': []}, {'Cells': cells, 'ArmorCells': armor}):
+        await call_tool('EditorToolset.ObjectToolset.SetProperties', instance={'refPath': settings.get_path_name()}, values=json.dumps(values))
+    values = {
+        'trace_length': TRACE_LENGTH_CM, 'min_foot_interval_seconds': MIN_FOOT_INTERVAL_SECONDS,
+        'sound': unreal.load_asset(METASOUND) if unreal.EditorAssetLibrary.does_asset_exist(METASOUND) else None,
+        'attenuation': attenuation, 'concurrency': concurrency, 'foot_volume_db': FOOT_VOLUME_DB, 'armor_volume_db': ARMOR_VOLUME_DB,
+        'volume_jitter_db': VOLUME_JITTER_DB, 'pitch_jitter': PITCH_JITTER, 'dust_channel': unreal.load_asset(CHANNEL),
+    }
+    for key, value in values.items():
+        settings.set_editor_property(key, value)
+    unreal.EditorAssetLibrary.save_loaded_asset(settings, False)
+    return settings
+
+
+async def _cue(call_tool, settings):
+    if not unreal.EditorAssetLibrary.does_asset_exist(CUE):
+        factory = unreal.BlueprintFactory()
+        factory.set_editor_property('parent_class', unreal.BFGameplayCueNotify_Footstep)
+        if not unreal.AssetToolsHelpers.get_asset_tools().create_asset('GC_Player_Footstep', PLAYER, unreal.Blueprint, factory):
+            raise RuntimeError('could not create ' + CUE)
+    cue = unreal.load_asset(CUE)
+    unreal.BlueprintEditorLibrary.compile_blueprint(cue)
+    cdo_path = '%s.Default__GC_Player_Footstep_C' % CUE
+    await call_tool('EditorToolset.ObjectToolset.SetProperties', instance={'refPath': cdo_path},
+                    values=json.dumps({'GameplayCueTag': {'tagName': CUE_TAG}, 'Settings': settings.get_path_name()}))
+    unreal.BlueprintEditorLibrary.compile_blueprint(cue)
+    unreal.EditorAssetLibrary.save_loaded_asset(cue, False)
+    cdo = unreal.find_object(None, cdo_path)
+    return {'cue_tag': str(cdo.get_editor_property('gameplay_cue_tag').get_editor_property('tag_name')), 'settings': cdo.get_editor_property('settings').get_path_name()}
+
+
+async def _character(call_tool, settings):
+    blueprint = unreal.load_asset(CHARACTER)
+    cdo = unreal.get_default_object(blueprint.generated_class())
+    component = cdo.get_editor_property('footstep_component')
+    await call_tool('EditorToolset.ObjectToolset.SetProperties', instance={'refPath': component.get_path_name()},
+                    values=json.dumps({'Settings': settings.get_path_name()}))
+    unreal.BlueprintEditorLibrary.compile_blueprint(blueprint)
+    unreal.EditorAssetLibrary.save_loaded_asset(blueprint, False)
+    component = unreal.get_default_object(blueprint.generated_class()).get_editor_property('footstep_component')
+    return {'component': component.get_path_name(), 'settings': component.get_editor_property('settings').get_path_name()}
+
+
+def describe_settings():
+    settings = unreal.load_asset(SETTINGS)
+    cells = []
+    for cell in settings.get_editor_property('cells'):
+        dust = cell.get_editor_property('dust')
+        cells.append({'surface': str(cell.get_editor_property('surface')), 'strength': str(cell.get_editor_property('strength')),
+                      'sounds': [sound.get_name() for sound in cell.get_editor_property('sounds')],
+                      'dust': [dust.get_editor_property(key) for key in ('dust_count', 'debris_count', 'size_scale', 'speed_scale')],
+                      'color': str(dust.get_editor_property('color'))})
+    armor = [{'strength': str(cell.get_editor_property('strength')), 'sounds': [sound.get_name() for sound in cell.get_editor_property('sounds')]}
+             for cell in settings.get_editor_property('armor_cells')]
+    sound = settings.get_editor_property('sound')
+    return {'cells': cells, 'armor': armor, 'sound': sound.get_path_name() if sound else None}
+
+
+async def build_player_footstep(call_tool):
+    imported = import_sounds()
+    _physical_material('PM_Stone', SURFACES['Stone'])
+    _physical_material('PM_Dirt', SURFACES['Dirt'])
+    settings = await _settings(call_tool, _attenuation(), _concurrency())
+    return {'imported': len(imported), 'cue': await _cue(call_tool, settings), 'character': await _character(call_tool, settings), 'settings': describe_settings()}
