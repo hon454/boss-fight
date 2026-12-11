@@ -302,3 +302,101 @@ function Test-BFFolderOverlap {
     } }
     return $pairs
 }
+
+function Split-BFChunks {
+    # Splits a list into chunks so that a git command line stays short.
+    param([string[]]$Items, [int]$Size = 80)
+    $chunks = @()
+    for ($i = 0; $i -lt $Items.Count; $i += $Size) {
+        $chunks += ,@($Items[$i..([Math]::Min($i + $Size, $Items.Count) - 1)])
+    }
+    # The comma keeps a single chunk from being unrolled into its items.
+    return ,$chunks
+}
+
+function Get-BFBranchContainment {
+    # Decides whether everything a branch changed is on $Target (docs/architecture/workspaces.md, "Release").
+    # Contained when either holds:
+    #   A. the branch tip is an ancestor of $Target;
+    #   B. for every path the branch changed between the merge base and its tip, the branch's final state of
+    #      that path (mode and blob, or "deleted") equals the state at $Target's tip, or the state some commit
+    #      in base..$Target wrote to that path.
+    # Anything else is not contained. A path git prints quoted (control characters) cannot be checked and
+    # counts as not contained. Returns Contained, Reason, Base, Tip, Changed, Missing ("<state> <path>"),
+    # Commits (branch commits that touch a missing path).
+    param([string]$Repo, [string]$Branch, [string]$Target)
+    $r = [ordered]@{ Contained = $false; Reason = ''; Base = $null; Tip = $null; Changed = 0; Missing = @(); Commits = @() }
+    $ref = "refs/heads/$Branch"
+    $r.Tip = @(Invoke-BFGit -Repo $Repo -GitArgs @('rev-parse', $ref))[0]
+    $null = Invoke-BFGit -Repo $Repo -GitArgs @('merge-base', '--is-ancestor', $ref, $Target) -AllowFail
+    if ($global:BFLastGitExit -eq 0) {
+        $r.Contained = $true; $r.Reason = "A: the branch tip is an ancestor of $Target"
+        return [pscustomobject]$r
+    }
+    if ($global:BFLastGitExit -ne 1) { throw "git merge-base --is-ancestor failed: $global:BFLastGitError" }
+    $base = @(Invoke-BFGit -Repo $Repo -GitArgs @('merge-base', $Target, $ref) -AllowFail)
+    if ($global:BFLastGitExit -ne 0 -or $base.Count -eq 0) {
+        $r.Reason = "the branch and $Target have no merge base"
+        $r.Commits = @(Invoke-BFGit -Repo $Repo -GitArgs @('log', '--oneline', '--no-decorate', '-n', '20', $ref))
+        return [pscustomobject]$r
+    }
+    $r.Base = $base[0]
+
+    # The branch's final state of each path it changed.
+    $want = @{}
+    $unreadable = @()
+    foreach ($l in @(Invoke-BFGit -Repo $Repo -GitArgs @('diff', '--raw', '--no-renames', '--no-abbrev', $r.Base, $ref))) {
+        if (-not $l.StartsWith(':')) { continue }
+        $tab = $l.IndexOf("`t")
+        $meta = $l.Substring(1, $tab - 1).Split(' ')
+        $path = $l.Substring($tab + 1)
+        if ($path.StartsWith('"')) { $unreadable += $path; continue }
+        if ($meta[4].StartsWith('D')) { $want[$path] = 'deleted' } else { $want[$path] = ('{0} {1}' -f $meta[1], $meta[3]) }
+    }
+    $r.Changed = $want.Count + $unreadable.Count
+    $open = New-Object System.Collections.ArrayList
+    foreach ($k in $want.Keys) { [void]$open.Add($k) }
+
+    # State at the tip of $Target.
+    $atTip = @{}
+    foreach ($chunk in (Split-BFChunks -Items @($open))) {
+        foreach ($l in @(Invoke-BFGit -Repo $Repo -GitArgs (@('ls-tree', '--full-tree', $Target, '--') + $chunk))) {
+            $tab = $l.IndexOf("`t"); $meta = $l.Substring(0, $tab).Split(' ')
+            $atTip[$l.Substring($tab + 1)] = ('{0} {1}' -f $meta[0], $meta[2])
+        }
+    }
+    foreach ($p in @($open)) {
+        $now = 'deleted'; if ($atTip.ContainsKey($p)) { $now = $atTip[$p] }
+        if ($now -eq $want[$p]) { $open.Remove($p) }
+    }
+
+    # States that commits in base..$Target wrote (merges against each parent, -m).
+    if ($open.Count -gt 0) {
+        foreach ($chunk in (Split-BFChunks -Items @($open))) {
+            $lines = @(Invoke-BFGit -Repo $Repo -GitArgs (@('log', '-m', '--raw', '--no-renames', '--no-abbrev', '--format=commit %H', "$($r.Base)..$Target", '--') + $chunk))
+            foreach ($l in $lines) {
+                if (-not $l.StartsWith(':')) { continue }
+                $tab = $l.IndexOf("`t"); $meta = $l.Substring(1, $tab - 1).Split(' ')
+                $p = $l.Substring($tab + 1)
+                if (-not $want.ContainsKey($p)) { continue }
+                $state = ('{0} {1}' -f $meta[1], $meta[3]); if ($meta[4].StartsWith('D')) { $state = 'deleted' }
+                if ($state -eq $want[$p] -and $open.Contains($p)) { $open.Remove($p) }
+            }
+        }
+    }
+
+    if ($open.Count -eq 0 -and $unreadable.Count -eq 0) {
+        $r.Contained = $true
+        $r.Reason = ("B: all {0} path(s) the branch changed since {1} have the branch's final state on {2} or in its history since then" -f $r.Changed, $r.Base.Substring(0, 9), $Target)
+        return [pscustomobject]$r
+    }
+    $sorted = @($open | Sort-Object)
+    $r.Missing = @($sorted | ForEach-Object { '{0}  {1}' -f $want[$_], $_ }) + @($unreadable | ForEach-Object { "unreadable  $_" })
+    $commits = @()
+    foreach ($chunk in (Split-BFChunks -Items $sorted)) {
+        $commits += @(Invoke-BFGit -Repo $Repo -GitArgs (@('log', '--oneline', '--no-decorate', "$($r.Base)..$ref", '--') + $chunk))
+    }
+    $r.Commits = @($commits | Select-Object -Unique)
+    $r.Reason = ("{0} of {1} path(s) the branch changed since {2} do not have the branch's final state on {3} or in its history since then" -f $r.Missing.Count, $r.Changed, $r.Base.Substring(0, 9), $Target)
+    return [pscustomobject]$r
+}
