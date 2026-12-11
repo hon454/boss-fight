@@ -33,6 +33,7 @@ void UBFGaugeViewModel::Unbind()
 
 void UBFGaugeViewModel::Tick(float DeltaSeconds)
 {
+	SetDisplayedFill(BFHealthBarRules::AdvanceDisplayedFill(FillPercent, TargetFill, DeltaSeconds, Settings ? Settings->FillRiseSmoothingSeconds : 0.f));
 	const float DrainPerSecond = Settings ? Settings->DelayedDrainPerSecond : 0.f;
 	SetDelayedFill(BFHealthBarRules::Advance(Delayed, FillPercent, DeltaSeconds, DrainPerSecond));
 }
@@ -53,7 +54,8 @@ void UBFGaugeViewModel::Refresh()
 	const float Current = ASC ? ASC->GetNumericAttribute(CurrentAttribute) : 0.f;
 	const float Max = ASC ? ASC->GetNumericAttribute(MaxAttribute) : 0.f;
 	const float OldFill = FillPercent;
-	const float NewFill = BFHealthBarRules::GetFillPercent(Current, Max);
+	TargetFill = BFHealthBarRules::GetFillPercent(Current, Max);
+	const float NewFill = BFHealthBarRules::AdvanceDisplayedFill(OldFill, TargetFill, 0.f, Settings ? Settings->FillRiseSmoothingSeconds : 0.f);
 
 	UE_MVVM_SET_PROPERTY_VALUE(FillPercent, NewFill);
 	if (Settings)
@@ -62,6 +64,13 @@ void UBFGaugeViewModel::Refresh()
 		UE_MVVM_SET_PROPERTY_VALUE(BarHeight, Settings->BarHeight);
 	}
 	SetDelayedFill(BFHealthBarRules::OnFillChanged(Delayed, OldFill, NewFill, Settings ? Settings->DelayedHoldSeconds : 0.f));
+}
+
+void UBFGaugeViewModel::SetDisplayedFill(float NewFill)
+{
+	const float OldFill = FillPercent;
+	UE_MVVM_SET_PROPERTY_VALUE(FillPercent, NewFill);
+	SetDelayedFill(BFHealthBarRules::OnFillChanged(Delayed, OldFill, NewFill, 0.f));
 }
 
 void UBFGaugeViewModel::SetDelayedFill(const FBFDelayedFill& NewDelayed)

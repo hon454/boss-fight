@@ -23,4 +23,7 @@ public:
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Delayed Fill", meta = (ClampMin = 0.0, ClampMax = 1.0))
 	float DelayedDrainPerSecond = 0.f;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Fill", meta = (ClampMin = 0.0, Units = "s"))
+	float FillRiseSmoothingSeconds = 0.f;
 };

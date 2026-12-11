@@ -21,6 +21,10 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFHealthBarLengthRuleTest, "BossFight.HealthBa
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFHealthBarDelayedRuleTest, "BossFight.HealthBar.Rules.DelayedFill",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFHealthBarRiseRuleTest, "BossFight.HealthBar.Rules.RiseSmoothing",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFHealthBarViewModelRiseTest, "BossFight.HealthBar.ViewModel.RiseSmoothing",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFHealthBarViewModelTest, "BossFight.HealthBar.ViewModel.FollowsAttributes",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFHealthBarViewModelLengthTest, "BossFight.HealthBar.ViewModel.LengthFollowsMaxHP",
@@ -89,6 +93,23 @@ bool FBFHealthBarFillRuleTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("0 HP leaves the bar empty"), GetFillPercent(0.f, 671.f), 0.f);
 	TestEqual(TEXT("A 0 MaxHP leaves the bar empty"), GetFillPercent(10.f, 0.f), 0.f);
 	TestEqual(TEXT("The fill never goes above 1"), GetFillPercent(800.f, 671.f), 1.f);
+	return true;
+}
+
+bool FBFHealthBarRiseRuleTest::RunTest(const FString& Parameters)
+{
+	using BFHealthBarRules::AdvanceDisplayedFill;
+
+	TestEqual(TEXT("Zero smoothing snaps to the target"), AdvanceDisplayedFill(0.2f, 0.8f, 0.016f, 0.f), 0.8f);
+	TestEqual(TEXT("A drop is immediate"), AdvanceDisplayedFill(0.8f, 0.2f, 0.016f, 0.15f), 0.2f);
+	TestEqual(TEXT("A zero delta does not move a rise"), AdvanceDisplayedFill(0.2f, 0.8f, 0.f, 0.15f), 0.2f);
+
+	const float OneFrame = AdvanceDisplayedFill(0.2f, 0.8f, 0.016f, 0.15f);
+	TestTrue(TEXT("A rise moves toward the target without reaching it"), OneFrame > 0.2f && OneFrame < 0.8f);
+	TestEqual(TEXT("After one time constant the gap closes by 1 - 1/e"), AdvanceDisplayedFill(0.f, 1.f, 0.15f, 0.15f), 1.f - FMath::Exp(-1.f), 0.0001f);
+	TestEqual(TEXT("Splitting a step in two lands on the same value"), AdvanceDisplayedFill(AdvanceDisplayedFill(0.f, 1.f, 0.05f, 0.15f), 1.f, 0.05f, 0.15f), AdvanceDisplayedFill(0.f, 1.f, 0.1f, 0.15f), 0.0001f);
+	TestEqual(TEXT("A tiny gap snaps"), AdvanceDisplayedFill(0.9998f, 1.f, 0.016f, 0.15f), 1.f);
+	TestEqual(TEXT("A huge delta never overshoots"), AdvanceDisplayedFill(0.2f, 0.8f, 100.f, 0.15f), 0.8f, 0.0001f);
 	return true;
 }
 
@@ -161,6 +182,38 @@ bool FBFHealthBarViewModelTest::RunTest(const FString& Parameters)
 	Fixture.SetHP(0.f);
 	TestEqual(TEXT("0 HP empties the bar"), Fixture.ViewModel->GetFillPercent(), 0.f, Tolerance);
 	TestEqual(TEXT("The height comes from the settings"), Fixture.ViewModel->GetBarHeight(), BarHeight, Tolerance);
+	return true;
+}
+
+bool FBFHealthBarViewModelRiseTest::RunTest(const FString& Parameters)
+{
+	using namespace BFHealthBarTestData;
+
+	FFixture Fixture;
+	if (!Fixture.Spawn(*this, 1000.f))
+	{
+		return false;
+	}
+	UBFHealthBarSettings* Settings = MakeSettings();
+	*FindFProperty<FFloatProperty>(UBFHealthBarSettings::StaticClass(), TEXT("FillRiseSmoothingSeconds"))->ContainerPtrToValuePtr<float>(Settings) = 0.15f;
+	Fixture.SetHP(200.f);
+	Fixture.ViewModel->Bind(Fixture.ASC, UBFCombatAttributeSet::GetHPAttribute(), UBFCombatAttributeSet::GetMaxHPAttribute(), Settings);
+	TestEqual(TEXT("Binding starts at the attribute"), Fixture.ViewModel->GetFillPercent(), 0.2f, Tolerance);
+
+	Fixture.SetHP(600.f);
+	TestEqual(TEXT("A rise does not jump the bar"), Fixture.ViewModel->GetFillPercent(), 0.2f, Tolerance);
+	Fixture.ViewModel->Tick(0.016f);
+	const float AfterFrame = Fixture.ViewModel->GetFillPercent();
+	TestTrue(TEXT("A frame moves the bar toward the attribute"), AfterFrame > 0.2f && AfterFrame < 0.6f);
+	TestEqual(TEXT("The delayed fill follows the rising bar"), Fixture.ViewModel->GetDelayedFillPercent(), AfterFrame, Tolerance);
+	for (int32 Frame = 0; Frame < 200; ++Frame)
+	{
+		Fixture.ViewModel->Tick(0.016f);
+	}
+	TestEqual(TEXT("The bar settles on the attribute"), Fixture.ViewModel->GetFillPercent(), 0.6f, Tolerance);
+
+	Fixture.SetHP(100.f);
+	TestEqual(TEXT("A drop is immediate"), Fixture.ViewModel->GetFillPercent(), 0.1f, Tolerance);
 	return true;
 }
 

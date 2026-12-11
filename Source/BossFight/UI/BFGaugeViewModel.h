@@ -28,6 +28,7 @@ private:
 	void OnCurrentChanged(const FOnAttributeChangeData& Data);
 	void OnMaxChanged(const FOnAttributeChangeData& Data);
 	void Refresh();
+	void SetDisplayedFill(float NewFill);
 	void SetDelayedFill(const FBFDelayedFill& NewDelayed);
 
 	UPROPERTY(BlueprintReadOnly, FieldNotify, Category = "Gauge", meta = (AllowPrivateAccess = true))
@@ -52,5 +53,6 @@ private:
 	FGameplayAttribute MaxAttribute;
 	FDelegateHandle CurrentChangedHandle;
 	FDelegateHandle MaxChangedHandle;
+	float TargetFill = 1.f;
 	FBFDelayedFill Delayed;
 };

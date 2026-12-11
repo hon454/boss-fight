@@ -12,6 +12,17 @@ namespace BFHealthBarRules
 		return FMath::Clamp(Max * LengthPerPoint, 0.f, MaxLength);
 	}
 
+	float AdvanceDisplayedFill(float Displayed, float Target, float DeltaSeconds, float RiseSmoothingSeconds)
+	{
+		constexpr float SnapDistance = 0.0005f;
+		if (Target <= Displayed || RiseSmoothingSeconds <= 0.f || Target - Displayed <= SnapDistance)
+		{
+			return Target;
+		}
+		const float Alpha = 1.f - FMath::Exp(-FMath::Max(DeltaSeconds, 0.f) / RiseSmoothingSeconds);
+		return FMath::Min(Target, Displayed + (Target - Displayed) * Alpha);
+	}
+
 	FBFDelayedFill OnFillChanged(const FBFDelayedFill& Delayed, float OldFill, float NewFill, float HoldSeconds)
 	{
 		FBFDelayedFill Result = Delayed;
