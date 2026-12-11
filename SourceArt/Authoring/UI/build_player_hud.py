@@ -69,8 +69,12 @@ SQUARE_FRAME_SIZE = (89.0, 94.0)  # the texture is 94x99
 BAR_POSITION = (142.0, 48.0)
 FRAME_SIDE_MARGIN = 21.0 / 500.0
 FILL_PADDING = (19.0, 6.0, 19.0, 5.0)
-DELAYED_FILL_COLOR = (1.0, 0.78, 0.45, 0.85)
-STAMINA_BAR_POSITION = (142.0, 74.0)
+# Linear colour of the delayed fill: the mustard yellow (2026-12-11). First try (0.3208, 0.2251, 0.0237) drew 12% darker in PIE (the frame shading sits over the fill), so it is raised by 1.3x.
+DELAYED_FILL_COLOR = (0.417, 0.293, 0.031, 1.0)
+FP_BAR_POSITION = (142.0, 74.0)
+FP_BAR_LENGTH = 220.0  # about 70% of the Stamina bar (315)
+FP_FILL_MATERIAL = '/Game/Fab/DarkFantasyUI/Materials/Gauges/MI_UI_Battle_MP'
+STAMINA_BAR_POSITION = (142.0, 100.0)
 FRAME_SIZE = (500.0, 20.0)
 CROSS_TEXTURE_SIZE = (164.0, 182.0)
 CROSS_SCALE = 0.95
@@ -244,10 +248,12 @@ async def _build_tree(call_tool, widget):
     _fill_both(_obj(hp, 'slot'))
 
     stamina = await _build_stamina_bar(call_tool, widget, root)
+    fp = await _build_fp_bar(call_tool, widget, root)
     await _build_square_frame(call_tool, widget, root)
     flask = await _build_equipment_cross(call_tool, widget, root)
     targets = {'SizeBox_HealthBar': size_box, 'ProgressBar_Delayed': delayed, 'ProgressBar_HP': hp}
     targets.update(stamina)
+    targets.update(fp)
     targets.update(flask)
     for info in targets.values():
         if not info['bIsVariable']:
@@ -289,6 +295,43 @@ async def _build_stamina_bar(call_tool, widget, root):
     _style_progress_bar(_obj(stamina), _find_or_create_stamina_fill(), (1.0, 1.0, 1.0, 1.0))
     _fill_both(_obj(stamina, 'slot'))
     return {'SizeBox_StaminaBar': size_box, 'ProgressBar_StaminaDelayed': delayed, 'ProgressBar_Stamina': stamina}
+
+
+async def _build_fp_bar(call_tool, widget, root):
+    # Placeholder for the FP gauge (2026-12-11): same structure as the Stamina bar, fixed length, full fill, no ViewModel and no bindings.
+    size_box = await _add(call_tool, widget, '/Script/UMG.SizeBox', 'SizeBox_FPBar', root)
+    overlay = await _add(call_tool, widget, '/Script/UMG.Overlay', 'Overlay_FPBar', size_box)
+    frame = await _add(call_tool, widget, '/Script/UMG.Image', 'Image_FPFrame', overlay)
+    fills = await _add(call_tool, widget, '/Script/UMG.Overlay', 'Overlay_FPFills', overlay)
+    delayed = await _add(call_tool, widget, '/Script/UMG.ProgressBar', 'ProgressBar_FPDelayed', fills)
+    fp = await _add(call_tool, widget, '/Script/UMG.ProgressBar', 'ProgressBar_FP', fills)
+
+    size_box_slot = _obj(size_box, 'slot')
+    size_box_slot.set_auto_size(True)
+    size_box_slot.set_position(unreal.Vector2D(*FP_BAR_POSITION))
+    size_box_slot.set_anchors(unreal.Anchors(minimum=unreal.Vector2D(0.0, 0.0), maximum=unreal.Vector2D(0.0, 0.0)))
+    size_box_obj = _obj(size_box)
+    size_box_obj.set_width_override(FP_BAR_LENGTH)
+    size_box_obj.set_height_override(STAMINA_SETTINGS_VALUES['BarHeight'])
+
+    frame_obj = _obj(frame)
+    brush = frame_obj.get_editor_property('brush')
+    brush.set_editor_property('resource_object', unreal.load_asset(FRAME_TEXTURE))
+    brush.set_editor_property('draw_as', unreal.SlateBrushDrawType.BOX)
+    brush.set_editor_property('margin', unreal.Margin(FRAME_SIDE_MARGIN, 0.0, FRAME_SIDE_MARGIN, 0.0))
+    brush.set_editor_property('image_size', unreal.DeprecateSlateVector2D(*FRAME_SIZE))
+    frame_obj.set_editor_property('brush', brush)
+    _fill_both(_obj(frame, 'slot'))
+
+    fills_slot = _obj(fills, 'slot')
+    _fill_both(fills_slot)
+    fills_slot.set_editor_property('padding', unreal.Margin(*FILL_PADDING))
+    _style_progress_bar(_obj(delayed), None, DELAYED_FILL_COLOR)
+    _obj(delayed).set_editor_property('percent', 0.0)
+    _fill_both(_obj(delayed, 'slot'))
+    _style_progress_bar(_obj(fp), unreal.load_asset(FP_FILL_MATERIAL), (1.0, 1.0, 1.0, 1.0))
+    _fill_both(_obj(fp, 'slot'))
+    return {'SizeBox_FPBar': size_box, 'ProgressBar_FPDelayed': delayed, 'ProgressBar_FP': fp}
 
 
 async def _anchor_bottom_left(slot, position, size):
