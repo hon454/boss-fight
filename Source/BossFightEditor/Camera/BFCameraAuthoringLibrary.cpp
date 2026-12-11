@@ -6,6 +6,7 @@
 #include "Core/CameraObjectInterface.h"
 #include "Core/CameraObjectInterfaceParameterDefinition.h"
 #include "Core/CameraRigAsset.h"
+#include "Core/ObjectTreeGraphObject.h"
 
 UObject* UBFCameraAuthoringLibrary::NewInstancedObject(UObject* Outer, const FString& ClassPath, FName RegisterInArrayProperty)
 {
@@ -58,14 +59,14 @@ bool UBFCameraAuthoringLibrary::AddObjectToArray(UObject* Target, FName Property
 	return true;
 }
 
-bool UBFCameraAuthoringLibrary::AddStructArrayDataParameter(UObject* CameraObject, const FString& ParameterName, UObject* TargetNode, FName TargetPropertyName, const FString& StructPath)
+UObject* UBFCameraAuthoringLibrary::AddStructArrayDataParameter(UObject* CameraObject, const FString& ParameterName, UObject* TargetNode, FName TargetPropertyName, const FString& StructPath)
 {
 	UBaseCameraObject* BaseCameraObject = Cast<UBaseCameraObject>(CameraObject);
 	const UScriptStruct* Struct = FindObject<UScriptStruct>(nullptr, *StructPath);
 	if (!BaseCameraObject || !TargetNode || !Struct)
 	{
 		UE_LOG(LogBossFightEditor, Warning, TEXT("BFCameraAuthoring AddStructArrayDataParameter failed: %s"), *ParameterName);
-		return false;
+		return nullptr;
 	}
 
 	BaseCameraObject->Modify();
@@ -80,7 +81,20 @@ bool UBFCameraAuthoringLibrary::AddStructArrayDataParameter(UObject* CameraObjec
 	Getter->ParameterGuid = DataParameter->GetGuid();
 	BaseCameraObject->Connections.Add(Getter, NAME_None, TargetNode, TargetPropertyName);
 	BaseCameraObject->MarkPackageDirty();
-	return Getter->ParameterGuid.IsValid();
+	return Getter->ParameterGuid.IsValid() ? Getter : nullptr;
+}
+
+bool UBFCameraAuthoringLibrary::SetGraphNodePosition(UObject* GraphObject, FName GraphName, int32 X, int32 Y)
+{
+	IObjectTreeGraphObject* TreeGraphObject = Cast<IObjectTreeGraphObject>(GraphObject);
+	if (!TreeGraphObject)
+	{
+		UE_LOG(LogBossFightEditor, Warning, TEXT("BFCameraAuthoring SetGraphNodePosition failed: %s"), *GetNameSafe(GraphObject));
+		return false;
+	}
+
+	TreeGraphObject->OnGraphNodeMoved(GraphName, X, Y, true);
+	return true;
 }
 
 bool UBFCameraAuthoringLibrary::BuildCameraObject(UObject* CameraObject)

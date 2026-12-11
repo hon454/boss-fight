@@ -19,7 +19,10 @@ public:
 	static bool AddObjectToArray(UObject* Target, FName PropertyName, UObject* Value);
 
 	UFUNCTION(BlueprintCallable, Category = "BossFight|Authoring")
-	static bool AddStructArrayDataParameter(UObject* CameraObject, const FString& ParameterName, UObject* TargetNode, FName TargetPropertyName, const FString& StructPath);
+	static UObject* AddStructArrayDataParameter(UObject* CameraObject, const FString& ParameterName, UObject* TargetNode, FName TargetPropertyName, const FString& StructPath);
+
+	UFUNCTION(BlueprintCallable, Category = "BossFight|Authoring")
+	static bool SetGraphNodePosition(UObject* GraphObject, FName GraphName, int32 X, int32 Y);
 
 	UFUNCTION(BlueprintCallable, Category = "BossFight|Authoring")
 	static bool BuildCameraObject(UObject* CameraObject);

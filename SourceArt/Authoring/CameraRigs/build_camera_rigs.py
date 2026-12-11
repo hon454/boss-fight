@@ -20,6 +20,11 @@ LOCK_ON_REFRAME_DAMPING = 30.0
 LOCK_ON_REENGAGE_SECONDS = 0.1
 ENTER_BLEND_SECONDS = 0.6
 
+NODE_TREE_GRAPH = 'NodeTree'
+TRANSITIONS_GRAPH = 'Transitions'
+GRAPH_COLUMN_WIDTH = 400
+GRAPH_ROW_HEIGHT = 250
+
 Lib = unreal.BFCameraAuthoringLibrary
 
 
@@ -42,6 +47,11 @@ def _node(outer, class_name, array_property='None'):
     return node
 
 
+def _place(obj, graph, column, row):
+    if not Lib.set_graph_node_position(obj, graph, column * GRAPH_COLUMN_WIDTH, int(row * GRAPH_ROW_HEIGHT)):
+        raise RuntimeError('could not place ' + obj.get_name())
+
+
 async def _set(call_tool, obj, values):
     await call_tool('EditorToolset.ObjectToolset.SetProperties', instance={'refPath': obj.get_path_name()}, values=json.dumps(values))
 
@@ -52,27 +62,41 @@ async def _build_rig(call_tool, name, boom_offset, with_framing):
     Lib.set_object_reference(rig, 'RootNode', root)
 
     fov = _node(root, 'FieldOfViewCameraNode', 'Children')
-    _node(root, 'AttachToPlayerPawnCameraNode', 'Children')
+    attach = _node(root, 'AttachToPlayerPawnCameraNode', 'Children')
     boom = _node(root, 'BoomArmCameraNode', 'Children')
-    _node(root, 'CollisionPushCameraNode', 'Children')
+    collision = _node(root, 'CollisionPushCameraNode', 'Children')
+    children = [fov, attach, boom, collision]
     await _set(call_tool, fov, {'FieldOfView': {'Value': FIELD_OF_VIEW}})
     await _set(call_tool, boom, {'BoomOffset': {'Value': boom_offset}})
 
+    getter = None
     if with_framing:
         framing = _node(root, 'PanningFramingCameraNode', 'Children')
+        children.append(framing)
         await _set(call_tool, framing, {
             'IdealFramingLocation': {'Value': LOCK_ON_IDEAL_FRAMING},
             'DeadZone': {'Value': LOCK_ON_DEAD_ZONE},
             'ReframeDampingFactor': {'Value': LOCK_ON_REFRAME_DAMPING},
             'ReengageTime': {'Value': LOCK_ON_REENGAGE_SECONDS},
         })
-        if not Lib.add_struct_array_data_parameter(rig, LOCK_ON_TARGETS, framing, 'TargetInfos', '/Script/GameplayCameras.CameraActorTargetInfo'):
+        getter = Lib.add_struct_array_data_parameter(rig, LOCK_ON_TARGETS, framing, 'TargetInfos', '/Script/GameplayCameras.CameraActorTargetInfo')
+        if not getter:
             raise RuntimeError('could not add ' + LOCK_ON_TARGETS)
+
+    _place(rig, NODE_TREE_GRAPH, 0, 0)
+    _place(root, NODE_TREE_GRAPH, 1, 0)
+    for row, child in enumerate(children):
+        _place(child, NODE_TREE_GRAPH, 2, row)
+    if getter:
+        _place(getter, NODE_TREE_GRAPH, 1, len(children) - 1)
 
     transition = _node(rig, 'CameraRigTransition', 'EnterTransitions')
     blend = _node(transition, 'SmoothBlendCameraNode')
     Lib.set_object_reference(transition, 'Blend', blend)
     await _set(call_tool, blend, {'BlendTime': {'Value': ENTER_BLEND_SECONDS}})
+    _place(rig, TRANSITIONS_GRAPH, 0, 0)
+    _place(transition, TRANSITIONS_GRAPH, 1, 0)
+    _place(blend, TRANSITIONS_GRAPH, 2, 0)
 
     Lib.build_camera_object(rig)
     return rig
