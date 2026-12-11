@@ -9,7 +9,7 @@ struct FBFLockOnPoint
 	GENERATED_BODY()
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Lock-On")
-	FName SocketName;
+	FName BoneName;
 };
 
 UINTERFACE(MinimalAPI, meta = (CannotImplementInterfaceInBlueprint))

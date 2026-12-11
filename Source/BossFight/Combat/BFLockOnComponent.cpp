@@ -47,19 +47,80 @@ void UBFLockOnComponent::ClearLockOn()
 	}
 }
 
-bool UBFLockOnComponent::TryAcquire()
+void UBFLockOnComponent::AddSwitchStickInput(float StickX)
+{
+	if (!Settings)
+	{
+		return;
+	}
+	const FBFLockOnSwitchInputResult Result = BFLockOnTargeting::EvaluateStickSwitchInput(SwitchInput, Settings->GetSwitchInputSettings(), StickX, GetWorld()->GetTimeSeconds());
+	if (IsLockedOn())
+	{
+		HandleSwitchInput(Result, TEXT("stick"));
+	}
+}
+
+void UBFLockOnComponent::AddSwitchMouseYaw(float YawDegrees)
+{
+	if (IsLockedOn() && Settings)
+	{
+		HandleSwitchInput(BFLockOnTargeting::EvaluateMouseSwitchInput(SwitchInput, Settings->GetSwitchInputSettings(), YawDegrees, GetWorld()->GetTimeSeconds()), TEXT("mouse"));
+	}
+}
+
+void UBFLockOnComponent::HandleSwitchInput(const FBFLockOnSwitchInputResult& Result, const TCHAR* Source)
+{
+	if (Result.bBlockedByInterval)
+	{
+		UE_LOG(LogBossFight, Log, TEXT("BFLockOn switch blocked frame=%llu source=%s reason=interval"), GFrameCounter, Source);
+		return;
+	}
+	if (Result.Direction != EBFLockOnSwitchDirection::None)
+	{
+		SwitchPoint(Result.Direction, Source);
+	}
+}
+
+void UBFLockOnComponent::SwitchPoint(EBFLockOnSwitchDirection Direction, const TCHAR* Source)
 {
 	const APlayerController* PlayerController = GetOwningPlayerController();
-	if (!Settings || !PlayerController)
+	AActor* CurrentTarget = Target.Get();
+	if (!PlayerController || !CurrentTarget)
 	{
-		return false;
+		return;
 	}
 
+	FCandidatePoints Candidates = GatherCandidatePoints();
+	const int32 CurrentIndex = Candidates.Points.IndexOfByKey(TPair<AActor*, FName>(CurrentTarget, PointName));
+	const TCHAR* DirectionName = Direction == EBFLockOnSwitchDirection::Right ? TEXT("right") : TEXT("left");
+
+	FBFLockOnSwitchQuery Query;
+	Query.PlayerLocation = GetOwner()->GetActorLocation();
+	PlayerController->GetPlayerViewPoint(Query.ViewLocation, Query.ViewRotation);
+	Query.MaxDistance = Settings->MaxDistance;
+
+	const int32 Selected = BFLockOnTargeting::SelectSwitchPoint(Query, Candidates.Locations, CurrentIndex, Direction);
+	if (Selected == INDEX_NONE)
+	{
+		UE_LOG(LogBossFight, Log, TEXT("BFLockOn switch none frame=%llu source=%s direction=%s point=%s"), GFrameCounter, Source, DirectionName, *PointName.ToString());
+		return;
+	}
+
+	const FName FromPoint = PointName;
+	const FString FromTarget = GetNameSafe(CurrentTarget);
+	BFLockOnTargeting::MarkSwitched(SwitchInput, GetWorld()->GetTimeSeconds());
+	LockTo(Candidates.Points[Selected].Key, Candidates.Points[Selected].Value);
+	UE_LOG(LogBossFight, Log, TEXT("BFLockOn switched frame=%llu time=%.4f source=%s direction=%s from_target=%s from_point=%s target=%s point=%s location=%s"), GFrameCounter,
+		GetWorld()->GetTimeSeconds(), Source, DirectionName, *FromTarget, *FromPoint.ToString(), *GetNameSafe(Target.Get()), *PointName.ToString(),
+		*Candidates.Locations[Selected].ToCompactString());
+}
+
+UBFLockOnComponent::FCandidatePoints UBFLockOnComponent::GatherCandidatePoints()
+{
 	TArray<AActor*> Targetables;
 	UGameplayStatics::GetAllActorsWithInterface(this, UBFTargetable::StaticClass(), Targetables);
 
-	TArray<TPair<AActor*, FName>> Points;
-	TArray<FVector> PointLocations;
+	FCandidatePoints Candidates;
 	for (AActor* Candidate : Targetables)
 	{
 		const IBFTargetable* Targetable = Cast<IBFTargetable>(Candidate);
@@ -69,10 +130,34 @@ bool UBFLockOnComponent::TryAcquire()
 		}
 		for (const FBFLockOnPoint& Point : Targetable->GetLockOnPoints())
 		{
-			Points.Emplace(Candidate, Point.SocketName);
-			PointLocations.Add(BFLockOnTargeting::GetPointLocation(*Candidate, Point.SocketName));
+			Candidates.Points.Emplace(Candidate, Point.BoneName);
+			Candidates.Locations.Add(BFLockOnTargeting::ResolvePointLocation(*Candidate, Point.BoneName, WarnedMissingBones));
 		}
 	}
+	return Candidates;
+}
+
+void UBFLockOnComponent::LockTo(AActor* NewTarget, FName NewPointName)
+{
+	Target = NewTarget;
+	PointName = NewPointName;
+	bLocked = true;
+	SetLockOnTag(true);
+	if (UBFCameraRequestComponent* CameraRequest = GetOwner()->FindComponentByClass<UBFCameraRequestComponent>())
+	{
+		CameraRequest->RequestLockOn(NewTarget, NewPointName);
+	}
+}
+
+bool UBFLockOnComponent::TryAcquire()
+{
+	const APlayerController* PlayerController = GetOwningPlayerController();
+	if (!Settings || !PlayerController)
+	{
+		return false;
+	}
+
+	const FCandidatePoints Candidates = GatherCandidatePoints();
 
 	FVector ViewLocation;
 	FRotator ViewRotation;
@@ -85,22 +170,17 @@ bool UBFLockOnComponent::TryAcquire()
 	Query.MaxDistance = Settings->MaxDistance;
 	Query.MaxViewAngleDegrees = Settings->MaxViewAngleDegrees;
 
-	const int32 Selected = BFLockOnTargeting::SelectTarget(Query, PointLocations);
+	const int32 Selected = BFLockOnTargeting::SelectTarget(Query, Candidates.Locations);
 	if (Selected == INDEX_NONE)
 	{
-		UE_LOG(LogBossFight, Log, TEXT("BFLockOn no target among %d points"), PointLocations.Num());
+		UE_LOG(LogBossFight, Log, TEXT("BFLockOn no target among %d points"), Candidates.Locations.Num());
 		return false;
 	}
 
-	Target = Points[Selected].Key;
-	PointName = Points[Selected].Value;
-	bLocked = true;
-	SetLockOnTag(true);
-	if (UBFCameraRequestComponent* CameraRequest = GetOwner()->FindComponentByClass<UBFCameraRequestComponent>())
-	{
-		CameraRequest->RequestLockOn(Target.Get(), PointName);
-	}
-	UE_LOG(LogBossFight, Log, TEXT("BFLockOn acquired frame=%llu target=%s point=%s"), GFrameCounter, *GetNameSafe(Target.Get()), *PointName.ToString());
+	SwitchInput.MouseSamples.Reset();
+	LockTo(Candidates.Points[Selected].Key, Candidates.Points[Selected].Value);
+	UE_LOG(LogBossFight, Log, TEXT("BFLockOn acquired frame=%llu target=%s point=%s location=%s"), GFrameCounter, *GetNameSafe(Target.Get()), *PointName.ToString(),
+		*Candidates.Locations[Selected].ToCompactString());
 	return true;
 }
 
@@ -125,7 +205,7 @@ void UBFLockOnComponent::TickComponent(float DeltaTime, ELevelTick TickType, FAc
 		return;
 	}
 
-	const FVector PointLocation = BFLockOnTargeting::GetPointLocation(*CurrentTarget, PointName);
+	const FVector PointLocation = BFLockOnTargeting::ResolvePointLocation(*CurrentTarget, PointName, WarnedMissingBones);
 	const FVector PlayerLocation = GetOwner()->GetActorLocation();
 	if (BFLockOnTargeting::IsBeyondBreakDistance(PlayerLocation, PointLocation, Settings->BreakDistance))
 	{

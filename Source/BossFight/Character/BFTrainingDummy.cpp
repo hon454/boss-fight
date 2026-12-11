@@ -3,6 +3,7 @@
 #include "AbilitySystem/BFCombatAttributeSet.h"
 #include "BossFight.h"
 #include "Combat/BFCollisionChannels.h"
+#include "Combat/BFLockOnPointSet.h"
 #include "Components/CapsuleComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/CollisionProfile.h"
@@ -22,6 +23,11 @@ ABFTrainingDummy::ABFTrainingDummy(const FObjectInitializer& ObjectInitializer)
 	GetCapsuleComponent()->SetCollisionResponseToChannel(BFCollisionChannels::HitDetection, ECR_Overlap);
 
 	AutoPossessAI = EAutoPossessAI::Disabled;
+}
+
+TConstArrayView<FBFLockOnPoint> ABFTrainingDummy::GetLockOnPoints() const
+{
+	return LockOnPoints ? TConstArrayView<FBFLockOnPoint>(LockOnPoints->Points) : TConstArrayView<FBFLockOnPoint>();
 }
 
 USceneComponent* ABFTrainingDummy::GetHitShakeComponent() const

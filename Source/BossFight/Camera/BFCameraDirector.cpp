@@ -3,7 +3,6 @@
 #include "BossFight.h"
 #include "Camera/BFCameraRequestComponent.h"
 #include "Combat/BFLockOnTargeting.h"
-#include "Components/SkeletalMeshComponent.h"
 #include "Core/CameraDirectorEvaluator.h"
 #include "Core/CameraEvaluationContext.h"
 #include "Core/CameraObjectInterfaceParameterDefinition.h"
@@ -71,16 +70,9 @@ bool FBFCameraDirectorEvaluator::WriteLockOnTarget(const UBFCameraDirector& Dire
 
 	FCameraActorTargetInfo TargetInfo;
 	TargetInfo.Actor = &Target;
-	if (const USkeletalMeshComponent* Mesh = BFLockOnTargeting::FindPointMesh(Target, PointName))
+	if (BFLockOnTargeting::FindPointMesh(Target, PointName))
 	{
-		if (Mesh->GetBoneIndex(PointName) == INDEX_NONE)
-		{
-			TargetInfo.SocketName = PointName;
-		}
-		else
-		{
-			TargetInfo.BoneName = PointName;
-		}
+		TargetInfo.BoneName = PointName;
 	}
 
 	UE::Cameras::FCameraContextDataTable& Table = GetEvaluationContext()->GetInitialResult().ContextDataTable;

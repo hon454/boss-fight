@@ -1,5 +1,6 @@
 #pragma once
 
+#include "Combat/BFLockOnTargeting.h"
 #include "Components/ActorComponent.h"
 #include "BFLockOnComponent.generated.h"
 
@@ -16,6 +17,8 @@ public:
 
 	void ToggleLockOn();
 	void ClearLockOn();
+	void AddSwitchStickInput(float StickX);
+	void AddSwitchMouseYaw(float YawDegrees);
 
 	bool IsLockedOn() const { return bLocked && Target.IsValid(); }
 	AActor* GetTarget() const { return Target.Get(); }
@@ -28,11 +31,23 @@ public:
 	TObjectPtr<const UBFLockOnSettings> Settings;
 
 private:
+	struct FCandidatePoints
+	{
+		TArray<TPair<AActor*, FName>> Points;
+		TArray<FVector> Locations;
+	};
+
 	bool TryAcquire();
+	FCandidatePoints GatherCandidatePoints();
+	void HandleSwitchInput(const FBFLockOnSwitchInputResult& Result, const TCHAR* Source);
+	void SwitchPoint(EBFLockOnSwitchDirection Direction, const TCHAR* Source);
+	void LockTo(AActor* NewTarget, FName NewPointName);
 	void SetLockOnTag(bool bLockedOn) const;
 	APlayerController* GetOwningPlayerController() const;
 
 	TWeakObjectPtr<AActor> Target;
 	FName PointName;
 	bool bLocked = false;
+	FBFLockOnSwitchInputState SwitchInput;
+	TSet<TPair<FObjectKey, FName>> WarnedMissingBones;
 };

@@ -5,6 +5,7 @@
 #include "BFTrainingDummy.generated.h"
 
 class UBFCombatAttributeSet;
+class UBFLockOnPointSet;
 class UStaticMeshComponent;
 struct FOnAttributeChangeData;
 
@@ -16,11 +17,11 @@ class BOSSFIGHT_API ABFTrainingDummy : public ABFCharacterBase, public IBFTarget
 public:
 	ABFTrainingDummy(const FObjectInitializer& ObjectInitializer = FObjectInitializer::Get());
 
-	virtual TConstArrayView<FBFLockOnPoint> GetLockOnPoints() const override { return LockOnPoints; }
+	virtual TConstArrayView<FBFLockOnPoint> GetLockOnPoints() const override;
 	virtual USceneComponent* GetHitShakeComponent() const override;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Lock-On")
-	TArray<FBFLockOnPoint> LockOnPoints;
+	TObjectPtr<const UBFLockOnPointSet> LockOnPoints;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Vigor", meta = (ClampMin = 0.0, Units = "s"))
 	float HPRefillDelaySeconds = 0.f;

@@ -61,4 +61,116 @@ bool FBFLockOnReleaseAndTurnTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFLockOnSwitchPointTest, "BossFight.MovementAndCamera.LockOnSwitchPoint",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+
+bool FBFLockOnSwitchPointTest::RunTest(const FString& Parameters)
+{
+	using namespace BFLockOnTargeting;
+
+	FBFLockOnSwitchQuery Query;
+	Query.PlayerLocation = FVector::ZeroVector;
+	Query.ViewLocation = FVector(-400.f, 0.f, 0.f);
+	Query.ViewRotation = FRotator::ZeroRotator;
+	Query.MaxDistance = 2000.f;
+
+	const TArray<FVector> Points = {
+		FVector(1000.f, 0.f, 0.f),
+		FVector(1000.f, -200.f, 0.f),
+		FVector(1000.f, -500.f, 0.f),
+		FVector(1000.f, 300.f, 0.f),
+		FVector(2100.f, 150.f, 0.f),
+		FVector(-800.f, 50.f, 0.f),
+		FVector(1000.f, 0.f, 400.f)
+	};
+
+	TestEqual(TEXT("Right picks the nearest point to the right on screen"), SelectSwitchPoint(Query, Points, 0, EBFLockOnSwitchDirection::Right), 3);
+	TestEqual(TEXT("Left picks the nearest point to the left on screen"), SelectSwitchPoint(Query, Points, 0, EBFLockOnSwitchDirection::Left), 1);
+	TestEqual(TEXT("Left again goes one point further left"), SelectSwitchPoint(Query, Points, 1, EBFLockOnSwitchDirection::Left), 2);
+	TestEqual(TEXT("No point further right keeps the current point"), SelectSwitchPoint(Query, Points, 3, EBFLockOnSwitchDirection::Right), INDEX_NONE);
+	TestEqual(TEXT("No point further left keeps the current point"), SelectSwitchPoint(Query, Points, 2, EBFLockOnSwitchDirection::Left), INDEX_NONE);
+	TestEqual(TEXT("No direction selects nothing"), SelectSwitchPoint(Query, Points, 0, EBFLockOnSwitchDirection::None), INDEX_NONE);
+
+	const TArray<FVector> OnlyFar = { FVector(1000.f, 0.f, 0.f), FVector(2100.f, 150.f, 0.f) };
+	TestEqual(TEXT("A point beyond the max distance is not a candidate"), SelectSwitchPoint(Query, OnlyFar, 0, EBFLockOnSwitchDirection::Right), INDEX_NONE);
+
+	const TArray<FVector> OnlyBehind = { FVector(1000.f, 0.f, 0.f), FVector(-800.f, 50.f, 0.f) };
+	TestEqual(TEXT("A point behind the view is not a candidate"), SelectSwitchPoint(Query, OnlyBehind, 0, EBFLockOnSwitchDirection::Right), INDEX_NONE);
+
+	const TArray<FVector> Stacked = { FVector(1000.f, 0.f, 0.f), FVector(1000.f, 0.f, 400.f) };
+	TestEqual(TEXT("A point straight above is neither left nor right"), SelectSwitchPoint(Query, Stacked, 0, EBFLockOnSwitchDirection::Right), INDEX_NONE);
+
+	FBFLockOnSwitchQuery Turned = Query;
+	Turned.ViewLocation = FVector(1000.f, -1400.f, 0.f);
+	Turned.ViewRotation = FRotator(0.f, 90.f, 0.f);
+	TestEqual(TEXT("Screen sides follow the view rotation"), SelectSwitchPoint(Turned, OnlyFar, 0, EBFLockOnSwitchDirection::Left), INDEX_NONE);
+	const TArray<FVector> AlongX = { FVector(1000.f, 0.f, 0.f), FVector(1200.f, 0.f, 0.f), FVector(800.f, 0.f, 0.f) };
+	TestEqual(TEXT("Facing +Y, a point at larger X is on the left"), SelectSwitchPoint(Turned, AlongX, 0, EBFLockOnSwitchDirection::Left), 1);
+	TestEqual(TEXT("Facing +Y, a point at smaller X is on the right"), SelectSwitchPoint(Turned, AlongX, 0, EBFLockOnSwitchDirection::Right), 2);
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFLockOnSwitchInputTest, "BossFight.MovementAndCamera.LockOnSwitchInput",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+
+bool FBFLockOnSwitchInputTest::RunTest(const FString& Parameters)
+{
+	using namespace BFLockOnTargeting;
+
+	FBFLockOnSwitchInputSettings Settings;
+	Settings.StickThreshold = 0.7f;
+	Settings.StickRearmThreshold = 0.3f;
+	Settings.MouseYawDegrees = 8.f;
+	Settings.MouseWindowSeconds = 0.1f;
+	Settings.IntervalSeconds = 0.3f;
+
+	const auto Direction = [](const FBFLockOnSwitchInputResult& Result) { return static_cast<int32>(Result.Direction); };
+
+	{
+		FBFLockOnSwitchInputState State;
+		TestEqual(TEXT("A light stick tilt does not switch"), Direction(EvaluateStickSwitchInput(State, Settings, 0.6f, 0.0)), 0);
+		TestEqual(TEXT("A stick tilt past the threshold switches right"), Direction(EvaluateStickSwitchInput(State, Settings, 0.8f, 0.01)), 1);
+		MarkSwitched(State, 0.01);
+
+		int32 SwitchesWhileHeld = 0;
+		for (double Time = 0.02; Time <= 1.01; Time += 1.0 / 60.0)
+		{
+			SwitchesWhileHeld += EvaluateStickSwitchInput(State, Settings, 0.8f, Time).Direction != EBFLockOnSwitchDirection::None ? 1 : 0;
+		}
+		TestEqual(TEXT("Holding the stick for a second switches only once"), SwitchesWhileHeld, 0);
+
+		EvaluateStickSwitchInput(State, Settings, 0.4f, 1.02);
+		TestEqual(TEXT("Easing to 0.4 does not re-arm the stick"), Direction(EvaluateStickSwitchInput(State, Settings, 0.8f, 1.03)), 0);
+		EvaluateStickSwitchInput(State, Settings, 0.f, 1.04);
+		TestEqual(TEXT("After returning to neutral the stick switches left"), Direction(EvaluateStickSwitchInput(State, Settings, -0.9f, 1.05)), -1);
+		MarkSwitched(State, 1.05);
+
+		EvaluateStickSwitchInput(State, Settings, 0.f, 1.15);
+		const FBFLockOnSwitchInputResult Early = EvaluateStickSwitchInput(State, Settings, 0.9f, 1.25);
+		TestEqual(TEXT("A second push within 0.3 s does not switch"), Direction(Early), 0);
+		TestTrue(TEXT("A second push within 0.3 s is blocked by the interval"), Early.bBlockedByInterval);
+		EvaluateStickSwitchInput(State, Settings, 0.f, 1.30);
+		TestEqual(TEXT("A push after 0.3 s switches"), Direction(EvaluateStickSwitchInput(State, Settings, 0.9f, 1.36)), 1);
+	}
+
+	{
+		FBFLockOnSwitchInputState State;
+		TestEqual(TEXT("A small mouse move does not switch"), Direction(EvaluateMouseSwitchInput(State, Settings, 3.f, 0.0)), 0);
+		TestEqual(TEXT("Mouse moves add up inside the window"), Direction(EvaluateMouseSwitchInput(State, Settings, 3.f, 0.05)), 0);
+		TestEqual(TEXT("8 degrees within 0.1 s switches right"), Direction(EvaluateMouseSwitchInput(State, Settings, 3.f, 0.08)), 1);
+		MarkSwitched(State, 0.08);
+
+		const FBFLockOnSwitchInputResult Early = EvaluateMouseSwitchInput(State, Settings, -10.f, 0.2);
+		TestTrue(TEXT("A mouse flick within 0.3 s is blocked"), Early.bBlockedByInterval && Early.Direction == EBFLockOnSwitchDirection::None);
+		TestEqual(TEXT("A mouse flick after 0.3 s switches left"), Direction(EvaluateMouseSwitchInput(State, Settings, -10.f, 0.4)), -1);
+
+		FBFLockOnSwitchInputState Slow;
+		EvaluateMouseSwitchInput(Slow, Settings, 5.f, 0.0);
+		TestEqual(TEXT("Moves older than 0.1 s drop out of the window"), Direction(EvaluateMouseSwitchInput(Slow, Settings, 5.f, 0.15)), 0);
+	}
+
+	return true;
+}
+
 #endif

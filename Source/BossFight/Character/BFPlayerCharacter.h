@@ -107,6 +107,7 @@ private:
 	void Move(const FInputActionValue& Value);
 	void StopMove(const FInputActionValue& Value);
 	void LookStick(const FInputActionValue& Value);
+	void StopLookStick(const FInputActionValue& Value);
 	void LookMouse(const FInputActionValue& Value);
 	void ToggleLockOn(const FInputActionValue& Value);
 	void PressWalk(const FInputActionValue& Value);

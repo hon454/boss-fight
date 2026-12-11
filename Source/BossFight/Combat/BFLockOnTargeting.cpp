@@ -1,5 +1,6 @@
 #include "Combat/BFLockOnTargeting.h"
 
+#include "BossFight.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "GameFramework/Actor.h"
 
@@ -55,20 +56,167 @@ float TurnYawToward(float CurrentYaw, float TargetYaw, float TurnSpeed, float De
 	return FRotator::NormalizeAxis(CurrentYaw + Delta * Alpha);
 }
 
-const USkeletalMeshComponent* FindPointMesh(const AActor& Target, FName PointName)
+int32 SelectSwitchPoint(const FBFLockOnSwitchQuery& Query, TConstArrayView<FVector> PointLocations, int32 CurrentIndex, EBFLockOnSwitchDirection Direction)
 {
-	if (PointName.IsNone())
+	if (Direction == EBFLockOnSwitchDirection::None || !PointLocations.IsValidIndex(CurrentIndex))
+	{
+		return INDEX_NONE;
+	}
+
+	constexpr float MinViewDepth = 1.f;
+	constexpr float MinScreenOffset = 1.e-3f;
+	const auto ScreenX = [&Query](const FVector& Point, float& OutX)
+	{
+		const FVector Local = Query.ViewRotation.UnrotateVector(Point - Query.ViewLocation);
+		if (Local.X < MinViewDepth)
+		{
+			return false;
+		}
+		OutX = Local.Y / Local.X;
+		return true;
+	};
+
+	float CurrentX = 0.f;
+	if (!ScreenX(PointLocations[CurrentIndex], CurrentX))
+	{
+		return INDEX_NONE;
+	}
+
+	const float Sign = static_cast<float>(static_cast<int8>(Direction));
+	int32 BestIndex = INDEX_NONE;
+	float BestOffset = 0.f;
+	float BestDistanceSquared = 0.f;
+	for (int32 Index = 0; Index < PointLocations.Num(); ++Index)
+	{
+		if (Index == CurrentIndex)
+		{
+			continue;
+		}
+		const FVector& Point = PointLocations[Index];
+		const float DistanceSquared = FVector::DistSquared(Query.PlayerLocation, Point);
+		if (DistanceSquared > FMath::Square(Query.MaxDistance))
+		{
+			continue;
+		}
+		float X = 0.f;
+		if (!ScreenX(Point, X))
+		{
+			continue;
+		}
+		const float Offset = (X - CurrentX) * Sign;
+		if (Offset <= MinScreenOffset)
+		{
+			continue;
+		}
+		const bool bSameOffset = BestIndex != INDEX_NONE && FMath::IsNearlyEqual(Offset, BestOffset);
+		const bool bBetter = BestIndex == INDEX_NONE
+			|| (!bSameOffset && Offset < BestOffset)
+			|| (bSameOffset && DistanceSquared < BestDistanceSquared);
+		if (bBetter)
+		{
+			BestIndex = Index;
+			BestOffset = Offset;
+			BestDistanceSquared = DistanceSquared;
+		}
+	}
+	return BestIndex;
+}
+
+namespace
+{
+	bool IsWithinSwitchInterval(const FBFLockOnSwitchInputState& State, const FBFLockOnSwitchInputSettings& Settings, double Now)
+	{
+		return State.LastSwitchTime.IsSet() && Now - State.LastSwitchTime.GetValue() < Settings.IntervalSeconds;
+	}
+
+	FBFLockOnSwitchInputResult MakeSwitchResult(const FBFLockOnSwitchInputState& State, const FBFLockOnSwitchInputSettings& Settings, float Value, double Now)
+	{
+		FBFLockOnSwitchInputResult Result;
+		if (IsWithinSwitchInterval(State, Settings, Now))
+		{
+			Result.bBlockedByInterval = true;
+			return Result;
+		}
+		Result.Direction = Value > 0.f ? EBFLockOnSwitchDirection::Right : EBFLockOnSwitchDirection::Left;
+		return Result;
+	}
+}
+
+FBFLockOnSwitchInputResult EvaluateStickSwitchInput(FBFLockOnSwitchInputState& State, const FBFLockOnSwitchInputSettings& Settings, float StickX, double Now)
+{
+	const float Tilt = FMath::Abs(StickX);
+	if (Tilt < Settings.StickRearmThreshold)
+	{
+		State.bStickArmed = true;
+		return FBFLockOnSwitchInputResult();
+	}
+	if (Tilt < Settings.StickThreshold || !State.bStickArmed)
+	{
+		return FBFLockOnSwitchInputResult();
+	}
+	State.bStickArmed = false;
+	return MakeSwitchResult(State, Settings, StickX, Now);
+}
+
+FBFLockOnSwitchInputResult EvaluateMouseSwitchInput(FBFLockOnSwitchInputState& State, const FBFLockOnSwitchInputSettings& Settings, float YawDegrees, double Now)
+{
+	const double WindowStart = Now - Settings.MouseWindowSeconds;
+	State.MouseSamples.RemoveAll([WindowStart](const FBFLockOnMouseSwitchSample& Sample) { return Sample.Time < WindowStart; });
+	State.MouseSamples.Add({ Now, YawDegrees });
+
+	float Sum = 0.f;
+	for (const FBFLockOnMouseSwitchSample& Sample : State.MouseSamples)
+	{
+		Sum += Sample.YawDegrees;
+	}
+	if (FMath::Abs(Sum) < Settings.MouseYawDegrees)
+	{
+		return FBFLockOnSwitchInputResult();
+	}
+	State.MouseSamples.Reset();
+	return MakeSwitchResult(State, Settings, Sum, Now);
+}
+
+void MarkSwitched(FBFLockOnSwitchInputState& State, double Now)
+{
+	State.LastSwitchTime = Now;
+	State.bStickArmed = false;
+	State.MouseSamples.Reset();
+}
+
+const USkeletalMeshComponent* FindPointMesh(const AActor& Target, FName BoneName)
+{
+	if (BoneName.IsNone())
 	{
 		return nullptr;
 	}
 	const USkeletalMeshComponent* Mesh = Target.FindComponentByClass<USkeletalMeshComponent>();
-	return Mesh && Mesh->DoesSocketExist(PointName) ? Mesh : nullptr;
+	return Mesh && Mesh->GetBoneIndex(BoneName) != INDEX_NONE ? Mesh : nullptr;
 }
 
-FVector GetPointLocation(const AActor& Target, FName PointName)
+bool IsMissingBone(const AActor& Target, FName BoneName)
 {
-	const USkeletalMeshComponent* Mesh = FindPointMesh(Target, PointName);
-	return Mesh ? Mesh->GetSocketLocation(PointName) : Target.GetActorLocation();
+	return !BoneName.IsNone() && !FindPointMesh(Target, BoneName);
+}
+
+FVector GetPointLocation(const AActor& Target, FName BoneName)
+{
+	const USkeletalMeshComponent* Mesh = FindPointMesh(Target, BoneName);
+	return Mesh ? Mesh->GetBoneLocation(BoneName) : Target.GetActorLocation();
+}
+
+FVector ResolvePointLocation(const AActor& Target, FName BoneName, TSet<TPair<FObjectKey, FName>>& WarnedMissingBones)
+{
+	if (IsMissingBone(Target, BoneName))
+	{
+		bool bAlreadyWarned = false;
+		WarnedMissingBones.Add(TPair<FObjectKey, FName>(FObjectKey(&Target), BoneName), &bAlreadyWarned);
+		if (!bAlreadyWarned)
+		{
+			UE_LOG(LogBossFight, Warning, TEXT("BFLockOn point bone missing target=%s bone=%s; using the actor location"), *Target.GetName(), *BoneName.ToString());
+		}
+	}
+	return GetPointLocation(Target, BoneName);
 }
 
 }

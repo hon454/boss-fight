@@ -3,6 +3,7 @@
 #include "AbilitySystem/BFCombatAttributeSet.h"
 #include "AbilitySystem/BFFlaskRules.h"
 #include "Camera/BFCameraRequestComponent.h"
+#include "Camera/BFCameraSettings.h"
 #include "AbilitySystem/BFGameplayTags.h"
 #include "AbilitySystem/BFPlayerAttributeSet.h"
 #include "AbilitySystem/BFStaminaRules.h"
@@ -229,6 +230,7 @@ void ABFPlayerCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInputC
 	if (const UInputAction* LookStickAction = InputConfig->FindNativeInputAction(BFGameplayTags::InputTag_Look_Stick))
 	{
 		EnhancedInput->BindAction(LookStickAction, ETriggerEvent::Triggered, this, &ThisClass::LookStick);
+		EnhancedInput->BindAction(LookStickAction, ETriggerEvent::Completed, this, &ThisClass::StopLookStick);
 	}
 	if (const UInputAction* LookMouseAction = InputConfig->FindNativeInputAction(BFGameplayTags::InputTag_Look_Mouse))
 	{
@@ -342,12 +344,32 @@ void ABFPlayerCharacter::ReleaseWalk(const FInputActionValue& Value)
 
 void ABFPlayerCharacter::LookStick(const FInputActionValue& Value)
 {
-	CameraRequest->AddStickLookInput(Value.Get<FVector2D>(), GetWorld()->GetDeltaSeconds());
+	const FVector2D Axis = Value.Get<FVector2D>();
+	LockOn->AddSwitchStickInput(Axis.X);
+	if (LockOn->IsLockedOn())
+	{
+		return;
+	}
+	CameraRequest->AddStickLookInput(Axis, GetWorld()->GetDeltaSeconds());
+}
+
+void ABFPlayerCharacter::StopLookStick(const FInputActionValue& Value)
+{
+	LockOn->AddSwitchStickInput(0.f);
 }
 
 void ABFPlayerCharacter::LookMouse(const FInputActionValue& Value)
 {
-	CameraRequest->AddMouseLookInput(Value.Get<FVector2D>());
+	const FVector2D Axis = Value.Get<FVector2D>();
+	if (LockOn->IsLockedOn())
+	{
+		if (CameraRequest->Settings)
+		{
+			LockOn->AddSwitchMouseYaw(Axis.X * CameraRequest->Settings->MouseYawDegreesPerUnit);
+		}
+		return;
+	}
+	CameraRequest->AddMouseLookInput(Axis);
 }
 
 void ABFPlayerCharacter::ToggleLockOn(const FInputActionValue& Value)
