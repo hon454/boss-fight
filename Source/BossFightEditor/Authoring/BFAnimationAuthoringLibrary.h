@@ -65,6 +65,10 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "BossFight|Authoring")
 	static bool SetNodePropertyAlwaysDynamic(UEdGraphNode* AnimGraphNode, FName PropertyName, bool bAlwaysDynamic);
 
+	/** Shows or hides the input pins of a custom-property anim node (Control Rig, Linked Anim Graph) for the named variables. Returns how many pins changed. */
+	UFUNCTION(BlueprintCallable, Category = "BossFight|Authoring")
+	static int32 SetCustomPropertyPinsVisible(UEdGraphNode* AnimGraphNode, const TArray<FName>& PropertyNames, bool bVisible);
+
 	UFUNCTION(BlueprintCallable, Category = "BossFight|Authoring")
 	static TArray<FString> DescribeStateMachine(UEdGraph* StateMachineGraph);
 

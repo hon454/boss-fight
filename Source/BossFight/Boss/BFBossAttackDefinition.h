@@ -1,0 +1,61 @@
+#pragma once
+
+#include "Combat/BFBoneSweepShape.h"
+#include "Engine/DataAsset.h"
+#include "BFBossAttackDefinition.generated.h"
+
+class UAnimMontage;
+class UBFAttackDefinition;
+class UGameplayEffect;
+
+UCLASS(BlueprintType, Const)
+class BOSSFIGHT_API UBFBossAttackDefinition : public UDataAsset
+{
+	GENERATED_BODY()
+
+public:
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Attack")
+	TObjectPtr<UAnimMontage> Montage;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Attack", meta = (ClampMin = 0.1))
+	float PlayRate = 1.f;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Attack", meta = (ClampMin = -180.0, ClampMax = 180.0, Units = "deg"))
+	float AimYawDegrees = 0.f;
+
+	// How fast the boss turns toward the target while this attack winds up. 0 turns tracking off: the clip's own root
+	// rotation still plays.
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Tracking", meta = (ClampMin = 0.0, Units = "deg/s"))
+	float TrackingRate = 0.f;
+
+	// How long before the first hit window the facing locks, in montage seconds.
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Tracking", meta = (ClampMin = 0.0, Units = "s"))
+	float FacingLockLead = 0.f;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Hit Sweep")
+	TArray<FBFBoneSweepShape> Shapes;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Hit Sweep", meta = (ClampMin = 0.0, Units = "cm"))
+	float SweepSubdivisionDistance = 50.f;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Hit Sweep", meta = (ClampMin = 1))
+	int32 MaxSweepSubdivisions = 64;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Damage")
+	TObjectPtr<const UBFAttackDefinition> HitAttack;
+
+	// The hit attack of each hit window, in the order the windows open in the montage. A window without an entry, or with
+	// an empty one, uses HitAttack, so an attack whose windows all deal the same damage leaves this empty.
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Damage")
+	TArray<TObjectPtr<const UBFAttackDefinition>> WindowHitAttacks;
+
+	// WindowIndex counts the hit windows opened in one activation, from 0.
+	const UBFAttackDefinition* GetHitAttackForWindow(int32 WindowIndex) const
+	{
+		const UBFAttackDefinition* WindowAttack = WindowHitAttacks.IsValidIndex(WindowIndex) ? WindowHitAttacks[WindowIndex].Get() : nullptr;
+		return WindowAttack ? WindowAttack : HitAttack.Get();
+	}
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Damage")
+	TSubclassOf<UGameplayEffect> DamageEffect;
+};

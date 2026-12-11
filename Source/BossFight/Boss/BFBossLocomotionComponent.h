@@ -1,0 +1,91 @@
+#pragma once
+
+#include "Boss/BFBossLocomotionRules.h"
+#include "Components/ActorComponent.h"
+#include "BFBossLocomotionComponent.generated.h"
+
+class AAIController;
+class UAnimInstance;
+class UAnimMontage;
+class UBFBossLocomotionSettings;
+class UCharacterMovementComponent;
+class UMotionWarpingComponent;
+
+UENUM(BlueprintType)
+enum class EBFBossMoveResult : uint8
+{
+	Busy,
+	Moving,
+	Turning,
+	Arrived
+};
+
+UCLASS(ClassGroup = Boss, meta = (BlueprintSpawnableComponent))
+class BOSSFIGHT_API UBFBossLocomotionComponent : public UActorComponent
+{
+	GENERATED_BODY()
+
+public:
+	UBFBossLocomotionComponent();
+
+	UFUNCTION(BlueprintCallable, Category = "Boss")
+	EBFBossMoveResult MoveToward(const AActor* Target, float StopDistance);
+	UFUNCTION(BlueprintCallable, Category = "Boss")
+	EBFBossMoveResult TurnToward(const AActor* Target);
+	UFUNCTION(BlueprintCallable, Category = "Boss")
+	void StopMoving();
+
+	// TrackingRate comes from the attack; 0 keeps the boss from turning toward the target.
+	void BeginAttackTracking(const AActor* Target, float AimYawDegrees, float TrackingRate);
+	// Locks the facing once Montage reaches LockPosition (montage seconds). Checked every tick while tracking.
+	void SetFacingLockPosition(const UAnimMontage* Montage, float LockPosition);
+	void LockFacing();
+	void EndAttackTracking();
+	bool IsFacingLocked() const { return bFacingLocked; }
+
+	UFUNCTION(BlueprintCallable, Category = "Boss")
+	float GetSignedYawTo(const AActor* Target) const;
+	UFUNCTION(BlueprintCallable, Category = "Boss")
+	float GetDistanceTo(const AActor* Target) const;
+	const UBFBossLocomotionSettings* GetSettings() const { return Settings; }
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Locomotion")
+	TObjectPtr<const UBFBossLocomotionSettings> Settings;
+
+	virtual void TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;
+
+protected:
+	virtual void BeginPlay() override;
+
+private:
+	EBFBossMoveResult Apply(EBFBossMove Move, const AActor* Target, float SignedYaw, float Distance);
+	UAnimInstance* GetAnimInstance() const;
+	UCharacterMovementComponent* GetMovement() const;
+	UMotionWarpingComponent* GetMotionWarping() const;
+	AAIController* GetAIController() const;
+	void SetRotationRate(float DegreesPerSecond) const;
+	void SetFocus(const AActor* Target) const;
+	void SetAimedFocus(const AActor* Target, float AimYawDegrees) const;
+	bool IsPlaying(const UAnimMontage* Montage) const;
+	bool IsTurning() const;
+	bool IsOwnerDead() const;
+	bool IsOtherMontageActive() const;
+	bool IsTurnMontage(const UAnimMontage* Montage) const;
+	void StartWalk();
+	void StopWalk();
+	void StartTurn(EBFBossMove Move, const AActor* Target);
+	void UpdateTurnWarp();
+	void LogMove(EBFBossMove Move, float SignedYaw, float Distance);
+
+	bool bFacingLocked = false;
+	TWeakObjectPtr<const AActor> TrackedTarget;
+	float TrackedAimYaw = 0.f;
+	TWeakObjectPtr<const UAnimMontage> LockMontage;
+	float LockPosition = -1.f;
+	TOptional<EBFBossMove> LastLoggedMove;
+	TWeakObjectPtr<const AActor> TurnTarget;
+	TWeakObjectPtr<const UAnimMontage> TurnMontage;
+	float TurnStartYaw = 0.f;
+	// Set once when the turn montage starts. The target's later movement does not change it; a new turn is chosen after this one.
+	float TurnWarpYaw = 0.f;
+};

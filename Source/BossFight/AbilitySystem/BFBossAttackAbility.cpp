@@ -1,0 +1,169 @@
+#include "AbilitySystem/BFBossAttackAbility.h"
+
+#include "Abilities/Tasks/AbilityTask_WaitGameplayEvent.h"
+#include "AbilitySystemComponent.h"
+#include "AbilitySystemGlobals.h"
+#include "AbilitySystem/BFAbilityTask_PlayMontageWithWindows.h"
+#include "AbilitySystem/BFAnimNotifyState_HitWindow.h"
+#include "AbilitySystem/BFGameplayTags.h"
+#include "Animation/AnimMontage.h"
+#include "Boss/BFBossAttackDefinition.h"
+#include "Boss/BFBossLocomotionComponent.h"
+#include "Boss/BFBossLocomotionRules.h"
+#include "BossFight.h"
+#include "Combat/BFAttackDefinition.h"
+#include "Combat/BFDamageApplication.h"
+#include "Combat/BFHitSweepComponent.h"
+#include "Engine/World.h"
+#include "GameFramework/Character.h"
+
+UBFBossAttackAbility::UBFBossAttackAbility()
+{
+	InstancingPolicy = EGameplayAbilityInstancingPolicy::InstancedPerActor;
+	ActivationOwnedTags.AddTag(BFGameplayTags::State_Attack);
+	ActivationBlockedTags.AddTag(BFGameplayTags::State_Dead);
+}
+
+float UBFBossAttackAbility::FindFirstHitWindowStart(const UAnimMontage& Montage)
+{
+	float Start = -1.f;
+	for (const FAnimNotifyEvent& Notify : Montage.Notifies)
+	{
+		if (Notify.NotifyStateClass && Notify.NotifyStateClass->IsA<UBFAnimNotifyState_HitWindow>() && (Start < 0.f || Notify.GetTriggerTime() < Start))
+		{
+			Start = Notify.GetTriggerTime();
+		}
+	}
+	return Start;
+}
+
+void UBFBossAttackAbility::ActivateAbility(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo, const FGameplayAbilityActivationInfo ActivationInfo, const FGameplayEventData* TriggerEventData)
+{
+	CurrentAttack = TriggerEventData ? Cast<UBFBossAttackDefinition>(TriggerEventData->OptionalObject) : nullptr;
+	DamagedActors.Reset();
+	DamagedWindowSerial = INDEX_NONE;
+	const AActor* Target = TriggerEventData ? TriggerEventData->Target.Get() : nullptr;
+	if (!CurrentAttack || !CurrentAttack->Montage || !CommitAbility(Handle, ActorInfo, ActivationInfo))
+	{
+		EndAbility(Handle, ActorInfo, ActivationInfo, true, true);
+		return;
+	}
+
+	if (UBFHitSweepComponent* HitSweep = GetHitSweep())
+	{
+		const ACharacter* Character = Cast<ACharacter>(GetAvatarActorFromActorInfo());
+		HitSweep->SetBoneShapes(Character ? Character->GetMesh() : nullptr, CurrentAttack->Shapes);
+		HitSweep->SetSubdivision(CurrentAttack->SweepSubdivisionDistance, CurrentAttack->MaxSweepSubdivisions);
+		ActivationWindowSerial = HitSweep->GetHitWindowSerial();
+	}
+
+	UAbilityTask_WaitGameplayEvent* HitTask = UAbilityTask_WaitGameplayEvent::WaitGameplayEvent(this, BFGameplayTags::Event_Hit, nullptr, false, true);
+	HitTask->EventReceived.AddDynamic(this, &ThisClass::OnHitEvent);
+	HitTask->ReadyForActivation();
+
+	UBFBossLocomotionComponent* Locomotion = GetLocomotion();
+	const float WindowStart = FindFirstHitWindowStart(*CurrentAttack->Montage);
+	float LockAt = -1.f;
+	float LockDelay = -1.f;
+	if (Locomotion)
+	{
+		Locomotion->BeginAttackTracking(Target, CurrentAttack->AimYawDegrees, CurrentAttack->TrackingRate);
+		if (WindowStart >= 0.f)
+		{
+			// Judged on the montage position, not a world timer, so a hitstop before the lock cannot pull it ahead of the hit window.
+			LockAt = BFBossLocomotionRules::FacingLockTime(WindowStart, CurrentAttack->FacingLockLead);
+			LockDelay = LockAt / CurrentAttack->PlayRate;
+			Locomotion->SetFacingLockPosition(CurrentAttack->Montage, LockAt);
+		}
+	}
+
+	UE_LOG(LogBossFight, Log, TEXT("BFBossAttack started attack=%s montage=%s target=%s window_start=%.3f lock_at=%.3f lock_delay=%.3f yaw=%.2f frame=%llu time=%.4f"), *GetNameSafe(CurrentAttack),
+		*GetNameSafe(CurrentAttack->Montage), *GetNameSafe(Target), WindowStart, LockAt, LockDelay, GetAvatarActorFromActorInfo()->GetActorRotation().Yaw, GFrameCounter, GetWorld()->GetTimeSeconds());
+
+	MontageTask = UBFAbilityTask_PlayMontageWithWindows::PlayMontageWithWindows(this, NAME_None, CurrentAttack->Montage, CurrentAttack->PlayRate, NAME_None, true, 1.f, 0.f, true);
+	MontageTask->OnCompleted.AddDynamic(this, &ThisClass::OnMontageCompleted);
+	MontageTask->OnInterrupted.AddDynamic(this, &ThisClass::OnMontageInterrupted);
+	MontageTask->OnCancelled.AddDynamic(this, &ThisClass::OnMontageInterrupted);
+	MontageTask->ReadyForActivation();
+}
+
+void UBFBossAttackAbility::EndAbility(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo, const FGameplayAbilityActivationInfo ActivationInfo, bool bReplicateEndAbility, bool bWasCancelled)
+{
+	if (IsActive())
+	{
+		if (UBFHitSweepComponent* HitSweep = GetHitSweep())
+		{
+			HitSweep->StopHitWindow();
+		}
+		if (UBFBossLocomotionComponent* Locomotion = GetLocomotion())
+		{
+			Locomotion->EndAttackTracking();
+		}
+		UE_LOG(LogBossFight, Log, TEXT("BFBossAttack ended attack=%s cancelled=%d frame=%llu time=%.4f"), *GetNameSafe(CurrentAttack), bWasCancelled ? 1 : 0, GFrameCounter, GetWorld()->GetTimeSeconds());
+	}
+	MontageTask = nullptr;
+	CurrentAttack = nullptr;
+	Super::EndAbility(Handle, ActorInfo, ActivationInfo, bReplicateEndAbility, bWasCancelled);
+}
+
+UBFHitSweepComponent* UBFBossAttackAbility::GetHitSweep() const
+{
+	const AActor* Avatar = GetAvatarActorFromActorInfo();
+	return Avatar ? Avatar->FindComponentByClass<UBFHitSweepComponent>() : nullptr;
+}
+
+UBFBossLocomotionComponent* UBFBossAttackAbility::GetLocomotion() const
+{
+	const AActor* Avatar = GetAvatarActorFromActorInfo();
+	return Avatar ? Avatar->FindComponentByClass<UBFBossLocomotionComponent>() : nullptr;
+}
+
+void UBFBossAttackAbility::OnMontageCompleted()
+{
+	EndAbility(CurrentSpecHandle, CurrentActorInfo, CurrentActivationInfo, true, false);
+}
+
+void UBFBossAttackAbility::OnMontageInterrupted()
+{
+	EndAbility(CurrentSpecHandle, CurrentActorInfo, CurrentActivationInfo, true, true);
+}
+
+void UBFBossAttackAbility::OnHitEvent(FGameplayEventData Payload)
+{
+	UAbilitySystemComponent* OwnASC = GetAbilitySystemComponentFromActorInfo();
+	UAbilitySystemComponent* TargetASC = UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(Payload.Target.Get());
+	// The sweep sends hits from inside its window, so its serial names the window this hit belongs to.
+	const UBFHitSweepComponent* HitSweep = GetHitSweep();
+	const int32 WindowSerial = HitSweep ? HitSweep->GetHitWindowSerial() : 0;
+	const int32 WindowIndex = WindowSerial - ActivationWindowSerial - 1;
+	const UBFAttackDefinition* HitAttack = CurrentAttack ? CurrentAttack->GetHitAttackForWindow(WindowIndex) : nullptr;
+	if (!HitAttack || !OwnASC || !TargetASC)
+	{
+		UE_LOG(LogBossFight, Log, TEXT("BFBossAttack hit ignored attack=%s target=%s"), *GetNameSafe(CurrentAttack), *GetNameSafe(Payload.Target.Get()));
+		return;
+	}
+	if (WindowSerial != DamagedWindowSerial)
+	{
+		DamagedActors.Reset();
+		DamagedWindowSerial = WindowSerial;
+	}
+	bool bAlreadyDamaged = false;
+	DamagedActors.Add(Payload.Target.Get(), &bAlreadyDamaged);
+	if (bAlreadyDamaged)
+	{
+		UE_LOG(LogBossFight, Log, TEXT("BFBossAttack hit repeated attack=%s target=%s window=%d frame=%llu"), *GetNameSafe(CurrentAttack), *GetNameSafe(Payload.Target.Get()), WindowSerial, GFrameCounter);
+		return;
+	}
+	const FHitResult* Hit = Payload.TargetData.Num() > 0 && Payload.TargetData.Get(0) ? Payload.TargetData.Get(0)->GetHitResult() : nullptr;
+	const EBFAttackHitResult Result = BFDamageApplication::ApplyAttackDamage(*OwnASC, *TargetASC, CurrentAttack->DamageEffect, *HitAttack, GetAbilityLevel(), Hit);
+	UE_LOG(LogBossFight, Log, TEXT("BFBossAttack hit attack=%s target=%s window=%d window_index=%d hit_attack=%s result=%d frame=%llu time=%.4f"), *GetNameSafe(CurrentAttack),
+		*GetNameSafe(Payload.Target.Get()), WindowSerial, WindowIndex, *GetNameSafe(HitAttack), static_cast<int32>(Result), GFrameCounter, GetWorld()->GetTimeSeconds());
+	if (Result != EBFAttackHitResult::Negated)
+	{
+		FGameplayCueParameters Parameters;
+		Parameters.SourceObject = HitAttack;
+		Parameters.Instigator = GetAvatarActorFromActorInfo();
+		Parameters.EffectCauser = GetAvatarActorFromActorInfo();
+		TargetASC->ExecuteGameplayCue(BFGameplayTags::GameplayCue_HitStop, Parameters);
+	}
+}

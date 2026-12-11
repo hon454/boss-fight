@@ -2,10 +2,61 @@
 
 #include "AbilitySystem/BFBossAttributeSet.h"
 #include "AbilitySystem/BFCombatAttributeSet.h"
+#include "AbilitySystem/BFGameplayTags.h"
+#include "Boss/BFBossCombatComponent.h"
+#include "Boss/BFBossLocomotionComponent.h"
+#include "BossFight.h"
+#include "Combat/BFCollisionChannels.h"
+#include "Combat/BFHitSweepComponent.h"
+#include "Combat/BFLockOnPointSet.h"
+#include "Components/StateTreeComponent.h"
+#include "MotionWarpingComponent.h"
+#include "StateTree.h"
 
 ABFBossCharacter::ABFBossCharacter(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 {
 	CombatAttributes = CreateDefaultSubobject<UBFCombatAttributeSet>(TEXT("CombatAttributes"));
 	BossAttributes = CreateDefaultSubobject<UBFBossAttributeSet>(TEXT("BossAttributes"));
+	HitSweep = CreateDefaultSubobject<UBFHitSweepComponent>(TEXT("HitSweep"));
+	Locomotion = CreateDefaultSubobject<UBFBossLocomotionComponent>(TEXT("Locomotion"));
+	Combat = CreateDefaultSubobject<UBFBossCombatComponent>(TEXT("Combat"));
+	StateTree = CreateDefaultSubobject<UStateTreeComponent>(TEXT("StateTree"));
+	StateTree->SetStartLogicAutomatically(false);
+	MotionWarping = CreateDefaultSubobject<UMotionWarpingComponent>(TEXT("MotionWarping"));
+
+	// The player's weapon sweep traces HitDetection against the physics asset bodies.
+	GetMesh()->SetCollisionResponseToChannel(BFCollisionChannels::HitDetection, ECR_Overlap);
+}
+
+TConstArrayView<FBFLockOnPoint> ABFBossCharacter::GetLockOnPoints() const
+{
+	return LockOnPoints ? TConstArrayView<FBFLockOnPoint>(LockOnPoints->Points) : TConstArrayView<FBFLockOnPoint>();
+}
+
+void ABFBossCharacter::BeginPlay()
+{
+	Super::BeginPlay();
+
+	if (AIStateTree)
+	{
+		StateTree->SetStateTree(AIStateTree);
+		if (bStartAIOnBeginPlay)
+		{
+			StateTree->StartLogic();
+		}
+	}
+}
+
+void ABFBossCharacter::HandleOutOfHP(const FGameplayEffectContextHandle& Context, float Damage)
+{
+	Super::HandleOutOfHP(Context, Damage);
+
+	UBFAbilitySystemComponent* ASC = GetBFAbilitySystemComponent();
+	ASC->AddLooseGameplayTag(BFGameplayTags::State_Dead);
+	// Cancel here so an attack in flight ends even without a StateTree (tests, cheats).
+	ASC->CancelAllAbilities();
+	StateTree->StopLogic(TEXT("Out of HP"));
+	Locomotion->StopMoving();
+	UE_LOG(LogBossFight, Log, TEXT("BFBoss out of HP damage=%.2f frame=%llu"), Damage, GFrameCounter);
 }

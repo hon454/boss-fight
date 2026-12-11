@@ -1,0 +1,383 @@
+# Builds the dragon combat data for the overnight attack/AI stages.
+import unreal, json
+AT = unreal.AssetToolsHelpers.get_asset_tools()
+EAL = unreal.EditorAssetLibrary
+D = '/Game/_BossFight/Dragon'
+OUT = 'G:/BossFightShared/Evidence/2026-12-09-dragon-setup/impl-1/attack/attack_assets.json'
+PLAYER_MAX_HP = 671.3333740234375
+DRAGON_ATTACK_POWER = 150.0
+PLAYER_NEGATION = 0.1
+
+def mult(frac):
+    return PLAYER_MAX_HP * frac / (DRAGON_ATTACK_POWER * (1.0 - PLAYER_NEGATION))
+
+def data_asset(cls, path, name):
+    full = path + '/' + name
+    if EAL.does_asset_exist(full):
+        return EAL.load_asset(full)
+    f = unreal.DataAssetFactory()
+    f.set_editor_property('data_asset_class', cls)
+    return AT.create_asset(name, path, cls, f)
+
+def copy_seq(src, name):
+    dst = D + '/Animations/' + name
+    if not EAL.does_asset_exist(dst):
+        EAL.duplicate_asset(src, dst)
+    s = EAL.load_asset(dst)
+    s.set_editor_property('enable_root_motion', True)
+    return s
+
+def montage(seq, name, window):
+    dst = D + '/Montages/' + name
+    if EAL.does_asset_exist(dst):
+        m = EAL.load_asset(dst)
+    else:
+        f = unreal.AnimMontageFactory()
+        f.set_editor_property('source_animation', seq)
+        f.set_editor_property('target_skeleton', seq.get_editor_property('skeleton'))
+        m = AT.create_asset(name, D + '/Montages', unreal.AnimMontage, f)
+    cls = unreal.load_class(None, '/Script/BossFight.BFAnimNotifyState_HitWindow')
+    existing = [e for e in unreal.AnimationLibrary.get_animation_notify_events(m)]
+    if not any(e.get_editor_property('notify_state_class') and e.get_editor_property('notify_state_class').get_class() == cls for e in existing):
+        if 'HitWindow' not in [str(t) for t in unreal.AnimationLibrary.get_animation_notify_track_names(m)]:
+            unreal.AnimationLibrary.add_animation_notify_track(m, 'HitWindow')
+        unreal.AnimationLibrary.add_animation_notify_state_event(m, 'HitWindow', window[0], window[1] - window[0], cls)
+    return m
+
+SKELETON = '/Game/Fab/UltimateDragonBoss/Meshes/SK_Dragon_Skeleton'
+# Double tail swipe v30 b, authored in Blender (SourceArt/Generated/DragonTailSwipeDouble). The FBX stays outside the repository.
+# v30 b is v27 with the tail lowered toward the ground while it sweeps (frames 23-73). Length, root motion and body are v27's.
+TAIL_SWIPE_FBX = 'G:/BossFightAssets/TailSwipeDoubleLow/06_fbx/AS_Dragon_TailSwipeDouble_v30b.fbx'
+
+# Start values the user chose on 2026-12-11 (boss attack spec questions 37, 38, 40, 41). The evidence below is what they
+# were chosen from. Earlier evidence: G:/BossFightShared/Evidence/2026-12-11-boss-attack-minimum/swap-v27/ (outside the repository).
+#   windows: first and last contact of each swing with two wide windows (W_wide_first_contact.txt): 1.125-1.930 and 2.368-2.712.
+#   v30 b kept them. With wide windows, leaving out targets a shape already overlapped when a window opened, tail_03-07 first
+#   touch targets behind the dragon at 1.066-1.929 s and 2.350-2.829 s, and the tail-root shapes at 0.932-2.196 s and
+#   2.335-2.787 s (W_wide_contact_by_shape.txt). The Blender ground-skim frames (25-40, 57-66) as windows did not reduce the
+#   hits at a window's opening (19 against 18). Evidence:
+#   G:/BossFightShared/Evidence/2026-12-11-boss-attack-minimum/swap-v30b/ (outside the repository).
+#   windows (question 41): kept as they were.
+#   damage (question 40): 15% of the player's max HP for the first swing and 25% for the second, one hit attack per window
+#   (WindowHitAttacks). Guard values and weight on the hit attacks are not decided and stay as they are.
+#   cooldown 2 s and weight 2 (question 38): the claw's values.
+#   pattern range (question 37): 900-1,950 cm and 150-180 degrees.
+#   aim yaw: standing targets straight behind are hit by both swings at 1,350-1,650 cm (v27 measurement).
+#   shapes: carried over from the Skill4 copy and not measured on the mesh.
+SWIPE_WINDOWS = [(1.10, 1.95), (2.30, 2.75)]
+SWIPE_DAMAGE_FRACTIONS = (0.15, 0.25)  # first swing, second swing
+SWIPE_AIM_YAW = 180.0
+SWIPE_PATTERN = 'MinDistance=900,MaxDistance=1950,MinAngle=150,MaxAngle=180,Cooldown=2,Weight=2'
+
+# Wind-up tracking per attack (boss attack spec, question 36: C). It used to be one shared value on DA_Dragon_Locomotion.
+#   claw: 30 deg/s and lock 0.2 s before the first window (morning questions 19 and 20). The RightClawSlam (Skill4 copy) keeps the same.
+#   double tail swipe: tracking off. The clip's own root rotation still plays. The lock lead has no effect while the rate is 0.
+TRACKING = {'DA_Dragon_Attack_RightClawSwipe': (30.0, 0.2), 'DA_Dragon_Attack_RightClawSlam': (30.0, 0.2), 'DA_Dragon_Attack_TailSwipeDouble': (0.0, 0.2)}
+
+# Tail shapes of the double tail swipe (question 37: C). tail_03-tail_07 are still the Skill4 copy's values.
+# tail_01 and tail_02 are new, measured on the mesh (rest pose of TailSwipeDouble_v27.blend): the larger of the side and
+# underside 90th percentiles of each segment's skin, rounded to 5 cm. The radial figure is not used, because the dorsal spikes
+# inflate it. Evidence: G:/BossFightShared/Evidence/2026-12-11-boss-attack-minimum/swing-damage-tracking-root/tail_radius.md
+# Tail blade sphere (question 43: (다1) small sphere, user's answer 2026-12-11). The blade (tail_05-tail_07, flat with large
+# barbs) gets one sphere on tail_06 and no capsules; the body shapes keep their values. Centre on the spine 34 cm rootward of the
+# tail_06 head (rest pose), as an offset in tail_06 bone space. Radius 209 cm is half of the 418 cm sphere that holds 95% of the
+# blade's vertices; this one holds 27.5% of them and 11% of the barb vertices. The larger sphere also swelled 418 cm above and
+# below the flat blade and hit targets the mesh passed 80-314 cm away from. Evidence:
+# G:/BossFightShared/Evidence/2026-12-11-boss-attack-minimum/swap-v30b/tail-blade/sphere/REPORT.md (outside the repository).
+SWIPE_BLADE_SPHERE_OFFSET = (-33.8, 2.4, 0.0)
+SWIPE_SHAPES = [('tail_01', 115.0, 'tail_02'), ('tail_02', 105.0, 'tail_03'),
+                ('tail_03', 120.0, 'tail_04'), ('tail_04', 100.0, 'tail_05'), ('tail_05', 80.0, 'tail_06'),
+                ('tail_06', 60.0, 'tail_07'), ('tail_07', 50.0, 'tail_08'),
+                ('tail_06', 209.0, 'None', SWIPE_BLADE_SPHERE_OFFSET)]
+
+def import_tail_swipe_double():
+    # Animation only onto the existing dragon skeleton. Nothing on the skeleton or in Content/Fab is saved.
+    # Re-running imports TAIL_SWIPE_FBX over the existing asset, so the montage keeps its reference.
+    return import_animation(TAIL_SWIPE_FBX, 'AS_Dragon_TailSwipeDouble')
+
+def import_animation(fbx, name):
+    # FBX animation onto SK_Dragon_Skeleton at the exported length, replacing an existing asset of the same name. Root motion on.
+    dst = D + '/Animations/' + name
+    ui = unreal.FbxImportUI()
+    ui.set_editor_property('import_mesh', False)
+    ui.set_editor_property('import_animations', True)
+    ui.set_editor_property('import_materials', False)
+    ui.set_editor_property('import_textures', False)
+    ui.set_editor_property('create_physics_asset', False)
+    ui.set_editor_property('mesh_type_to_import', unreal.FBXImportType.FBXIT_ANIMATION)
+    ui.set_editor_property('skeleton', unreal.load_asset(SKELETON))
+    anim = ui.get_editor_property('anim_sequence_import_data')
+    anim.set_editor_property('animation_length', unreal.FBXAnimationLengthImportType.FBXALIT_EXPORTED_TIME)
+    anim.set_editor_property('import_bone_tracks', True)
+    anim.set_editor_property('import_custom_attribute', False)
+    anim.set_editor_property('remove_redundant_keys', False)
+    task = unreal.AssetImportTask()
+    task.set_editor_property('filename', fbx)
+    task.set_editor_property('destination_path', D + '/Animations')
+    task.set_editor_property('destination_name', name)
+    task.set_editor_property('automated', True)
+    task.set_editor_property('replace_existing', True)
+    task.set_editor_property('save', False)
+    task.set_editor_property('options', ui)
+    AT.import_asset_tasks([task])
+    s = EAL.load_asset(dst)
+    s.set_editor_property('enable_root_motion', True)
+    return s
+
+def montage_windows(seq, name, windows):
+    # Rebuilds the HitWindow track so re-running the script with new provisional windows replaces the old ones.
+    dst = D + '/Montages/' + name
+    if EAL.does_asset_exist(dst):
+        m = EAL.load_asset(dst)
+    else:
+        f = unreal.AnimMontageFactory()
+        f.set_editor_property('source_animation', seq)
+        f.set_editor_property('target_skeleton', seq.get_editor_property('skeleton'))
+        m = AT.create_asset(name, D + '/Montages', unreal.AnimMontage, f)
+    cls = unreal.load_class(None, '/Script/BossFight.BFAnimNotifyState_HitWindow')
+    if 'HitWindow' in [str(t) for t in unreal.AnimationLibrary.get_animation_notify_track_names(m)]:
+        unreal.AnimationLibrary.remove_animation_notify_events_by_track(m, 'HitWindow')
+    else:
+        unreal.AnimationLibrary.add_animation_notify_track(m, 'HitWindow')
+    for start, end in windows:
+        unreal.AnimationLibrary.add_animation_notify_state_event(m, 'HitWindow', start, end - start, cls)
+    return m
+
+# Trial (2026-12-11): motion warping scales the 90-degree turn clips to the real angle. Same name as TurnWarpTargetName in
+# DA_Dragon_Locomotion. The Scale method clamps each frame to WarpMaxRotationRate x dt, so 0 would stop the turn.
+TURN_WARP_TARGET = 'BossTurn'
+TURN_WARP_MAX_RATE = 360.0
+
+# 45-degree turn clips (user's decision 2026-12-11 16:18: make 45-degree clips and warp them too; Blender: left v2 approved,
+# right v2 chosen). Authored in Blender (SourceArt/Generated/DragonTurn45). The FBX files stay outside the repository.
+TURN45_FBX = {'L': 'G:/BossFightAssets/DragonTurn45/Turn45L/fbx/AS_Dragon_Turn45L_v2.fbx',
+              'R': 'G:/BossFightAssets/DragonTurn45/Turn45R/fbx/AS_Dragon_Turn45R_v2.fbx'}
+# Which clip a turn plays (DA_Dragon_Locomotion). PROVISIONAL start values, not decided by the user: turns of 30-60 degrees play
+# the 45-degree clip, larger ones the 90-degree clip, and a standing boss turns from 30 degrees (it was 45). The Blender warp
+# estimate put the 45-degree clips' usable range at 30-61 degrees (left) and 30-57 degrees (right). Measurements:
+# G:/BossFightShared/Evidence/2026-12-09-dragon-setup/turn45/ (outside the repository).
+TURN_START_ANGLE = 30.0
+TURN_SMALL_MAX_ANGLE = 60.0
+
+def turn_montage(seq, name, like):
+    # A montage around seq with the blend settings of the montage `like` (the 90-degree turn of the same side).
+    dst = D + '/Montages/' + name
+    if EAL.does_asset_exist(dst):
+        m = EAL.load_asset(dst)
+    else:
+        f = unreal.AnimMontageFactory()
+        f.set_editor_property('source_animation', seq)
+        f.set_editor_property('target_skeleton', seq.get_editor_property('skeleton'))
+        m = AT.create_asset(name, D + '/Montages', unreal.AnimMontage, f)
+    src = EAL.load_asset(D + '/Montages/' + like)
+    for k in ('blend_in', 'blend_out', 'blend_out_trigger_time', 'enable_auto_blend_out'):
+        m.set_editor_property(k, src.get_editor_property(k))
+    return m
+
+def turn45():
+    res = {}
+    for side in ('L', 'R'):
+        seq = import_animation(TURN45_FBX[side], 'AS_Dragon_Turn45' + side)
+        m = turn_montage(seq, 'AM_Dragon_Turn45' + side, 'AM_Dragon_Turn90' + side)
+        root = unreal.AnimationLibrary.get_bone_pose_for_time(seq, 'Root', seq.get_play_length(), False)
+        res[side] = {'length': seq.get_play_length(), 'root_end_yaw': root.rotation.rotator().yaw, 'montage': m.get_path_name()}
+    loco = EAL.load_asset(D + '/Data/DA_Dragon_Locomotion')
+    loco.set_editor_property('turn_small_left_montage', EAL.load_asset(D + '/Montages/AM_Dragon_Turn45L'))
+    loco.set_editor_property('turn_small_right_montage', EAL.load_asset(D + '/Montages/AM_Dragon_Turn45R'))
+    loco.set_editor_property('turn_start_angle', TURN_START_ANGLE)
+    loco.set_editor_property('turn_small_max_angle', TURN_SMALL_MAX_ANGLE)
+    return res
+
+def turn_rotation_end(seq, step=1.0 / 120.0, tolerance=0.05):
+    length = seq.get_play_length()
+    final = unreal.AnimationLibrary.get_bone_pose_for_time(seq, 'Root', length, False).rotation.rotator().yaw
+    t = 0.0
+    while t < length:
+        yaw = unreal.AnimationLibrary.get_bone_pose_for_time(seq, 'Root', t, False).rotation.rotator().yaw
+        if abs(yaw - final) <= tolerance:
+            return t
+        t += step
+    return length
+
+def turn_warp():
+    # One MotionWarping window per turn montage (90 and 45 degrees), from the start to where the clip's root stops rotating.
+    res = {}
+    for side in ('90L', '90R', '45L', '45R'):
+        m = EAL.load_asset(D + '/Montages/AM_Dragon_Turn' + side)
+        seq = EAL.load_asset(D + '/Animations/AS_Dragon_Turn' + side)
+        end = turn_rotation_end(seq)
+        if 'MotionWarping' in [str(t) for t in unreal.AnimationLibrary.get_animation_notify_track_names(m)]:
+            unreal.AnimationLibrary.remove_animation_notify_events_by_track(m, 'MotionWarping')
+        else:
+            unreal.AnimationLibrary.add_animation_notify_track(m, 'MotionWarping')
+        state = unreal.AnimationLibrary.add_animation_notify_state_event(m, 'MotionWarping', 0.0, end, unreal.AnimNotifyState_MotionWarping)
+        mod = unreal.new_object(unreal.RootMotionModifier_SkewWarp, outer=state)
+        mod.set_editor_property('warp_target_name', TURN_WARP_TARGET)
+        mod.set_editor_property('warp_translation', False)
+        mod.set_editor_property('warp_rotation', True)
+        mod.set_editor_property('rotation_type', unreal.MotionWarpRotationType.DEFAULT)
+        mod.set_editor_property('rotation_method', unreal.MotionWarpRotationMethod.SCALE)
+        mod.set_editor_property('warp_max_rotation_rate', TURN_WARP_MAX_RATE)
+        mod.set_editor_property('subtract_remaining_root_motion', True)
+        state.set_editor_property('root_motion_modifier', mod)
+        res[side] = {'window': [0.0, end], 'modifier': {k: str(mod.get_editor_property(k)) for k in ('warp_target_name', 'warp_translation', 'warp_rotation', 'rotation_type',
+                                                                                    'rotation_method', 'warp_max_rotation_rate', 'subtract_remaining_root_motion')}}
+    loco = EAL.load_asset(D + '/Data/DA_Dragon_Locomotion')
+    loco.set_editor_property('turn_warp_target_name', TURN_WARP_TARGET)
+    loco.set_editor_property('turn_warp_max_angle', 180.0)
+    return res
+
+def tracking():
+    # Sets each attack's wind-up tracking and the double tail swipe's shapes. Returns what the assets hold afterwards.
+    res = {}
+    for name, (rate, lead) in TRACKING.items():
+        a = EAL.load_asset(D + '/Data/' + name)
+        a.set_editor_property('tracking_rate', rate)
+        a.set_editor_property('facing_lock_lead', lead)
+        res[name] = {'tracking_rate': a.get_editor_property('tracking_rate'), 'facing_lock_lead': a.get_editor_property('facing_lock_lead')}
+    swipe = EAL.load_asset(D + '/Data/DA_Dragon_Attack_TailSwipeDouble')
+    swipe.set_editor_property('shapes', [shape(*x) for x in SWIPE_SHAPES])
+    res['swipe_shapes'] = [x.export_text() for x in swipe.get_editor_property('shapes')]
+    return res
+
+# Hit grade and guard Stamina cost of each boss hit (spec 2026-12-11-boss-attack-minimum, user's answers 2026-12-11 20:4x).
+# Grade: answer "A": the double tail swipe's first swing and the claw stagger, the second swing is a LargeBlow.
+# GuardStaminaCost: the recommended middle option, start values to look at again at the M2 gate.
+# GuardHitSize is not set (left at the default, Small): the user has not chosen it. A LargeBlow is guarded as Large by
+# BFGuardRules::SelectGuardHitSize whatever this value is.
+HIT_FEEL = {'DA_Dragon_RightClawSwipeHit': (unreal.BFHitGrade.STAGGER, 35.0),
+            'DA_Dragon_TailSwipeDoubleHit': (unreal.BFHitGrade.STAGGER, 30.0),
+            'DA_Dragon_TailSwipeDoubleHit2': (unreal.BFHitGrade.LARGE_BLOW, 50.0)}
+
+def hit_feel(hit):
+    grade, cost = HIT_FEEL[hit.get_name()]
+    hit.set_editor_property('hit_grade', grade)
+    hit.set_editor_property('guard_stamina_cost', cost)
+
+def shape(bone, radius, end_bone='None', offset=(0, 0, 0), end_offset=(0, 0, 0)):
+    s = unreal.BFBoneSweepShape()
+    s.import_text('(Bone="%s",Offset=(X=%f,Y=%f,Z=%f),EndBone="%s",EndOffset=(X=%f,Y=%f,Z=%f),Radius=%f)' % ((bone,) + tuple(offset) + (end_bone,) + tuple(end_offset) + (radius,)))
+    return s
+
+def build():
+    res = {}
+    # Asset names follow the clip names the user confirmed on 2026-12-11 (glossary): Skill2_1_Single is RightClawSwipe, Skill4 is
+    # RightClawSlam. The RightClawSlam assets keep the tail shapes, hit window and aim yaw they were first built with; they are not in
+    # the pattern list.
+    claw_seq = copy_seq('/Game/_BossFight/Dragon/Trial/Pattern/AS_Dragon_Skill2_1_Single_RootMotion', 'AS_Dragon_RightClawSwipe_RootMotion')
+    slam_seq = copy_seq('/Game/_BossFight/Dragon/Trial/Pattern/AS_Dragon_Skill4_RootMotion', 'AS_Dragon_RightClawSlam_RootMotion')
+    claw_m = montage(claw_seq, 'AM_Dragon_RightClawSwipe', (1.2, 1.6))
+    slam_m = montage(slam_seq, 'AM_Dragon_RightClawSlam', (1.65, 2.5))  # widened to include the low tail pass (PIE A2)
+
+    claw_hit = data_asset(unreal.BFAttackDefinition, D + '/Data', 'DA_Dragon_RightClawSwipeHit')
+    claw_hit.set_editor_property('attack_multiplier', mult(0.2))
+    hit_feel(claw_hit)
+    slam_hit = data_asset(unreal.BFAttackDefinition, D + '/Data', 'DA_Dragon_RightClawSlamHit')
+    slam_hit.set_editor_property('attack_multiplier', mult(0.3))
+
+    ge = unreal.load_asset('/Game/_BossFight/Shared/GE_Damage')
+    ge_class = ge.generated_class() if hasattr(ge, 'generated_class') else ge
+    claw = data_asset(unreal.BFBossAttackDefinition, D + '/Data', 'DA_Dragon_Attack_RightClawSwipe')
+    claw.set_editor_property('montage', claw_m)
+    claw.set_editor_property('shapes', [shape('hand_r', 60.0, 'middle_01_r'), shape('metacarpals_r', 90.0)])
+    claw.set_editor_property('hit_attack', claw_hit)
+    claw.set_editor_property('damage_effect', ge_class)
+    slam = data_asset(unreal.BFBossAttackDefinition, D + '/Data', 'DA_Dragon_Attack_RightClawSlam')
+    slam.set_editor_property('montage', slam_m)
+    slam.set_editor_property('shapes', [shape('tail_03', 120.0, 'tail_04'), shape('tail_04', 100.0, 'tail_05'), shape('tail_05', 80.0, 'tail_06'),
+                                        shape('tail_06', 60.0, 'tail_07'), shape('tail_07', 50.0, 'tail_08')])
+    slam.set_editor_property('hit_attack', slam_hit)
+    slam.set_editor_property('aim_yaw_degrees', 167.0)  # low tail pass sits behind at about 167 degrees (PIE A2, A5)
+    slam.set_editor_property('damage_effect', ge_class)
+
+    # The double tail swipe (v27, now v30 b) replaces the RightClawSlam (Skill4 copy) in the pattern list. The RightClawSlam assets stay.
+    # Start values: see SWIPE_* above (spec 2026-12-11-boss-attack-minimum, questions 37-41).
+    swipe_seq = import_tail_swipe_double()
+    swipe_m = montage_windows(swipe_seq, 'AM_Dragon_TailSwipeDouble', SWIPE_WINDOWS)
+    swipe_hit = data_asset(unreal.BFAttackDefinition, D + '/Data', 'DA_Dragon_TailSwipeDoubleHit')
+    swipe_hit.set_editor_property('attack_multiplier', mult(SWIPE_DAMAGE_FRACTIONS[0]))
+    # The second swing's hit attack started as a copy of the first; the multiplier, hit grade and guard cost differ (HIT_FEEL).
+    if not EAL.does_asset_exist(D + '/Data/DA_Dragon_TailSwipeDoubleHit2'):
+        EAL.duplicate_asset(D + '/Data/DA_Dragon_TailSwipeDoubleHit', D + '/Data/DA_Dragon_TailSwipeDoubleHit2')
+    swipe_hit2 = EAL.load_asset(D + '/Data/DA_Dragon_TailSwipeDoubleHit2')
+    swipe_hit2.set_editor_property('attack_multiplier', mult(SWIPE_DAMAGE_FRACTIONS[1]))
+    hit_feel(swipe_hit)
+    hit_feel(swipe_hit2)
+    swipe = data_asset(unreal.BFBossAttackDefinition, D + '/Data', 'DA_Dragon_Attack_TailSwipeDouble')
+    swipe.set_editor_property('montage', swipe_m)
+    swipe.set_editor_property('shapes', [shape(*x) for x in SWIPE_SHAPES])
+    swipe.set_editor_property('hit_attack', swipe_hit)
+    swipe.set_editor_property('window_hit_attacks', [swipe_hit, swipe_hit2])
+    swipe.set_editor_property('aim_yaw_degrees', SWIPE_AIM_YAW)
+    swipe.set_editor_property('damage_effect', ge_class)
+
+    loco = data_asset(unreal.BFBossLocomotionSettings, D + '/Data', 'DA_Dragon_Locomotion')
+    loco.set_editor_property('walk_montage', unreal.load_asset(D + '/Montages/AM_Dragon_Walk'))
+    loco.set_editor_property('turn_left_montage', unreal.load_asset(D + '/Montages/AM_Dragon_Turn90L'))
+    loco.set_editor_property('turn_right_montage', unreal.load_asset(D + '/Montages/AM_Dragon_Turn90R'))
+    res['turn45'] = turn45()
+    res['turn_warp'] = turn_warp()
+    res['tracking'] = tracking()
+
+    combat = data_asset(unreal.BFBossCombatSettings, D + '/Data', 'DA_Dragon_Combat')
+    p1 = unreal.BFBossPattern()
+    p1.import_text('(Name="RightClawSwipe",Attack="%s",MinDistance=950,MaxDistance=1150,MinAngle=0,MaxAngle=30,Cooldown=2,Weight=2)' % claw.get_path_name())
+    p2 = unreal.BFBossPattern()
+    p2.import_text('(Name="TailSwipeDouble",Attack="%s",%s)' % (swipe.get_path_name(), SWIPE_PATTERN))
+    combat.set_editor_property('patterns', [p1, p2])
+    combat.set_editor_property('approach_stop_distance', 985.0)
+    combat.set_editor_property('approach_start_distance', 1150.0)  # equals claw MaxDistance so no dead band
+    combat.set_editor_property('approach_stop_travel', 20.0)  # PIE M1: 19.8 cm
+
+    res['shapes_claw'] = [s.export_text() for s in claw.get_editor_property('shapes')]
+    res['patterns'] = [p.export_text() for p in combat.get_editor_property('patterns')]
+    res['claw_multiplier'] = mult(0.2)
+    res['slam_multiplier'] = mult(0.3)
+    res['swipe_multipliers'] = [mult(f) for f in SWIPE_DAMAGE_FRACTIONS]
+    res['swipe_windows'] = SWIPE_WINDOWS
+    res['hit_feel'] = {h.get_name(): {k: str(h.get_editor_property(k)) for k in ('hit_grade', 'guard_stamina_cost', 'guard_hit_size', 'weight')}
+                       for h in (claw_hit, swipe_hit, swipe_hit2)}
+    res['swipe_aim_yaw'] = SWIPE_AIM_YAW
+    res['shapes_swipe'] = [s.export_text() for s in swipe.get_editor_property('shapes')]
+    res['swipe_notifies'] = [e.export_text() for e in unreal.AnimationLibrary.get_animation_notify_events(swipe_m)]
+    res['claw_window_start'] = unreal.BFBossAttackAbility.find_first_hit_window_start(claw_m) if hasattr(unreal.BFBossAttackAbility, 'find_first_hit_window_start') else None
+    res['claw_notifies'] = [str(e.get_editor_property('notify_state_class')) for e in unreal.AnimationLibrary.get_animation_notify_events(claw_m)]
+    res['slam_notifies'] = [str(e.get_editor_property('notify_state_class')) for e in unreal.AnimationLibrary.get_animation_notify_events(slam_m)]
+    with open(OUT, 'w', encoding='utf-8') as f:
+        json.dump(res, f, indent=1, default=str)
+    return res
+
+# Lock-on points of the dragon (dragon setup spec AC10). The user chose head and chest on 2026-12-11 (question 24: B), bone
+# names only (no offset). Point format and switch rules come from the lock-on point spec (2026-12-11-lock-on-point-representation).
+LOCK_ON_BONES = ['Head', 'Spine_03']
+
+def lock_on_points():
+    points = data_asset(unreal.BFLockOnPointSet, D + '/Data', 'DA_Dragon_LockOnPoints')
+    entries = []
+    for bone in LOCK_ON_BONES:
+        entry = unreal.BFLockOnPoint()
+        entry.set_editor_property('bone_name', bone)
+        entries.append(entry)
+    points.set_editor_property('points', entries)
+    return [str(e.get_editor_property('bone_name')) for e in points.get_editor_property('points')]
+
+def assign_bp():
+    bp = unreal.load_asset(D + '/BP_Dragon')
+    cdo = unreal.get_default_object(bp.generated_class())
+    loco = cdo.get_editor_property('locomotion')
+    combat = cdo.get_editor_property('combat')
+    loco.set_editor_property('settings', unreal.load_asset(D + '/Data/DA_Dragon_Locomotion'))
+    combat.set_editor_property('settings', unreal.load_asset(D + '/Data/DA_Dragon_Combat'))
+    lock_on_points()
+    cdo.set_editor_property('lock_on_points', unreal.load_asset(D + '/Data/DA_Dragon_LockOnPoints'))
+    unreal.BlueprintEditorLibrary.compile_blueprint(bp)
+    return str(loco.get_editor_property('settings')), str(combat.get_editor_property('settings'))
+
+PATHS = ['/Animations/AS_Dragon_RightClawSwipe_RootMotion', '/Animations/AS_Dragon_RightClawSlam_RootMotion', '/Montages/AM_Dragon_RightClawSwipe', '/Montages/AM_Dragon_RightClawSlam',
+         '/Data/DA_Dragon_RightClawSwipeHit', '/Data/DA_Dragon_RightClawSlamHit', '/Data/DA_Dragon_Attack_RightClawSwipe', '/Data/DA_Dragon_Attack_RightClawSlam',
+         '/Animations/AS_Dragon_TailSwipeDouble', '/Montages/AM_Dragon_TailSwipeDouble', '/Data/DA_Dragon_TailSwipeDoubleHit', '/Data/DA_Dragon_TailSwipeDoubleHit2', '/Data/DA_Dragon_Attack_TailSwipeDouble',
+         '/Montages/AM_Dragon_Turn90L', '/Montages/AM_Dragon_Turn90R', '/Animations/AS_Dragon_Turn45L', '/Animations/AS_Dragon_Turn45R',
+         '/Montages/AM_Dragon_Turn45L', '/Montages/AM_Dragon_Turn45R', '/Data/DA_Dragon_Locomotion', '/Data/DA_Dragon_Combat', '/Data/DA_Dragon_LockOnPoints', '/BP_Dragon']
+
+def save_all():
+    return {p: EAL.save_asset(D + p, only_if_is_dirty=False) for p in PATHS}

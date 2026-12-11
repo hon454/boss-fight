@@ -1,5 +1,7 @@
 #pragma once
 
+#include "Combat/BFBoneSweepRules.h"
+#include "Combat/BFBoneSweepShape.h"
 #include "Combat/BFHitDetectionRules.h"
 #include "Combat/BFWeaponDefinition.h"
 #include "Components/ActorComponent.h"
@@ -54,6 +56,7 @@ public:
 	UBFHitSweepComponent();
 
 	void SetWeapon(USkeletalMeshComponent* InWeaponMesh, const FBFWeaponSweepShape& InShape);
+	void SetBoneShapes(USkeletalMeshComponent* InBodyMesh, TConstArrayView<FBFBoneSweepShape> InShapes);
 	void SetSubdivision(float InSubdivisionDistance, int32 InMaxSubdivisions);
 
 	void BeginHitWindow(const UAnimMontage* Montage, float WindowStart, float WindowEnd);
@@ -62,6 +65,8 @@ public:
 
 	bool IsHitWindowActive() const { return ActiveWindow.IsSet(); }
 	int32 GetHitActorCount() const { return HitActors.Num(); }
+	// Goes up by one each time a hit window opens, so a listener can tell one window's hits from the next.
+	int32 GetHitWindowSerial() const { return HitWindowSerial; }
 	TConstArrayView<FBFHitSweepRecord> GetLastHitWindowSweeps() const { return LastHitWindowSweeps; }
 
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
@@ -80,6 +85,7 @@ private:
 		float Position = 0.f;
 		FTransform Weapon;
 		FTransform Mesh;
+		TArray<FBFBoneSweepSegment> Segments;
 	};
 
 	USkeletalMeshComponent* GetPoseMesh() const;
@@ -87,6 +93,11 @@ private:
 	TOptional<FTransform> SampleClipBoneTransform(const UAnimMontage& Montage, float Position) const;
 	void OnPoseFinalized();
 	void SweepBetween(const FSample& Previous, const FSample& Current);
+	bool IsBoneMode() const { return BodyMesh != nullptr; }
+	void BindPoseMesh();
+	TArray<FBFBoneSweepSegment> GetBoneSegments(TFunctionRef<FTransform(int32 MeshBone)> BoneTransform) const;
+	TOptional<TArray<FBFBoneSweepSegment>> SampleClipSegments(const UAnimMontage& Montage, float Position, const FTransform& Mesh) const;
+	void SweepBonesBetween(const FSample& Previous, const FSample& Current);
 	void HandleNewHit(const FHitResult& Hit);
 	void UnbindPoseMesh();
 
@@ -99,6 +110,14 @@ private:
 	UPROPERTY(Transient)
 	TObjectPtr<USkeletalMeshComponent> BoundPoseMesh;
 
+	UPROPERTY(Transient)
+	TObjectPtr<USkeletalMeshComponent> BodyMesh;
+
+	TArray<FBFBoneSweepShape> BoneShapes;
+	TArray<int32> BoneShapeIndices;
+	TArray<int32> BoneShapeEndIndices;
+	TArray<int32> BoneShapeChain;
+
 	FBFWeaponSweepShape Shape;
 	float SubdivisionDistance = 0.f;
 	int32 MaxSubdivisions = 1;
@@ -106,5 +125,6 @@ private:
 	TOptional<FWindow> ActiveWindow;
 	TOptional<FSample> PreviousSample;
 	TSet<TObjectKey<AActor>> HitActors;
+	int32 HitWindowSerial = 0;
 	FDelegateHandle PoseFinalizedHandle;
 };

@@ -1,6 +1,7 @@
 #include "Authoring/BFAnimationAuthoringLibrary.h"
 
 #include "AnimGraphNode_Base.h"
+#include "AnimGraphNode_CustomProperty.h"
 #include "AnimGraphNode_SaveCachedPose.h"
 #include "AnimGraphNode_UseCachedPose.h"
 #include "AnimGraphNode_StateMachineBase.h"
@@ -310,6 +311,50 @@ bool UBFAnimationAuthoringLibrary::SetNodePropertyAlwaysDynamic(UEdGraphNode* An
 	}
 	MarkStructurallyModified(Node);
 	return true;
+}
+
+int32 UBFAnimationAuthoringLibrary::SetCustomPropertyPinsVisible(UEdGraphNode* AnimGraphNode, const TArray<FName>& PropertyNames, bool bVisible)
+{
+	UAnimGraphNode_CustomProperty* Node = Cast<UAnimGraphNode_CustomProperty>(AnimGraphNode);
+	// CustomPinProperties is protected and has no editor access, so it is reached by reflection.
+	const FArrayProperty* ArrayProperty = FindFProperty<FArrayProperty>(UAnimGraphNode_CustomProperty::StaticClass(), TEXT("CustomPinProperties"));
+	if (!Node || !ArrayProperty)
+	{
+		UE_LOG(LogBossFightEditor, Warning, TEXT("SetCustomPropertyPinsVisible: not a custom-property anim node"));
+		return 0;
+	}
+
+	TArray<FOptionalPinFromProperty>& Pins = *ArrayProperty->ContainerPtrToValuePtr<TArray<FOptionalPinFromProperty>>(Node);
+	if (Pins.Num() == 0)
+	{
+		// The list is filled from the target class when the node is reconstructed.
+		Node->ReconstructNode();
+	}
+
+	Node->Modify();
+	int32 Changed = 0;
+	for (FOptionalPinFromProperty& Pin : Pins)
+	{
+		if (PropertyNames.Contains(Pin.PropertyName) && Pin.bShowPin != bVisible)
+		{
+			Pin.bShowPin = bVisible;
+			++Changed;
+		}
+	}
+	for (const FName& Name : PropertyNames)
+	{
+		if (!Pins.ContainsByPredicate([&Name](const FOptionalPinFromProperty& Pin) { return Pin.PropertyName == Name; }))
+		{
+			UE_LOG(LogBossFightEditor, Warning, TEXT("SetCustomPropertyPinsVisible: %s is not an exposable variable of the node"), *Name.ToString());
+		}
+	}
+
+	if (Changed > 0)
+	{
+		Node->ReconstructNode();
+		MarkStructurallyModified(Node);
+	}
+	return Changed;
 }
 
 TArray<FString> UBFAnimationAuthoringLibrary::DescribeStateMachine(UEdGraph* StateMachineGraph)
