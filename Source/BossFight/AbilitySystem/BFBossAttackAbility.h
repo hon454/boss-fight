@@ -18,6 +18,11 @@ public:
 	UBFBossAttackAbility();
 
 	static float FindFirstHitWindowStart(const UAnimMontage& Montage);
+	// Start of the first interval FindAttackIntervals returns, or -1 when the montage has none. Facing locks ahead of it, so an
+	// attack that hits only through projectiles (a breath) still locks and turns at its hit tracking rate while it emits.
+	static float FindFirstAttackStart(const UAnimMontage& Montage);
+	// Montage-second intervals in which the attack can hit: hit windows and projectile emission windows, in montage order.
+	static void FindAttackIntervals(const UAnimMontage& Montage, TArray<FFloatInterval>& OutIntervals);
 
 protected:
 	virtual void ActivateAbility(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo, const FGameplayAbilityActivationInfo ActivationInfo, const FGameplayEventData* TriggerEventData) override;

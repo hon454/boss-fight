@@ -34,6 +34,10 @@ namespace BFDamageApplication
 				{
 					Spec.Data->AddDynamicAssetTag(BFGameplayTags::Damage_Guarded);
 				}
+				if (Attack.DamageType == EBFDamageType::Fire)
+				{
+					Spec.Data->AddDynamicAssetTag(BFGameplayTags::Damage_Fire);
+				}
 				SourceASC.ApplyGameplayEffectSpecToTarget(*Spec.Data, &TargetASC);
 			}
 		}

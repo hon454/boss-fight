@@ -23,10 +23,33 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Attack", meta = (ClampMin = -180.0, ClampMax = 180.0, Units = "deg"))
 	float AimYawDegrees = 0.f;
 
+	// A jump the montage may take from the end of OptionalLinkFrom to OptionalLinkTo, rolled once per activation with the
+	// combat component's seeded random. It shortens a montage that lays a looping section down several times.
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Attack")
+	FName OptionalLinkFrom;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Attack")
+	FName OptionalLinkTo;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Attack", meta = (ClampMin = 0.0, ClampMax = 1.0))
+	float OptionalLinkChance = 0.f;
+
+	bool HasOptionalLink() const { return !OptionalLinkFrom.IsNone() && !OptionalLinkTo.IsNone(); }
+
 	// How fast the boss turns toward the target while this attack winds up. 0 turns tracking off: the clip's own root
 	// rotation still plays.
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Tracking", meta = (ClampMin = 0.0, Units = "deg/s"))
 	float TrackingRate = 0.f;
+
+	// How fast the boss keeps turning toward the target after the facing locks, through the hit windows. 0 holds the
+	// locked facing until the attack ends.
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Tracking", meta = (ClampMin = 0.0, Units = "deg/s"))
+	float HitTrackingRate = 0.f;
+
+	// End of the follow-through pose after the last hit window, in montage seconds. The Windup and the hit windows come
+	// from the montage's hit window notifies; Recovery runs from here to the end of the montage.
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Phases", meta = (ClampMin = 0.0, Units = "s"))
+	float FollowThroughEnd = 0.f;
 
 	// How long before the first hit window the facing locks, in montage seconds.
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Tracking", meta = (ClampMin = 0.0, Units = "s"))
@@ -34,6 +57,11 @@ public:
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Hit Sweep")
 	TArray<FBFBoneSweepShape> Shapes;
+
+	// The shapes of each hit window, in the order the windows open in the montage. A window without an entry, or with an
+	// empty one, sweeps Shapes.
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Hit Sweep")
+	TArray<FBFBoneSweepShapeList> WindowShapes;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Hit Sweep", meta = (ClampMin = 0.0, Units = "cm"))
 	float SweepSubdivisionDistance = 50.f;

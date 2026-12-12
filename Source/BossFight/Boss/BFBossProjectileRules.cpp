@@ -1,0 +1,52 @@
+#include "Boss/BFBossProjectileRules.h"
+
+namespace BFBossProjectileRules
+{
+	FVector StraightPosition(const FVector& Origin, const FVector& Direction, float Speed, float Age)
+	{
+		return Origin + Direction.GetSafeNormal() * Speed * FMath::Max(Age, 0.f);
+	}
+
+	float StraightRadius(float StartRadius, float EndRadius, float Range, float Traveled)
+	{
+		const float Alpha = Range > UE_KINDA_SMALL_NUMBER ? FMath::Clamp(Traveled / Range, 0.f, 1.f) : 1.f;
+		return FMath::Lerp(StartRadius, EndRadius, Alpha);
+	}
+
+	bool IsStraightSpent(float Speed, float Range, float Age)
+	{
+		return Speed * Age >= Range;
+	}
+
+	FVector LobPosition(const FVector& Start, const FVector& Landing, float ArcHeight, float Alpha)
+	{
+		const float Clamped = FMath::Clamp(Alpha, 0.f, 1.f);
+		return FMath::Lerp(Start, Landing, Clamped) + FVector::UpVector * (4.f * ArcHeight * Clamped * (1.f - Clamped));
+	}
+
+	bool CanHitAgain(double LastHitTime, double Now, float MinInterval)
+	{
+		return Now - LastHitTime >= MinInterval;
+	}
+
+	int32 CountEmissions(float PreviousAge, float Age, float Interval)
+	{
+		if (Age < 0.f || Age <= PreviousAge)
+		{
+			return 0;
+		}
+		if (Interval <= UE_KINDA_SMALL_NUMBER)
+		{
+			return PreviousAge < 0.f ? 1 : 0;
+		}
+		const int32 Before = PreviousAge < 0.f ? 0 : FMath::FloorToInt32(PreviousAge / Interval) + 1;
+		const int32 Through = FMath::FloorToInt32(Age / Interval) + 1;
+		return FMath::Max(Through - Before, 0);
+	}
+
+	FVector LevelDirection(const FVector& Direction, bool bLevel)
+	{
+		const FVector Flat = bLevel ? FVector(Direction.X, Direction.Y, 0.f) : Direction;
+		return Flat.GetSafeNormal();
+	}
+}

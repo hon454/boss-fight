@@ -117,6 +117,7 @@ void ABFPlayerCharacter::BeginPlay()
 	if (ShieldDefinition)
 	{
 		ASC->SetNumericAttributeBase(UBFCombatAttributeSet::GetGuardedDamageNegationPhysicalAttribute(), ShieldDefinition->GuardedDamageNegationPhysical);
+		ASC->SetNumericAttributeBase(UBFCombatAttributeSet::GetGuardedDamageNegationFireAttribute(), ShieldDefinition->GuardedDamageNegationFire);
 	}
 	GrantWeaponAbilities();
 }

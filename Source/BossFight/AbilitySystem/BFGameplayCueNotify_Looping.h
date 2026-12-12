@@ -1,0 +1,32 @@
+#pragma once
+
+#include "GameplayCueNotify_Looping.h"
+#include "BFGameplayCueNotify_Looping.generated.h"
+
+// A looping GameplayCue that also sets Niagara user parameters and a relative rotation on the effects it spawns, so a cue asset
+// can tune an effect it shares with others (the line breath shortens the dragon flame with User.Lifetime and turns it along the
+// snout). Data only; blueprints fill the values.
+UCLASS(Abstract)
+class BOSSFIGHT_API ABFGameplayCueNotify_Looping : public AGameplayCueNotify_Looping
+{
+	GENERATED_BODY()
+
+public:
+	virtual bool WhileActive_Implementation(AActor* Target, const FGameplayCueParameters& Parameters) override;
+
+	// Float user parameters set on every Niagara component of the looping effects, by name without the "User." prefix.
+	UPROPERTY(EditDefaultsOnly, Category = "Niagara")
+	TMap<FName, float> NiagaraFloatParameters;
+
+	// Puts the looping effects at RelativeLocation and RelativeRotation from the socket they attach to. The placement's rotation
+	// override sets a world rotation, and an attached spawn keeps the cue's location as an offset, so neither can aim an effect
+	// along a bone.
+	UPROPERTY(EditDefaultsOnly, Category = "Placement")
+	bool bSetRelativeTransform = false;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Placement", meta = (EditCondition = "bSetRelativeTransform", Units = "cm"))
+	FVector RelativeLocation = FVector::ZeroVector;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Placement", meta = (EditCondition = "bSetRelativeTransform"))
+	FRotator RelativeRotation = FRotator::ZeroRotator;
+};

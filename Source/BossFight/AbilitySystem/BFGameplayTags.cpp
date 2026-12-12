@@ -58,6 +58,7 @@ namespace BFGameplayTags
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(State_Boss_Recovering, "State.Boss.Recovering", "The boss attack ended and its Recovery has not finished. The boss StateTree enters Recover while it is on.");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Damage, "Damage", "Root of damage type tags and of tags that mark a damage effect spec.");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Damage_Guarded, "Damage.Guarded", "Dynamic tag of a damage effect spec whose hit the target blocked. The damage execution applies the guarded damage negation and the target sends no Event.Damaged.");
+	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Damage_Fire, "Damage.Fire", "Dynamic tag of a damage effect spec whose attack deals fire damage. The damage execution uses the fire damage negations.");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Hitzone, "Hitzone", "Root of hitzone tags.");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Event, "Event", "Root of gameplay event tags.");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Event_Hit, "Event.Hit", "Sent to the attacker once per actor a Hit Window sweep hits.");
@@ -74,6 +75,10 @@ namespace BFGameplayTags
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(GameplayCue_HitStop, "GameplayCue.HitStop", "Hit stop of an attack that hit. Slows the cue target for the attack weight and shakes the mesh of a target that was hit.");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(GameplayCue_Death_Dissolve, "GameplayCue.Death.Dissolve", "Death dissolve of the player. While it is active the body fades to ash, burns away and sheds ash particles; removing it restores the materials.");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(GameplayCue_Footstep_Player, "GameplayCue.Footstep.Player", "Footstep of the player. Plays one foot and one armor sound for the surface and strength and writes dust to the footstep data channel.");
+	UE_DEFINE_GAMEPLAY_TAG_COMMENT(GameplayCue_Dragon_Roar, "GameplayCue.Dragon.Roar", "The dragon's Roar, executed once when the shock wave goes out. Holds the Roar VFX and SFX.");
+	UE_DEFINE_GAMEPLAY_TAG_COMMENT(GameplayCue_Dragon_Breath, "GameplayCue.Dragon.Breath", "The dragon's line fire breath, active while the flame pours from the mouth.");
+	UE_DEFINE_GAMEPLAY_TAG_COMMENT(GameplayCue_Dragon_Fireball, "GameplayCue.Dragon.Fireball", "One fireball of the dragon in flight, active from launch to impact and attached to the fireball's point.");
+	UE_DEFINE_GAMEPLAY_TAG_COMMENT(GameplayCue_Dragon_FireballExplosion, "GameplayCue.Dragon.FireballExplosion", "Explosion where a dragon fireball lands, executed once at the impact point.");
 
 	TConstArrayView<FGameplayTag> GetRootTags()
 	{
@@ -92,7 +97,8 @@ namespace BFGameplayTags
 			State, State_Sprint, State_LockOn, State_Dodge, State_IFrames, State_StaminaRegenDelay,
 			State_Attack, State_CancelWindow, State_CancelWindow_Attack, State_CancelWindow_Dodge, State_CancelWindow_Move, State_InputWindow, State_InputWindow_Dodge, State_InputWindow_Flask, State_HitWindow, State_TurnWindow,
 			State_HitReact, State_Dead, State_CancelWindow_Guard, State_Guard, State_GuardHit, State_GuardBreak, State_Recovering, State_CancelWindow_Flask, State_WeaponHidden, State_FlaskVisible, State_Boss_Recovering,
-			Damage, Damage_Guarded, Hitzone, Event, Event_Hit, Event_Damaged, Event_Death, Event_GuardHit, Event_GuardBreak, SetByCaller, SetByCaller_AttackMultiplier, SetByCaller_StaminaCost, Cooldown, Effect, Effect_ContinuousDrain, GameplayCue_HitStop, GameplayCue_Death_Dissolve, GameplayCue_Footstep_Player };
+			Damage, Damage_Guarded, Damage_Fire, Hitzone, Event, Event_Hit, Event_Damaged, Event_Death, Event_GuardHit, Event_GuardBreak, SetByCaller, SetByCaller_AttackMultiplier, SetByCaller_StaminaCost, Cooldown, Effect, Effect_ContinuousDrain, GameplayCue_HitStop, GameplayCue_Death_Dissolve, GameplayCue_Footstep_Player,
+			GameplayCue_Dragon_Roar, GameplayCue_Dragon_Breath, GameplayCue_Dragon_Fireball, GameplayCue_Dragon_FireballExplosion };
 		return All;
 	}
 }

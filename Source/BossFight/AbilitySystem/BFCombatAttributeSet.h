@@ -20,6 +20,7 @@ public:
 	BF_ATTRIBUTE_ACCESSORS(UBFCombatAttributeSet, DamageNegationPhysical);
 	BF_ATTRIBUTE_ACCESSORS(UBFCombatAttributeSet, DamageNegationFire);
 	BF_ATTRIBUTE_ACCESSORS(UBFCombatAttributeSet, GuardedDamageNegationPhysical);
+	BF_ATTRIBUTE_ACCESSORS(UBFCombatAttributeSet, GuardedDamageNegationFire);
 
 	virtual void FillVitalsToMax() override;
 
@@ -55,6 +56,9 @@ private:
 
 	UPROPERTY(BlueprintReadOnly, Category = "Combat", meta = (AllowPrivateAccess = true))
 	FGameplayAttributeData GuardedDamageNegationPhysical;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Combat", meta = (AllowPrivateAccess = true))
+	FGameplayAttributeData GuardedDamageNegationFire;
 
 	float HPBeforeEffect = 0.f;
 };

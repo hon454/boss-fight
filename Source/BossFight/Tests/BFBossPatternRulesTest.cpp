@@ -110,4 +110,93 @@ bool FBFBossPatternRulesTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFBossPatternDwellTest, "BossFight.Dragon.Pattern.Dwell",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+
+bool FBFBossPatternDwellTest::RunTest(const FString& Parameters)
+{
+	using namespace BFBossPatternRules;
+
+	FBFBossPatternRule Fireballs;
+	Fireballs.Name = TEXT("RearingFireballs");
+	Fireballs.MaxDistance = 950.f;
+	Fireballs.MaxAngle = 180.f;
+	Fireballs.Cooldown = 4.f;
+	Fireballs.MinDwell = 3.f;
+	const TArray<FBFBossPatternRule> Rules{ Fireballs };
+
+	FBFBossPatternContext Context;
+	Context.Distance = 400.f;
+	Context.Now = 100.0;
+	Context.LastUsedTimes = { -UE_BIG_NUMBER };
+
+	Context.DwellSeconds = { 2.9f };
+	FRandomStream Random(3);
+	const FBFBossPatternChoice Short = SelectPattern(Rules, Context, Random);
+	TestEqual(TEXT("A dwell under the minimum leaves the pattern out"), Short.Index, INDEX_NONE);
+	TestTrue(TEXT("The reason names the short dwell"), Short.Reason.Contains(TEXT("RearingFireballs dwell_short(2.90/3.00s)")));
+	TestFalse(TEXT("The eligibility check agrees"), HasEligiblePattern(Rules, Context));
+
+	Context.DwellSeconds = { 3.f };
+	const FBFBossPatternChoice Long = SelectPattern(Rules, Context, Random);
+	TestEqual(TEXT("A dwell at the minimum makes the pattern a candidate"), Long.Index, 0);
+	TestTrue(TEXT("The reason logs the dwell"), Long.Reason.Contains(TEXT("dwell=3.00")));
+	TestTrue(TEXT("The eligibility check agrees"), HasEligiblePattern(Rules, Context));
+
+	Context.DwellSeconds.Reset();
+	TestFalse(TEXT("A missing dwell counts as 0"), HasEligiblePattern(Rules, Context));
+
+	FBFBossPatternRule NoDwell = Fireballs;
+	NoDwell.MinDwell = 0.f;
+	TestTrue(TEXT("A minimum of 0 needs no dwell"), HasEligiblePattern({ NoDwell }, Context));
+
+	float Dwell = 0.f;
+	for (int32 Tick = 0; Tick < 30; ++Tick)
+	{
+		Dwell = AdvanceDwell(Dwell, true, 0.1f);
+	}
+	TestEqual(TEXT("Dwell adds up while the target stays in range"), Dwell, 3.f, 1.e-4f);
+	Dwell = AdvanceDwell(Dwell, false, 0.1f);
+	TestEqual(TEXT("Leaving the range starts the count again from 0"), Dwell, 0.f);
+	TestEqual(TEXT("The count grows again after coming back"), AdvanceDwell(Dwell, true, 0.25f), 0.25f);
+	TestTrue(TEXT("HasDwelled compares with the minimum"), HasDwelled(Fireballs, 3.f) && !HasDwelled(Fireballs, 2.99f));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFBossOptionalLinkTest, "BossFight.Dragon.Pattern.OptionalLink",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+
+bool FBFBossOptionalLinkTest::RunTest(const FString& Parameters)
+{
+	using namespace BFBossPatternRules;
+
+	// RearingFireballs lays Loop down three times and may skip the third: a taken link is 2 fireballs, a skipped one 3.
+	TArray<int32> FireballsBySeed;
+	int32 Twos = 0;
+	for (int32 Seed = 1; Seed <= 200; ++Seed)
+	{
+		FRandomStream Random(Seed);
+		const int32 Count = RollOptionalLink(0.5f, Random) ? 2 : 3;
+		FireballsBySeed.Add(Count);
+		Twos += Count == 2 ? 1 : 0;
+	}
+	int32 Mismatches = 0;
+	for (int32 Seed = 1; Seed <= 200; ++Seed)
+	{
+		FRandomStream Replay(Seed);
+		Mismatches += (RollOptionalLink(0.5f, Replay) ? 2 : 3) != FireballsBySeed[Seed - 1] ? 1 : 0;
+	}
+	TestEqual(TEXT("The same seed gives the same fireball count"), Mismatches, 0);
+	TestTrue(TEXT("Seeds give both 2 and 3 fireballs about half and half"), Twos > 70 && Twos < 130);
+
+	FRandomStream Random(9);
+	bool bAnyTaken = false;
+	for (int32 Round = 0; Round < 50; ++Round)
+	{
+		bAnyTaken |= RollOptionalLink(0.f, Random);
+	}
+	TestFalse(TEXT("A chance of 0 never takes the link"), bAnyTaken);
+	return true;
+}
+
 #endif

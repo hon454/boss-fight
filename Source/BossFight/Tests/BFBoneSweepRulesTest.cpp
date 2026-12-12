@@ -59,4 +59,33 @@ bool FBFBoneSweepStepsTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFBoneSweepWindowShapesTest, "BossFight.Attack.BoneSweep.WindowShapes",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+
+bool FBFBoneSweepWindowShapesTest::RunTest(const FString& Parameters)
+{
+	using namespace BFBoneSweepRules;
+
+	FBFBoneSweepShape Claw;
+	Claw.Bone = TEXT("hand_r");
+	FBFBoneSweepShape Jaw;
+	Jaw.Bone = TEXT("Jaw");
+	FBFBoneSweepShape Tail;
+	Tail.Bone = TEXT("tail_03");
+	const TArray<FBFBoneSweepShape> Default{ Tail };
+	FBFBoneSweepShapeList ClawWindow;
+	ClawWindow.Shapes = { Claw };
+	FBFBoneSweepShapeList JawWindow;
+	JawWindow.Shapes = { Jaw };
+	const TArray<FBFBoneSweepShapeList> PerWindow{ ClawWindow, JawWindow, FBFBoneSweepShapeList() };
+
+	TestEqual(TEXT("The first window sweeps only its own list"), SelectWindowShapes(Default, PerWindow, 0)[0].Bone, FName(TEXT("hand_r")));
+	TestEqual(TEXT("The second window sweeps only its own list"), SelectWindowShapes(Default, PerWindow, 1)[0].Bone, FName(TEXT("Jaw")));
+	TestEqual(TEXT("The second window sweeps one shape"), SelectWindowShapes(Default, PerWindow, 1).Num(), 1);
+	TestEqual(TEXT("An empty list falls back to the attack's shapes"), SelectWindowShapes(Default, PerWindow, 2)[0].Bone, FName(TEXT("tail_03")));
+	TestEqual(TEXT("A window past the lists falls back to the attack's shapes"), SelectWindowShapes(Default, PerWindow, 5)[0].Bone, FName(TEXT("tail_03")));
+	TestEqual(TEXT("No lists keep the attack's shapes"), SelectWindowShapes(Default, {}, 0)[0].Bone, FName(TEXT("tail_03")));
+	return true;
+}
+
 #endif

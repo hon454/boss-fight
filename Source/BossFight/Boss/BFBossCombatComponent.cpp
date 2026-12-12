@@ -18,7 +18,46 @@
 
 UBFBossCombatComponent::UBFBossCombatComponent()
 {
-	PrimaryComponentTick.bCanEverTick = false;
+	PrimaryComponentTick.bCanEverTick = true;
+	PrimaryComponentTick.bStartWithTickEnabled = true;
+}
+
+void UBFBossCombatComponent::TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction)
+{
+	Super::TickComponent(DeltaTime, TickType, ThisTickFunction);
+
+	const UBFBossPatternSet* PatternSet = DwellPatternSet.Get();
+	const UBFBossLocomotionComponent* Locomotion = GetLocomotion();
+	const AActor* Target = GetTarget();
+	if (!PatternSet || !Locomotion || !Target || IsDead())
+	{
+		return;
+	}
+	const float Distance = Locomotion->GetDistanceTo(Target);
+	const float SignedYaw = Locomotion->GetSignedYawTo(Target);
+	const TArray<FBFBossPatternRule> Rules = MakePatternRules(*PatternSet, Target);
+	for (int32 Index = 0; Index < Rules.Num(); ++Index)
+	{
+		const UBFBossAttackDefinition* Attack = PatternSet->Patterns[Index].Attack.Get();
+		if (!Attack || Rules[Index].MinDwell <= 0.f)
+		{
+			continue;
+		}
+		float& Dwell = DwellSeconds.FindOrAdd(Attack);
+		const float Previous = Dwell;
+		Dwell = BFBossPatternRules::AdvanceDwell(Dwell, BFBossPatternRules::IsInRange(Rules[Index], Distance, SignedYaw), DeltaTime);
+		if ((Previous < Rules[Index].MinDwell) != (Dwell < Rules[Index].MinDwell) || (Previous > 0.f && Dwell == 0.f))
+		{
+			UE_LOG(LogBossFight, Log, TEXT("BFBossPattern dwell pattern=%s dwell=%.2f min=%.2f distance=%.0f yaw=%.1f frame=%llu time=%.4f"), *Rules[Index].Name.ToString(), Dwell, Rules[Index].MinDwell,
+				Distance, SignedYaw, GFrameCounter, GetWorld()->GetTimeSeconds());
+		}
+	}
+}
+
+float UBFBossCombatComponent::GetDwellSeconds(const UBFBossAttackDefinition* Attack) const
+{
+	const float* Dwell = DwellSeconds.Find(Attack);
+	return Dwell ? *Dwell : 0.f;
 }
 
 void UBFBossCombatComponent::BeginPlay()
@@ -63,6 +102,7 @@ TArray<FBFBossPatternRule> UBFBossCombatComponent::MakePatternRules(const UBFBos
 		Rule.MinAngle = Pattern.MinAngle;
 		Rule.MaxAngle = Pattern.MaxAngle;
 		Rule.Cooldown = Pattern.Cooldown;
+		Rule.MinDwell = Pattern.MinDwellSeconds;
 		Rule.Weight = Pattern.Weight;
 		for (const TPair<FGameplayTag, float>& Multiplier : Pattern.TargetTagWeightMultipliers)
 		{
@@ -85,7 +125,9 @@ FBFBossPatternContext UBFBossCombatComponent::MakePatternContext(const UBFBossPa
 	{
 		const double* LastEnd = LastEndTimes.Find(Pattern.Attack.Get());
 		Context.LastUsedTimes.Add(LastEnd ? *LastEnd : -UE_BIG_NUMBER);
+		Context.DwellSeconds.Add(GetDwellSeconds(Pattern.Attack.Get()));
 	}
+	DwellPatternSet = &PatternSet;
 	return Context;
 }
 
@@ -151,13 +193,16 @@ bool UBFBossCombatComponent::StartAttack(const AActor* Target, const UBFBossAtta
 	Payload.Instigator = GetOwner();
 	Payload.Target = Target;
 	Payload.OptionalObject = Attack;
+	const bool bTakeLink = Attack->HasOptionalLink() && BFBossPatternRules::RollOptionalLink(Attack->OptionalLinkChance, Random);
+	Payload.EventMagnitude = bTakeLink ? 1.f : 0.f;
 	const bool bStarted = ASC->TriggerAbilityFromGameplayEvent(Spec->Handle, ASC->AbilityActorInfo.Get(), FGameplayTag(), &Payload, *ASC);
 	// A refused second request must not wipe the bookkeeping of the attack already in flight.
 	if (bStarted)
 	{
 		InFlightAttack = Attack;
 	}
-	UE_LOG(LogBossFight, Log, TEXT("BFBossCombat start attack=%s started=%d frame=%llu time=%.4f"), *GetNameSafe(Attack), bStarted ? 1 : 0, GFrameCounter, GetWorld()->GetTimeSeconds());
+	UE_LOG(LogBossFight, Log, TEXT("BFBossCombat start attack=%s started=%d optional_link=%d frame=%llu time=%.4f"), *GetNameSafe(Attack), bStarted ? 1 : 0, bTakeLink ? 1 : 0, GFrameCounter,
+		GetWorld()->GetTimeSeconds());
 	return bStarted;
 }
 

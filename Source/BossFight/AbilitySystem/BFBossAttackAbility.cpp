@@ -6,14 +6,18 @@
 #include "AbilitySystem/BFAbilityTask_PlayMontageWithWindows.h"
 #include "AbilitySystem/BFAnimNotifyState_HitWindow.h"
 #include "AbilitySystem/BFGameplayTags.h"
+#include "Animation/AnimInstance.h"
 #include "Animation/AnimMontage.h"
+#include "Boss/BFAnimNotifyState_BossProjectile.h"
 #include "Boss/BFBossAttackDefinition.h"
 #include "Boss/BFBossLocomotionComponent.h"
 #include "Boss/BFBossLocomotionRules.h"
+#include "Boss/BFBossProjectileComponent.h"
 #include "BossFight.h"
 #include "Combat/BFAttackDefinition.h"
 #include "Combat/BFDamageApplication.h"
 #include "Combat/BFHitSweepComponent.h"
+#include "Components/SkeletalMeshComponent.h"
 #include "Engine/World.h"
 #include "GameFramework/Character.h"
 
@@ -37,6 +41,26 @@ float UBFBossAttackAbility::FindFirstHitWindowStart(const UAnimMontage& Montage)
 	return Start;
 }
 
+void UBFBossAttackAbility::FindAttackIntervals(const UAnimMontage& Montage, TArray<FFloatInterval>& OutIntervals)
+{
+	OutIntervals.Reset();
+	for (const FAnimNotifyEvent& Notify : Montage.Notifies)
+	{
+		if (Notify.NotifyStateClass && (Notify.NotifyStateClass->IsA<UBFAnimNotifyState_HitWindow>() || Notify.NotifyStateClass->IsA<UBFAnimNotifyState_BossProjectile>()))
+		{
+			OutIntervals.Emplace(Notify.GetTriggerTime(), Notify.GetEndTriggerTime());
+		}
+	}
+	OutIntervals.Sort([](const FFloatInterval& A, const FFloatInterval& B) { return A.Min < B.Min; });
+}
+
+float UBFBossAttackAbility::FindFirstAttackStart(const UAnimMontage& Montage)
+{
+	TArray<FFloatInterval> Intervals;
+	FindAttackIntervals(Montage, Intervals);
+	return Intervals.Num() > 0 ? Intervals[0].Min : -1.f;
+}
+
 void UBFBossAttackAbility::ActivateAbility(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo, const FGameplayAbilityActivationInfo ActivationInfo, const FGameplayEventData* TriggerEventData)
 {
 	CurrentAttack = TriggerEventData ? Cast<UBFBossAttackDefinition>(TriggerEventData->OptionalObject) : nullptr;
@@ -52,9 +76,14 @@ void UBFBossAttackAbility::ActivateAbility(const FGameplayAbilitySpecHandle Hand
 	if (UBFHitSweepComponent* HitSweep = GetHitSweep())
 	{
 		const ACharacter* Character = Cast<ACharacter>(GetAvatarActorFromActorInfo());
-		HitSweep->SetBoneShapes(Character ? Character->GetMesh() : nullptr, CurrentAttack->Shapes);
+		HitSweep->SetBoneShapes(Character ? Character->GetMesh() : nullptr, CurrentAttack->Shapes, CurrentAttack->WindowShapes);
 		HitSweep->SetSubdivision(CurrentAttack->SweepSubdivisionDistance, CurrentAttack->MaxSweepSubdivisions);
 		ActivationWindowSerial = HitSweep->GetHitWindowSerial();
+	}
+
+	if (UBFBossProjectileComponent* Projectiles = GetAvatarActorFromActorInfo()->FindComponentByClass<UBFBossProjectileComponent>())
+	{
+		Projectiles->ResetHitHistory();
 	}
 
 	UAbilityTask_WaitGameplayEvent* HitTask = UAbilityTask_WaitGameplayEvent::WaitGameplayEvent(this, BFGameplayTags::Event_Hit, nullptr, false, true);
@@ -62,12 +91,12 @@ void UBFBossAttackAbility::ActivateAbility(const FGameplayAbilitySpecHandle Hand
 	HitTask->ReadyForActivation();
 
 	UBFBossLocomotionComponent* Locomotion = GetLocomotion();
-	const float WindowStart = FindFirstHitWindowStart(*CurrentAttack->Montage);
+	const float WindowStart = FindFirstAttackStart(*CurrentAttack->Montage);
 	float LockAt = -1.f;
 	float LockDelay = -1.f;
 	if (Locomotion)
 	{
-		Locomotion->BeginAttackTracking(Target, CurrentAttack->AimYawDegrees, CurrentAttack->TrackingRate);
+		Locomotion->BeginAttackTracking(Target, CurrentAttack->AimYawDegrees, CurrentAttack->TrackingRate, CurrentAttack->HitTrackingRate);
 		if (WindowStart >= 0.f)
 		{
 			// Judged on the montage position, not a world timer, so a hitstop before the lock cannot pull it ahead of the hit window.
@@ -85,6 +114,18 @@ void UBFBossAttackAbility::ActivateAbility(const FGameplayAbilitySpecHandle Hand
 	MontageTask->OnInterrupted.AddDynamic(this, &ThisClass::OnMontageInterrupted);
 	MontageTask->OnCancelled.AddDynamic(this, &ThisClass::OnMontageInterrupted);
 	MontageTask->ReadyForActivation();
+
+	const bool bTakeLink = TriggerEventData && TriggerEventData->EventMagnitude > 0.5f && CurrentAttack->HasOptionalLink();
+	if (bTakeLink)
+	{
+		const ACharacter* Character = Cast<ACharacter>(GetAvatarActorFromActorInfo());
+		if (UAnimInstance* AnimInstance = Character && Character->GetMesh() ? Character->GetMesh()->GetAnimInstance() : nullptr)
+		{
+			AnimInstance->Montage_SetNextSection(CurrentAttack->OptionalLinkFrom, CurrentAttack->OptionalLinkTo, CurrentAttack->Montage);
+		}
+	}
+	UE_LOG(LogBossFight, Log, TEXT("BFBossAttack optional_link attack=%s taken=%d from=%s to=%s"), *GetNameSafe(CurrentAttack), bTakeLink ? 1 : 0, *CurrentAttack->OptionalLinkFrom.ToString(),
+		*CurrentAttack->OptionalLinkTo.ToString());
 }
 
 void UBFBossAttackAbility::EndAbility(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo, const FGameplayAbilityActivationInfo ActivationInfo, bool bReplicateEndAbility, bool bWasCancelled)
@@ -98,6 +139,10 @@ void UBFBossAttackAbility::EndAbility(const FGameplayAbilitySpecHandle Handle, c
 		if (UBFBossLocomotionComponent* Locomotion = GetLocomotion())
 		{
 			Locomotion->EndAttackTracking();
+		}
+		if (UBFBossProjectileComponent* Projectiles = GetAvatarActorFromActorInfo()->FindComponentByClass<UBFBossProjectileComponent>())
+		{
+			Projectiles->StopEmitting();
 		}
 		UE_LOG(LogBossFight, Log, TEXT("BFBossAttack ended attack=%s cancelled=%d frame=%llu time=%.4f"), *GetNameSafe(CurrentAttack), bWasCancelled ? 1 : 0, GFrameCounter, GetWorld()->GetTimeSeconds());
 	}

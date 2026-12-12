@@ -25,3 +25,13 @@ struct FBFBoneSweepShape
 
 	bool IsCapsule() const { return !EndBone.IsNone(); }
 };
+
+// The shapes one hit window sweeps. An attack whose windows hit with different body parts keeps one list per window.
+USTRUCT(BlueprintType)
+struct FBFBoneSweepShapeList
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Hit Sweep")
+	TArray<FBFBoneSweepShape> Shapes;
+};

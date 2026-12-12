@@ -1,6 +1,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Combat/BFBoneSweepShape.h"
 
 struct FBFBoneSweepSegment
 {
@@ -28,4 +29,6 @@ namespace BFBoneSweepRules
 	BOSSFIGHT_API float GetMaxTravel(TConstArrayView<FBFBoneSweepSegment> From, TConstArrayView<FBFBoneSweepSegment> To);
 	BOSSFIGHT_API TArray<FBFBoneSweepStep> MakeSweepSteps(TFunctionRef<TArray<FBFBoneSweepSegment>(float Position)> SegmentsAt, const FFloatInterval& Interval, TConstArrayView<float> Radii,
 		float SubdivisionDistance, int32 MaxSubdivisions);
+	// WindowIndex counts the hit windows opened in one activation, from 0. A window without a list, or with an empty one, sweeps DefaultShapes.
+	BOSSFIGHT_API TConstArrayView<FBFBoneSweepShape> SelectWindowShapes(TConstArrayView<FBFBoneSweepShape> DefaultShapes, TConstArrayView<FBFBoneSweepShapeList> WindowShapes, int32 WindowIndex);
 }

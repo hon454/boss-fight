@@ -32,6 +32,11 @@ struct FBFBossPattern
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Pattern", meta = (ClampMin = 0.0, Units = "s"))
 	float Cooldown = 0.f;
 
+	// How long the target must stay inside this pattern's distance and angle range before the pattern can be chosen.
+	// Leaving the range starts the count again from 0. 0 makes the pattern a candidate as soon as the target is in range.
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Pattern", meta = (ClampMin = 0.0, Units = "s"))
+	float MinDwellSeconds = 0.f;
+
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Pattern", meta = (ClampMin = 0.0))
 	float Weight = 1.f;
 

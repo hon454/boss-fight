@@ -10,6 +10,7 @@
 #include "AnimStateNode.h"
 #include "AnimStateTransitionNode.h"
 #include "Animation/AnimationAsset.h"
+#include "Animation/AnimMontage.h"
 #include "Animation/AnimSequence.h"
 #include "Animation/MirrorDataTable.h"
 #include "AssetRegistry/AssetRegistryModule.h"
@@ -457,6 +458,43 @@ bool UBFAnimationAuthoringLibrary::AddPreviewAttachedAsset(USkeletalMesh* Mesh, 
 	Mesh->Modify();
 	Container.AddUniqueAttachedObject(Asset, AttachPointName);
 	UE_LOG(LogBossFightEditor, Log, TEXT("AddPreviewAttachedAsset %s on %s.%s"), *Asset->GetPathName(), *Mesh->GetPathName(), *AttachPointName.ToString());
+	return true;
+}
+
+bool UBFAnimationAuthoringLibrary::SetMontageSections(UAnimMontage* Montage, const TArray<FName>& Names, const TArray<float>& StartTimes, const TArray<FName>& NextNames)
+{
+	if (!Montage || Names.IsEmpty() || Names.Num() != StartTimes.Num() || Names.Num() != NextNames.Num() || !FMath::IsNearlyZero(StartTimes[0]))
+	{
+		UE_LOG(LogBossFightEditor, Warning, TEXT("SetMontageSections: needs a montage and equal-length names, start times (first 0) and next names"));
+		return false;
+	}
+	// Segments set from Python do not refresh the stored length until the montage is reloaded.
+	const float Length = Montage->CalculateSequenceLength();
+	if (!FMath::IsNearlyEqual(Length, Montage->GetPlayLength(), UE_KINDA_SMALL_NUMBER))
+	{
+		Montage->Modify();
+		Montage->SetCompositeLength(Length);
+	}
+	for (int32 Index = 1; Index < StartTimes.Num(); ++Index)
+	{
+		if (StartTimes[Index] <= StartTimes[Index - 1] || StartTimes[Index] >= Montage->GetPlayLength())
+		{
+			UE_LOG(LogBossFightEditor, Warning, TEXT("SetMontageSections: start times must rise and stay inside %s (%.3fs)"), *Montage->GetPathName(), Montage->GetPlayLength());
+			return false;
+		}
+	}
+	Montage->Modify();
+	Montage->CompositeSections.Reset();
+	for (int32 Index = 0; Index < Names.Num(); ++Index)
+	{
+		FCompositeSection& Section = Montage->CompositeSections.AddDefaulted_GetRef();
+		Section.SectionName = Names[Index];
+		Section.NextSectionName = NextNames[Index];
+		Section.Link(Montage, StartTimes[Index]);
+	}
+	Montage->PostEditChange();
+	Montage->MarkPackageDirty();
+	UE_LOG(LogBossFightEditor, Log, TEXT("SetMontageSections %s: %d sections"), *Montage->GetPathName(), Montage->CompositeSections.Num());
 	return true;
 }
 

@@ -56,7 +56,8 @@ public:
 	UBFHitSweepComponent();
 
 	void SetWeapon(USkeletalMeshComponent* InWeaponMesh, const FBFWeaponSweepShape& InShape);
-	void SetBoneShapes(USkeletalMeshComponent* InBodyMesh, TConstArrayView<FBFBoneSweepShape> InShapes);
+	// WindowShapes holds one list per hit window opened after this call, in order (BFBoneSweepRules::SelectWindowShapes).
+	void SetBoneShapes(USkeletalMeshComponent* InBodyMesh, TConstArrayView<FBFBoneSweepShape> InShapes, TConstArrayView<FBFBoneSweepShapeList> InWindowShapes = {});
 	void SetSubdivision(float InSubdivisionDistance, int32 InMaxSubdivisions);
 
 	void BeginHitWindow(const UAnimMontage* Montage, float WindowStart, float WindowEnd);
@@ -95,6 +96,7 @@ private:
 	void SweepBetween(const FSample& Previous, const FSample& Current);
 	bool IsBoneMode() const { return BodyMesh != nullptr; }
 	void BindPoseMesh();
+	void ApplyBoneShapes(TConstArrayView<FBFBoneSweepShape> InShapes);
 	TArray<FBFBoneSweepSegment> GetBoneSegments(TFunctionRef<FTransform(int32 MeshBone)> BoneTransform) const;
 	TOptional<TArray<FBFBoneSweepSegment>> SampleClipSegments(const UAnimMontage& Montage, float Position, const FTransform& Mesh) const;
 	void SweepBonesBetween(const FSample& Previous, const FSample& Current);
@@ -114,6 +116,9 @@ private:
 	TObjectPtr<USkeletalMeshComponent> BodyMesh;
 
 	TArray<FBFBoneSweepShape> BoneShapes;
+	TArray<FBFBoneSweepShape> DefaultBoneShapes;
+	TArray<FBFBoneSweepShapeList> WindowBoneShapes;
+	int32 WindowShapeBaseSerial = 0;
 	TArray<int32> BoneShapeIndices;
 	TArray<int32> BoneShapeEndIndices;
 	TArray<int32> BoneShapeChain;

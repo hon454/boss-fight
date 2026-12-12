@@ -5,6 +5,7 @@
 
 class UAnimationAsset;
 class UAnimationModifier;
+class UAnimMontage;
 class UAnimSequence;
 class UEdGraph;
 class UEdGraphNode;
@@ -86,6 +87,12 @@ public:
 
 	UFUNCTION(BlueprintCallable, Category = "BossFight|Authoring")
 	static bool AddPreviewAttachedAsset(USkeletalMesh* Mesh, UObject* Asset, FName AttachPointName);
+
+	// Replaces the montage's sections: one per name, starting at StartTimes (montage seconds, ascending, the first at 0),
+	// each linked to the name at the same index of NextNames (None ends the montage there). Python does not reach
+	// UAnimMontage::CompositeSections.
+	UFUNCTION(BlueprintCallable, Category = "BossFight|Authoring")
+	static bool SetMontageSections(UAnimMontage* Montage, const TArray<FName>& Names, const TArray<float>& StartTimes, const TArray<FName>& NextNames);
 
 	UFUNCTION(BlueprintCallable, Category = "BossFight|Authoring")
 	static bool SetSkeletalMeshEditorPreviewAnimation(USkeletalMesh* Mesh, UAnimationAsset* Animation, float Position);

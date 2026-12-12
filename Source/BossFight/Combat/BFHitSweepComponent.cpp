@@ -23,6 +23,8 @@ void UBFHitSweepComponent::SetWeapon(USkeletalMeshComponent* InWeaponMesh, const
 	UnbindPoseMesh();
 	BodyMesh = nullptr;
 	BoneShapes.Reset();
+	DefaultBoneShapes.Reset();
+	WindowBoneShapes.Reset();
 	WeaponMesh = InWeaponMesh;
 	Shape = InShape;
 	WeaponBoneChain.Reset();
@@ -47,13 +49,22 @@ void UBFHitSweepComponent::SetWeapon(USkeletalMeshComponent* InWeaponMesh, const
 	}
 }
 
-void UBFHitSweepComponent::SetBoneShapes(USkeletalMeshComponent* InBodyMesh, TConstArrayView<FBFBoneSweepShape> InShapes)
+void UBFHitSweepComponent::SetBoneShapes(USkeletalMeshComponent* InBodyMesh, TConstArrayView<FBFBoneSweepShape> InShapes, TConstArrayView<FBFBoneSweepShapeList> InWindowShapes)
 {
 	UnbindPoseMesh();
 	WeaponMesh = nullptr;
 	WeaponBoneChain.Reset();
-	PreviousSample.Reset();
 	BodyMesh = InBodyMesh;
+	DefaultBoneShapes = InShapes;
+	WindowBoneShapes = InWindowShapes;
+	WindowShapeBaseSerial = HitWindowSerial;
+	ApplyBoneShapes(DefaultBoneShapes);
+	BindPoseMesh();
+}
+
+void UBFHitSweepComponent::ApplyBoneShapes(TConstArrayView<FBFBoneSweepShape> InShapes)
+{
+	PreviousSample.Reset();
 	BoneShapes.Reset();
 	BoneShapeIndices.Reset();
 	BoneShapeEndIndices.Reset();
@@ -90,7 +101,6 @@ void UBFHitSweepComponent::SetBoneShapes(USkeletalMeshComponent* InBodyMesh, TCo
 	}
 	BoneShapeChain = Needed.Array();
 	BoneShapeChain.Sort();
-	BindPoseMesh();
 }
 
 void UBFHitSweepComponent::BindPoseMesh()
@@ -113,6 +123,12 @@ void UBFHitSweepComponent::BeginHitWindow(const UAnimMontage* Montage, float Win
 	HitActors.Reset();
 	LastHitWindowSweeps.Reset();
 	++HitWindowSerial;
+	if (IsBoneMode() && !WindowBoneShapes.IsEmpty())
+	{
+		const int32 WindowIndex = HitWindowSerial - WindowShapeBaseSerial - 1;
+		UE_LOG(LogBossFight, Log, TEXT("BFHitSweep window shapes window_index=%d serial=%d"), WindowIndex, HitWindowSerial);
+		ApplyBoneShapes(BFBoneSweepRules::SelectWindowShapes(DefaultBoneShapes, WindowBoneShapes, WindowIndex));
+	}
 	FWindow Window;
 	Window.Montage = Montage;
 	Window.Start = WindowStart;

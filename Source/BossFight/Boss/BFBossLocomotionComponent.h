@@ -35,8 +35,9 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Boss")
 	void StopMoving();
 
-	// TrackingRate comes from the attack; 0 keeps the boss from turning toward the target.
-	void BeginAttackTracking(const AActor* Target, float AimYawDegrees, float TrackingRate);
+	// TrackingRate comes from the attack; 0 keeps the boss from turning toward the target. HitTrackingRate is the turn rate
+	// after the facing locks; 0 holds the locked facing.
+	void BeginAttackTracking(const AActor* Target, float AimYawDegrees, float TrackingRate, float HitTrackingRate = 0.f);
 	// Locks the facing once Montage reaches LockPosition (montage seconds). Checked every tick while tracking.
 	void SetFacingLockPosition(const UAnimMontage* Montage, float LockPosition);
 	void LockFacing();
@@ -78,6 +79,7 @@ private:
 	void LogMove(EBFBossMove Move, float SignedYaw, float Distance);
 
 	bool bFacingLocked = false;
+	float HitTrackingRate = 0.f;
 	TWeakObjectPtr<const AActor> TrackedTarget;
 	float TrackedAimYaw = 0.f;
 	TWeakObjectPtr<const UAnimMontage> LockMontage;

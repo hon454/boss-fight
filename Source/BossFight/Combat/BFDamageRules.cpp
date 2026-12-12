@@ -1,17 +1,38 @@
 #include "Combat/BFDamageRules.h"
 
 #include "AbilitySystem/BFGameplayTags.h"
+#include "Combat/BFAttackDefinition.h"
 
 namespace BFDamageRules
 {
+	float CalculateDamage(float AttackPower, float AttackMultiplier, float Negation)
+	{
+		return FMath::Max(AttackPower * AttackMultiplier * (1.f - Negation), 0.f);
+	}
+
+	float CalculateGuardedDamage(float AttackPower, float AttackMultiplier, float Negation, float GuardedNegation)
+	{
+		return CalculateDamage(AttackPower, AttackMultiplier, Negation) * FMath::Clamp(1.f - GuardedNegation, 0.f, 1.f);
+	}
+
 	float CalculatePhysicalDamage(float AttackPower, float AttackMultiplier, float PhysicalDamageNegation)
 	{
-		return FMath::Max(AttackPower * AttackMultiplier * (1.f - PhysicalDamageNegation), 0.f);
+		return CalculateDamage(AttackPower, AttackMultiplier, PhysicalDamageNegation);
 	}
 
 	float CalculateGuardedPhysicalDamage(float AttackPower, float AttackMultiplier, float PhysicalDamageNegation, float GuardedPhysicalDamageNegation)
 	{
-		return CalculatePhysicalDamage(AttackPower, AttackMultiplier, PhysicalDamageNegation) * FMath::Clamp(1.f - GuardedPhysicalDamageNegation, 0.f, 1.f);
+		return CalculateGuardedDamage(AttackPower, AttackMultiplier, PhysicalDamageNegation, GuardedPhysicalDamageNegation);
+	}
+
+	float SelectNegation(EBFDamageType Type, float PhysicalNegation, float FireNegation)
+	{
+		return Type == EBFDamageType::Fire ? FireNegation : PhysicalNegation;
+	}
+
+	EBFDamageType GetDamageType(const FGameplayTagContainer& SpecTags)
+	{
+		return SpecTags.HasTagExact(BFGameplayTags::Damage_Fire) ? EBFDamageType::Fire : EBFDamageType::Physical;
 	}
 
 	bool IsDamageNegatedByState(const FGameplayTagContainer& TargetTags)

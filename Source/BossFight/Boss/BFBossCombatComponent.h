@@ -39,7 +39,8 @@ public:
 	// One tick of walking toward the target. Done once the boss stops at StopDistance or a turn takes over.
 	EBFBossStepResult StepApproach(float StopDistance);
 
-	// Rules and context for BFBossPatternRules. Cooldowns are kept per attack, so a set passed in by the StateTree finds its times.
+	// Rules and context for BFBossPatternRules. Cooldowns and dwell times are kept per attack, so a set passed in by the StateTree
+	// finds its times. The set last passed to MakePatternContext is the one whose dwell times count from then on.
 	TArray<FBFBossPatternRule> MakePatternRules(const UBFBossPatternSet& PatternSet, const AActor* Target) const;
 	FBFBossPatternContext MakePatternContext(const UBFBossPatternSet& PatternSet, float Distance, float SignedYaw) const;
 	// Rolls one pattern from the set and logs the reason. Null when none can start.
@@ -48,6 +49,8 @@ public:
 	bool TryStartChosenAttack(const UBFBossPatternSet& PatternSet, AActor* Target);
 	// Starts one pattern by name through the same StartAttack path the StateTree uses. For cheats and tests.
 	bool StartPatternByName(const UBFBossPatternSet& PatternSet, FName PatternName, AActor* Target);
+
+	float GetDwellSeconds(const UBFBossAttackDefinition* Attack) const;
 
 	UFUNCTION(BlueprintCallable, Category = "Boss")
 	bool IsAttacking() const;
@@ -63,6 +66,8 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat")
 	TObjectPtr<const UBFBossCombatSettings> Settings;
 
+	virtual void TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;
+
 protected:
 	virtual void BeginPlay() override;
 
@@ -73,4 +78,6 @@ private:
 	int32 Seed = 0;
 	TMap<TObjectKey<UBFBossAttackDefinition>, double> LastEndTimes;
 	TWeakObjectPtr<const UBFBossAttackDefinition> InFlightAttack;
+	TMap<TObjectKey<UBFBossAttackDefinition>, float> DwellSeconds;
+	mutable TWeakObjectPtr<const UBFBossPatternSet> DwellPatternSet;
 };

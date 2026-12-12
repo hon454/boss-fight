@@ -61,4 +61,13 @@ namespace BFBoneSweepRules
 		}
 		return Steps;
 	}
+
+	TConstArrayView<FBFBoneSweepShape> SelectWindowShapes(TConstArrayView<FBFBoneSweepShape> DefaultShapes, TConstArrayView<FBFBoneSweepShapeList> WindowShapes, int32 WindowIndex)
+	{
+		if (WindowShapes.IsValidIndex(WindowIndex) && !WindowShapes[WindowIndex].Shapes.IsEmpty())
+		{
+			return WindowShapes[WindowIndex].Shapes;
+		}
+		return DefaultShapes;
+	}
 }

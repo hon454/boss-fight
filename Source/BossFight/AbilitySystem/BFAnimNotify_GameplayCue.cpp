@@ -1,0 +1,72 @@
+#include "AbilitySystem/BFAnimNotify_GameplayCue.h"
+
+#include "BossFight.h"
+#include "Components/SkeletalMeshComponent.h"
+#include "Engine/World.h"
+#include "GameFramework/Actor.h"
+#include "GameplayCueManager.h"
+
+namespace
+{
+	FGameplayCueParameters MakeParameters(USkeletalMeshComponent* MeshComp)
+	{
+		FGameplayCueParameters Parameters;
+		AActor* Owner = MeshComp->GetOwner();
+		Parameters.Instigator = Owner;
+		Parameters.EffectCauser = Owner;
+		Parameters.TargetAttachComponent = MeshComp;
+		Parameters.Location = MeshComp->GetComponentLocation();
+		return Parameters;
+	}
+
+	bool CanRun(const USkeletalMeshComponent* MeshComp, const FGameplayTag& CueTag)
+	{
+		const UWorld* World = MeshComp ? MeshComp->GetWorld() : nullptr;
+		return CueTag.IsValid() && MeshComp->GetOwner() && World && World->IsGameWorld();
+	}
+}
+
+void UBFAnimNotify_GameplayCue::Notify(USkeletalMeshComponent* MeshComp, UAnimSequenceBase* Animation, const FAnimNotifyEventReference& EventReference)
+{
+	Super::Notify(MeshComp, Animation, EventReference);
+	if (!MeshComp || !CanRun(MeshComp, CueTag))
+	{
+		return;
+	}
+	UE_LOG(LogBossFight, Log, TEXT("BFCue execute tag=%s owner=%s animation=%s frame=%llu time=%.4f"), *CueTag.ToString(), *GetNameSafe(MeshComp->GetOwner()), *GetNameSafe(Animation), GFrameCounter,
+		MeshComp->GetWorld()->GetTimeSeconds());
+	UGameplayCueManager::ExecuteGameplayCue_NonReplicated(MeshComp->GetOwner(), CueTag, MakeParameters(MeshComp));
+}
+
+FString UBFAnimNotify_GameplayCue::GetNotifyName_Implementation() const
+{
+	return CueTag.IsValid() ? CueTag.ToString() : TEXT("Gameplay Cue");
+}
+
+void UBFAnimNotifyState_GameplayCue::NotifyBegin(USkeletalMeshComponent* MeshComp, UAnimSequenceBase* Animation, float TotalDuration, const FAnimNotifyEventReference& EventReference)
+{
+	Super::NotifyBegin(MeshComp, Animation, TotalDuration, EventReference);
+	if (!MeshComp || !CanRun(MeshComp, CueTag))
+	{
+		return;
+	}
+	UE_LOG(LogBossFight, Log, TEXT("BFCue add tag=%s owner=%s animation=%s duration=%.3f frame=%llu time=%.4f"), *CueTag.ToString(), *GetNameSafe(MeshComp->GetOwner()), *GetNameSafe(Animation),
+		TotalDuration, GFrameCounter, MeshComp->GetWorld()->GetTimeSeconds());
+	UGameplayCueManager::AddGameplayCue_NonReplicated(MeshComp->GetOwner(), CueTag, MakeParameters(MeshComp));
+}
+
+void UBFAnimNotifyState_GameplayCue::NotifyEnd(USkeletalMeshComponent* MeshComp, UAnimSequenceBase* Animation, const FAnimNotifyEventReference& EventReference)
+{
+	if (MeshComp && CanRun(MeshComp, CueTag))
+	{
+		UE_LOG(LogBossFight, Log, TEXT("BFCue remove tag=%s owner=%s animation=%s frame=%llu time=%.4f"), *CueTag.ToString(), *GetNameSafe(MeshComp->GetOwner()), *GetNameSafe(Animation), GFrameCounter,
+			MeshComp->GetWorld()->GetTimeSeconds());
+		UGameplayCueManager::RemoveGameplayCue_NonReplicated(MeshComp->GetOwner(), CueTag, MakeParameters(MeshComp));
+	}
+	Super::NotifyEnd(MeshComp, Animation, EventReference);
+}
+
+FString UBFAnimNotifyState_GameplayCue::GetNotifyName_Implementation() const
+{
+	return CueTag.IsValid() ? CueTag.ToString() : TEXT("Gameplay Cue");
+}

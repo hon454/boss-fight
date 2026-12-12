@@ -116,7 +116,7 @@ void UBFBossLocomotionComponent::TickComponent(float DeltaTime, ELevelTick TickT
 			LockFacing();
 		}
 	}
-	if (TrackedTarget.IsValid() && !bFacingLocked)
+	if (TrackedTarget.IsValid() && (!bFacingLocked || HitTrackingRate > 0.f))
 	{
 		SetAimedFocus(TrackedTarget.Get(), TrackedAimYaw);
 	}
@@ -129,7 +129,7 @@ void UBFBossLocomotionComponent::SetFacingLockPosition(const UAnimMontage* Monta
 	LockPosition = InLockPosition;
 }
 
-void UBFBossLocomotionComponent::BeginAttackTracking(const AActor* Target, float AimYawDegrees, float TrackingRate)
+void UBFBossLocomotionComponent::BeginAttackTracking(const AActor* Target, float AimYawDegrees, float TrackingRate, float InHitTrackingRate)
 {
 	if (IsOwnerDead())
 	{
@@ -141,24 +141,27 @@ void UBFBossLocomotionComponent::BeginAttackTracking(const AActor* Target, float
 	LockPosition = -1.f;
 	TrackedTarget = Target;
 	TrackedAimYaw = AimYawDegrees;
+	HitTrackingRate = InHitTrackingRate;
 	SetAimedFocus(Target, AimYawDegrees);
 	SetRotationRate(TrackingRate);
-	UE_LOG(LogBossFight, Log, TEXT("BFBossLoco tracking begin target=%s rate=%.1f aim=%.1f yaw_to=%.2f frame=%llu"), *GetNameSafe(Target), TrackingRate, AimYawDegrees, GetSignedYawTo(Target), GFrameCounter);
+	UE_LOG(LogBossFight, Log, TEXT("BFBossLoco tracking begin target=%s rate=%.1f hit_rate=%.1f aim=%.1f yaw_to=%.2f frame=%llu"), *GetNameSafe(Target), TrackingRate, HitTrackingRate, AimYawDegrees,
+		GetSignedYawTo(Target), GFrameCounter);
 }
 
 void UBFBossLocomotionComponent::LockFacing()
 {
 	bFacingLocked = true;
-	SetRotationRate(0.f);
+	SetRotationRate(HitTrackingRate);
 	const UAnimInstance* AnimInstance = GetAnimInstance();
 	const float MontagePosition = AnimInstance && LockMontage.IsValid() ? AnimInstance->Montage_GetPosition(LockMontage.Get()) : -1.f;
-	UE_LOG(LogBossFight, Log, TEXT("BFBossLoco facing locked yaw=%.2f montage_position=%.4f lock_at=%.4f frame=%llu time=%.4f"), GetOwner()->GetActorRotation().Yaw, MontagePosition, LockPosition,
-		GFrameCounter, GetWorld()->GetTimeSeconds());
+	UE_LOG(LogBossFight, Log, TEXT("BFBossLoco facing locked yaw=%.2f hit_rate=%.1f montage_position=%.4f lock_at=%.4f frame=%llu time=%.4f"), GetOwner()->GetActorRotation().Yaw, HitTrackingRate,
+		MontagePosition, LockPosition, GFrameCounter, GetWorld()->GetTimeSeconds());
 }
 
 void UBFBossLocomotionComponent::EndAttackTracking()
 {
 	bFacingLocked = false;
+	HitTrackingRate = 0.f;
 	TrackedTarget.Reset();
 	LockMontage.Reset();
 	LockPosition = -1.f;

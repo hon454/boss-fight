@@ -21,6 +21,13 @@ enum class EBFAttackWeight : uint8
 };
 
 UENUM(BlueprintType)
+enum class EBFDamageType : uint8
+{
+	Physical,
+	Fire
+};
+
+UENUM(BlueprintType)
 enum class EBFGuardHitSize : uint8
 {
 	Small,
@@ -46,6 +53,9 @@ public:
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Damage", meta = (ClampMin = 0.0))
 	float AttackMultiplier = 1.f;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Damage")
+	EBFDamageType DamageType = EBFDamageType::Physical;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Stamina", meta = (ClampMin = 0.0))
 	float StaminaCost = 0.f;
