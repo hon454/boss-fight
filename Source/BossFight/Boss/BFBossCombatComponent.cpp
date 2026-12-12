@@ -10,6 +10,7 @@
 #include "Boss/BFBossLocomotionRules.h"
 #include "Boss/BFBossLocomotionSettings.h"
 #include "Boss/BFBossPatternRules.h"
+#include "Boss/BFBossPatternSet.h"
 #include "BossFight.h"
 #include "Engine/World.h"
 #include "GameFramework/Pawn.h"
@@ -26,8 +27,7 @@ void UBFBossCombatComponent::BeginPlay()
 
 	Seed = Settings && Settings->RandomSeed != 0 ? Settings->RandomSeed : FMath::Rand();
 	Random.Initialize(Seed);
-	LastUsedTimes.Init(-UE_BIG_NUMBER, Settings ? Settings->Patterns.Num() : 0);
-	UE_LOG(LogBossFight, Log, TEXT("BFBossCombat begin seed=%d patterns=%d"), Seed, LastUsedTimes.Num());
+	UE_LOG(LogBossFight, Log, TEXT("BFBossCombat begin seed=%d"), Seed);
 
 	if (UAbilitySystemComponent* ASC = UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(GetOwner()))
 	{
@@ -50,15 +50,11 @@ UBFBossLocomotionComponent* UBFBossCombatComponent::GetLocomotion() const
 	return GetOwner() ? GetOwner()->FindComponentByClass<UBFBossLocomotionComponent>() : nullptr;
 }
 
-TArray<FBFBossPatternRule> UBFBossCombatComponent::MakeRules(const AActor* Target) const
+TArray<FBFBossPatternRule> UBFBossCombatComponent::MakePatternRules(const UBFBossPatternSet& PatternSet, const AActor* Target) const
 {
 	TArray<FBFBossPatternRule> Rules;
-	if (!Settings)
-	{
-		return Rules;
-	}
 	const UAbilitySystemComponent* TargetASC = UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(Target);
-	for (const FBFBossPattern& Pattern : Settings->Patterns)
+	for (const FBFBossPattern& Pattern : PatternSet.Patterns)
 	{
 		FBFBossPatternRule& Rule = Rules.AddDefaulted_GetRef();
 		Rule.Name = Pattern.Name;
@@ -79,29 +75,63 @@ TArray<FBFBossPatternRule> UBFBossCombatComponent::MakeRules(const AActor* Targe
 	return Rules;
 }
 
-FBFBossPatternContext UBFBossCombatComponent::MakeContext(const AActor* Target) const
+FBFBossPatternContext UBFBossCombatComponent::MakePatternContext(const UBFBossPatternSet& PatternSet, float Distance, float SignedYaw) const
 {
 	FBFBossPatternContext Context;
-	if (const UBFBossLocomotionComponent* Locomotion = GetLocomotion())
-	{
-		Context.Distance = Locomotion->GetDistanceTo(Target);
-		Context.SignedYaw = Locomotion->GetSignedYawTo(Target);
-	}
+	Context.Distance = Distance;
+	Context.SignedYaw = SignedYaw;
 	Context.Now = GetWorld()->GetTimeSeconds();
-	Context.LastUsedTimes = LastUsedTimes;
+	for (const FBFBossPattern& Pattern : PatternSet.Patterns)
+	{
+		const double* LastEnd = LastEndTimes.Find(Pattern.Attack.Get());
+		Context.LastUsedTimes.Add(LastEnd ? *LastEnd : -UE_BIG_NUMBER);
+	}
 	return Context;
 }
 
-const UBFBossAttackDefinition* UBFBossCombatComponent::ChooseAttack(const AActor* Target)
+const FBFBossPattern* UBFBossCombatComponent::ChoosePattern(const UBFBossPatternSet& PatternSet, const AActor* Target, float Distance, float SignedYaw)
 {
-	if (!Settings || !Target || !GetLocomotion())
+	if (!Target)
 	{
 		return nullptr;
 	}
-	const FBFBossPatternContext Context = MakeContext(Target);
-	const FBFBossPatternChoice Choice = BFBossPatternRules::SelectPattern(MakeRules(Target), Context, Random);
+	const FBFBossPatternContext Context = MakePatternContext(PatternSet, Distance, SignedYaw);
+	const FBFBossPatternChoice Choice = BFBossPatternRules::SelectPattern(MakePatternRules(PatternSet, Target), Context, Random);
 	UE_LOG(LogBossFight, Log, TEXT("BFBossPattern choose seed=%d %s frame=%llu time=%.4f"), Seed, *Choice.Reason, GFrameCounter, Context.Now);
-	return Settings->Patterns.IsValidIndex(Choice.Index) ? Settings->Patterns[Choice.Index].Attack.Get() : nullptr;
+	return PatternSet.Patterns.IsValidIndex(Choice.Index) ? &PatternSet.Patterns[Choice.Index] : nullptr;
+}
+
+bool UBFBossCombatComponent::TryStartChosenAttack(const UBFBossPatternSet& PatternSet, AActor* Target)
+{
+	const UBFBossLocomotionComponent* Locomotion = GetLocomotion();
+	if (IsDead() || !Target || !Locomotion)
+	{
+		return false;
+	}
+	const FBFBossPattern* Pattern = ChoosePattern(PatternSet, Target, Locomotion->GetDistanceTo(Target), Locomotion->GetSignedYawTo(Target));
+	return Pattern && StartAttack(Target, Pattern->Attack);
+}
+
+bool UBFBossCombatComponent::StartPatternByName(const UBFBossPatternSet& PatternSet, FName PatternName, AActor* Target)
+{
+	const FBFBossPattern* Pattern = PatternSet.FindPattern(PatternName);
+	if (!Pattern)
+	{
+		UE_LOG(LogBossFight, Warning, TEXT("BFBossCombat no pattern named %s in %s"), *PatternName.ToString(), *PatternSet.GetName());
+		return false;
+	}
+	return StartAttack(Target, Pattern->Attack);
+}
+
+EBFBossStepResult UBFBossCombatComponent::StepApproach(float StopDistance)
+{
+	UBFBossLocomotionComponent* Locomotion = GetLocomotion();
+	if (!Locomotion || IsDead())
+	{
+		return EBFBossStepResult::Failed;
+	}
+	const EBFBossMoveResult Result = Locomotion->MoveToward(GetTarget(), StopDistance);
+	return Result == EBFBossMoveResult::Arrived || Result == EBFBossMoveResult::Turning ? EBFBossStepResult::Done : EBFBossStepResult::Running;
 }
 
 bool UBFBossCombatComponent::StartAttack(const AActor* Target, const UBFBossAttackDefinition* Attack)
@@ -125,7 +155,7 @@ bool UBFBossCombatComponent::StartAttack(const AActor* Target, const UBFBossAtta
 	// A refused second request must not wipe the bookkeeping of the attack already in flight.
 	if (bStarted)
 	{
-		InFlightPattern = Settings ? Settings->Patterns.IndexOfByPredicate([Attack](const FBFBossPattern& Pattern) { return Pattern.Attack == Attack; }) : INDEX_NONE;
+		InFlightAttack = Attack;
 	}
 	UE_LOG(LogBossFight, Log, TEXT("BFBossCombat start attack=%s started=%d frame=%llu time=%.4f"), *GetNameSafe(Attack), bStarted ? 1 : 0, GFrameCounter, GetWorld()->GetTimeSeconds());
 	return bStarted;
@@ -134,37 +164,28 @@ bool UBFBossCombatComponent::StartAttack(const AActor* Target, const UBFBossAtta
 void UBFBossCombatComponent::NotifyAttackEnded()
 {
 	// Cleared before the cancel below: the cancel ends the ability, whose end callback calls back in here.
-	const int32 EndedPattern = InFlightPattern;
-	if (EndedPattern == INDEX_NONE)
+	const UBFBossAttackDefinition* EndedAttack = InFlightAttack.Get();
+	if (!EndedAttack)
 	{
 		return;
 	}
-	InFlightPattern = INDEX_NONE;
-	if (LastUsedTimes.IsValidIndex(EndedPattern))
-	{
-		LastUsedTimes[EndedPattern] = GetWorld()->GetTimeSeconds();
-	}
-	bNeedsRecovery = true;
+	InFlightAttack.Reset();
+	LastEndTimes.Add(EndedAttack, GetWorld()->GetTimeSeconds());
 	UE_LOG(LogBossFight, Log, TEXT("BFBossCombat attack ended frame=%llu time=%.4f"), GFrameCounter, GetWorld()->GetTimeSeconds());
-	if (UAbilitySystemComponent* ASC = UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(GetOwner()); ASC && IsAttacking())
+	UAbilitySystemComponent* ASC = UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(GetOwner());
+	if (!ASC)
+	{
+		return;
+	}
+	// A boss that died mid-attack never recovers: the tree has left Engage, so nothing would clear the tag.
+	if (!IsDead())
+	{
+		ASC->SetLooseGameplayTagCount(BFGameplayTags::State_Boss_Recovering, 1);
+	}
+	if (IsAttacking())
 	{
 		ASC->CancelAbility(UBFBossAttackAbility::StaticClass()->GetDefaultObject<UGameplayAbility>());
 	}
-}
-
-EBFBossStepResult UBFBossCombatComponent::StepApproach()
-{
-	UBFBossLocomotionComponent* Locomotion = GetLocomotion();
-	if (!Locomotion || IsDead())
-	{
-		return EBFBossStepResult::Failed;
-	}
-	if (HasEligiblePattern())
-	{
-		return EBFBossStepResult::Done;
-	}
-	const EBFBossMoveResult Result = Locomotion->MoveToward(GetTarget(), GetApproachStopDistance());
-	return Result == EBFBossMoveResult::Arrived || Result == EBFBossMoveResult::Turning ? EBFBossStepResult::Done : EBFBossStepResult::Running;
 }
 
 EBFBossStepResult UBFBossCombatComponent::StepTurn()
@@ -186,34 +207,10 @@ float UBFBossCombatComponent::BeginRecovery()
 
 void UBFBossCombatComponent::FinishRecovery()
 {
-	bNeedsRecovery = false;
-}
-
-bool UBFBossCombatComponent::HasEligiblePattern() const
-{
-	const AActor* Target = GetTarget();
-	// A dead boss answers no to every StateTree question, so a restarted tree falls through to Wait instead of failing Attack each tick.
-	return !IsDead() && Settings && Target && GetLocomotion() && BFBossPatternRules::HasEligiblePattern(MakeRules(Target), MakeContext(Target));
-}
-
-bool UBFBossCombatComponent::NeedsTurn() const
-{
-	const UBFBossLocomotionComponent* Locomotion = GetLocomotion();
-	const AActor* Target = GetTarget();
-	return !IsDead() && Locomotion && Target && Locomotion->GetSettings()
-		&& BFBossLocomotionRules::ShouldTurn(Locomotion->GetSignedYawTo(Target), Locomotion->GetSettings()->TurnStartAngle);
-}
-
-bool UBFBossCombatComponent::NeedsApproach() const
-{
-	const UBFBossLocomotionComponent* Locomotion = GetLocomotion();
-	const AActor* Target = GetTarget();
-	return !IsDead() && Locomotion && Target && Settings && Locomotion->GetDistanceTo(Target) > Settings->ApproachStartDistance;
-}
-
-float UBFBossCombatComponent::GetApproachStopDistance() const
-{
-	return Settings ? Settings->ApproachStopDistance + Settings->ApproachStopTravel : 0.f;
+	if (UAbilitySystemComponent* ASC = UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(GetOwner()))
+	{
+		ASC->SetLooseGameplayTagCount(BFGameplayTags::State_Boss_Recovering, 0);
+	}
 }
 
 void UBFBossCombatComponent::OnAbilityEnded(const FAbilityEndedData& Data)
@@ -222,23 +219,6 @@ void UBFBossCombatComponent::OnAbilityEnded(const FAbilityEndedData& Data)
 	{
 		NotifyAttackEnded();
 	}
-}
-
-bool UBFBossCombatComponent::StartPatternByName(FName PatternName, AActor* Target)
-{
-	const FBFBossPattern* Pattern = Settings ? Settings->Patterns.FindByPredicate([PatternName](const FBFBossPattern& Candidate) { return Candidate.Name == PatternName; }) : nullptr;
-	if (!Pattern)
-	{
-		UE_LOG(LogBossFight, Warning, TEXT("BFBossCombat no pattern named %s"), *PatternName.ToString());
-		return false;
-	}
-	return StartAttack(Target, Pattern->Attack);
-}
-
-bool UBFBossCombatComponent::TryStartChosenAttack(AActor* Target)
-{
-	// Dead bosses do not roll, so the pattern stream stays where it was.
-	return !IsDead() && StartAttack(Target, ChooseAttack(Target));
 }
 
 bool UBFBossCombatComponent::IsAttacking() const

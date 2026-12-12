@@ -56,7 +56,8 @@ void ABFBossCharacter::HandleOutOfHP(const FGameplayEffectContextHandle& Context
 	ASC->AddLooseGameplayTag(BFGameplayTags::State_Dead);
 	// Cancel here so an attack in flight ends even without a StateTree (tests, cheats).
 	ASC->CancelAllAbilities();
-	StateTree->StopLogic(TEXT("Out of HP"));
+	// The tree goes to Dead on this event. A tree started later sees State.Dead and enters Dead too.
+	StateTree->SendStateTreeEvent(BFGameplayTags::Event_Death);
 	Locomotion->StopMoving();
 	UE_LOG(LogBossFight, Log, TEXT("BFBoss out of HP damage=%.2f frame=%llu"), Damage, GFrameCounter);
 }

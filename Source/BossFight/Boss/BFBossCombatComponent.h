@@ -7,8 +7,10 @@
 
 class UBFBossAttackDefinition;
 struct FAbilityEndedData;
+struct FBFBossPattern;
 class UBFBossCombatSettings;
 class UBFBossLocomotionComponent;
+class UBFBossPatternSet;
 
 // Result of one tick of a multi-frame boss step. StateTree tasks and cheats both drive these.
 enum class EBFBossStepResult : uint8
@@ -31,35 +33,30 @@ public:
 	UBFBossLocomotionComponent* GetLocomotion() const;
 	const UBFBossCombatSettings* GetSettings() const { return Settings; }
 
-	const UBFBossAttackDefinition* ChooseAttack(const AActor* Target);
 	bool StartAttack(const AActor* Target, const UBFBossAttackDefinition* Attack);
-	UFUNCTION(BlueprintCallable, Category = "Boss")
-	bool TryStartChosenAttack(AActor* Target);
-	// Starts one pattern by name through the same StartAttack path the StateTree uses. For cheats and tests.
-	bool StartPatternByName(FName PatternName, AActor* Target);
-	// One tick of walking toward the target. Done once a pattern can start, the boss arrives, or a turn takes over.
-	EBFBossStepResult StepApproach();
 	// One tick of turning in place toward the target. Done once the target is inside the turn start angle.
 	EBFBossStepResult StepTurn();
+	// One tick of walking toward the target. Done once the boss stops at StopDistance or a turn takes over.
+	EBFBossStepResult StepApproach(float StopDistance);
+
+	// Rules and context for BFBossPatternRules. Cooldowns are kept per attack, so a set passed in by the StateTree finds its times.
+	TArray<FBFBossPatternRule> MakePatternRules(const UBFBossPatternSet& PatternSet, const AActor* Target) const;
+	FBFBossPatternContext MakePatternContext(const UBFBossPatternSet& PatternSet, float Distance, float SignedYaw) const;
+	// Rolls one pattern from the set and logs the reason. Null when none can start.
+	const FBFBossPattern* ChoosePattern(const UBFBossPatternSet& PatternSet, const AActor* Target, float Distance, float SignedYaw);
+	// Rolls a pattern for the target's current distance and angle and starts it. For cheats and tests.
+	bool TryStartChosenAttack(const UBFBossPatternSet& PatternSet, AActor* Target);
+	// Starts one pattern by name through the same StartAttack path the StateTree uses. For cheats and tests.
+	bool StartPatternByName(const UBFBossPatternSet& PatternSet, FName PatternName, AActor* Target);
 
 	UFUNCTION(BlueprintCallable, Category = "Boss")
 	bool IsAttacking() const;
-	UFUNCTION(BlueprintCallable, Category = "Boss")
-	bool HasEligiblePattern() const;
-	UFUNCTION(BlueprintCallable, Category = "Boss")
-	bool NeedsTurn() const;
-	UFUNCTION(BlueprintCallable, Category = "Boss")
-	bool NeedsApproach() const;
-	UFUNCTION(BlueprintCallable, Category = "Boss")
-	bool NeedsRecovery() const { return bNeedsRecovery && !IsDead(); }
 	UFUNCTION(BlueprintCallable, Category = "Boss")
 	void NotifyAttackEnded();
 	UFUNCTION(BlueprintCallable, Category = "Boss")
 	float BeginRecovery();
 	UFUNCTION(BlueprintCallable, Category = "Boss")
 	void FinishRecovery();
-	UFUNCTION(BlueprintCallable, Category = "Boss")
-	float GetApproachStopDistance() const;
 	UFUNCTION(BlueprintCallable, Category = "Boss")
 	bool IsDead() const;
 
@@ -70,14 +67,10 @@ protected:
 	virtual void BeginPlay() override;
 
 private:
-	TArray<FBFBossPatternRule> MakeRules(const AActor* Target) const;
-	FBFBossPatternContext MakeContext(const AActor* Target) const;
-
 	void OnAbilityEnded(const FAbilityEndedData& Data);
 
 	FRandomStream Random;
 	int32 Seed = 0;
-	TArray<double> LastUsedTimes;
-	int32 InFlightPattern = INDEX_NONE;
-	bool bNeedsRecovery = false;
+	TMap<TObjectKey<UBFBossAttackDefinition>, double> LastEndTimes;
+	TWeakObjectPtr<const UBFBossAttackDefinition> InFlightAttack;
 };

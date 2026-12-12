@@ -30,6 +30,9 @@ public:
 
 	virtual TConstArrayView<FBFLockOnPoint> GetLockOnPoints() const override;
 
+	UBFBossCombatComponent* GetCombat() const { return Combat; }
+	UBFBossLocomotionComponent* GetLocomotion() const { return Locomotion; }
+
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Lock-On")
 	TObjectPtr<const UBFLockOnPointSet> LockOnPoints;
 

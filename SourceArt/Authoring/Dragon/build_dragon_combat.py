@@ -320,17 +320,13 @@ def build():
     res['tracking'] = tracking()
 
     combat = data_asset(unreal.BFBossCombatSettings, D + '/Data', 'DA_Dragon_Combat')
-    p1 = unreal.BFBossPattern()
-    p1.import_text('(Name="RightClawSwipe",Attack="%s",MinDistance=950,MaxDistance=1150,MinAngle=0,MaxAngle=30,Cooldown=2,Weight=2)' % claw.get_path_name())
-    p2 = unreal.BFBossPattern()
-    p2.import_text('(Name="TailSwipeDouble",Attack="%s",%s)' % (swipe.get_path_name(), SWIPE_PATTERN))
-    combat.set_editor_property('patterns', [p1, p2])
+    phase1 = patterns_phase1()
     combat.set_editor_property('approach_stop_distance', 985.0)
     combat.set_editor_property('approach_start_distance', 1150.0)  # equals claw MaxDistance so no dead band
     combat.set_editor_property('approach_stop_travel', 20.0)  # PIE M1: 19.8 cm
 
     res['shapes_claw'] = [s.export_text() for s in claw.get_editor_property('shapes')]
-    res['patterns'] = [p.export_text() for p in combat.get_editor_property('patterns')]
+    res['patterns'] = [p.export_text() for p in phase1.get_editor_property('patterns')]
     res['claw_multiplier'] = mult(0.2)
     res['slam_multiplier'] = mult(0.3)
     res['swipe_multipliers'] = [mult(f) for f in SWIPE_DAMAGE_FRACTIONS]
@@ -346,6 +342,17 @@ def build():
     with open(OUT, 'w', encoding='utf-8') as f:
         json.dump(res, f, indent=1, default=str)
     return res
+
+# The phase 1 pattern list (StateTree redesign spec, T7). ST_Dragon's Phase1 passes this asset to the Engage subtree.
+# Thresholds, Recovery times and the seed stay in DA_Dragon_Combat.
+def patterns_phase1():
+    phase1 = data_asset(unreal.BFBossPatternSet, D + '/Data', 'DA_Dragon_Patterns_Phase1')
+    p1 = unreal.BFBossPattern()
+    p1.import_text('(Name="RightClawSwipe",Attack="%s",MinDistance=950,MaxDistance=1150,MinAngle=0,MaxAngle=30,Cooldown=2,Weight=2)' % (D + '/Data/DA_Dragon_Attack_RightClawSwipe.DA_Dragon_Attack_RightClawSwipe'))
+    p2 = unreal.BFBossPattern()
+    p2.import_text('(Name="TailSwipeDouble",Attack="%s",%s)' % (D + '/Data/DA_Dragon_Attack_TailSwipeDouble.DA_Dragon_Attack_TailSwipeDouble', SWIPE_PATTERN))
+    phase1.set_editor_property('patterns', [p1, p2])
+    return phase1
 
 # Lock-on points of the dragon (dragon setup spec AC10). The user chose head and chest on 2026-12-11 (question 24: B), bone
 # names only (no offset). Point format and switch rules come from the lock-on point spec (2026-12-11-lock-on-point-representation).
@@ -377,7 +384,7 @@ PATHS = ['/Animations/AS_Dragon_RightClawSwipe_RootMotion', '/Animations/AS_Drag
          '/Data/DA_Dragon_RightClawSwipeHit', '/Data/DA_Dragon_RightClawSlamHit', '/Data/DA_Dragon_Attack_RightClawSwipe', '/Data/DA_Dragon_Attack_RightClawSlam',
          '/Animations/AS_Dragon_TailSwipeDouble', '/Montages/AM_Dragon_TailSwipeDouble', '/Data/DA_Dragon_TailSwipeDoubleHit', '/Data/DA_Dragon_TailSwipeDoubleHit2', '/Data/DA_Dragon_Attack_TailSwipeDouble',
          '/Montages/AM_Dragon_Turn90L', '/Montages/AM_Dragon_Turn90R', '/Animations/AS_Dragon_Turn45L', '/Animations/AS_Dragon_Turn45R',
-         '/Montages/AM_Dragon_Turn45L', '/Montages/AM_Dragon_Turn45R', '/Data/DA_Dragon_Locomotion', '/Data/DA_Dragon_Combat', '/Data/DA_Dragon_LockOnPoints', '/BP_Dragon']
+         '/Montages/AM_Dragon_Turn45L', '/Montages/AM_Dragon_Turn45R', '/Data/DA_Dragon_Locomotion', '/Data/DA_Dragon_Combat', '/Data/DA_Dragon_Patterns_Phase1', '/Data/DA_Dragon_LockOnPoints', '/BP_Dragon']
 
 def save_all():
     return {p: EAL.save_asset(D + p, only_if_is_dirty=False) for p in PATHS}

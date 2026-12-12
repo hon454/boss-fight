@@ -5,8 +5,10 @@
 #include "Animation/AnimMontage.h"
 #include "Boss/BFBossAnimInstance.h"
 #include "Boss/BFBossCombatComponent.h"
+#include "Boss/BFBossCombatSettings.h"
 #include "Boss/BFBossLocomotionComponent.h"
 #include "Boss/BFBossLookAtSettings.h"
+#include "Boss/BFBossPatternSet.h"
 #include "BossFight.h"
 #include "Character/BFBossCharacter.h"
 #include "Components/SkeletalMeshComponent.h"
@@ -21,9 +23,10 @@ namespace
 {
 	const TCHAR* MontageUsage = TEXT("bf.Cheat.BossMontage <montage object path> [play_rate]. off stops every montage on the boss.");
 	const TCHAR* LookAtUsage = TEXT("bf.Cheat.BossLookAt on|off|<look-at settings object path>.");
-	const TCHAR* PatternUsage = TEXT("bf.Cheat.BossPattern <pattern name>|choose. Starts the pattern through the boss attack ability against the player, as the StateTree does.");
+	const TCHAR* PatternUsage = TEXT("bf.Cheat.BossPattern <pattern name>|choose [pattern set object path]. Starts the pattern through the boss attack ability against the player, as the StateTree does. The set defaults to the dragon's phase 1 patterns.");
+	const TCHAR* DefaultPatternSetPath = TEXT("/Game/_BossFight/Dragon/Data/DA_Dragon_Patterns_Phase1.DA_Dragon_Patterns_Phase1");
 	const TCHAR* AIUsage = TEXT("bf.Cheat.BossAI on|off. Starts or stops the boss StateTree.");
-	const TCHAR* StepUsage = TEXT("bf.Cheat.BossApproach | bf.Cheat.BossTurn | bf.Cheat.BossRecover. Runs one StateTree step through the same combat component functions until it ends. Stop the tree first with bf.Cheat.BossAI off.");
+	const TCHAR* StepUsage = TEXT("bf.Cheat.BossApproach | bf.Cheat.BossTurn | bf.Cheat.BossRecover. Runs one action through the same combat component functions as its StateTree task until the action ends. Stop the tree first with bf.Cheat.BossAI off.");
 
 	ABFBossCharacter* FindBoss(UWorld* World);
 
@@ -199,8 +202,14 @@ namespace
 				UE_LOG(LogBossFight, Warning, TEXT("BFBossPattern cheat needs a boss with a combat component and a player in a running game world. %s"), PatternUsage);
 				return;
 			}
-			const bool bStarted = Args[0] == TEXT("choose") ? Combat->TryStartChosenAttack(Target) : Combat->StartPatternByName(FName(*Args[0]), Target);
-			UE_LOG(LogBossFight, Log, TEXT("BFBossPattern cheat boss=%s arg=%s started=%d"), *Boss->GetName(), *Args[0], bStarted ? 1 : 0);
+			const UBFBossPatternSet* PatternSet = LoadObject<UBFBossPatternSet>(nullptr, Args.Num() > 1 ? *Args[1] : DefaultPatternSetPath);
+			if (!PatternSet)
+			{
+				UE_LOG(LogBossFight, Warning, TEXT("BFBossPattern cheat found no pattern set. %s"), PatternUsage);
+				return;
+			}
+			const bool bStarted = Args[0] == TEXT("choose") ? Combat->TryStartChosenAttack(*PatternSet, Target) : Combat->StartPatternByName(*PatternSet, FName(*Args[0]), Target);
+			UE_LOG(LogBossFight, Log, TEXT("BFBossPattern cheat boss=%s arg=%s set=%s started=%d"), *Boss->GetName(), *Args[0], *PatternSet->GetName(), bStarted ? 1 : 0);
 		}));
 
 	FAutoConsoleCommandWithWorldAndArgs BossAICommand(
@@ -231,7 +240,12 @@ namespace
 		StepUsage,
 		FConsoleCommandWithWorldDelegate::CreateLambda([](UWorld* World)
 		{
-			RunStep(TEXT("approach"), World, [](UBFBossCombatComponent& Combat, float) { return Combat.StepApproach(); },
+			// The same stop distance as the Approach state binds: ApproachStopDistance plus ApproachStopTravel.
+			RunStep(TEXT("approach"), World, [](UBFBossCombatComponent& Combat, float)
+				{
+					const UBFBossCombatSettings* Settings = Combat.GetSettings();
+					return Settings ? Combat.StepApproach(Settings->ApproachStopDistance + Settings->ApproachStopTravel) : EBFBossStepResult::Failed;
+				},
 				[](UBFBossCombatComponent& Combat)
 				{
 					if (UBFBossLocomotionComponent* Locomotion = Combat.GetLocomotion())
@@ -254,7 +268,7 @@ namespace
 		StepUsage,
 		FConsoleCommandWithWorldDelegate::CreateLambda([](UWorld* World)
 		{
-			// Same calls as the Recover task: roll the time on entry, count it down, then clear the flag (also on replacement).
+			// Same calls as the Recover task: roll the time on entry, count it down, then clear State.Boss.Recovering (also on replacement).
 			TSharedRef<TOptional<float>> Remaining = MakeShared<TOptional<float>>();
 			RunStep(TEXT("recover"), World, [Remaining](UBFBossCombatComponent& Combat, float DeltaSeconds)
 			{
