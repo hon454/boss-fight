@@ -13,6 +13,12 @@ enum class EBFCameraRig : uint8
 	LockOn
 };
 
+struct FBFCameraYawDeadZone
+{
+	float CenterX = 0.5f;
+	float HalfWidth = 0.f;
+};
+
 UCLASS(ClassGroup = Camera, meta = (BlueprintSpawnableComponent))
 class BOSSFIGHT_API UBFCameraRequestComponent : public UActorComponent
 {
@@ -24,6 +30,7 @@ public:
 	void RequestFreeRig();
 	void RequestLockOn(AActor* Target, FName PointName);
 	void ClearLockOn();
+	void SetLockOnYawDeadZone(const FBFCameraYawDeadZone& DeadZone) { LockOnYawDeadZone = DeadZone; }
 
 	void AddStickLookInput(const FVector2D& Axis, float DeltaSeconds);
 	void AddMouseLookInput(const FVector2D& Axis);
@@ -31,6 +38,7 @@ public:
 	EBFCameraRig GetRequestedRig() const { return RequestedRig; }
 	AActor* GetLockOnTarget() const { return LockOnTarget.Get(); }
 	FName GetLockOnPointName() const { return LockOnPointName; }
+	const FBFCameraYawDeadZone& GetLockOnYawDeadZone() const { return LockOnYawDeadZone; }
 
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 
@@ -44,5 +52,6 @@ private:
 	EBFCameraRig RequestedRig = EBFCameraRig::Free;
 	TWeakObjectPtr<AActor> LockOnTarget;
 	FName LockOnPointName;
+	FBFCameraYawDeadZone LockOnYawDeadZone;
 	TWeakObjectPtr<AActor> CameraActor;
 };

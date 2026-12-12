@@ -52,6 +52,26 @@ struct FBFLockOnSwitchInputState
 	TArray<FBFLockOnMouseSwitchSample> MouseSamples;
 };
 
+struct FBFLockOnYawDeadZoneSettings
+{
+	float CenterX = 0.5f;
+	float CloseHalfWidth = 0.f;
+	float FarHalfWidth = 0.f;
+	float CloseDistance = 0.f;
+	float FarDistance = 0.f;
+};
+
+struct FBFLockOnControlYawQuery
+{
+	float CurrentYaw = 0.f;
+	TOptional<float> FacingYaw;
+	TOptional<double> PointScreenX;
+	float DeadZoneCenterX = 0.5f;
+	float DeadZoneHalfWidth = 0.f;
+	float TurnSpeed = 0.f;
+	float DeltaSeconds = 0.f;
+};
+
 struct FBFLockOnSwitchInputResult
 {
 	EBFLockOnSwitchDirection Direction = EBFLockOnSwitchDirection::None;
@@ -64,6 +84,10 @@ namespace BFLockOnTargeting
 	BOSSFIGHT_API bool IsBeyondBreakDistance(const FVector& PlayerLocation, const FVector& PointLocation, float BreakDistance);
 	BOSSFIGHT_API TOptional<float> GetFacingYaw(const FVector& PlayerLocation, const FVector& PointLocation, float MinHorizontalDistance);
 	BOSSFIGHT_API float TurnYawToward(float CurrentYaw, float TargetYaw, float TurnSpeed, float DeltaSeconds);
+
+	BOSSFIGHT_API float GetYawDeadZoneHalfWidth(const FBFLockOnYawDeadZoneSettings& Settings, float HorizontalDistance);
+	BOSSFIGHT_API bool IsInsideYawDeadZone(double ScreenX, float CenterX, float HalfWidth);
+	BOSSFIGHT_API float StepControlYaw(const FBFLockOnControlYawQuery& Query);
 
 	BOSSFIGHT_API int32 SelectSwitchPoint(const FBFLockOnSwitchQuery& Query, TConstArrayView<FVector> PointLocations, int32 CurrentIndex, EBFLockOnSwitchDirection Direction);
 

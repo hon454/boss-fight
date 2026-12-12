@@ -56,6 +56,34 @@ float TurnYawToward(float CurrentYaw, float TargetYaw, float TurnSpeed, float De
 	return FRotator::NormalizeAxis(CurrentYaw + Delta * Alpha);
 }
 
+float GetYawDeadZoneHalfWidth(const FBFLockOnYawDeadZoneSettings& Settings, float HorizontalDistance)
+{
+	if (Settings.FarDistance <= Settings.CloseDistance)
+	{
+		return HorizontalDistance <= Settings.CloseDistance ? Settings.CloseHalfWidth : Settings.FarHalfWidth;
+	}
+	const float Alpha = FMath::Clamp((HorizontalDistance - Settings.CloseDistance) / (Settings.FarDistance - Settings.CloseDistance), 0.f, 1.f);
+	return FMath::Lerp(Settings.CloseHalfWidth, Settings.FarHalfWidth, Alpha);
+}
+
+bool IsInsideYawDeadZone(double ScreenX, float CenterX, float HalfWidth)
+{
+	return FMath::Abs(ScreenX - CenterX) <= HalfWidth;
+}
+
+float StepControlYaw(const FBFLockOnControlYawQuery& Query)
+{
+	if (!Query.FacingYaw.IsSet())
+	{
+		return Query.CurrentYaw;
+	}
+	if (Query.PointScreenX.IsSet() && IsInsideYawDeadZone(Query.PointScreenX.GetValue(), Query.DeadZoneCenterX, Query.DeadZoneHalfWidth))
+	{
+		return Query.CurrentYaw;
+	}
+	return TurnYawToward(Query.CurrentYaw, Query.FacingYaw.GetValue(), Query.TurnSpeed, Query.DeltaSeconds);
+}
+
 int32 SelectSwitchPoint(const FBFLockOnSwitchQuery& Query, TConstArrayView<FVector> PointLocations, int32 CurrentIndex, EBFLockOnSwitchDirection Direction)
 {
 	if (Direction == EBFLockOnSwitchDirection::None || !PointLocations.IsValidIndex(CurrentIndex))

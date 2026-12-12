@@ -1,0 +1,141 @@
+#include "Camera/BFLockOnCameraRules.h"
+
+namespace BFLockOnCameraRules
+{
+
+namespace
+{
+	constexpr double MinViewDepth = 1.0;
+	constexpr double PitchScanStepDegrees = 1.0;
+	constexpr int32 PitchBisectSteps = 24;
+
+	// Narrows [Low, High] to where A + B * T >= 0.
+	bool ClipLinear(double A, double B, double& Low, double& High)
+	{
+		if (FMath::IsNearlyZero(B, 1e-12))
+		{
+			return A >= 0.0;
+		}
+		const double Root = -A / B;
+		if (B > 0.0)
+		{
+			Low = FMath::Max(Low, Root);
+		}
+		else
+		{
+			High = FMath::Min(High, Root);
+		}
+		return Low <= High;
+	}
+
+	double FractionAt(const FBFLockOnPitchQuery& Query, double Pitch)
+	{
+		return GetVisibleFraction(Query.CameraLocation, FRotator(Pitch, Query.Yaw, 0.0), Query.VerticalHalfTan, Query.CapsuleBottom, Query.CapsuleTop);
+	}
+}
+
+double GetVisibleFraction(const FVector& CameraLocation, const FRotator& Rotation, double VerticalHalfTan, const FVector& Bottom, const FVector& Top)
+{
+	const FRotationMatrix Matrix(Rotation);
+	const FVector Forward = Matrix.GetUnitAxis(EAxis::X);
+	const FVector Up = Matrix.GetUnitAxis(EAxis::Z);
+	const FVector Start = Bottom - CameraLocation;
+	const FVector Along = Top - Bottom;
+
+	const double DepthStart = FVector::DotProduct(Start, Forward);
+	const double DepthAlong = FVector::DotProduct(Along, Forward);
+	const double HeightStart = FVector::DotProduct(Start, Up);
+	const double HeightAlong = FVector::DotProduct(Along, Up);
+
+	double Low = 0.0;
+	double High = 1.0;
+	if (!ClipLinear(DepthStart - MinViewDepth, DepthAlong, Low, High))
+	{
+		return 0.0;
+	}
+	const double ScreenLow = (HeightStart + Low * HeightAlong) / (DepthStart + Low * DepthAlong);
+	const double ScreenHigh = (HeightStart + High * HeightAlong) / (DepthStart + High * DepthAlong);
+	const double Span = FMath::Abs(ScreenHigh - ScreenLow);
+	const double Visible = FMath::Max(0.0, FMath::Min(FMath::Max(ScreenLow, ScreenHigh), VerticalHalfTan) - FMath::Max(FMath::Min(ScreenLow, ScreenHigh), -VerticalHalfTan));
+	const double InFront = High - Low;
+	if (Span <= UE_DOUBLE_KINDA_SMALL_NUMBER)
+	{
+		return FMath::Abs(ScreenLow) <= VerticalHalfTan ? InFront : 0.0;
+	}
+	return InFront * Visible / Span;
+}
+
+double SolvePitch(const FBFLockOnPitchQuery& Query)
+{
+	const double Followed = Query.ControlPitch + Query.FollowFraction * (Query.FramedPitch - Query.ControlPitch);
+	const double Limited = FMath::Clamp(Followed, Query.MinPitch, Query.MaxPitch);
+	if (Query.MinPlayerVisibleFraction <= 0.0 || FractionAt(Query, Limited) >= Query.MinPlayerVisibleFraction)
+	{
+		return Limited;
+	}
+
+	double Failing = Limited;
+	double BestPitch = Limited;
+	double BestFraction = FractionAt(Query, Limited);
+	while (Failing > Query.MinPitch)
+	{
+		const double Candidate = FMath::Max(Failing - PitchScanStepDegrees, Query.MinPitch);
+		const double Fraction = FractionAt(Query, Candidate);
+		if (Fraction >= Query.MinPlayerVisibleFraction)
+		{
+			double Passing = Candidate;
+			for (int32 Step = 0; Step < PitchBisectSteps; ++Step)
+			{
+				const double Middle = 0.5 * (Passing + Failing);
+				if (FractionAt(Query, Middle) >= Query.MinPlayerVisibleFraction)
+				{
+					Passing = Middle;
+				}
+				else
+				{
+					Failing = Middle;
+				}
+			}
+			return Passing;
+		}
+		if (Fraction > BestFraction)
+		{
+			BestFraction = Fraction;
+			BestPitch = Candidate;
+		}
+		Failing = Candidate;
+	}
+	return BestPitch;
+}
+
+TOptional<double> GetScreenX(const FVector& CameraLocation, const FRotator& Rotation, double HorizontalHalfTan, const FVector& Point)
+{
+	const FRotationMatrix Matrix(Rotation);
+	const FVector ToPoint = Point - CameraLocation;
+	const double Depth = FVector::DotProduct(ToPoint, Matrix.GetUnitAxis(EAxis::X));
+	if (Depth < MinViewDepth || HorizontalHalfTan <= 0.0)
+	{
+		return TOptional<double>();
+	}
+	return 0.5 + 0.5 * (FVector::DotProduct(ToPoint, Matrix.GetUnitAxis(EAxis::Y)) / Depth) / HorizontalHalfTan;
+}
+
+double StepHeldYaw(const FBFLockOnYawStepQuery& Query)
+{
+	const double Delta = FMath::FindDeltaAngleDegrees(Query.HeldYaw, Query.FramedYaw);
+	const double Alpha = 1.0 - FMath::Exp(-Query.DampingFactor * Query.Engagement * Query.DeltaSeconds);
+	double Step = Delta * Alpha;
+	if (Query.MaxDegreesPerSecond > 0.0)
+	{
+		const double MaxStep = Query.MaxDegreesPerSecond * Query.DeltaSeconds;
+		Step = FMath::Clamp(Step, -MaxStep, MaxStep);
+	}
+	return FRotator::NormalizeAxis(Query.HeldYaw + Step);
+}
+
+double GetEngagement(double SecondsOutside, double ReengageSeconds)
+{
+	return ReengageSeconds > 0.0 ? FMath::Clamp(SecondsOutside / ReengageSeconds, 0.0, 1.0) : 1.0;
+}
+
+}

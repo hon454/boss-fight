@@ -45,6 +45,7 @@ private:
 	void LockTo(AActor* NewTarget, FName NewPointName);
 	void SetLockOnTag(bool bLockedOn) const;
 	APlayerController* GetOwningPlayerController() const;
+	static TOptional<double> GetPointScreenX(const APlayerController& PlayerController, const FVector& PointLocation);
 
 	TWeakObjectPtr<AActor> Target;
 	FName PointName;

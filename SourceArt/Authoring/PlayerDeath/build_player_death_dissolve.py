@@ -7,6 +7,8 @@
 # Material Attributes function. Dissolve Amount runs from 0 (whole) to 1 (gone) and the cue drives it. Before the body
 # goes, the base color fades to Ash Color, and the band glows in Ember Color.
 # Each knight master gets a copy that is Masked and puts MF_DeathDissolve between its last function and the output.
+# Running the script again rebuilds MF_DeathDissolve in place and recreates the masters, instances and cue.
+# build_player_camera_fade.py then has to run again (it adds the camera fade to the masters).
 # Each knight material instance gets a copy whose parent is the copied master or the copied parent instance, so every
 # texture value of the original chain carries over. The original materials are not changed.
 # NS_Player_DeathAsh copies NiagaraExamples NS_Player_Teleport_Out. Its mesh spawner emits ash flakes from the skinned
@@ -86,6 +88,8 @@ LEAF_INSTANCES = [
 ]
 
 MEL = unreal.MaterialEditingLibrary
+# Added to the dither before flooring: 1 - 0.3334, just above the masters' opacity mask clip value 0.3333.
+GATE_OFFSET = 0.6666
 
 
 def _find_source(path):
@@ -101,10 +105,12 @@ def _find_source(path):
 
 
 def _new_function(folder):
+    # Rebuilds in place when the function exists, so the dissolve masters keep pointing at it.
     path = '%s/%s' % (folder, FUNCTION_NAME)
     if unreal.EditorAssetLibrary.does_asset_exist(path):
-        if not unreal.EditorAssetLibrary.delete_asset(path):
-            raise RuntimeError('could not delete ' + path)
+        function = unreal.load_asset(path)
+        MEL.delete_all_material_expressions_in_function(function)
+        return function
     function = unreal.AssetToolsHelpers.get_asset_tools().create_asset(FUNCTION_NAME, folder, unreal.MaterialFunction, unreal.MaterialFunctionFactoryNew())
     if not function:
         raise RuntimeError('could not create ' + path)
@@ -212,9 +218,19 @@ async def _build_function(call_tool, folder):
 
     dither = _call(f, '/Engine/Functions/Engine_MaterialFunctions02/Utility/DitherTemporalAA', -400, 1000)
     _link(body, '', dither, 'Alpha Threshold')
+    # DitherTemporalAA gives the threshold plus noise in [-0.5, 0.33]. Turning it into a 0 or 1 gate (kept where it
+    # is at least 0.3334, the masters' clip value) keeps a texture opacity mask (cape, plume) as it is while the body
+    # is whole. Multiplying the mask by the raw dither punched holes into the mask's partly opaque texels.
+    gate_offset = _node(f, unreal.MaterialExpressionAdd, -250, 1000)
+    gate_offset.set_editor_property('const_b', GATE_OFFSET)
+    _link(dither, 'Result', gate_offset, 'A')
+    gate_floor = _node(f, unreal.MaterialExpressionFloor, -150, 1000)
+    _link(gate_offset, '', gate_floor, '')
+    gate = _node(f, unreal.MaterialExpressionSaturate, -50, 1000)
+    _link(gate_floor, '', gate, '')
     mask = _node(f, unreal.MaterialExpressionMultiply, -100, 600)
     _link(brk, 'OpacityMask', mask, 'A')
-    _link(dither, 'Result', mask, 'B')
+    _link(gate, '', mask, 'B')
 
     ember = _vector(f, 'Ember Color', -600, 1300)
     band = _node(f, unreal.MaterialExpressionOneMinus, -400, 1250)

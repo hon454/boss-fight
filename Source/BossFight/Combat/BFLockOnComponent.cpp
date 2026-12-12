@@ -224,11 +224,27 @@ void UBFLockOnComponent::TickComponent(float DeltaTime, ELevelTick TickType, FAc
 		return;
 	}
 
+	const FBFLockOnYawDeadZoneSettings DeadZoneSettings = Settings->GetYawDeadZoneSettings();
+	FBFCameraYawDeadZone DeadZone;
+	DeadZone.CenterX = DeadZoneSettings.CenterX;
+	DeadZone.HalfWidth = BFLockOnTargeting::GetYawDeadZoneHalfWidth(DeadZoneSettings, FVector::Dist2D(PointLocation, PlayerLocation));
+	if (UBFCameraRequestComponent* CameraRequest = GetOwner()->FindComponentByClass<UBFCameraRequestComponent>())
+	{
+		CameraRequest->SetLockOnYawDeadZone(DeadZone);
+	}
+
 	if (APlayerController* PlayerController = GetOwningPlayerController())
 	{
 		FRotator ControlRotation = PlayerController->GetControlRotation();
-		const float TargetYaw = (PointLocation - PlayerLocation).Rotation().Yaw;
-		ControlRotation.Yaw = BFLockOnTargeting::TurnYawToward(ControlRotation.Yaw, TargetYaw, Settings->YawTurnSpeed, DeltaTime);
+		FBFLockOnControlYawQuery Query;
+		Query.CurrentYaw = ControlRotation.Yaw;
+		Query.FacingYaw = BFLockOnTargeting::GetFacingYaw(PlayerLocation, PointLocation, Settings->MinFacingHorizontalDistance);
+		Query.PointScreenX = GetPointScreenX(*PlayerController, PointLocation);
+		Query.DeadZoneCenterX = DeadZone.CenterX;
+		Query.DeadZoneHalfWidth = DeadZone.HalfWidth;
+		Query.TurnSpeed = Settings->YawTurnSpeed;
+		Query.DeltaSeconds = DeltaTime;
+		ControlRotation.Yaw = BFLockOnTargeting::StepControlYaw(Query);
 		PlayerController->SetControlRotation(ControlRotation);
 	}
 
@@ -253,6 +269,19 @@ void UBFLockOnComponent::SetLockOnTag(bool bLockedOn) const
 		return;
 	}
 	AbilitySystem->SetLooseGameplayTagCount(BFGameplayTags::State_LockOn, bLockedOn ? 1 : 0);
+}
+
+TOptional<double> UBFLockOnComponent::GetPointScreenX(const APlayerController& PlayerController, const FVector& PointLocation)
+{
+	int32 ViewportX = 0;
+	int32 ViewportY = 0;
+	PlayerController.GetViewportSize(ViewportX, ViewportY);
+	FVector2D ScreenPosition;
+	if (ViewportX <= 0 || !PlayerController.ProjectWorldLocationToScreen(PointLocation, ScreenPosition))
+	{
+		return TOptional<double>();
+	}
+	return ScreenPosition.X / ViewportX;
 }
 
 APlayerController* UBFLockOnComponent::GetOwningPlayerController() const

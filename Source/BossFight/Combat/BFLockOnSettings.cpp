@@ -10,3 +10,14 @@ FBFLockOnSwitchInputSettings UBFLockOnSettings::GetSwitchInputSettings() const
 	Result.IntervalSeconds = SwitchIntervalSeconds;
 	return Result;
 }
+
+FBFLockOnYawDeadZoneSettings UBFLockOnSettings::GetYawDeadZoneSettings() const
+{
+	FBFLockOnYawDeadZoneSettings Result;
+	Result.CenterX = YawDeadZoneCenterX;
+	Result.CloseHalfWidth = YawDeadZoneCloseHalfWidth;
+	Result.FarHalfWidth = YawDeadZoneFarHalfWidth;
+	Result.CloseDistance = YawDeadZoneCloseDistance;
+	Result.FarDistance = YawDeadZoneFarDistance;
+	return Result;
+}

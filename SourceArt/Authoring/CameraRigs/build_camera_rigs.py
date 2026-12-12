@@ -10,14 +10,23 @@ CAMERA_FOLDER = '/Game/_BossFight/Player/Camera'
 CAMERA_SETTINGS = '/Game/_BossFight/Player/Data/DA_Camera'
 LOCK_ON_TARGETS = 'LockOnTargets'
 NODE = '/Script/GameplayCameras.'
+BF_NODE = '/Script/BossFight.'
 
 FIELD_OF_VIEW = 90.0
 FREE_BOOM_OFFSET = {'x': -400.0, 'y': 0.0, 'z': 60.0}
-LOCK_ON_BOOM_OFFSET = {'x': -400.0, 'y': 60.0, 'z': 100.0}
+LOCK_ON_BOOM_OFFSET = {'x': -550.0, 'y': 0.0, 'z': 120.0}
 LOCK_ON_IDEAL_FRAMING = {'x': 0.5, 'y': 0.45}
 LOCK_ON_DEAD_ZONE = {'Left': 0.02, 'Top': 0.02, 'Right': 0.02, 'Bottom': 0.02}
-LOCK_ON_REFRAME_DAMPING = 30.0
+LOCK_ON_REFRAME_DAMPING = 3.0
 LOCK_ON_REENGAGE_SECONDS = 0.1
+LOCK_ON_LIMIT = {
+    'FollowFraction': 0.6,
+    'MaxPitchDegrees': 45.0,
+    'MinPlayerVisibleFraction': 0.65,
+    'YawDampingFactor': LOCK_ON_REFRAME_DAMPING,
+    'MaxYawDegreesPerSecond': 0.0,
+    'YawReengageSeconds': 0.0,
+}
 ENTER_BLEND_SECONDS = 0.6
 
 NODE_TREE_GRAPH = 'NodeTree'
@@ -40,8 +49,8 @@ def _recreate(name, asset_class, factory):
     return asset
 
 
-def _node(outer, class_name, array_property='None'):
-    node = Lib.new_instanced_object(outer, NODE + class_name, array_property)
+def _node(outer, class_name, array_property='None', module=NODE):
+    node = Lib.new_instanced_object(outer, module + class_name, array_property)
     if not node:
         raise RuntimeError('could not create ' + class_name)
     return node
@@ -82,13 +91,17 @@ async def _build_rig(call_tool, name, boom_offset, with_framing):
         getter = Lib.add_struct_array_data_parameter(rig, LOCK_ON_TARGETS, framing, 'TargetInfos', '/Script/GameplayCameras.CameraActorTargetInfo')
         if not getter:
             raise RuntimeError('could not add ' + LOCK_ON_TARGETS)
+        limit = _node(root, 'BFLockOnLimitCameraNode', 'Children', BF_NODE)
+        children.append(limit)
+        await _set(call_tool, limit, LOCK_ON_LIMIT)
+        getter_row = len(children) - 2
 
     _place(rig, NODE_TREE_GRAPH, 0, 0)
     _place(root, NODE_TREE_GRAPH, 1, 0)
     for row, child in enumerate(children):
         _place(child, NODE_TREE_GRAPH, 2, row)
     if getter:
-        _place(getter, NODE_TREE_GRAPH, 1, len(children) - 1)
+        _place(getter, NODE_TREE_GRAPH, 1, getter_row)
 
     transition = _node(rig, 'CameraRigTransition', 'EnterTransitions')
     blend = _node(transition, 'SmoothBlendCameraNode')

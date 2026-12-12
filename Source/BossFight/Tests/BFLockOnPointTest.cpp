@@ -57,6 +57,12 @@ bool FBFLockOnPointAssetTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("Mouse switch window is 0.1 s"), Settings->SwitchMouseWindowSeconds, 0.1f);
 	TestEqual(TEXT("Switch interval is 0.3 s"), Settings->SwitchIntervalSeconds, 0.3f);
 	TestEqual(TEXT("Facing is undefined inside 100 cm horizontally"), Settings->MinFacingHorizontalDistance, 100.f);
+	TestEqual(TEXT("Control yaw turns at the T3 speed"), Settings->YawTurnSpeed, 1.f);
+	TestEqual(TEXT("The yaw dead zone is centred on the screen"), Settings->YawDeadZoneCenterX, 0.5f);
+	TestEqual(TEXT("The close yaw dead zone is 35% each side"), Settings->YawDeadZoneCloseHalfWidth, 0.35f);
+	TestEqual(TEXT("The far yaw dead zone is the framing default 0.02"), Settings->YawDeadZoneFarHalfWidth, 0.02f);
+	TestEqual(TEXT("The close yaw dead zone holds within 600 cm"), Settings->YawDeadZoneCloseDistance, 600.f);
+	TestEqual(TEXT("The far yaw dead zone starts at 1200 cm"), Settings->YawDeadZoneFarDistance, 1200.f);
 	return true;
 }
 

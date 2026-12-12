@@ -173,4 +173,50 @@ bool FBFLockOnSwitchInputTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFLockOnControlYawTest, "BossFight.MovementAndCamera.LockOnControlYaw",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+
+bool FBFLockOnControlYawTest::RunTest(const FString& Parameters)
+{
+	using namespace BFLockOnTargeting;
+
+	FBFLockOnYawDeadZoneSettings DeadZone;
+	DeadZone.CloseHalfWidth = 0.35f;
+	DeadZone.FarHalfWidth = 0.02f;
+	DeadZone.CloseDistance = 600.f;
+	DeadZone.FarDistance = 1200.f;
+	TestEqual(TEXT("Close points get the close half width"), GetYawDeadZoneHalfWidth(DeadZone, 100.f), 0.35f);
+	TestEqual(TEXT("At the close distance the half width is the close value"), GetYawDeadZoneHalfWidth(DeadZone, 600.f), 0.35f);
+	TestTrue(TEXT("Between the distances the half width is linear"), FMath::IsNearlyEqual(GetYawDeadZoneHalfWidth(DeadZone, 900.f), 0.185f, 1e-5f));
+	TestEqual(TEXT("At the far distance the half width is the far value"), GetYawDeadZoneHalfWidth(DeadZone, 1200.f), 0.02f);
+	TestEqual(TEXT("Far points get the far half width"), GetYawDeadZoneHalfWidth(DeadZone, 3000.f), 0.02f);
+
+	TestTrue(TEXT("A point within the half width is inside"), IsInsideYawDeadZone(0.8, 0.5f, 0.35f));
+	TestFalse(TEXT("A point past the half width is outside"), IsInsideYawDeadZone(0.9, 0.5f, 0.35f));
+
+	FBFLockOnControlYawQuery Query;
+	Query.CurrentYaw = 10.f;
+	Query.FacingYaw = 90.f;
+	Query.DeadZoneCenterX = 0.5f;
+	Query.DeadZoneHalfWidth = 0.35f;
+	Query.TurnSpeed = 1.f;
+	Query.DeltaSeconds = 0.02f;
+
+	Query.PointScreenX = 0.6;
+	TestEqual(TEXT("A point inside the dead zone does not turn the control yaw"), StepControlYaw(Query), 10.f);
+
+	Query.PointScreenX = 0.95;
+	const float Turned = StepControlYaw(Query);
+	TestTrue(TEXT("A point outside the dead zone turns the control yaw toward the facing"), Turned > 10.f && Turned < 90.f);
+	TestTrue(TEXT("The turn uses the lock-on turn speed"), FMath::IsNearlyEqual(Turned, TurnYawToward(10.f, 90.f, 1.f, 0.02f), 1e-4f));
+
+	Query.PointScreenX.Reset();
+	TestTrue(TEXT("A point with no screen position turns the control yaw"), StepControlYaw(Query) > 10.f);
+
+	Query.FacingYaw.Reset();
+	Query.PointScreenX = 0.95;
+	TestEqual(TEXT("A point inside the facing distance does not turn the control yaw"), StepControlYaw(Query), 10.f);
+	return true;
+}
+
 #endif

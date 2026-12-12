@@ -54,6 +54,7 @@ void UBFCameraRequestComponent::ClearLockOn()
 {
 	LockOnTarget.Reset();
 	LockOnPointName = NAME_None;
+	LockOnYawDeadZone = FBFCameraYawDeadZone();
 	RequestFreeRig();
 }
 

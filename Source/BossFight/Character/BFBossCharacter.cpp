@@ -9,6 +9,7 @@
 #include "Combat/BFCollisionChannels.h"
 #include "Combat/BFHitSweepComponent.h"
 #include "Combat/BFLockOnPointSet.h"
+#include "Components/CapsuleComponent.h"
 #include "Components/StateTreeComponent.h"
 #include "MotionWarpingComponent.h"
 #include "StateTree.h"
@@ -27,6 +28,8 @@ ABFBossCharacter::ABFBossCharacter(const FObjectInitializer& ObjectInitializer)
 
 	// The player's weapon sweep traces HitDetection against the physics asset bodies.
 	GetMesh()->SetCollisionResponseToChannel(BFCollisionChannels::HitDetection, ECR_Overlap);
+	GetMesh()->SetCollisionResponseToChannel(ECC_Camera, ECR_Ignore);
+	GetCapsuleComponent()->SetCollisionResponseToChannel(ECC_Camera, ECR_Ignore);
 }
 
 TConstArrayView<FBFLockOnPoint> ABFBossCharacter::GetLockOnPoints() const
