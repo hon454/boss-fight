@@ -1,4 +1,4 @@
-# Builds the player HUD: DA_PlayerHealthBar, DA_PlayerStaminaBar, WBP_PlayerHUD with its MVVM bindings, BP_HUD, and sets
+# Builds the player HUD: DA_PlayerHealthBar, DA_PlayerStaminaBar, M_UI_LockOnReticle, DA_LockOnReticle, WBP_PlayerHUD with its MVVM bindings, BP_HUD, and sets
 # BP_GameMode's HUD class (spec 2026-12-09-player-hit-reaction-death-hp-bar AC6, AC7; spec 2026-12-09-flask-stamina-bar AC7, AC8).
 # Run through unreal-mcp execute_python after the editor target is built:
 #   exec(open(unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_dir())+'SourceArt/Authoring/UI/build_player_hud.py', encoding='utf-8').read())
@@ -22,6 +22,10 @@
 # charges remain and the green one at 0 (UBFFlaskViewModel::bHasCharges, bound to Visibility of the two images).
 # The ViewModels are Manual: ABFHUD creates them and sets them on the widget with UMVVMView::SetViewModelByClass. HP and Stamina
 # use two classes of the same gauge ViewModel, so each class appears once in the widget.
+# The lock-on reticle (spec 2026-12-14-lock-on-reticle) is one image under every other HUD element. M_UI_LockOnReticle draws the core and
+# the halo from parameters, and DA_LockOnReticle holds every value: UBFLockOnReticleViewModel puts them on a dynamic instance of the material.
+# The size box is centred on the canvas origin, so its render translation is the screen position. Pixel snapping is off: snapping would
+# step the reticle while the point moves.
 import json
 
 import unreal
@@ -33,6 +37,7 @@ FILL_MATERIAL = '/Game/Fab/DarkFantasyUI/Materials/Gauges/MI_UI_Battle_HP'
 VIEW_MODEL_CLASS = '/Script/BossFight.BFHealthBarViewModel'
 STAMINA_VIEW_MODEL_CLASS = '/Script/BossFight.BFStaminaBarViewModel'
 FLASK_VIEW_MODEL_CLASS = '/Script/BossFight.BFFlaskViewModel'
+RETICLE_VIEW_MODEL_CLASS = '/Script/BossFight.BFLockOnReticleViewModel'
 STAMINA_FILL_SOURCE = '/Game/Fab/DarkFantasyUI/Materials/Gauges/MI_UI_Battle_SP'
 STAMINA_FILL = 'MI_UI_PlayerStaminaFill'
 # Linear Tint multiplied into the yellow T_UI_Battle_SPFill.
@@ -61,6 +66,29 @@ STAMINA_SETTINGS_VALUES = {
     'DelayedHoldSeconds': 0.5,
     'DelayedDrainPerSecond': 0.5,
 }
+RETICLE_MATERIAL = 'M_UI_LockOnReticle'
+RETICLE_SETTINGS = 'DA_LockOnReticle'
+# The user confirmed these values (2026-12-14). CoreEdgeSoftness follows the mock-up, which blends the core
+# into the halo around the core edge.
+RETICLE_CORE_COLOR = (255, 255, 255)  # sRGB
+RETICLE_HALO_COLOR = (190, 215, 255)  # sRGB
+RETICLE_SETTINGS_VALUES = {
+    'CoreDiameter': 11.0,
+    'HaloDiameter': 24.0,
+    'CoreEdgeSoftness': 0.2,
+    'CoreColor': RETICLE_CORE_COLOR,
+    'HaloColor': RETICLE_HALO_COLOR,
+    'HaloOpacity': 0.45,
+    'AcquireSeconds': 0.17,
+    'AcquireStartScale': 2.3,
+    'AcquireStartOpacity': 0.35,
+    'AcquireEaseExponent': 3.0,
+    'ReleaseSeconds': 0.07,
+}
+# Graph positions before the layout tool runs.
+NODE_COLUMN = 400
+NODE_ROW = 250
+
 WIDGET = 'WBP_PlayerHUD'
 HUD = 'BP_HUD'
 
@@ -111,18 +139,34 @@ FLASK_BINDINGS = [
     ('bHasCharges', 'Image_IconFlask', 'Visibility', 'Conv_BoolToSlateVisibility'),
 ]
 
+RETICLE_BINDINGS = [
+    ('Diameter', 'SizeBox_LockOnReticle', 'WidthOverride'),
+    ('Diameter', 'SizeBox_LockOnReticle', 'HeightOverride'),
+    ('ScreenPosition', 'SizeBox_LockOnReticle', 'SetRenderTranslation'),
+    ('Scale', 'SizeBox_LockOnReticle', 'SetRenderScale'),
+    ('Opacity', 'SizeBox_LockOnReticle', 'RenderOpacity'),
+    ('Material', 'Image_LockOnReticle', 'SetBrushFromMaterial'),
+    ('bVisible', 'Image_LockOnReticle', 'Visibility', 'Conv_BoolToSlateVisibility'),
+]
+
 
 async def _set(call_tool, path, values):
     await call_tool('EditorToolset.ObjectToolset.SetProperties', instance={'refPath': path}, values=json.dumps(values))
 
 
-def _find_or_create_settings(name=SETTINGS):
+def _color_json(srgb):
+    # ObjectToolset reads the channels of a colour as 0 to 1.
+    return {'r': srgb[0] / 255.0, 'g': srgb[1] / 255.0, 'b': srgb[2] / 255.0, 'a': 1.0}
+
+
+def _find_or_create_settings(name=SETTINGS, data_class=None):
+    data_class = data_class or unreal.BFHealthBarSettings
     path = '%s/%s' % (UI_FOLDER, name)
     if unreal.EditorAssetLibrary.does_asset_exist(path):
         return unreal.load_asset(path)
     factory = unreal.DataAssetFactory()
-    factory.set_editor_property('data_asset_class', unreal.BFHealthBarSettings)
-    asset = unreal.AssetToolsHelpers.get_asset_tools().create_asset(name, UI_FOLDER, unreal.BFHealthBarSettings, factory)
+    factory.set_editor_property('data_asset_class', data_class)
+    asset = unreal.AssetToolsHelpers.get_asset_tools().create_asset(name, UI_FOLDER, data_class, factory)
     if not asset:
         raise RuntimeError('could not create ' + path)
     return asset
@@ -210,10 +254,128 @@ def _style_progress_bar(bar, fill_resource, fill_tint):
     bar.set_editor_property('percent', 1.0)
 
 
+def _link(source, target, target_input):
+    if not unreal.MaterialEditingLibrary.connect_material_expressions(source, '', target, target_input):
+        raise RuntimeError('could not connect %s to %s.%s' % (source.get_name(), target.get_name(), target_input))
+
+
+def _build_reticle_material():
+    mel = unreal.MaterialEditingLibrary
+    path = '%s/%s' % (UI_FOLDER, RETICLE_MATERIAL)
+    if unreal.EditorAssetLibrary.does_asset_exist(path):
+        material = unreal.load_asset(path)
+        mel.delete_all_material_expressions(material)
+    else:
+        material = unreal.AssetToolsHelpers.get_asset_tools().create_asset(RETICLE_MATERIAL, UI_FOLDER, unreal.Material, unreal.MaterialFactoryNew())
+        if not material:
+            raise RuntimeError('could not create ' + path)
+    material.set_editor_property('material_domain', unreal.MaterialDomain.MD_UI)
+    material.set_editor_property('blend_mode', unreal.BlendMode.BLEND_TRANSLUCENT)
+
+    # MaterialToolset.LayoutExpressions stacks the two tall colour parameters on top of each other, so every node has its own cell here.
+    def node(kind, column, row, **properties):
+        expression = mel.create_material_expression(material, getattr(unreal, 'MaterialExpression' + kind), column * NODE_COLUMN, row * NODE_ROW)
+        for name, value in properties.items():
+            expression.set_editor_property(name, value)
+        return expression
+
+    def scalar(name, column, row, value):
+        return node('ScalarParameter', column, row, parameter_name=name, default_value=value)
+
+    def color(name, column, row, value):
+        srgb = unreal.Color(r=value[0], g=value[1], b=value[2], a=255)
+        return node('VectorParameter', column, row, parameter_name=name, default_value=unreal.MathLibrary.conv_color_to_linear_color(srgb))
+
+    values = RETICLE_SETTINGS_VALUES
+    # Distance from the centre: 0 in the middle, 1 at the halo edge.
+    uv = node('TextureCoordinate', -8, 4)
+    centre = node('Constant2Vector', -8, 5, r=0.5, g=0.5)
+    distance = node('Distance', -7, 4)
+    _link(uv, distance, 'A')
+    _link(centre, distance, 'B')
+    radius = node('Multiply', -6, 4, const_b=2.0)
+    _link(distance, radius, 'A')
+
+    core_ratio = scalar('Core Ratio', -6, 1, values['CoreDiameter'] / values['HaloDiameter'])
+    softness = scalar('Core Edge Softness', -6, 2, values['CoreEdgeSoftness'])
+    # Keeps the wire to the outer edge clear of the two share nodes.
+    core_ratio_reroute = node('Reroute', -5, 1)
+    _link(core_ratio, core_ratio_reroute, '')
+    inner_share = node('OneMinus', -5, 2)
+    _link(softness, inner_share, '')
+    outer_share = node('Add', -5, 3, const_b=1.0)
+    _link(softness, outer_share, 'A')
+    inner = node('Multiply', -4, 1)
+    _link(core_ratio_reroute, inner, 'A')
+    _link(inner_share, inner, 'B')
+    outer = node('Multiply', -4, 2)
+    _link(core_ratio_reroute, outer, 'A')
+    _link(outer_share, outer, 'B')
+    outside_core = node('SmoothStep', -3, 4)
+    _link(inner, outside_core, 'Min')
+    _link(outer, outside_core, 'Max')
+    _link(radius, outside_core, 'Value')
+    core = node('OneMinus', -2, 4)
+    _link(outside_core, core, '')
+
+    to_edge = node('OneMinus', -5, 5)
+    _link(radius, to_edge, '')
+    halo_width = node('OneMinus', -5, 6)
+    _link(core_ratio, halo_width, '')
+    fade = node('Divide', -4, 5)
+    _link(to_edge, fade, 'A')
+    _link(halo_width, fade, 'B')
+    fade_clamped = node('Saturate', -3, 5)
+    _link(fade, fade_clamped, '')
+    halo_opacity = scalar('Halo Opacity', -3, 6, values['HaloOpacity'])
+    halo = node('Multiply', -2, 5)
+    _link(fade_clamped, halo, 'A')
+    _link(halo_opacity, halo, 'B')
+
+    halo_color = color('Halo Color', -2, 0, values['HaloColor'])
+    core_color = color('Core Color', -2, 2, values['CoreColor'])
+    final_color = node('LinearInterpolate', -1, 0)
+    _link(halo_color, final_color, 'A')
+    _link(core_color, final_color, 'B')
+    _link(core, final_color, 'Alpha')
+    final_opacity = node('LinearInterpolate', -1, 4, const_b=1.0)
+    _link(halo, final_opacity, 'A')
+    _link(core, final_opacity, 'Alpha')
+    if not mel.connect_material_property(final_color, '', unreal.MaterialProperty.MP_EMISSIVE_COLOR):
+        raise RuntimeError('could not connect the reticle color')
+    if not mel.connect_material_property(final_opacity, '', unreal.MaterialProperty.MP_OPACITY):
+        raise RuntimeError('could not connect the reticle opacity')
+    mel.recompile_material(material)
+    unreal.EditorAssetLibrary.save_loaded_asset(material, False)
+    return material
+
+
+async def _build_reticle(call_tool, widget, root):
+    size_box = await _add(call_tool, widget, '/Script/UMG.SizeBox', 'SizeBox_LockOnReticle', root)
+    image = await _add(call_tool, widget, '/Script/UMG.Image', 'Image_LockOnReticle', size_box)
+    diameter = RETICLE_SETTINGS_VALUES['HaloDiameter']
+
+    slot = _obj(size_box, 'slot')
+    slot.set_auto_size(True)
+    slot.set_anchors(unreal.Anchors(minimum=unreal.Vector2D(0.0, 0.0), maximum=unreal.Vector2D(0.0, 0.0)))
+    slot.set_alignment(unreal.Vector2D(0.5, 0.5))
+    slot.set_position(unreal.Vector2D(0.0, 0.0))
+    size_box_obj = _obj(size_box)
+    size_box_obj.set_width_override(diameter)
+    size_box_obj.set_height_override(diameter)
+    size_box_obj.set_editor_property('visibility', unreal.SlateVisibility.HIT_TEST_INVISIBLE)
+    size_box_obj.set_editor_property('pixel_snapping', unreal.WidgetPixelSnapping.DISABLED)
+    _fill_both(_obj(image, 'slot'))
+    _obj(image).set_editor_property('pixel_snapping', unreal.WidgetPixelSnapping.DISABLED)
+    _set_image(_obj(image), '%s/%s' % (UI_FOLDER, RETICLE_MATERIAL), (diameter, diameter))
+    return {'SizeBox_LockOnReticle': size_box, 'Image_LockOnReticle': image}
+
+
 async def _build_tree(call_tool, widget):
     await _remove_bindings(call_tool, widget)
     await _clear_tree(call_tool, widget)
     root = await _add(call_tool, widget, '/Script/UMG.CanvasPanel', 'CanvasPanel_Root')
+    reticle = await _build_reticle(call_tool, widget, root)
     size_box = await _add(call_tool, widget, '/Script/UMG.SizeBox', 'SizeBox_HealthBar', root)
     overlay = await _add(call_tool, widget, '/Script/UMG.Overlay', 'Overlay_HealthBar', size_box)
     frame = await _add(call_tool, widget, '/Script/UMG.Image', 'Image_Frame', overlay)
@@ -255,6 +417,7 @@ async def _build_tree(call_tool, widget):
     targets.update(stamina)
     targets.update(fp)
     targets.update(flask)
+    targets.update(reticle)
     for info in targets.values():
         if not info['bIsVariable']:
             await call_tool('UMGEditor.WidgetBlueprintEditorSubsystem.ToggleWidgetAsVariable', widgetBlueprint={'refPath': widget.get_path_name()},
@@ -406,7 +569,8 @@ async def _build_equipment_cross(call_tool, widget, root):
 
 async def _bind(call_tool, widget, targets):
     created = {}
-    for view_model_class, bindings in ((VIEW_MODEL_CLASS, BINDINGS), (STAMINA_VIEW_MODEL_CLASS, STAMINA_BINDINGS), (FLASK_VIEW_MODEL_CLASS, FLASK_BINDINGS)):
+    for view_model_class, bindings in ((VIEW_MODEL_CLASS, BINDINGS), (STAMINA_VIEW_MODEL_CLASS, STAMINA_BINDINGS), (FLASK_VIEW_MODEL_CLASS, FLASK_BINDINGS),
+                                      (RETICLE_VIEW_MODEL_CLASS, RETICLE_BINDINGS)):
         created.update(await _bind_view_model(call_tool, widget, targets, view_model_class, bindings))
     return created
 
@@ -455,6 +619,14 @@ async def build_player_hud(call_tool):
     report[STAMINA_SETTINGS] = {name: stamina_settings.get_editor_property(name) for name in
                                 ('length_per_point', 'bar_height', 'max_bar_length', 'delayed_hold_seconds', 'delayed_drain_per_second')}
 
+    reticle_material = _build_reticle_material()
+    reticle_settings = _find_or_create_settings(RETICLE_SETTINGS, unreal.BFLockOnReticleSettings)
+    reticle_values = {name: _color_json(value) if isinstance(value, tuple) else value for name, value in RETICLE_SETTINGS_VALUES.items()}
+    await _set(call_tool, reticle_settings.get_path_name(), dict(reticle_values, Material={'refPath': reticle_material.get_path_name()}))
+    saved.append(unreal.EditorAssetLibrary.save_loaded_asset(reticle_settings, False))
+    report[RETICLE_SETTINGS] = json.loads(await call_tool('EditorToolset.ObjectToolset.GetProperties', instance={'refPath': reticle_settings.get_path_name()},
+                                                          properties=list(RETICLE_SETTINGS_VALUES) + ['Material']))
+
     widget = await _find_or_create_widget(call_tool)
     targets = await _build_tree(call_tool, widget)
     report['bindings'] = await _bind(call_tool, widget, targets)
@@ -465,7 +637,8 @@ async def build_player_hud(call_tool):
     hud_cdo = '%s/%s.Default__%s_C' % (UI_FOLDER, HUD, HUD)
     await _set(call_tool, hud_cdo, {'PlayerHUDWidgetClass': {'refPath': '%s/%s.%s_C' % (UI_FOLDER, WIDGET, WIDGET)},
                                     'PlayerHealthBarSettings': {'refPath': settings.get_path_name()},
-                                    'PlayerStaminaBarSettings': {'refPath': stamina_settings.get_path_name()}})
+                                    'PlayerStaminaBarSettings': {'refPath': stamina_settings.get_path_name()},
+                                    'LockOnReticleSettings': {'refPath': reticle_settings.get_path_name()}})
     await call_tool('BlueprintToolsets.BlueprintToolset.CompileBlueprint', blueprint={'refPath': hud.get_path_name()})
     saved.append(unreal.EditorAssetLibrary.save_loaded_asset(hud, False))
 
@@ -479,7 +652,7 @@ async def build_player_hud(call_tool):
                          await _widgets(call_tool, widget)]
     report['view_models'] = await call_tool('MVVMToolset.MVVMToolset.ListWidgetViewModels', widgetBlueprint={'refPath': widget.get_path_name()})
     report['hud'] = json.loads(await call_tool('EditorToolset.ObjectToolset.GetProperties', instance={'refPath': hud_cdo},
-                                               properties=['PlayerHUDWidgetClass', 'PlayerHealthBarSettings', 'PlayerStaminaBarSettings']))
+                                               properties=['PlayerHUDWidgetClass', 'PlayerHealthBarSettings', 'PlayerStaminaBarSettings', 'LockOnReticleSettings']))
     report['game_mode_hud'] = json.loads(await call_tool('EditorToolset.ObjectToolset.GetProperties', instance={'refPath': game_mode_cdo}, properties=['HUDClass']))
     report['saved'] = saved
     return report

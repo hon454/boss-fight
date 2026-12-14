@@ -23,6 +23,7 @@ public:
 	bool IsLockedOn() const { return bLocked && Target.IsValid(); }
 	AActor* GetTarget() const { return Target.Get(); }
 	FName GetPointName() const { return PointName; }
+	TOptional<FVector> GetPointLocation() const;
 	TOptional<float> GetFacingYaw() const;
 
 	virtual void TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;

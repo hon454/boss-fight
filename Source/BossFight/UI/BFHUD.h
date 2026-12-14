@@ -7,6 +7,9 @@ class APawn;
 class UBFHealthBarSettings;
 class UBFFlaskViewModel;
 class UBFHealthBarViewModel;
+class UBFLockOnComponent;
+class UBFLockOnReticleSettings;
+class UBFLockOnReticleViewModel;
 class UBFStaminaBarViewModel;
 class UUserWidget;
 
@@ -23,6 +26,7 @@ public:
 	UBFHealthBarViewModel* GetPlayerHealthBar() const { return PlayerHealthBar; }
 	UBFStaminaBarViewModel* GetPlayerStaminaBar() const { return PlayerStaminaBar; }
 	UBFFlaskViewModel* GetPlayerFlask() const { return PlayerFlask; }
+	UBFLockOnReticleViewModel* GetLockOnReticle() const { return LockOnReticle; }
 	UUserWidget* GetPlayerHUDWidget() const { return PlayerHUDWidget; }
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "HUD")
@@ -34,12 +38,16 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "HUD")
 	TObjectPtr<const UBFHealthBarSettings> PlayerStaminaBarSettings;
 
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "HUD")
+	TObjectPtr<const UBFLockOnReticleSettings> LockOnReticleSettings;
+
 protected:
 	virtual void BeginPlay() override;
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 
 private:
 	void BindToPawn(APawn* Pawn);
+	void UpdateLockOnReticle(const APlayerController& PlayerController, float DeltaSeconds);
 
 	UPROPERTY()
 	TObjectPtr<UUserWidget> PlayerHUDWidget;
@@ -53,5 +61,9 @@ private:
 	UPROPERTY()
 	TObjectPtr<UBFFlaskViewModel> PlayerFlask;
 
+	UPROPERTY()
+	TObjectPtr<UBFLockOnReticleViewModel> LockOnReticle;
+
 	TWeakObjectPtr<APawn> BoundPawn;
+	TWeakObjectPtr<const UBFLockOnComponent> BoundLockOn;
 };

@@ -60,10 +60,4 @@ public:
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Switch", meta = (ClampMin = 0.0, Units = "s"))
 	float SwitchIntervalSeconds = 0.f;
-
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Marker", meta = (ClampMin = 0.0, Units = "cm"))
-	float MarkerRadius = 0.f;
-
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Marker")
-	FColor MarkerColor = FColor::White;
 };

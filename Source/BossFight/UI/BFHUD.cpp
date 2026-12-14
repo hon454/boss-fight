@@ -6,11 +6,14 @@
 #include "AbilitySystemGlobals.h"
 #include "BossFight.h"
 #include "Blueprint/UserWidget.h"
+#include "Blueprint/WidgetLayoutLibrary.h"
+#include "Combat/BFLockOnComponent.h"
 #include "GameFramework/Pawn.h"
 #include "GameFramework/PlayerController.h"
 #include "MVVMSubsystem.h"
 #include "UI/BFFlaskViewModel.h"
 #include "UI/BFHealthBarViewModel.h"
+#include "UI/BFLockOnReticleViewModel.h"
 #include "UI/BFStaminaBarViewModel.h"
 #include "View/MVVMView.h"
 
@@ -18,6 +21,7 @@ ABFHUD::ABFHUD()
 {
 	PrimaryActorTick.bCanEverTick = true;
 	PrimaryActorTick.bTickEvenWhenPaused = false;
+	PrimaryActorTick.TickGroup = TG_PostUpdateWork;
 }
 
 void ABFHUD::BeginPlay()
@@ -32,6 +36,8 @@ void ABFHUD::BeginPlay()
 	PlayerHealthBar = NewObject<UBFHealthBarViewModel>(this);
 	PlayerStaminaBar = NewObject<UBFStaminaBarViewModel>(this);
 	PlayerFlask = NewObject<UBFFlaskViewModel>(this);
+	LockOnReticle = NewObject<UBFLockOnReticleViewModel>(this);
+	LockOnReticle->Initialize(LockOnReticleSettings);
 	PlayerHUDWidget = CreateWidget<UUserWidget>(PlayerController, PlayerHUDWidgetClass);
 	if (!PlayerHUDWidget)
 	{
@@ -41,9 +47,10 @@ void ABFHUD::BeginPlay()
 	const bool bSet = View && View->SetViewModelByClass(PlayerHealthBar);
 	const bool bStaminaSet = View && View->SetViewModelByClass(PlayerStaminaBar);
 	const bool bFlaskSet = View && View->SetViewModelByClass(PlayerFlask);
+	const bool bReticleSet = View && View->SetViewModelByClass(LockOnReticle);
 	PlayerHUDWidget->AddToViewport();
-	UE_LOG(LogBossFight, Log, TEXT("BFHUD created widget=%s view=%s viewmodel_set=%d stamina_set=%d flask_set=%d"), *GetNameSafe(PlayerHUDWidget), *GetNameSafe(View), bSet ? 1 : 0,
-		bStaminaSet ? 1 : 0, bFlaskSet ? 1 : 0);
+	UE_LOG(LogBossFight, Log, TEXT("BFHUD created widget=%s view=%s viewmodel_set=%d stamina_set=%d flask_set=%d reticle_set=%d"), *GetNameSafe(PlayerHUDWidget), *GetNameSafe(View), bSet ? 1 : 0,
+		bStaminaSet ? 1 : 0, bFlaskSet ? 1 : 0, bReticleSet ? 1 : 0);
 	BindToPawn(PlayerController->GetPawn());
 }
 
@@ -83,11 +90,29 @@ void ABFHUD::Tick(float DeltaSeconds)
 	{
 		PlayerStaminaBar->Tick(DeltaSeconds);
 	}
+	if (PlayerController && LockOnReticle)
+	{
+		UpdateLockOnReticle(*PlayerController, DeltaSeconds);
+	}
+}
+
+void ABFHUD::UpdateLockOnReticle(const APlayerController& PlayerController, float DeltaSeconds)
+{
+	const UBFLockOnComponent* LockOn = BoundLockOn.Get();
+	LockOnReticle->Advance(DeltaSeconds, LockOn ? LockOn->GetPointLocation() : TOptional<FVector>());
+
+	int32 ViewportX = 0;
+	int32 ViewportY = 0;
+	PlayerController.GetViewportSize(ViewportX, ViewportY);
+	FVector2D ScreenPixels;
+	const bool bProjected = PlayerController.ProjectWorldLocationToScreen(LockOnReticle->GetPointLocation(), ScreenPixels);
+	LockOnReticle->Place(bProjected ? TOptional<FVector2D>(ScreenPixels) : TOptional<FVector2D>(), FVector2D(ViewportX, ViewportY), UWidgetLayoutLibrary::GetViewportScale(this));
 }
 
 void ABFHUD::BindToPawn(APawn* Pawn)
 {
 	BoundPawn = Pawn;
+	BoundLockOn = Pawn ? Pawn->FindComponentByClass<UBFLockOnComponent>() : nullptr;
 	if (!PlayerHealthBar)
 	{
 		return;

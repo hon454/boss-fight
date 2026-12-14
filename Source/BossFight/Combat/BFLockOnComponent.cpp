@@ -8,7 +8,6 @@
 #include "Combat/BFLockOnSettings.h"
 #include "Combat/BFLockOnTargeting.h"
 #include "Combat/BFTargetable.h"
-#include "DrawDebugHelpers.h"
 #include "Engine/World.h"
 #include "GameFramework/Pawn.h"
 #include "GameFramework/PlayerController.h"
@@ -184,15 +183,24 @@ bool UBFLockOnComponent::TryAcquire()
 	return true;
 }
 
-TOptional<float> UBFLockOnComponent::GetFacingYaw() const
+TOptional<FVector> UBFLockOnComponent::GetPointLocation() const
 {
 	const AActor* CurrentTarget = IsLockedOn() ? Target.Get() : nullptr;
-	if (!CurrentTarget || !Settings)
+	if (!CurrentTarget)
+	{
+		return TOptional<FVector>();
+	}
+	return BFLockOnTargeting::ResolvePointLocation(*CurrentTarget, PointName, WarnedMissingBones);
+}
+
+TOptional<float> UBFLockOnComponent::GetFacingYaw() const
+{
+	const TOptional<FVector> PointLocation = GetPointLocation();
+	if (!PointLocation.IsSet() || !Settings)
 	{
 		return TOptional<float>();
 	}
-	const FVector PointLocation = BFLockOnTargeting::ResolvePointLocation(*CurrentTarget, PointName, WarnedMissingBones);
-	return BFLockOnTargeting::GetFacingYaw(GetOwner()->GetActorLocation(), PointLocation, Settings->MinFacingHorizontalDistance);
+	return BFLockOnTargeting::GetFacingYaw(GetOwner()->GetActorLocation(), PointLocation.GetValue(), Settings->MinFacingHorizontalDistance);
 }
 
 void UBFLockOnComponent::TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction)
@@ -247,10 +255,6 @@ void UBFLockOnComponent::TickComponent(float DeltaTime, ELevelTick TickType, FAc
 		ControlRotation.Yaw = BFLockOnTargeting::StepControlYaw(Query);
 		PlayerController->SetControlRotation(ControlRotation);
 	}
-
-#if ENABLE_DRAW_DEBUG
-	DrawDebugSphere(GetWorld(), PointLocation, Settings->MarkerRadius, 12, Settings->MarkerColor, false, -1.f, SDPG_Foreground);
-#endif
 }
 
 void UBFLockOnComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
