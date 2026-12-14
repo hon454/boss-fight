@@ -55,7 +55,6 @@ namespace BFGameplayTags
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(State_CancelWindow_Flask, "State.CancelWindow.Flask", "A Flask may cut in. Inside the Flask montage it opens when the bottle is put away and a held press draws it again; the chain drink runs at the chain open notify instead.");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(State_WeaponHidden, "State.WeaponHidden", "The weapon mesh is hidden. Its sockets and the hit sweep stay as they are.");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(State_FlaskVisible, "State.FlaskVisible", "The Flask bottle mesh shows in the right hand.");
-	UE_DEFINE_GAMEPLAY_TAG_COMMENT(State_Boss_Recovering, "State.Boss.Recovering", "The boss attack ended and its Recovery has not finished. The boss StateTree enters Recover while it is on.");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Damage, "Damage", "Root of damage type tags and of tags that mark a damage effect spec.");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Damage_Guarded, "Damage.Guarded", "Dynamic tag of a damage effect spec whose hit the target blocked. The damage execution applies the guarded damage negation and the target sends no Event.Damaged.");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Damage_Fire, "Damage.Fire", "Dynamic tag of a damage effect spec whose attack deals fire damage. The damage execution uses the fire damage negations.");
@@ -69,7 +68,15 @@ namespace BFGameplayTags
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(SetByCaller, "SetByCaller", "Root of SetByCaller magnitude names.");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(SetByCaller_AttackMultiplier, "SetByCaller.AttackMultiplier", "Attack multiplier of the attack that hit. The damage execution multiplies Attack Power by it.");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(SetByCaller_StaminaCost, "SetByCaller.StaminaCost", "Stamina an attack spends when it starts, or a blocked hit takes from the guard, as a negative change. Read from the attack definition.");
+	UE_DEFINE_GAMEPLAY_TAG_COMMENT(SetByCaller_Duration, "SetByCaller.Duration", "Seconds a gameplay effect lasts, given by whoever applies it.");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Cooldown, "Cooldown", "Root of cooldown tags. Cooldown.<Owner>.<Name>.");
+	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Cooldown_Dragon_RightClawSwipe, "Cooldown.Dragon.RightClawSwipe", "The dragon's RightClawSwipe pattern cannot be chosen.");
+	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Cooldown_Dragon_TailSwipeDouble, "Cooldown.Dragon.TailSwipeDouble", "The dragon's TailSwipeDouble pattern cannot be chosen.");
+	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Cooldown_Dragon_RightClawAndBiteCombo, "Cooldown.Dragon.RightClawAndBiteCombo", "The dragon's RightClawAndBiteCombo pattern cannot be chosen.");
+	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Cooldown_Dragon_RightClawSlam, "Cooldown.Dragon.RightClawSlam", "The dragon's RightClawSlam pattern cannot be chosen.");
+	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Cooldown_Dragon_Roar, "Cooldown.Dragon.Roar", "The dragon's Roar pattern cannot be chosen.");
+	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Cooldown_Dragon_RearingFireballs, "Cooldown.Dragon.RearingFireballs", "The dragon's RearingFireballs pattern cannot be chosen.");
+	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Cooldown_Dragon_LineBreath, "Cooldown.Dragon.LineBreath", "The dragon's LineBreath pattern cannot be chosen.");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Effect, "Effect", "Root of asset tags that classify a gameplay effect.");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Effect_ContinuousDrain, "Effect.ContinuousDrain", "Asset tag of a gameplay effect that drains a gauge a little each period, such as Sprint. The gauge's delayed fill ignores its drops.");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(GameplayCue_HitStop, "GameplayCue.HitStop", "Hit stop of an attack that hit. Slows the cue target for the attack weight and shakes the mesh of a target that was hit.");
@@ -96,8 +103,9 @@ namespace BFGameplayTags
 			Ability_Player_Recover, Ability_Player_Recover_Flask,
 			State, State_Sprint, State_LockOn, State_Dodge, State_IFrames, State_StaminaRegenDelay,
 			State_Attack, State_CancelWindow, State_CancelWindow_Attack, State_CancelWindow_Dodge, State_CancelWindow_Move, State_InputWindow, State_InputWindow_Dodge, State_InputWindow_Flask, State_HitWindow, State_TurnWindow,
-			State_HitReact, State_Dead, State_CancelWindow_Guard, State_Guard, State_GuardHit, State_GuardBreak, State_Recovering, State_CancelWindow_Flask, State_WeaponHidden, State_FlaskVisible, State_Boss_Recovering,
-			Damage, Damage_Guarded, Damage_Fire, Hitzone, Event, Event_Hit, Event_Damaged, Event_Death, Event_GuardHit, Event_GuardBreak, SetByCaller, SetByCaller_AttackMultiplier, SetByCaller_StaminaCost, Cooldown, Effect, Effect_ContinuousDrain, GameplayCue_HitStop, GameplayCue_Death_Dissolve, GameplayCue_Footstep_Player,
+			State_HitReact, State_Dead, State_CancelWindow_Guard, State_Guard, State_GuardHit, State_GuardBreak, State_Recovering, State_CancelWindow_Flask, State_WeaponHidden, State_FlaskVisible,
+			Damage, Damage_Guarded, Damage_Fire, Hitzone, Event, Event_Hit, Event_Damaged, Event_Death, Event_GuardHit, Event_GuardBreak, SetByCaller, SetByCaller_AttackMultiplier, SetByCaller_StaminaCost, SetByCaller_Duration, Cooldown, Cooldown_Dragon_RightClawSwipe, Cooldown_Dragon_TailSwipeDouble, Cooldown_Dragon_RightClawAndBiteCombo, Cooldown_Dragon_RightClawSlam, Cooldown_Dragon_Roar, Cooldown_Dragon_RearingFireballs, Cooldown_Dragon_LineBreath,
+			Effect, Effect_ContinuousDrain, GameplayCue_HitStop, GameplayCue_Death_Dissolve, GameplayCue_Footstep_Player,
 			GameplayCue_Dragon_Roar, GameplayCue_Dragon_Breath, GameplayCue_Dragon_Fireball, GameplayCue_Dragon_FireballExplosion };
 		return All;
 	}

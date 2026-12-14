@@ -60,14 +60,12 @@ TAIL_SWIPE_FBX = 'G:/BossFightAssets/TailSwipeDoubleLow/06_fbx/AS_Dragon_TailSwi
 #   windows (question 41): kept as they were.
 #   damage (question 40): 15% of the player's max HP for the first swing and 25% for the second, one hit attack per window
 #   (WindowHitAttacks). Guard values and weight on the hit attacks are not decided and stay as they are.
-#   cooldown 2 s and weight 2 (question 38): the claw's values.
-#   pattern range (question 37): 900-1,950 cm and 150-180 degrees.
+#   range, cooldown and weight: the pattern table of build_dragon_statetree.py.
 #   aim yaw: standing targets straight behind are hit by both swings at 1,350-1,650 cm (v27 measurement).
 #   shapes: carried over from the Skill4 copy and not measured on the mesh.
 SWIPE_WINDOWS = [(1.10, 1.95), (2.30, 2.75)]
 SWIPE_DAMAGE_FRACTIONS = (0.15, 0.25)  # first swing, second swing
 SWIPE_AIM_YAW = 180.0
-SWIPE_PATTERN = 'MinDistance=900,MaxDistance=1950,MinAngle=150,MaxAngle=180,Cooldown=2,Weight=2'
 
 # Wind-up tracking per attack (boss attack spec, question 36: C). It used to be one shared value on DA_Dragon_Locomotion.
 #   claw: 30 deg/s and lock 0.2 s before the first window (morning questions 19 and 20). The RightClawSlam (Skill4 copy) keeps the same.
@@ -262,8 +260,8 @@ def shape(bone, radius, end_bone='None', offset=(0, 0, 0), end_offset=(0, 0, 0))
 def build():
     res = {}
     # Asset names follow the clip names the user confirmed on 2026-12-11 (glossary): Skill2_1_Single is RightClawSwipe, Skill4 is
-    # RightClawSlam. The RightClawSlam assets keep the tail shapes, hit window and aim yaw they were first built with; they are not in
-    # the pattern list.
+    # RightClawSlam. The RightClawSlam assets keep the tail shapes, hit window and aim yaw they were first built with;
+    # build_dragon_patterns_phase1.py replaces them.
     claw_seq = copy_seq('/Game/_BossFight/Dragon/Trial/Pattern/AS_Dragon_Skill2_1_Single_RootMotion', 'AS_Dragon_RightClawSwipe_RootMotion')
     slam_seq = copy_seq('/Game/_BossFight/Dragon/Trial/Pattern/AS_Dragon_Skill4_RootMotion', 'AS_Dragon_RightClawSlam_RootMotion')
     claw_m = montage(claw_seq, 'AM_Dragon_RightClawSwipe', (1.2, 1.6))
@@ -290,7 +288,7 @@ def build():
     slam.set_editor_property('aim_yaw_degrees', 167.0)  # low tail pass sits behind at about 167 degrees (PIE A2, A5)
     slam.set_editor_property('damage_effect', ge_class)
 
-    # The double tail swipe (v27, now v30 b) replaces the RightClawSlam (Skill4 copy) in the pattern list. The RightClawSlam assets stay.
+    # The double tail swipe (v27, now v30 b) is the attack behind the dragon.
     # Start values: see SWIPE_* above (spec 2026-12-11-boss-attack-minimum, questions 37-41).
     swipe_seq = import_tail_swipe_double()
     swipe_m = montage_windows(swipe_seq, 'AM_Dragon_TailSwipeDouble', SWIPE_WINDOWS)
@@ -315,18 +313,20 @@ def build():
     loco.set_editor_property('walk_montage', unreal.load_asset(D + '/Montages/AM_Dragon_Walk'))
     loco.set_editor_property('turn_left_montage', unreal.load_asset(D + '/Montages/AM_Dragon_Turn90L'))
     loco.set_editor_property('turn_right_montage', unreal.load_asset(D + '/Montages/AM_Dragon_Turn90R'))
+    loco.set_editor_property('walk_stop_travel', 20.0)  # PIE M1: 19.8 cm
     res['turn45'] = turn45()
     res['turn_warp'] = turn_warp()
     res['tracking'] = tracking()
 
     combat = data_asset(unreal.BFBossCombatSettings, D + '/Data', 'DA_Dragon_Combat')
-    phase1 = patterns_phase1()
+    combat.set_editor_property('awaken_distance', 2500.0)
+    # Distances of the pattern table in build_dragon_statetree.py: RightClawSwipe 950-1050, RightClawAndBiteCombo 950-1700.
+    # The approach stops where both can be picked. It starts beyond RightClawSwipe's range, so a combo on cooldown leaves no
+    # distance where the dragon stands and waits.
     combat.set_editor_property('approach_stop_distance', 985.0)
-    combat.set_editor_property('approach_start_distance', 1150.0)  # equals claw MaxDistance so no dead band
-    combat.set_editor_property('approach_stop_travel', 20.0)  # PIE M1: 19.8 cm
+    combat.set_editor_property('approach_start_distance', 1050.0)
 
     res['shapes_claw'] = [s.export_text() for s in claw.get_editor_property('shapes')]
-    res['patterns'] = [p.export_text() for p in phase1.get_editor_property('patterns')]
     res['claw_multiplier'] = mult(0.2)
     res['slam_multiplier'] = mult(0.3)
     res['swipe_multipliers'] = [mult(f) for f in SWIPE_DAMAGE_FRACTIONS]
@@ -342,17 +342,6 @@ def build():
     with open(OUT, 'w', encoding='utf-8') as f:
         json.dump(res, f, indent=1, default=str)
     return res
-
-# The phase 1 pattern list (StateTree redesign spec, T7). ST_Dragon's Phase1 passes this asset to the Engage subtree.
-# Thresholds, Recovery times and the seed stay in DA_Dragon_Combat.
-def patterns_phase1():
-    phase1 = data_asset(unreal.BFBossPatternSet, D + '/Data', 'DA_Dragon_Patterns_Phase1')
-    p1 = unreal.BFBossPattern()
-    p1.import_text('(Name="RightClawSwipe",Attack="%s",MinDistance=950,MaxDistance=1150,MinAngle=0,MaxAngle=30,Cooldown=2,Weight=2)' % (D + '/Data/DA_Dragon_Attack_RightClawSwipe.DA_Dragon_Attack_RightClawSwipe'))
-    p2 = unreal.BFBossPattern()
-    p2.import_text('(Name="TailSwipeDouble",Attack="%s",%s)' % (D + '/Data/DA_Dragon_Attack_TailSwipeDouble.DA_Dragon_Attack_TailSwipeDouble', SWIPE_PATTERN))
-    phase1.set_editor_property('patterns', [p1, p2])
-    return phase1
 
 # Lock-on points of the dragon (dragon setup spec AC10). The user chose head and chest on 2026-12-11 (question 24: B), bone
 # names only (no offset). Point format and switch rules come from the lock-on point spec (2026-12-11-lock-on-point-representation).
@@ -384,7 +373,7 @@ PATHS = ['/Animations/AS_Dragon_RightClawSwipe_RootMotion', '/Animations/AS_Drag
          '/Data/DA_Dragon_RightClawSwipeHit', '/Data/DA_Dragon_RightClawSlamHit', '/Data/DA_Dragon_Attack_RightClawSwipe', '/Data/DA_Dragon_Attack_RightClawSlam',
          '/Animations/AS_Dragon_TailSwipeDouble', '/Montages/AM_Dragon_TailSwipeDouble', '/Data/DA_Dragon_TailSwipeDoubleHit', '/Data/DA_Dragon_TailSwipeDoubleHit2', '/Data/DA_Dragon_Attack_TailSwipeDouble',
          '/Montages/AM_Dragon_Turn90L', '/Montages/AM_Dragon_Turn90R', '/Animations/AS_Dragon_Turn45L', '/Animations/AS_Dragon_Turn45R',
-         '/Montages/AM_Dragon_Turn45L', '/Montages/AM_Dragon_Turn45R', '/Data/DA_Dragon_Locomotion', '/Data/DA_Dragon_Combat', '/Data/DA_Dragon_Patterns_Phase1', '/Data/DA_Dragon_LockOnPoints', '/BP_Dragon']
+         '/Montages/AM_Dragon_Turn45L', '/Montages/AM_Dragon_Turn45R', '/Data/DA_Dragon_Locomotion', '/Data/DA_Dragon_Combat', '/Data/DA_Dragon_LockOnPoints', '/BP_Dragon']
 
 def save_all():
     return {p: EAL.save_asset(D + p, only_if_is_dirty=False) for p in PATHS}

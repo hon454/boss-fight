@@ -13,7 +13,7 @@ class UBFHitSweepComponent;
 class UBFLockOnPointSet;
 class UMotionWarpingComponent;
 class UStateTree;
-class UStateTreeComponent;
+class UStateTreeAIComponent;
 
 UCLASS()
 class BOSSFIGHT_API ABFBossCharacter : public ABFCharacterBase, public IBFTargetable
@@ -34,15 +34,21 @@ public:
 	UBFBossCombatComponent* GetCombat() const { return Combat; }
 	UBFBossLocomotionComponent* GetLocomotion() const { return Locomotion; }
 	UBFBossBodyPushOutComponent* GetBodyPushOut() const { return BodyPushOut; }
+	// The tree component on the boss AI controller. Null while no boss AI controller possesses the boss.
+	UStateTreeAIComponent* GetStateTreeAI() const;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Lock-On")
 	TObjectPtr<const UBFLockOnPointSet> LockOnPoints;
 
 protected:
 	virtual void BeginPlay() override;
+	virtual void HandleDamaged(const FGameplayEffectContextHandle& Context, float Damage) override;
 	virtual void HandleOutOfHP(const FGameplayEffectContextHandle& Context, float Damage) override;
 
 private:
+	// Does nothing while the tree does not run: the engine warns about an event sent to a stopped tree.
+	void SendStateTreeEvent(const FGameplayTag& EventTag) const;
+
 	UPROPERTY(VisibleAnywhere, Category = "Abilities")
 	TObjectPtr<UBFCombatAttributeSet> CombatAttributes;
 
@@ -60,9 +66,6 @@ private:
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Boss", meta = (AllowPrivateAccess = true))
 	TObjectPtr<UBFBossBodyPushOutComponent> BodyPushOut;
-
-	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Boss", meta = (AllowPrivateAccess = true))
-	TObjectPtr<UStateTreeComponent> StateTree;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Boss", meta = (AllowPrivateAccess = true))
 	TObjectPtr<UMotionWarpingComponent> MotionWarping;

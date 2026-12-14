@@ -1,14 +1,15 @@
 #pragma once
 
+#include "GameplayTagContainer.h"
 #include "StateTreeExecutionContext.h"
 #include "StateTreeTaskBase.h"
 #include "BFBossStateTreeTasks.generated.h"
 
 class ABFBossCharacter;
+class UAnimMontage;
 class UBFBossAttackDefinition;
 class UBFBossCombatSettings;
 class UBFBossLocomotionSettings;
-class UBFBossPatternSet;
 
 USTRUCT()
 struct FBFStateTreeBossTargetInfoInstanceData
@@ -18,8 +19,15 @@ struct FBFStateTreeBossTargetInfoInstanceData
 	UPROPERTY(EditAnywhere, Category = "Context")
 	TObjectPtr<ABFBossCharacter> Boss;
 
+	// The distances (cm) whose dwell the tree reads.
+	UPROPERTY(EditAnywhere, Category = "Parameter")
+	TArray<float> DwellDistances;
+
 	UPROPERTY(VisibleAnywhere, Category = "Output")
 	TObjectPtr<AActor> Target;
+
+	UPROPERTY(VisibleAnywhere, Category = "Output")
+	bool bHasTarget = false;
 
 	UPROPERTY(VisibleAnywhere, Category = "Output", meta = (Units = "cm"))
 	float Distance = 0.f;
@@ -33,9 +41,13 @@ struct FBFStateTreeBossTargetInfoInstanceData
 
 	UPROPERTY(VisibleAnywhere, Category = "Output")
 	TObjectPtr<const UBFBossLocomotionSettings> Locomotion;
+
+	// How long the target has stayed within each of DwellDistances, in their order. Leaving the distance starts the count again from 0.
+	UPROPERTY(VisibleAnywhere, Category = "Output")
+	TArray<float> DwellSeconds;
 };
 
-// Global task: the boss's target, its distance and signed angle and the boss's two settings assets, every tick.
+// Global task: the boss's target, its distance, signed angle and dwell, and the boss's two settings assets, every tick.
 USTRUCT(meta = (DisplayName = "Boss Target Info", Category = "Boss"))
 struct FBFStateTreeTask_BossTargetInfo : public FStateTreeTaskCommonBase
 {
@@ -51,45 +63,6 @@ struct FBFStateTreeTask_BossTargetInfo : public FStateTreeTaskCommonBase
 };
 
 USTRUCT()
-struct FBFStateTreeSelectPatternInstanceData
-{
-	GENERATED_BODY()
-
-	UPROPERTY(EditAnywhere, Category = "Context")
-	TObjectPtr<ABFBossCharacter> Boss;
-
-	UPROPERTY(EditAnywhere, Category = "Input")
-	TObjectPtr<UBFBossPatternSet> PatternSet;
-
-	UPROPERTY(EditAnywhere, Category = "Input")
-	TObjectPtr<AActor> Target;
-
-	UPROPERTY(EditAnywhere, Category = "Input", meta = (Units = "cm"))
-	float Distance = 0.f;
-
-	UPROPERTY(EditAnywhere, Category = "Input", meta = (Units = "deg"))
-	float SignedAngle = 0.f;
-
-	UPROPERTY(VisibleAnywhere, Category = "Output")
-	FName PatternName;
-
-	UPROPERTY(VisibleAnywhere, Category = "Output")
-	TObjectPtr<const UBFBossAttackDefinition> Attack;
-};
-
-// Rolls one pattern of the set with the pattern rules and puts it on the outputs. Fails when no pattern can start.
-USTRUCT(meta = (DisplayName = "Select Pattern", Category = "Boss"))
-struct FBFStateTreeTask_SelectPattern : public FStateTreeTaskCommonBase
-{
-	GENERATED_BODY()
-
-	using FInstanceDataType = FBFStateTreeSelectPatternInstanceData;
-
-	virtual const UStruct* GetInstanceDataType() const override { return FInstanceDataType::StaticStruct(); }
-	virtual EStateTreeRunStatus EnterState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const override;
-};
-
-USTRUCT()
 struct FBFStateTreeActivateAttackInstanceData
 {
 	GENERATED_BODY()
@@ -97,14 +70,16 @@ struct FBFStateTreeActivateAttackInstanceData
 	UPROPERTY(EditAnywhere, Category = "Context")
 	TObjectPtr<ABFBossCharacter> Boss;
 
-	UPROPERTY(EditAnywhere, Category = "Input")
+	UPROPERTY(EditAnywhere, Category = "Parameter")
 	TObjectPtr<const UBFBossAttackDefinition> Attack;
 
 	UPROPERTY(EditAnywhere, Category = "Input")
 	TObjectPtr<AActor> Target;
+
+	FDelegateHandle AbilityEndedHandle;
 };
 
-// Starts the boss attack ability for the attack and runs until the ability ends. Fails when the ability does not start.
+// Starts the boss attack ability for the attack and finishes when the ability ends. Fails when the ability does not start or is cancelled.
 USTRUCT(meta = (DisplayName = "Activate Attack", Category = "Boss"))
 struct FBFStateTreeTask_ActivateAttack : public FStateTreeTaskCommonBase
 {
@@ -112,10 +87,41 @@ struct FBFStateTreeTask_ActivateAttack : public FStateTreeTaskCommonBase
 
 	using FInstanceDataType = FBFStateTreeActivateAttackInstanceData;
 
+	FBFStateTreeTask_ActivateAttack();
+
 	virtual const UStruct* GetInstanceDataType() const override { return FInstanceDataType::StaticStruct(); }
 	virtual EStateTreeRunStatus EnterState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const override;
-	virtual EStateTreeRunStatus Tick(FStateTreeExecutionContext& Context, const float DeltaTime) const override;
 	virtual void ExitState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const override;
+};
+
+USTRUCT()
+struct FBFStateTreeSetTagCooldownInstanceData
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, Category = "Context")
+	TObjectPtr<ABFBossCharacter> Actor;
+
+	UPROPERTY(EditAnywhere, Category = "Parameter", meta = (Categories = "Cooldown"))
+	FGameplayTag Tag;
+
+	UPROPERTY(EditAnywhere, Category = "Parameter", meta = (ClampMin = 0.0, Units = "s"))
+	float Seconds = 0.f;
+};
+
+// Puts the tag on the actor for a time, counted from when the state completes. It never completes the state. The tag is on before
+// the next state is selected. A state that a transition leaves before it completes sets no cooldown.
+USTRUCT(meta = (DisplayName = "Set Tag Cooldown", Category = "Boss"))
+struct FBFStateTreeTask_SetTagCooldown : public FStateTreeTaskCommonBase
+{
+	GENERATED_BODY()
+
+	using FInstanceDataType = FBFStateTreeSetTagCooldownInstanceData;
+
+	FBFStateTreeTask_SetTagCooldown();
+
+	virtual const UStruct* GetInstanceDataType() const override { return FInstanceDataType::StaticStruct(); }
+	virtual void StateCompleted(FStateTreeExecutionContext& Context, const EStateTreeRunStatus CompletionStatus, const FStateTreeActiveStates& CompletedActiveStates) const override;
 };
 
 USTRUCT()
@@ -128,13 +134,9 @@ struct FBFStateTreeApproachTargetInstanceData
 
 	UPROPERTY(EditAnywhere, Category = "Input", meta = (Units = "cm"))
 	float StopDistance = 0.f;
-
-	// How far the walk-stop clip still carries the boss. The walk ends this much before StopDistance.
-	UPROPERTY(EditAnywhere, Category = "Input", meta = (Units = "cm"))
-	float StopTravel = 0.f;
 };
 
-// Walks toward the target. Succeeds when the boss stops at the stop distance or the walk hands over to a turn.
+// Walks toward the target. Succeeds when the boss stops at the stop distance. Fails without a target.
 USTRUCT(meta = (DisplayName = "Approach Target", Category = "Boss"))
 struct FBFStateTreeTask_ApproachTarget : public FStateTreeTaskCommonBase
 {
@@ -148,45 +150,52 @@ struct FBFStateTreeTask_ApproachTarget : public FStateTreeTaskCommonBase
 };
 
 USTRUCT()
-struct FBFStateTreeBossContextInstanceData
+struct FBFStateTreeTurnToTargetInstanceData
 {
 	GENERATED_BODY()
 
 	UPROPERTY(EditAnywhere, Category = "Context")
 	TObjectPtr<ABFBossCharacter> Boss;
+
+	bool bStarted = false;
 };
 
-// Turns in place toward the target. Succeeds when the turn clip ends with the target in front.
+// Turns in place toward the target once and succeeds when the turn ends, wherever the target is by then. Fails without a target.
 USTRUCT(meta = (DisplayName = "Turn To Target", Category = "Boss"))
 struct FBFStateTreeTask_TurnToTarget : public FStateTreeTaskCommonBase
 {
 	GENERATED_BODY()
 
-	using FInstanceDataType = FBFStateTreeBossContextInstanceData;
+	using FInstanceDataType = FBFStateTreeTurnToTargetInstanceData;
 
 	virtual const UStruct* GetInstanceDataType() const override { return FInstanceDataType::StaticStruct(); }
+	virtual EStateTreeRunStatus EnterState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const override;
 	virtual EStateTreeRunStatus Tick(FStateTreeExecutionContext& Context, const float DeltaTime) const override;
 };
 
 USTRUCT()
-struct FBFStateTreeRecoverInstanceData
+struct FBFStateTreePlayMontageInstanceData
 {
 	GENERATED_BODY()
 
 	UPROPERTY(EditAnywhere, Category = "Context")
 	TObjectPtr<ABFBossCharacter> Boss;
 
-	UPROPERTY(VisibleAnywhere, Category = "Output", meta = (Units = "s"))
-	float RemainingSeconds = 0.f;
+	UPROPERTY(EditAnywhere, Category = "Parameter")
+	TObjectPtr<UAnimMontage> Montage;
+
+	UPROPERTY(EditAnywhere, Category = "Parameter")
+	bool bLoop = false;
 };
 
-// Stands for a Recovery time rolled from the combat settings, then clears State.Boss.Recovering.
-USTRUCT(meta = (DisplayName = "Recover", Category = "Boss"))
-struct FBFStateTreeTask_Recover : public FStateTreeTaskCommonBase
+// Plays the montage on the boss and succeeds when it ends. With bLoop its first section repeats until the state is left.
+// Fails when the montage does not start. Leaving the state stops the montage.
+USTRUCT(meta = (DisplayName = "Play Montage", Category = "Boss"))
+struct FBFStateTreeTask_PlayMontage : public FStateTreeTaskCommonBase
 {
 	GENERATED_BODY()
 
-	using FInstanceDataType = FBFStateTreeRecoverInstanceData;
+	using FInstanceDataType = FBFStateTreePlayMontageInstanceData;
 
 	virtual const UStruct* GetInstanceDataType() const override { return FInstanceDataType::StaticStruct(); }
 	virtual EStateTreeRunStatus EnterState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const override;

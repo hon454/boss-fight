@@ -23,8 +23,8 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Attack", meta = (ClampMin = -180.0, ClampMax = 180.0, Units = "deg"))
 	float AimYawDegrees = 0.f;
 
-	// A jump the montage may take from the end of OptionalLinkFrom to OptionalLinkTo, rolled once per activation with the
-	// combat component's seeded random. It shortens a montage that lays a looping section down several times.
+	// A jump the montage may take from the end of OptionalLinkFrom to OptionalLinkTo, rolled once per activation. It
+	// shortens a montage that lays a looping section down several times.
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Attack")
 	FName OptionalLinkFrom;
 

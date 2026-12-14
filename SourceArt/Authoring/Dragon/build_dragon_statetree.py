@@ -1,35 +1,63 @@
-# Builds ST_Dragon, the dragon's StateTree (spec 2026-12-12-boss-statetree-redesign, "새 트리 구조"). This file is the text
-# source of the tree: one run clears the asset in place and rebuilds it, so BP_Dragon keeps its reference.
+# Builds ST_Dragon, the dragon's StateTree (docs/specs/2026-12-14-dragon-combat-ai.md). This file is the text source of the
+# tree: one run clears the asset in place and rebuilds it, so BP_Dragon keeps its reference.
+# The montages come from build_dragon_encounter.py, the attacks from build_dragon_combat.py and build_dragon_patterns_phase1.py.
+# Before a build that renames or removes a node or instance data struct this tree uses, take the node out of the saved tree:
+# the editor asserts in UStateTree::PostLoad on a saved struct it cannot find.
 # Run in the editor (execute_python):
-#   g = {}; exec(open(PATH, encoding='utf-8').read(), g); g['build']()   -> rebuilds, compiles, saves, returns log + dump
+#   g = {}; exec(open(PATH, encoding='utf-8').read(), g); g['build']()   -> rebuilds, compiles, saves, writes DUMP_FILE, returns log + dump
 #   g['dump']()                                                         -> text dump without GUIDs, for comparing two runs
 #
 # Tree:
-#   global task  Boss Target Info -> Target, Distance, SignedAngle, Combat (DA_Dragon_Combat), Locomotion (DA_Dragon_Locomotion)
+#   global task  Boss Target Info -> Target, bHasTarget, Distance, SignedAngle, Combat (DA_Dragon_Combat), Locomotion (DA_Dragon_Locomotion),
+#                DwellSeconds (how long the target has stayed within each of DwellDistances)
 #   Root                      OnEvent(Event.Death, High) -> Dead
-#   |- Phase1  Linked -> Engage, PatternSet = DA_Dragon_Patterns_Phase1. Enter: not Has Owned Tag(State.Dead). OnStateCompleted -> Phase1
-#   |- Dead    task: Delay(run forever). Does nothing; without a running task the state would complete and re-enter every tick
-#   Engage (Subtree, parameter PatternSet: BFBossPatternSet)
-#   |- Recover   enter: Has Owned Tag(State.Boss.Recovering)                       task: Recover
-#   |- Attack    enter: Has Eligible Pattern(PatternSet, Target, Distance, SignedAngle)
-#   |            tasks: Select Pattern (same inputs, not considered for completion) -> Activate Attack(Attack <- Select Pattern.Attack)
-#   |- Turn      enter: Absolute Angle Compare(SignedAngle >= Locomotion.TurnStartAngle)   task: Turn To Target
-#   |- Approach  enter: Float Compare(Distance > Combat.ApproachStartDistance)
-#   |            task: Approach Target(Combat.ApproachStopDistance, Combat.ApproachStopTravel)
-#   |            OnTick: Has Eligible Pattern -> Attack; Absolute Angle Compare(SignedAngle >= TurnStartAngle) -> Turn
-#   |- Wait      task: Delay(Duration <- Combat.ReselectSeconds)
-# No threshold number is written in the tree: every threshold is bound to a field of a settings asset.
-# The Recovery time and the pattern come from the boss's seeded random stream (Recover, Select Pattern), not from engine Random nodes.
+#   |- Dormant  Enter: not Has Owned Tag(State.Dead). task: Play Montage(AM_Dragon_Stand, loop)
+#   |           OnTick: Float Compare(Distance <= Combat.AwakenDistance) -> Awaken. OnEvent(Event.Damaged) -> Awaken
+#   |- Awaken   Enter: not Has Owned Tag(State.Dead). tasks: Play Montage(AM_Dragon_Equip), Set Tag Cooldown(Cooldown.Dragon.Roar, the
+#   |           roar's cooldown in PATTERNS: the clip has a roar of its own). OnStateCompleted -> Phase1
+#   |           Every condition to wake up is on a transition of Dormant, so a cutscene can take their place with one event
+#   |- Phase1  Enter: not Has Owned Tag(State.Dead). OnStateCompleted -> Phase1
+#   |  |- Attack    selects a child at random, weighted by utility. One child state for each row of PATTERNS:
+#   |  |  |- <pattern>  enter: Distance in range, |SignedAngle| in range, dwell long enough, not Has Owned Tag(cooldown). Weight.
+#   |  |  |              Constant consideration 1. A limit that every distance or angle meets (0 cm, 0 or 180 degrees) has no condition
+#   |  |              tasks: Activate Attack, Set Tag Cooldown. OnStateCompleted -> Recover
+#   |  |- Turn      enter: Absolute Angle Compare(SignedAngle >= Locomotion.TurnStartAngle)   task: Turn To Target
+#   |  |- Approach  enter: Bool Compare(bHasTarget), Float Compare(Distance > Combat.ApproachStartDistance)
+#   |  |            task: Approach Target(Combat.ApproachStopDistance)
+#   |  |            OnTick: -> Attack, no condition: with no pattern to pick the transition fails and the approach goes on
+#   |  |            OnTick: Absolute Angle Compare(SignedAngle >= TurnStartAngle) -> Turn
+#   |  |- Wait      task: Delay(Combat.ReselectSeconds)
+#   |  |- Recover   task: Delay(Combat.RecoverSeconds, RecoverDeviationSeconds). Below Wait, so only a pattern's transition reaches it
+#   Without a target Distance is endlessly large and SignedAngle is 0, so only Wait can enter.
+#   |- Dead    tasks: Play Montage(AM_Dragon_Death, not considered for completion), Delay(run forever). The montage stops on its last
+#              pose. Without a running task the state would complete and play the death again
+# Values that one pattern owns are written in the tree from PATTERNS. Thresholds that several states share are bound to a settings asset.
+# A pattern state without a consideration scores 0 and is never picked. The engine clamps the constant consideration to 0~1, so the
+# weight is on the state.
 # The tag conditions read the boss's tags when they are tested (Has Owned Tag). The engine's Has Tag reads a container that the
-# global task would copy at the start of the tick: Recover clears its tag and Phase1 picks again in the same tick, so the
-# copy still held the tag and Recover ran twice (impl PIE 2026-12-12, impl/pie/front_full.log).
+# global task would copy at the start of the tick, and a tag that a task adds in the same tick would be missed.
 # Node layout: the StateTree editor draws its states as an outline and its hierarchy graph places nodes itself
 # (UHierarchyGraph::ComputeLayout). No position is stored, so this script sets none.
 import re
 import unreal
 
 A = '/Game/_BossFight/Dragon/AI/ST_Dragon'
-PATTERNS = '/Game/_BossFight/Dragon/Data/DA_Dragon_Patterns_Phase1'
+DATA = '/Game/_BossFight/Dragon/Data/'
+MONTAGES = '/Game/_BossFight/Dragon/Montages/AM_Dragon_'
+DUMP_FILE = 'SourceArt/Authoring/Dragon/ST_Dragon.dump.txt'
+# name, distance min~max (cm), |angle| min~max (degrees), cooldown (s), weight, dwell (s). The dwell is how long the target must have
+# stayed within the maximum distance. The attack is DA_Dragon_Attack_<name>, the cooldown tag Cooldown.Dragon.<name>.
+PATTERNS = [
+    ('RightClawSwipe', 950.0, 1050.0, 0.0, 30.0, 2.0, 2.0, 0.0),
+    ('TailSwipeDouble', 900.0, 1950.0, 150.0, 180.0, 2.0, 2.0, 0.0),
+    ('RightClawAndBiteCombo', 950.0, 1700.0, 0.0, 30.0, 6.0, 1.5, 0.0),
+    ('RightClawSlam', 700.0, 950.0, 0.0, 30.0, 8.0, 1.0, 0.0),
+    ('Roar', 0.0, 1500.0, 0.0, 180.0, 30.0, 3.0, 6.0),
+    ('RearingFireballs', 0.0, 950.0, 0.0, 180.0, 2.5, 4.0, 1.5),
+    ('LineBreath', 1700.0, 3500.0, 0.0, 45.0, 15.0, 2.0, 0.0),
+]
+ROAR_COOLDOWN = next(cooldown for name, _, _, _, _, cooldown, _, _ in PATTERNS if name == 'Roar')
+DWELL_DISTANCES = sorted({max_distance for _, _, max_distance, _, _, _, _, dwell in PATTERNS if dwell > 0.0})
 F = lambda p: unreal.find_object(None, p)
 SUB = lambda: unreal.get_editor_subsystem(unreal.StateTreeEditingSubsystem)
 T = unreal.StateTreeTransitionTrigger
@@ -93,6 +121,28 @@ def _run_forever(st, node_id):
     return sub.set_node_instance_data(st, node_id, inst)
 
 
+def _set_constant(st, node_id, value):
+    # The constant consideration's instance data is private to Python as well.
+    sub = SUB()
+    inst = sub.get_node_instance_data(st, node_id)
+    v = inst.get_value()
+    if not v.import_text('(Constant=%f)' % value):
+        raise RuntimeError('cannot set the constant: ' + v.export_text())
+    inst.set_value(v)
+    return sub.set_node_instance_data(st, node_id, inst)
+
+
+def _set_dwell_distances(st, node_id):
+    # The compiler resolves DwellSeconds[i] on this data, so the output needs its elements here too. The task sizes it again on start.
+    sub = SUB()
+    inst = sub.get_node_instance_data(st, node_id)
+    v = inst.get_value()
+    if not v.import_text('(DwellDistances=(%s),DwellSeconds=(%s))' % (','.join('%f' % d for d in DWELL_DISTANCES), ','.join('0.0' for _ in DWELL_DISTANCES))):
+        raise RuntimeError('cannot set the dwell distances: ' + v.export_text())
+    inst.set_value(v)
+    return sub.set_node_instance_data(st, node_id, inst)
+
+
 def _bind(ed, log, target_owner, target_path, source_owner, source_path):
     tgt = ed.resolve_binding_path(target_owner, target_path)
     src = ed.resolve_binding_path(source_owner, source_path)
@@ -102,21 +152,6 @@ def _bind(ed, log, target_owner, target_path, source_owner, source_path):
     if not ok:
         raise RuntimeError('cannot bind %s <- %s' % (target_path, source_path))
     ed.set_binding(tgt, src, None)
-
-
-def _override_param(state, name, value, log):
-    # FStateTreeStateParameters.PropertyOverrides is not exposed to Python: set the value, then import the text form with
-    # the property's ID in PropertyOverrides, as the details panel's override checkbox does (premise check 2026-12-12).
-    p = state.get_editor_property('parameters')
-    b = p.get_editor_property('parameters')
-    b.set_property_value(name, value)
-    p.set_editor_property('parameters', b)
-    pid = unreal.GuidLibrary.conv_guid_to_string(b.find_property_desc(name).get_editor_property('id'))
-    txt = re.sub(r'PropertyOverrides=\([^)]*\)|PropertyOverrides=', 'PropertyOverrides=(%s)' % pid, p.export_text(), count=1)
-    if not p.import_text(txt):
-        raise RuntimeError(txt)
-    state.set_editor_property('parameters', p)
-    log.append('override %s' % name)
 
 
 def _clear(st, ed, log):
@@ -134,6 +169,13 @@ def _clear(st, ed, log):
                                                                len(ed.get_editor_property('sub_trees'))))
 
 
+def _use_ai_schema(ed, log):
+    # A tree made before the boss AI controller has the plain component schema: change it in place, so references stay.
+    if not isinstance(ed.get_editor_property('schema'), unreal.StateTreeAIComponentSchema):
+        ed.set_editor_property('schema', unreal.new_object(unreal.StateTreeAIComponentSchema, ed))
+        log.append('schema changed to StateTreeAIComponentSchema')
+
+
 def build():
     EAL = unreal.EditorAssetLibrary
     log = []
@@ -142,100 +184,134 @@ def build():
         st = EAL.load_asset(A)
     else:
         f = unreal.StateTreeFactory()
-        f.set_editor_property('state_tree_schema_class', unreal.StateTreeComponentSchema)
+        f.set_editor_property('state_tree_schema_class', unreal.StateTreeAIComponentSchema)
         st = unreal.AssetToolsHelpers.get_asset_tools().create_asset('ST_Dragon', A.rsplit('/', 1)[0], unreal.StateTree, f)
     ed = sub.get_editor_data(st)
+    _use_ai_schema(ed, log)
     ed.get_editor_property('schema').set_editor_property('context_actor_class', unreal.load_class(None, BOSS + 'BFBossCharacter'))
     _clear(st, ed, log)
 
     info = ed.add_global_task(F(BOSS + 'BFStateTreeTask_BossTargetInfo'))
     sub.set_task_considered_for_completion(st, info, False)
+    _set_dwell_distances(st, info)
 
     root = ed.add_sub_tree('Root', STT.STATE)
-    engage = ed.add_sub_tree('Engage', STT.SUBTREE)
-    params = engage.get_editor_property('parameters')
-    bag = params.get_editor_property('parameters')
-    bag.add_property('PatternSet', unreal.PropertyBagPropertyType.OBJECT, unreal.BFBossPatternSet.static_class())
-    params.set_editor_property('parameters', bag)
-    engage.set_editor_property('parameters', params)
-    engage_params = engage.get_editor_property('parameters').get_editor_property('id')
-
     has_tag = F(BOSS + 'BFStateTreeCondition_HasOwnedTag')
     fcmp = F(ENGINE + 'StateTreeCompareFloatCondition')
+    bcmp = F(ENGINE + 'StateTreeCompareBoolCondition')
     angle = F(BOSS + 'BFStateTreeCondition_AbsoluteAngleCompare')
-    eligible = F(BOSS + 'BFStateTreeCondition_HasEligiblePattern')
 
     def tag_condition(cid, tag, invert=False):
         _set_instance(st, cid, tag=_tag(tag))
         if invert:
             _invert(st, cid)
 
-    def target_inputs(node):
-        _bind(ed, log, node, 'PatternSet', engage_params, 'PatternSet')
-        _bind(ed, log, node, 'Target', info, 'Target')
-        _bind(ed, log, node, 'Distance', info, 'Distance')
-        _bind(ed, log, node, 'SignedAngle', info, 'SignedAngle')
-
     def turn_condition(cid):
         _set_template(st, cid, operator='GREATER_OR_EQUAL')
         _bind(ed, log, cid, 'SignedAngle', info, 'SignedAngle')
         _bind(ed, log, cid, 'Threshold', info, 'Locomotion.TurnStartAngle')
 
-    # Engage children, checked from the top.
-    recover = engage.add_child_state('Recover', STT.STATE)
-    recover.add_task(F(BOSS + 'BFStateTreeTask_Recover'))
-    tag_condition(recover.add_enter_condition(has_tag), 'State.Boss.Recovering')
+    def distance_condition(cid, operator, value):
+        _set_template(st, cid, operator=operator)
+        _bind(ed, log, cid, 'Left', info, 'Distance')
+        _set_instance(st, cid, right=value)
 
-    attack = engage.add_child_state('Attack', STT.STATE)
-    target_inputs(attack.add_enter_condition(eligible))
-    select = attack.add_task(F(BOSS + 'BFStateTreeTask_SelectPattern'))
-    target_inputs(select)
-    sub.set_task_considered_for_completion(st, select, False)
-    activate = attack.add_task(F(BOSS + 'BFStateTreeTask_ActivateAttack'))
-    _bind(ed, log, activate, 'Attack', select, 'Attack')
-    _bind(ed, log, activate, 'Target', info, 'Target')
+    def angle_condition(cid, operator, value):
+        _set_template(st, cid, operator=operator)
+        _bind(ed, log, cid, 'SignedAngle', info, 'SignedAngle')
+        _set_instance(st, cid, threshold=value)
 
-    turn = engage.add_child_state('Turn', STT.STATE)
+    def dwell_condition(cid, distance, seconds):
+        _set_template(st, cid, operator='GREATER_OR_EQUAL')
+        _bind(ed, log, cid, 'Left', info, 'DwellSeconds[%d]' % DWELL_DISTANCES.index(distance))
+        _set_instance(st, cid, right=seconds)
+
+    def has_target_condition(cid):
+        _bind(ed, log, cid, 'bLeft', info, 'bHasTarget')
+        _set_instance(st, cid, bRight=True)
+
+    def living_state(name):
+        # A tree started after the boss died (AI off, then on) goes to Dead: no other child of Root can enter.
+        state = root.add_child_state(name, STT.STATE)
+        tag_condition(state.add_enter_condition(has_tag), 'State.Dead', invert=True)
+        return state
+
+    def play_montage(state, clip, loop=False):
+        task = state.add_task(F(BOSS + 'BFStateTreeTask_PlayMontage'))
+        _set_instance(st, task, montage=unreal.load_asset(MONTAGES + clip), bLoop=loop)
+        return task
+
+    dormant = living_state('Dormant')
+    awaken = living_state('Awaken')
+    phase1 = living_state('Phase1')
+
+    play_montage(dormant, 'Stand', loop=True)
+    near = dormant.add_transition(T.ON_TICK, TT.GOTO_STATE, awaken, _tag(''))
+    within = dormant.add_transition_condition(near, fcmp)
+    _set_template(st, within, operator='LESS_OR_EQUAL')
+    _bind(ed, log, within, 'Left', info, 'Distance')
+    _bind(ed, log, within, 'Right', info, 'Combat.AwakenDistance')
+    dormant.add_transition(T.ON_EVENT, TT.GOTO_STATE, awaken, _tag('Event.Damaged'))
+
+    play_montage(awaken, 'Equip')
+    _set_instance(st, awaken.add_task(F(BOSS + 'BFStateTreeTask_SetTagCooldown')), tag=_tag('Cooldown.Dragon.Roar'), seconds=ROAR_COOLDOWN)
+    awaken.add_transition(T.ON_STATE_COMPLETED, TT.GOTO_STATE, phase1, _tag(''))
+
+    phase1.add_transition(T.ON_STATE_COMPLETED, TT.GOTO_STATE, phase1, _tag(''))
+
+    # Phase1 children, checked from the top.
+    attack = phase1.add_child_state('Attack', STT.STATE)
+    attack.set_editor_property('selection_behavior', unreal.StateTreeStateSelectionBehavior.TRY_SELECT_CHILDREN_AT_RANDOM_WEIGHTED_BY_UTILITY)
+
+    turn = phase1.add_child_state('Turn', STT.STATE)
     turn_condition(turn.add_enter_condition(angle))
     turn.add_task(F(BOSS + 'BFStateTreeTask_TurnToTarget'))
 
-    approach = engage.add_child_state('Approach', STT.STATE)
+    approach = phase1.add_child_state('Approach', STT.STATE)
+    has_target_condition(approach.add_enter_condition(bcmp))
     far = approach.add_enter_condition(fcmp)
     _set_template(st, far, operator='GREATER')
     _bind(ed, log, far, 'Left', info, 'Distance')
     _bind(ed, log, far, 'Right', info, 'Combat.ApproachStartDistance')
     walk = approach.add_task(F(BOSS + 'BFStateTreeTask_ApproachTarget'))
     _bind(ed, log, walk, 'StopDistance', info, 'Combat.ApproachStopDistance')
-    _bind(ed, log, walk, 'StopTravel', info, 'Combat.ApproachStopTravel')
-    to_attack = approach.add_transition(T.ON_TICK, TT.GOTO_STATE, attack, _tag(''))
-    target_inputs(approach.add_transition_condition(to_attack, eligible))
+    approach.add_transition(T.ON_TICK, TT.GOTO_STATE, attack, _tag(''))
     to_turn = approach.add_transition(T.ON_TICK, TT.GOTO_STATE, turn, _tag(''))
     turn_condition(approach.add_transition_condition(to_turn, angle))
 
-    wait = engage.add_child_state('Wait', STT.STATE)
-    delay = wait.add_task(F(ENGINE + 'StateTreeDelayTask'))
-    _bind(ed, log, delay, 'Duration', info, 'Combat.ReselectSeconds')
+    wait = phase1.add_child_state('Wait', STT.STATE)
+    _bind(ed, log, wait.add_task(F(ENGINE + 'StateTreeDelayTask')), 'Duration', info, 'Combat.ReselectSeconds')
 
-    # Phase1 runs Engage with the phase 1 patterns and goes back to itself when Engage's state ends, so Engage picks again.
-    phase1 = root.add_child_state('Phase1', STT.LINKED)
-    link = unreal.StateTreeStateLink()
-    txt = '(Name="Engage",ID=%s,LinkType=GotoState)' % unreal.GuidLibrary.conv_guid_to_string(engage.get_editor_property('id'))
-    if not link.import_text(txt):
-        raise RuntimeError(txt)
-    phase1.set_editor_property('linked_subtree', link)
-    p1 = phase1.get_editor_property('parameters')
-    b1 = p1.get_editor_property('parameters')
-    if not b1.has_property('PatternSet'):
-        b1.add_property('PatternSet', unreal.PropertyBagPropertyType.OBJECT, unreal.BFBossPatternSet.static_class())
-    p1.set_editor_property('parameters', b1)
-    phase1.set_editor_property('parameters', p1)
-    _override_param(phase1, 'PatternSet', unreal.load_asset(PATTERNS), log)
-    # A tree started after the boss died (Sandbox AI off, then on) goes to Dead instead of Phase1.
-    tag_condition(phase1.add_enter_condition(has_tag), 'State.Dead', invert=True)
-    phase1.add_transition(T.ON_STATE_COMPLETED, TT.GOTO_STATE, phase1, _tag(''))
+    recover = phase1.add_child_state('Recover', STT.STATE)
+    pause = recover.add_task(F(ENGINE + 'StateTreeDelayTask'))
+    _bind(ed, log, pause, 'Duration', info, 'Combat.RecoverSeconds')
+    _bind(ed, log, pause, 'RandomDeviation', info, 'Combat.RecoverDeviationSeconds')
+
+    for name, min_distance, max_distance, min_angle, max_angle, cooldown, weight, dwell in PATTERNS:
+        cooldown_tag = 'Cooldown.Dragon.' + name
+        pattern = attack.add_child_state(name, STT.STATE)
+        pattern.set_editor_property('weight', weight)
+        if min_distance > 0.0:
+            distance_condition(pattern.add_enter_condition(fcmp), 'GREATER_OR_EQUAL', min_distance)
+        distance_condition(pattern.add_enter_condition(fcmp), 'LESS_OR_EQUAL', max_distance)
+        if min_angle > 0.0:
+            angle_condition(pattern.add_enter_condition(angle), 'GREATER_OR_EQUAL', min_angle)
+        if max_angle < 180.0:
+            angle_condition(pattern.add_enter_condition(angle), 'LESS_OR_EQUAL', max_angle)
+        if dwell > 0.0:
+            dwell_condition(pattern.add_enter_condition(fcmp), max_distance, dwell)
+        tag_condition(pattern.add_enter_condition(has_tag), cooldown_tag, invert=True)
+        _set_constant(st, pattern.add_consideration(F(ENGINE + 'StateTreeConstantConsideration')), 1.0)
+        activate = pattern.add_task(F(BOSS + 'BFStateTreeTask_ActivateAttack'))
+        _set_instance(st, activate, attack=unreal.load_asset(DATA + 'DA_Dragon_Attack_' + name))
+        _bind(ed, log, activate, 'Target', info, 'Target')
+        set_cooldown = pattern.add_task(F(BOSS + 'BFStateTreeTask_SetTagCooldown'))
+        _set_instance(st, set_cooldown, tag=_tag(cooldown_tag), seconds=cooldown)
+        pattern.add_transition(T.ON_STATE_COMPLETED, TT.GOTO_STATE, recover, _tag(''))
 
     dead = root.add_child_state('Dead', STT.STATE)
-    # A state without a running task completes at once and Root would select Dead again every tick.
+    sub.set_task_considered_for_completion(st, play_montage(dead, 'Death'), False)
+    # A state without a running task completes and Root would select Dead again.
     _run_forever(st, dead.add_task(F(ENGINE + 'StateTreeDelayTask')))
     death = root.add_transition(T.ON_EVENT, TT.GOTO_STATE, dead, _tag('Event.Death'))
     # The death cancels the attack in the same frame, so Phase1's completion transition and this one meet in one tick.
@@ -248,13 +324,16 @@ def build():
         log.append('  msg %s' % m.export_text())
     if not res.get_editor_property('success'):
         raise RuntimeError('\n'.join(log))
-    if 'PatternSet=None' in phase1.get_editor_property('parameters').export_text():
-        raise RuntimeError('Phase1 PatternSet lost after compile')
     log.append('saved %s' % EAL.save_asset(A, only_if_is_dirty=False))
-    return {'log': log, 'dump': dump()}
+    text = dump()
+    with open(unreal.Paths.combine([unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_dir()), DUMP_FILE]), 'w', encoding='utf-8', newline='\n') as f:
+        f.write(text + '\n')
+    return {'log': log, 'dump': text}
 
 
 GUID_RE = re.compile(r'[0-9A-Fa-f]{32}')
+# Indices the compiler fills in. They say nothing about the authored tree.
+COMPILED_RE = re.compile(r',BindingsBatch=.*$')
 
 
 def dump():
@@ -270,12 +349,12 @@ def dump():
         names[gid(n.get_editor_property('id'))] = '%s#%s' % (kind, len(names))
         node = n.get_editor_property('node')
         inst = n.get_editor_property('instance')
-        return '%s %s node=%s inst=%s' % (kind, node.get_struct_type().get_name() if node.is_valid() else None,
-                                          node.get_value().export_text() if node.is_valid() else '',
+        return '%s %s node=%s inst=%s' % (names[gid(n.get_editor_property('id'))], node.get_struct_type().get_name() if node.is_valid() else None,
+                                          COMPILED_RE.sub(')', node.get_value().export_text()) if node.is_valid() else '',
                                           inst.get_value().export_text() if inst.is_valid() else '')
 
     lines.append('schema %s ctx=%s' % (ed.get_editor_property('schema').get_class().get_name(),
-                                      ed.get_editor_property('schema').get_editor_property('context_actor_class')))
+                                      ed.get_editor_property('schema').get_editor_property('context_actor_class').get_path_name()))
     for n in ed.get_editor_property('global_tasks'):
         lines.append(node_line('global', n))
 
@@ -284,17 +363,18 @@ def dump():
         names[gid(s.get_editor_property('id'))] = 'state:' + str(s.get_editor_property('name'))
         p = s.get_editor_property('parameters')
         names[gid(p.get_editor_property('id'))] = 'params:' + str(s.get_editor_property('name'))
-        lines.append('%s%s type=%s linked=%s params=%s' % (pad, s.get_editor_property('name'), s.get_editor_property('type'),
-                                                         s.get_editor_property('linked_subtree').get_editor_property('name'),
-                                                         p.export_text()))
+        lines.append('%s%s type=%s selection=%s weight=%s' % (pad, s.get_editor_property('name'), s.get_editor_property('type').name,
+                                                            s.get_editor_property('selection_behavior').name, s.get_editor_property('weight')))
         for c in s.get_editor_property('enter_conditions'):
             lines.append(pad + '  ' + node_line('cond', c))
+        for c in s.get_editor_property('considerations'):
+            lines.append(pad + '  ' + node_line('consideration', c))
         for t in s.get_editor_property('tasks'):
             lines.append(pad + '  ' + node_line('task', t))
         for tr in s.get_editor_property('transitions'):
             lines.append(pad + '  trans trigger=%s to=%s priority=%s event=%s' % (
-                tr.get_editor_property('trigger'), tr.get_editor_property('state').get_editor_property('name'),
-                tr.get_editor_property('priority'), tr.get_editor_property('required_event').get_editor_property('tag').export_text()))
+                tr.get_editor_property('trigger').name, tr.get_editor_property('state').get_editor_property('name'),
+                tr.get_editor_property('priority').name, tr.get_editor_property('required_event').get_editor_property('tag').export_text()))
             for c in tr.get_editor_property('conditions'):
                 lines.append(pad + '    ' + node_line('tcond', c))
         for c in s.get_editor_property('children'):

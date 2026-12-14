@@ -3,6 +3,7 @@
 #include "AbilitySystem/BFBossAttributeSet.h"
 #include "AbilitySystem/BFCombatAttributeSet.h"
 #include "AbilitySystem/BFGameplayTags.h"
+#include "Boss/AI/BFBossAIController.h"
 #include "Boss/BFBossBodyPushOutComponent.h"
 #include "Boss/BFBossCombatComponent.h"
 #include "Boss/BFBossLocomotionComponent.h"
@@ -11,7 +12,7 @@
 #include "Combat/BFHitSweepComponent.h"
 #include "Combat/BFLockOnPointSet.h"
 #include "Components/CapsuleComponent.h"
-#include "Components/StateTreeComponent.h"
+#include "Components/StateTreeAIComponent.h"
 #include "MotionWarpingComponent.h"
 #include "StateTree.h"
 
@@ -24,9 +25,8 @@ ABFBossCharacter::ABFBossCharacter(const FObjectInitializer& ObjectInitializer)
 	Locomotion = CreateDefaultSubobject<UBFBossLocomotionComponent>(TEXT("Locomotion"));
 	Combat = CreateDefaultSubobject<UBFBossCombatComponent>(TEXT("Combat"));
 	BodyPushOut = CreateDefaultSubobject<UBFBossBodyPushOutComponent>(TEXT("BodyPushOut"));
-	StateTree = CreateDefaultSubobject<UStateTreeComponent>(TEXT("StateTree"));
-	StateTree->SetStartLogicAutomatically(false);
 	MotionWarping = CreateDefaultSubobject<UMotionWarpingComponent>(TEXT("MotionWarping"));
+	AIControllerClass = ABFBossAIController::StaticClass();
 
 	// The player's weapon sweep traces HitDetection against the physics asset bodies.
 	GetMesh()->SetCollisionResponseToChannel(BFCollisionChannels::HitDetection, ECR_Overlap);
@@ -49,14 +49,32 @@ void ABFBossCharacter::BeginPlay()
 {
 	Super::BeginPlay();
 
-	if (AIStateTree)
+	UStateTreeAIComponent* StateTreeAI = GetStateTreeAI();
+	if (AIStateTree && StateTreeAI && bStartAIOnBeginPlay)
 	{
-		StateTree->SetStateTree(AIStateTree);
-		if (bStartAIOnBeginPlay)
-		{
-			StateTree->StartLogic();
-		}
+		StateTreeAI->StartLogic();
 	}
+}
+
+UStateTreeAIComponent* ABFBossCharacter::GetStateTreeAI() const
+{
+	const ABFBossAIController* BossController = Cast<ABFBossAIController>(GetController());
+	return BossController ? BossController->GetStateTreeAI() : nullptr;
+}
+
+void ABFBossCharacter::SendStateTreeEvent(const FGameplayTag& EventTag) const
+{
+	UStateTreeAIComponent* StateTreeAI = GetStateTreeAI();
+	if (StateTreeAI && StateTreeAI->IsRunning())
+	{
+		StateTreeAI->SendStateTreeEvent(EventTag);
+	}
+}
+
+void ABFBossCharacter::HandleDamaged(const FGameplayEffectContextHandle& Context, float Damage)
+{
+	Super::HandleDamaged(Context, Damage);
+	SendStateTreeEvent(BFGameplayTags::Event_Damaged);
 }
 
 void ABFBossCharacter::HandleOutOfHP(const FGameplayEffectContextHandle& Context, float Damage)
@@ -68,7 +86,7 @@ void ABFBossCharacter::HandleOutOfHP(const FGameplayEffectContextHandle& Context
 	// Cancel here so an attack in flight ends even without a StateTree (tests, cheats).
 	ASC->CancelAllAbilities();
 	// The tree goes to Dead on this event. A tree started later sees State.Dead and enters Dead too.
-	StateTree->SendStateTreeEvent(BFGameplayTags::Event_Death);
+	SendStateTreeEvent(BFGameplayTags::Event_Death);
 	Locomotion->StopMoving();
 	UE_LOG(LogBossFight, Log, TEXT("BFBoss out of HP damage=%.2f frame=%llu"), Damage, GFrameCounter);
 }

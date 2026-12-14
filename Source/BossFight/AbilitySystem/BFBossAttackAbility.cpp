@@ -115,7 +115,7 @@ void UBFBossAttackAbility::ActivateAbility(const FGameplayAbilitySpecHandle Hand
 	MontageTask->OnCancelled.AddDynamic(this, &ThisClass::OnMontageInterrupted);
 	MontageTask->ReadyForActivation();
 
-	const bool bTakeLink = TriggerEventData && TriggerEventData->EventMagnitude > 0.5f && CurrentAttack->HasOptionalLink();
+	const bool bTakeLink = CurrentAttack->HasOptionalLink() && TakesOptionalLink(CurrentAttack->OptionalLinkChance, FMath::FRand());
 	if (bTakeLink)
 	{
 		const ACharacter* Character = Cast<ACharacter>(GetAvatarActorFromActorInfo());

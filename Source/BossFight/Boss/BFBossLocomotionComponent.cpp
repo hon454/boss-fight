@@ -6,6 +6,7 @@
 #include "AbilitySystem/BFGameplayTags.h"
 #include "Animation/AnimInstance.h"
 #include "Animation/AnimMontage.h"
+#include "Boss/BFBossLocomotionRules.h"
 #include "Boss/BFBossLocomotionSettings.h"
 #include "BossFight.h"
 #include "Components/SkeletalMeshComponent.h"
@@ -36,9 +37,14 @@ void UBFBossLocomotionComponent::BeginPlay()
 	SetRotationRate(0.f);
 }
 
+bool UBFBossLocomotionComponent::CanMove(const AActor* Target) const
+{
+	return Settings && Target && !bFacingLocked && !IsOwnerDead() && !IsOtherMontageActive();
+}
+
 EBFBossMoveResult UBFBossLocomotionComponent::MoveToward(const AActor* Target, float StopDistance)
 {
-	if (!Settings || !Target || IsOwnerDead() || IsOtherMontageActive())
+	if (!CanMove(Target))
 	{
 		return EBFBossMoveResult::Busy;
 	}
@@ -46,14 +52,23 @@ EBFBossMoveResult UBFBossLocomotionComponent::MoveToward(const AActor* Target, f
 	{
 		return EBFBossMoveResult::Turning;
 	}
-	const float SignedYaw = GetSignedYawTo(Target);
-	const float Distance = GetDistanceTo(Target);
-	return Apply(BFBossLocomotionRules::ChooseMove(SignedYaw, Distance, StopDistance, Settings->TurnStartAngle, bFacingLocked), Target, SignedYaw, Distance);
+	if (GetDistanceTo(Target) <= StopDistance + Settings->WalkStopTravel)
+	{
+		StopMoving();
+		return EBFBossMoveResult::Arrived;
+	}
+	if (!IsPlaying(Settings->WalkMontage))
+	{
+		StartWalk();
+	}
+	SetFocus(Target);
+	SetRotationRate(Settings->WalkSteeringRate);
+	return EBFBossMoveResult::Moving;
 }
 
 EBFBossMoveResult UBFBossLocomotionComponent::TurnToward(const AActor* Target)
 {
-	if (!Settings || !Target || IsOwnerDead() || IsOtherMontageActive())
+	if (!CanMove(Target))
 	{
 		return EBFBossMoveResult::Busy;
 	}
@@ -61,41 +76,14 @@ EBFBossMoveResult UBFBossLocomotionComponent::TurnToward(const AActor* Target)
 	{
 		return EBFBossMoveResult::Turning;
 	}
-	const float SignedYaw = GetSignedYawTo(Target);
-	const float Distance = GetDistanceTo(Target);
-	return Apply(BFBossLocomotionRules::ChooseMove(SignedYaw, 0.f, TNumericLimits<float>::Max(), Settings->TurnStartAngle, bFacingLocked), Target, SignedYaw, Distance);
-}
-
-EBFBossMoveResult UBFBossLocomotionComponent::Apply(EBFBossMove Move, const AActor* Target, float SignedYaw, float Distance)
-{
-	LogMove(Move, SignedYaw, Distance);
-	switch (Move)
-	{
-	case EBFBossMove::Walk:
-		if (!IsPlaying(Settings->WalkMontage))
-		{
-			StartWalk();
-		}
-		SetFocus(Target);
-		SetRotationRate(Settings->WalkSteeringRate);
-		return EBFBossMoveResult::Moving;
-	case EBFBossMove::TurnLeft:
-	case EBFBossMove::TurnRight:
-		StopWalk();
-		StartTurn(Move, Target);
-		return EBFBossMoveResult::Turning;
-	default:
-		StopWalk();
-		SetRotationRate(0.f);
-		return EBFBossMoveResult::Arrived;
-	}
+	StopMoving();
+	return StartTurn(Target) ? EBFBossMoveResult::Turning : EBFBossMoveResult::Busy;
 }
 
 void UBFBossLocomotionComponent::StopMoving()
 {
 	StopWalk();
 	SetRotationRate(0.f);
-	LastLoggedMove.Reset();
 }
 
 namespace
@@ -166,7 +154,6 @@ void UBFBossLocomotionComponent::EndAttackTracking()
 	LockMontage.Reset();
 	LockPosition = -1.f;
 	SetRotationRate(0.f);
-	LastLoggedMove.Reset();
 	UE_LOG(LogBossFight, Log, TEXT("BFBossLoco tracking end yaw=%.2f frame=%llu"), GetOwner()->GetActorRotation().Yaw, GFrameCounter);
 }
 
@@ -242,6 +229,10 @@ bool UBFBossLocomotionComponent::IsPlaying(const UAnimMontage* Montage) const
 bool UBFBossLocomotionComponent::IsTurning() const
 {
 	const UAnimInstance* AnimInstance = GetAnimInstance();
+	if (!Settings)
+	{
+		return false;
+	}
 	for (const UAnimMontage* Turn : { Settings->TurnLeftMontage.Get(), Settings->TurnRightMontage.Get(), Settings->TurnSmallLeftMontage.Get(), Settings->TurnSmallRightMontage.Get() })
 	{
 		if (Turn && AnimInstance && AnimInstance->Montage_IsPlaying(Turn)
@@ -283,6 +274,7 @@ void UBFBossLocomotionComponent::StartWalk()
 	}
 	const FName Section = Walk->GetSectionName(0);
 	AnimInstance->Montage_SetNextSection(Section, Section, Walk);
+	UE_LOG(LogBossFight, Log, TEXT("BFBossLoco walk begin yaw=%.2f frame=%llu time=%.4f"), GetOwner()->GetActorRotation().Yaw, GFrameCounter, GetWorld()->GetTimeSeconds());
 }
 
 void UBFBossLocomotionComponent::StopWalk()
@@ -291,21 +283,21 @@ void UBFBossLocomotionComponent::StopWalk()
 	if (AnimInstance && IsPlaying(Settings ? Settings->WalkMontage.Get() : nullptr))
 	{
 		AnimInstance->Montage_Stop(Settings->WalkBlendOut, Settings->WalkMontage);
+		UE_LOG(LogBossFight, Log, TEXT("BFBossLoco walk end yaw=%.2f frame=%llu time=%.4f"), GetOwner()->GetActorRotation().Yaw, GFrameCounter, GetWorld()->GetTimeSeconds());
 	}
 }
 
-void UBFBossLocomotionComponent::StartTurn(EBFBossMove Move, const AActor* Target)
+bool UBFBossLocomotionComponent::StartTurn(const AActor* Target)
 {
 	UAnimInstance* AnimInstance = GetAnimInstance();
-	const bool bLeft = Move == EBFBossMove::TurnLeft;
-	UAnimMontage* Small = bLeft ? Settings->TurnSmallLeftMontage.Get() : Settings->TurnSmallRightMontage.Get();
 	const float SignedYaw = GetSignedYawTo(Target);
+	const bool bLeft = SignedYaw < 0.f;
+	UAnimMontage* Small = bLeft ? Settings->TurnSmallLeftMontage.Get() : Settings->TurnSmallRightMontage.Get();
 	UAnimMontage* Turn = BFBossLocomotionRules::UseSmallTurn(SignedYaw, Settings->TurnSmallMaxAngle, Small != nullptr) ? Small
 		: (bLeft ? Settings->TurnLeftMontage.Get() : Settings->TurnRightMontage.Get());
-	SetRotationRate(0.f);
 	if (!AnimInstance || !Turn || AnimInstance->Montage_Play(Turn) <= 0.f)
 	{
-		return;
+		return false;
 	}
 	TurnTarget = Target;
 	TurnMontage = Turn;
@@ -314,6 +306,7 @@ void UBFBossLocomotionComponent::StartTurn(EBFBossMove Move, const AActor* Targe
 	UpdateTurnWarp();
 	UE_LOG(LogBossFight, Log, TEXT("BFBossLoco turn warp begin montage=%s yaw=%.2f yaw_to=%.2f warp_yaw=%.2f max=%.1f frame=%llu time=%.4f"), *GetNameSafe(Turn), TurnStartYaw, SignedYaw,
 		TurnWarpYaw, Settings->TurnWarpMaxAngle, GFrameCounter, GetWorld()->GetTimeSeconds());
+	return true;
 }
 
 void UBFBossLocomotionComponent::UpdateTurnWarp()
@@ -333,15 +326,4 @@ void UBFBossLocomotionComponent::UpdateTurnWarp()
 	}
 	// The facing was fixed when the turn started (TurnWarpYaw). Only the location follows the boss.
 	MotionWarping->AddOrUpdateWarpTargetFromLocationAndRotation(Settings->TurnWarpTargetName, GetOwner()->GetActorLocation(), FRotator(0.f, TurnWarpYaw, 0.f));
-}
-
-void UBFBossLocomotionComponent::LogMove(EBFBossMove Move, float SignedYaw, float Distance)
-{
-	if (LastLoggedMove == Move)
-	{
-		return;
-	}
-	LastLoggedMove = Move;
-	UE_LOG(LogBossFight, Log, TEXT("BFBossLoco move=%s yaw_to=%.2f distance=%.1f yaw=%.2f locked=%d frame=%llu time=%.4f"), *UEnum::GetValueAsString(Move), SignedYaw, Distance,
-		GetOwner()->GetActorRotation().Yaw, bFacingLocked ? 1 : 0, GFrameCounter, GetWorld()->GetTimeSeconds());
 }

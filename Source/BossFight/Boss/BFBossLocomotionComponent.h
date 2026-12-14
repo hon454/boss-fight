@@ -1,6 +1,5 @@
 #pragma once
 
-#include "Boss/BFBossLocomotionRules.h"
 #include "Components/ActorComponent.h"
 #include "BFBossLocomotionComponent.generated.h"
 
@@ -28,10 +27,14 @@ class BOSSFIGHT_API UBFBossLocomotionComponent : public UActorComponent
 public:
 	UBFBossLocomotionComponent();
 
+	// Walks toward the target until it is StopDistance away. Call it every tick of the walk.
 	UFUNCTION(BlueprintCallable, Category = "Boss")
 	EBFBossMoveResult MoveToward(const AActor* Target, float StopDistance);
+	// Starts one turn in place toward the target. The turn runs until IsTurning is false. A turn already running goes on.
 	UFUNCTION(BlueprintCallable, Category = "Boss")
 	EBFBossMoveResult TurnToward(const AActor* Target);
+	UFUNCTION(BlueprintCallable, Category = "Boss")
+	bool IsTurning() const;
 	UFUNCTION(BlueprintCallable, Category = "Boss")
 	void StopMoving();
 
@@ -59,7 +62,7 @@ protected:
 	virtual void BeginPlay() override;
 
 private:
-	EBFBossMoveResult Apply(EBFBossMove Move, const AActor* Target, float SignedYaw, float Distance);
+	bool CanMove(const AActor* Target) const;
 	UAnimInstance* GetAnimInstance() const;
 	UCharacterMovementComponent* GetMovement() const;
 	UMotionWarpingComponent* GetMotionWarping() const;
@@ -68,15 +71,13 @@ private:
 	void SetFocus(const AActor* Target) const;
 	void SetAimedFocus(const AActor* Target, float AimYawDegrees) const;
 	bool IsPlaying(const UAnimMontage* Montage) const;
-	bool IsTurning() const;
 	bool IsOwnerDead() const;
 	bool IsOtherMontageActive() const;
 	bool IsTurnMontage(const UAnimMontage* Montage) const;
 	void StartWalk();
 	void StopWalk();
-	void StartTurn(EBFBossMove Move, const AActor* Target);
+	bool StartTurn(const AActor* Target);
 	void UpdateTurnWarp();
-	void LogMove(EBFBossMove Move, float SignedYaw, float Distance);
 
 	bool bFacingLocked = false;
 	float HitTrackingRate = 0.f;
@@ -84,7 +85,6 @@ private:
 	float TrackedAimYaw = 0.f;
 	TWeakObjectPtr<const UAnimMontage> LockMontage;
 	float LockPosition = -1.f;
-	TOptional<EBFBossMove> LastLoggedMove;
 	TWeakObjectPtr<const AActor> TurnTarget;
 	TWeakObjectPtr<const UAnimMontage> TurnMontage;
 	float TurnStartYaw = 0.f;

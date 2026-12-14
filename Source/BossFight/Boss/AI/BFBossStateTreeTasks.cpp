@@ -1,43 +1,69 @@
 #include "Boss/AI/BFBossStateTreeTasks.h"
 
+#include "AbilitySystemComponent.h"
+#include "AbilitySystemGlobals.h"
+#include "AbilitySystem/BFBossAttackAbility.h"
+#include "AbilitySystem/BFTagCooldownEffect.h"
+#include "Animation/AnimInstance.h"
+#include "Animation/AnimMontage.h"
 #include "Boss/BFBossAttackDefinition.h"
 #include "Boss/BFBossCombatComponent.h"
 #include "Boss/BFBossCombatSettings.h"
 #include "Boss/BFBossLocomotionComponent.h"
 #include "Boss/BFBossLocomotionSettings.h"
-#include "Boss/BFBossPatternSet.h"
+#include "BossFight.h"
 #include "Character/BFBossCharacter.h"
+#include "Components/SkeletalMeshComponent.h"
+#include "StateTreeAsyncExecutionContext.h"
 
 namespace
 {
-	EStateTreeRunStatus ToRunStatus(EBFBossStepResult Result)
-	{
-		switch (Result)
-		{
-		case EBFBossStepResult::Done:
-			return EStateTreeRunStatus::Succeeded;
-		case EBFBossStepResult::Failed:
-			return EStateTreeRunStatus::Failed;
-		default:
-			return EStateTreeRunStatus::Running;
-		}
-	}
-
 	UBFBossCombatComponent* GetCombat(const ABFBossCharacter* Boss)
 	{
 		return Boss ? Boss->GetCombat() : nullptr;
 	}
 
-	void UpdateTargetInfo(FBFStateTreeBossTargetInfoInstanceData& InstanceData)
+	UAnimInstance* GetAnimInstance(const ABFBossCharacter* Boss)
+	{
+		return Boss && Boss->GetMesh() ? Boss->GetMesh()->GetAnimInstance() : nullptr;
+	}
+
+	EStateTreeRunStatus UpdateTurn(FBFStateTreeTurnToTargetInstanceData& InstanceData)
+	{
+		const UBFBossCombatComponent* Combat = GetCombat(InstanceData.Boss);
+		UBFBossLocomotionComponent* Locomotion = InstanceData.Boss ? InstanceData.Boss->GetLocomotion() : nullptr;
+		if (!Combat || !Locomotion)
+		{
+			return EStateTreeRunStatus::Failed;
+		}
+		if (InstanceData.bStarted)
+		{
+			return Locomotion->IsTurning() ? EStateTreeRunStatus::Running : EStateTreeRunStatus::Succeeded;
+		}
+		const AActor* Target = Combat->GetTarget();
+		InstanceData.bStarted = Locomotion->TurnToward(Target) == EBFBossMoveResult::Turning;
+		return Target ? EStateTreeRunStatus::Running : EStateTreeRunStatus::Failed;
+	}
+
+	// Without a target the target is endlessly far: no pattern's distance range holds it.
+	constexpr float NoTargetDistance = TNumericLimits<float>::Max();
+
+	void UpdateTargetInfo(FBFStateTreeBossTargetInfoInstanceData& InstanceData, float DeltaTime)
 	{
 		const ABFBossCharacter* Boss = InstanceData.Boss;
 		const UBFBossCombatComponent* Combat = GetCombat(Boss);
 		const UBFBossLocomotionComponent* Locomotion = Boss ? Boss->GetLocomotion() : nullptr;
 		InstanceData.Target = Combat ? Combat->GetTarget() : nullptr;
-		InstanceData.Distance = Locomotion && InstanceData.Target ? Locomotion->GetDistanceTo(InstanceData.Target) : 0.f;
-		InstanceData.SignedAngle = Locomotion && InstanceData.Target ? Locomotion->GetSignedYawTo(InstanceData.Target) : 0.f;
+		InstanceData.bHasTarget = Locomotion && InstanceData.Target;
+		InstanceData.Distance = InstanceData.bHasTarget ? Locomotion->GetDistanceTo(InstanceData.Target) : NoTargetDistance;
+		InstanceData.SignedAngle = InstanceData.bHasTarget ? Locomotion->GetSignedYawTo(InstanceData.Target) : 0.f;
 		InstanceData.Combat = Combat ? Combat->GetSettings() : nullptr;
 		InstanceData.Locomotion = Locomotion ? Locomotion->GetSettings() : nullptr;
+		for (int32 Index = 0; Index < InstanceData.DwellSeconds.Num(); ++Index)
+		{
+			float& Seconds = InstanceData.DwellSeconds[Index];
+			Seconds = InstanceData.Distance <= InstanceData.DwellDistances[Index] ? Seconds + DeltaTime : 0.f;
+		}
 	}
 }
 
@@ -48,61 +74,89 @@ FBFStateTreeTask_BossTargetInfo::FBFStateTreeTask_BossTargetInfo()
 
 EStateTreeRunStatus FBFStateTreeTask_BossTargetInfo::EnterState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const
 {
-	UpdateTargetInfo(Context.GetInstanceData(*this));
+	FInstanceDataType& InstanceData = Context.GetInstanceData(*this);
+	InstanceData.DwellSeconds.Init(0.f, InstanceData.DwellDistances.Num());
+	UpdateTargetInfo(InstanceData, 0.f);
 	return EStateTreeRunStatus::Running;
 }
 
 EStateTreeRunStatus FBFStateTreeTask_BossTargetInfo::Tick(FStateTreeExecutionContext& Context, const float DeltaTime) const
 {
-	UpdateTargetInfo(Context.GetInstanceData(*this));
+	UpdateTargetInfo(Context.GetInstanceData(*this), DeltaTime);
 	return EStateTreeRunStatus::Running;
 }
 
-EStateTreeRunStatus FBFStateTreeTask_SelectPattern::EnterState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const
+FBFStateTreeTask_ActivateAttack::FBFStateTreeTask_ActivateAttack()
 {
-	FInstanceDataType& InstanceData = Context.GetInstanceData(*this);
-	UBFBossCombatComponent* Combat = GetCombat(InstanceData.Boss);
-	const FBFBossPattern* Pattern = Combat && InstanceData.PatternSet ? Combat->ChoosePattern(*InstanceData.PatternSet, InstanceData.Target, InstanceData.Distance, InstanceData.SignedAngle) : nullptr;
-	InstanceData.PatternName = Pattern ? Pattern->Name : NAME_None;
-	InstanceData.Attack = Pattern ? Pattern->Attack.Get() : nullptr;
-	return Pattern ? EStateTreeRunStatus::Running : EStateTreeRunStatus::Failed;
+	bShouldCallTick = false;
 }
 
 EStateTreeRunStatus FBFStateTreeTask_ActivateAttack::EnterState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const
 {
-	const FInstanceDataType& InstanceData = Context.GetInstanceData(*this);
+	FInstanceDataType& InstanceData = Context.GetInstanceData(*this);
 	UBFBossCombatComponent* Combat = GetCombat(InstanceData.Boss);
-	return Combat && Combat->StartAttack(InstanceData.Target, InstanceData.Attack) ? EStateTreeRunStatus::Running : EStateTreeRunStatus::Failed;
-}
-
-EStateTreeRunStatus FBFStateTreeTask_ActivateAttack::Tick(FStateTreeExecutionContext& Context, const float DeltaTime) const
-{
-	UBFBossCombatComponent* Combat = GetCombat(Context.GetInstanceData(*this).Boss);
-	if (!Combat)
+	UAbilitySystemComponent* ASC = InstanceData.Boss ? InstanceData.Boss->GetAbilitySystemComponent() : nullptr;
+	// An ability that ended inside its own activation has already sent its end callback.
+	if (!Combat || !ASC || !Combat->StartAttack(InstanceData.Target, InstanceData.Attack) || !Combat->IsAttacking())
 	{
 		return EStateTreeRunStatus::Failed;
 	}
-	if (Combat->IsAttacking())
+	InstanceData.AbilityEndedHandle = ASC->OnAbilityEnded.AddLambda([WeakContext = Context.MakeWeakExecutionContext()](const FAbilityEndedData& Data)
 	{
-		return EStateTreeRunStatus::Running;
-	}
-	Combat->NotifyAttackEnded();
-	return EStateTreeRunStatus::Succeeded;
+		if (Data.AbilityThatEnded && Data.AbilityThatEnded->IsA<UBFBossAttackAbility>())
+		{
+			WeakContext.FinishTask(Data.bWasCancelled ? EStateTreeFinishTaskType::Failed : EStateTreeFinishTaskType::Succeeded);
+		}
+	});
+	return EStateTreeRunStatus::Running;
 }
 
 void FBFStateTreeTask_ActivateAttack::ExitState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const
 {
-	if (UBFBossCombatComponent* Combat = GetCombat(Context.GetInstanceData(*this).Boss))
+	FInstanceDataType& InstanceData = Context.GetInstanceData(*this);
+	const UBFBossCombatComponent* Combat = GetCombat(InstanceData.Boss);
+	UAbilitySystemComponent* ASC = InstanceData.Boss ? InstanceData.Boss->GetAbilitySystemComponent() : nullptr;
+	if (!Combat || !ASC || !InstanceData.AbilityEndedHandle.IsValid())
 	{
-		Combat->NotifyAttackEnded();
+		return;
+	}
+	ASC->OnAbilityEnded.Remove(InstanceData.AbilityEndedHandle);
+	InstanceData.AbilityEndedHandle.Reset();
+	if (Combat->IsAttacking())
+	{
+		ASC->CancelAbility(GetMutableDefault<UBFBossAttackAbility>());
+	}
+}
+
+FBFStateTreeTask_SetTagCooldown::FBFStateTreeTask_SetTagCooldown()
+{
+	bShouldCallTick = false;
+#if WITH_EDITORONLY_DATA
+	bConsideredForCompletion = false;
+	bCanEditConsideredForCompletion = false;
+#endif
+}
+
+void FBFStateTreeTask_SetTagCooldown::StateCompleted(FStateTreeExecutionContext& Context, const EStateTreeRunStatus CompletionStatus, const FStateTreeActiveStates& CompletedActiveStates) const
+{
+	const FInstanceDataType& InstanceData = Context.GetInstanceData(*this);
+	if (UAbilitySystemComponent* ASC = UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(InstanceData.Actor))
+	{
+		UBFTagCooldownEffect::Apply(*ASC, InstanceData.Tag, InstanceData.Seconds);
 	}
 }
 
 EStateTreeRunStatus FBFStateTreeTask_ApproachTarget::Tick(FStateTreeExecutionContext& Context, const float DeltaTime) const
 {
 	const FInstanceDataType& InstanceData = Context.GetInstanceData(*this);
-	UBFBossCombatComponent* Combat = GetCombat(InstanceData.Boss);
-	return Combat ? ToRunStatus(Combat->StepApproach(InstanceData.StopDistance + InstanceData.StopTravel)) : EStateTreeRunStatus::Failed;
+	const UBFBossCombatComponent* Combat = GetCombat(InstanceData.Boss);
+	UBFBossLocomotionComponent* Locomotion = InstanceData.Boss ? InstanceData.Boss->GetLocomotion() : nullptr;
+	const AActor* Target = Combat ? Combat->GetTarget() : nullptr;
+	if (!Locomotion || !Target)
+	{
+		return EStateTreeRunStatus::Failed;
+	}
+	return Locomotion->MoveToward(Target, InstanceData.StopDistance) == EBFBossMoveResult::Arrived ? EStateTreeRunStatus::Succeeded : EStateTreeRunStatus::Running;
 }
 
 void FBFStateTreeTask_ApproachTarget::ExitState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const
@@ -114,44 +168,56 @@ void FBFStateTreeTask_ApproachTarget::ExitState(FStateTreeExecutionContext& Cont
 	}
 }
 
-EStateTreeRunStatus FBFStateTreeTask_TurnToTarget::Tick(FStateTreeExecutionContext& Context, const float DeltaTime) const
-{
-	UBFBossCombatComponent* Combat = GetCombat(Context.GetInstanceData(*this).Boss);
-	return Combat ? ToRunStatus(Combat->StepTurn()) : EStateTreeRunStatus::Failed;
-}
-
-EStateTreeRunStatus FBFStateTreeTask_Recover::EnterState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const
+EStateTreeRunStatus FBFStateTreeTask_TurnToTarget::EnterState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const
 {
 	FInstanceDataType& InstanceData = Context.GetInstanceData(*this);
-	UBFBossCombatComponent* Combat = GetCombat(InstanceData.Boss);
-	if (!Combat)
+	InstanceData.bStarted = false;
+	return UpdateTurn(InstanceData);
+}
+
+EStateTreeRunStatus FBFStateTreeTask_TurnToTarget::Tick(FStateTreeExecutionContext& Context, const float DeltaTime) const
+{
+	return UpdateTurn(Context.GetInstanceData(*this));
+}
+
+EStateTreeRunStatus FBFStateTreeTask_PlayMontage::EnterState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const
+{
+	const FInstanceDataType& InstanceData = Context.GetInstanceData(*this);
+	UAnimInstance* AnimInstance = GetAnimInstance(InstanceData.Boss);
+	UAnimMontage* Montage = InstanceData.Montage;
+	if (!AnimInstance || !Montage || AnimInstance->Montage_Play(Montage) <= 0.f)
 	{
 		return EStateTreeRunStatus::Failed;
 	}
-	InstanceData.RemainingSeconds = Combat->BeginRecovery();
+	if (InstanceData.bLoop)
+	{
+		const FName Section = Montage->GetSectionName(0);
+		AnimInstance->Montage_SetNextSection(Section, Section, Montage);
+	}
+	UE_LOG(LogBossFight, Log, TEXT("BFBoss montage begin montage=%s loop=%d length=%.3f frame=%llu"), *Montage->GetName(), InstanceData.bLoop ? 1 : 0, Montage->GetPlayLength(), GFrameCounter);
 	return EStateTreeRunStatus::Running;
 }
 
-EStateTreeRunStatus FBFStateTreeTask_Recover::Tick(FStateTreeExecutionContext& Context, const float DeltaTime) const
+EStateTreeRunStatus FBFStateTreeTask_PlayMontage::Tick(FStateTreeExecutionContext& Context, const float DeltaTime) const
 {
-	FInstanceDataType& InstanceData = Context.GetInstanceData(*this);
-	InstanceData.RemainingSeconds -= DeltaTime;
-	if (InstanceData.RemainingSeconds > 0.f)
+	const FInstanceDataType& InstanceData = Context.GetInstanceData(*this);
+	const UAnimInstance* AnimInstance = GetAnimInstance(InstanceData.Boss);
+	// A montage without auto blend out sends no end callback when it stops on its last pose, so the task asks every tick.
+	if (AnimInstance && AnimInstance->Montage_IsPlaying(InstanceData.Montage))
 	{
 		return EStateTreeRunStatus::Running;
 	}
-	// Cleared before completing: the next selection runs before ExitState and must not pick Recover again.
-	if (UBFBossCombatComponent* Combat = GetCombat(InstanceData.Boss))
-	{
-		Combat->FinishRecovery();
-	}
+	UE_LOG(LogBossFight, Log, TEXT("BFBoss montage end montage=%s frame=%llu"), *GetNameSafe(InstanceData.Montage), GFrameCounter);
 	return EStateTreeRunStatus::Succeeded;
 }
 
-void FBFStateTreeTask_Recover::ExitState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const
+void FBFStateTreeTask_PlayMontage::ExitState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const
 {
-	if (UBFBossCombatComponent* Combat = GetCombat(Context.GetInstanceData(*this).Boss))
+	const FInstanceDataType& InstanceData = Context.GetInstanceData(*this);
+	UAnimInstance* AnimInstance = GetAnimInstance(InstanceData.Boss);
+	UAnimMontage* Montage = InstanceData.Montage;
+	if (AnimInstance && Montage && AnimInstance->Montage_IsActive(Montage))
 	{
-		Combat->FinishRecovery();
+		AnimInstance->Montage_Stop(Montage->BlendOut.GetBlendTime(), Montage);
 	}
 }

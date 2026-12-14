@@ -12,7 +12,6 @@
 #include "Combat/BFCollisionChannels.h"
 #include "Components/CapsuleComponent.h"
 #include "Components/SkeletalMeshComponent.h"
-#include "Components/StateTreeComponent.h"
 #include "Dom/JsonObject.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "Misc/FileHelper.h"
@@ -226,7 +225,6 @@ bool FBFBossBodyPushAroundTest::RunTest(const FString& Parameters)
 		{
 			return false;
 		}
-		Dragon->FindComponentByClass<UStateTreeComponent>()->StopLogic(TEXT("Test drives the dragon"));
 		UBFBossBodyPushOutComponent* PushOut = Dragon->GetBodyPushOut();
 		UBFBossBodyPushOutSettings* Settings = DuplicateObject<UBFBossBodyPushOutSettings>(PushOut->Settings, GetTransientPackage());
 		Settings->PushDirection = Direction;
@@ -321,7 +319,6 @@ bool FBFBossBodySoftPushTest::RunTest(const FString& Parameters)
 		{
 			return false;
 		}
-		Dragon->FindComponentByClass<UStateTreeComponent>()->StopLogic(TEXT("Test drives the dragon"));
 		UBFBossBodyPushOutComponent* PushOut = Dragon->GetBodyPushOut();
 		TestTrue(TEXT("The dragon lets the player around a moving body and pushes only on contact"), PushOut->Settings->PushDirection == EBFBodyPushDirection::AroundMotion && PushOut->Settings->EarlyLookAheadSeconds == 0.f);
 		UBFBossBodyPushOutSettings* Settings = DuplicateObject<UBFBossBodyPushOutSettings>(PushOut->Settings, GetTransientPackage());
@@ -381,7 +378,6 @@ bool FBFBossBodyEarlyPushInAttacksTest::RunTest(const FString& Parameters)
 		{
 			return -1.f;
 		}
-		Dragon->FindComponentByClass<UStateTreeComponent>()->StopLogic(TEXT("Test drives the dragon"));
 		UBFBossBodyPushOutComponent* PushOut = Dragon->GetBodyPushOut();
 		TestFalse(TEXT("The dragon keeps its early push in attacks"), PushOut->Settings->bNoEarlyPushInAttacks);
 		UBFBossBodyPushOutSettings* Settings = DuplicateObject<UBFBossBodyPushOutSettings>(PushOut->Settings, GetTransientPackage());
@@ -520,7 +516,6 @@ bool FBFBossBodyPassThroughTest::RunTest(const FString& Parameters)
 		Dragon->GetCharacterMovement()->GravityScale = 0.f;
 		Dragon->GetMesh()->VisibilityBasedAnimTickOption = EVisibilityBasedAnimTickOption::AlwaysTickPoseAndRefreshBones;
 		Dragon->FinishSpawning(FTransform::Identity);
-		Dragon->FindComponentByClass<UStateTreeComponent>()->StopLogic(TEXT("Test drives the dragon"));
 		++GFrameCounter;
 		World.Get()->Tick(LEVELTICK_All, 1.f / 60.f);
 
@@ -546,7 +541,6 @@ bool FBFBossBodyPushesPlayerTest::RunTest(const FString& Parameters)
 	{
 		return false;
 	}
-	Dragon->FindComponentByClass<UStateTreeComponent>()->StopLogic(TEXT("Test drives the dragon"));
 	UBFBossBodyPushOutComponent* PushOut = Dragon->GetBodyPushOut();
 	constexpr float Frame = 1.f / 60.f;
 	++GFrameCounter;

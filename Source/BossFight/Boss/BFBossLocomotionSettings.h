@@ -49,4 +49,7 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Walk", meta = (ClampMin = 0.0, Units = "s"))
 	float WalkBlendOut = 0.4f;
 
+	// How far the walk still carries the boss after it ends. The walk ends this much before the stop distance.
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Walk", meta = (ClampMin = 0.0, Units = "cm"))
+	float WalkStopTravel = 0.f;
 };

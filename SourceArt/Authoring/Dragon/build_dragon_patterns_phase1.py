@@ -1,8 +1,9 @@
 # Builds the dragon phase 1 patterns of spec 2026-12-12-dragon-phase1-patterns: clip copies, montages, attack and hit data,
-# projectile data, GameplayCue notifies and the seven-pattern DA_Dragon_Patterns_Phase1. Run in the editor's Python:
+# projectile data and GameplayCue notifies. The distances, angles, cooldowns and weights of the patterns are in
+# build_dragon_statetree.py. Run in the editor's Python:
 #   exec(open('<workspace>/SourceArt/Authoring/Dragon/build_dragon_patterns_phase1.py').read()); build(); save_all()
-# build_dragon_combat.py built the first two patterns. Its build() re-imports FBX files from outside the repository and its
-# patterns_phase1() writes a two-pattern list, so this script does not call either. It reuses only its helpers.
+# build_dragon_combat.py built the first two attacks. Its build() re-imports FBX files from outside the repository, so this script
+# does not call it. It reuses only its helpers.
 import json, os, sys, unreal
 HERE = os.path.dirname(os.path.abspath(__file__)) if '__file__' in globals() else os.path.join(os.getcwd(), 'SourceArt/Authoring/Dragon')
 if HERE not in sys.path:
@@ -171,7 +172,6 @@ BITE_SHAPES = [('Head', 75.0, 'Nose_l'), ('Head', 75.0, 'Nose_r')]
 # lighter than the single claw (35), the bite heavier.
 COMBO_HITS = [('DA_Dragon_RightClawAndBiteComboHit', 0.12, unreal.BFHitGrade.STAGGER, 30.0),
               ('DA_Dragon_RightClawAndBiteComboHit2', 0.22, unreal.BFHitGrade.SMALL_BLOW, 45.0)]
-COMBO_PATTERN = 'MinDistance=950,MaxDistance=1700,MinAngle=0,MaxAngle=30,Cooldown=6,Weight=1.5'
 
 def combo():
     claw_seq = copy_clip('RightClawAndBiteCombo_1')
@@ -193,7 +193,6 @@ SLAM_WINDOWS = [(1.72, 1.95)]
 SLAM_FOLLOW_THROUGH = 2.30
 SLAM_AIM = 7.0
 SLAM_HIT = ('DA_Dragon_RightClawSlamHit', 0.30, unreal.BFHitGrade.LARGE_BLOW, 50.0)
-SLAM_PATTERN = 'MinDistance=700,MaxDistance=1150,MinAngle=0,MaxAngle=30,Cooldown=8,Weight=1'
 
 def slam():
     m = EAL.load_asset(D + '/Montages/AM_Dragon_RightClawSlam')
@@ -231,7 +230,6 @@ ROAR_CUE_TIME = 0.96
 ROAR_FOLLOW_THROUGH = 1.60
 ROAR_RADIUS = 1500.0  # Q9, a sphere on Root at ground height
 ROAR_HIT = ('DA_Dragon_RoarHit', 0.10, unreal.BFHitGrade.LARGE_BLOW, 80.0)
-ROAR_PATTERN = 'MinDistance=0,MaxDistance=1500,MinAngle=0,MaxAngle=180,MinDwellSeconds=6,Cooldown=30,Weight=3'
 
 def roar():
     seq = copy_clip('RearingRoar')
@@ -265,8 +263,8 @@ def projectile(name, **values):
 MOUTH_OFFSET = unreal.Vector(269.0, -31.0, 0.0)
 
 # --- RearingFireballs (AC9, AC14). Skill7_Start at 1.3 (Q19), then Skill7_Loop three times, then Skill7_End.
-# Sections Start, Loop1, Loop2, Loop3, End run in order: three fireballs. The optional link from Loop2 to End, chance 0.5 from the
-# combat component's seeded stream, cuts it to two (Q18). Each Loop section has its own projectile notify.
+# Sections Start, Loop1, Loop2, Loop3, End run in order: three fireballs. The optional link from Loop2 to End, chance 0.5, cuts
+# it to two (Q18). Each Loop section has its own projectile notify.
 # Launch time in Skill7_Loop (impl-1/clip_poses.json): the head rises 0.1-0.85 s and snaps down 0.85-1.05 s
 # (Head 6,800-12,900 cm/s at 0.90-1.00 s). The fireball leaves at 0.95 s, the fastest frame.
 # Landing forepaws: Skill7_End 2.13-2.35 s, the right forepaw comes down 4,000-4,400 cm/s at 2.20-2.25 s to (-356, 707) at 2.35 s;
@@ -279,7 +277,6 @@ FIRE_FOLLOW_THROUGH = 2.60
 FIRE_HIT = ('DA_Dragon_RearingFireballsExplosionHit', 0.15, unreal.BFHitGrade.SMALL_BLOW, 40.0)
 LAND_HIT = ('DA_Dragon_RearingFireballsLandingHit', 0.08, unreal.BFHitGrade.STAGGER, 25.0)
 LAND_SHAPES = [('hand_r', 60.0, 'middle_01_r'), ('metacarpals_r', 90.0), ('hand_l', 60.0, 'middle_01_l'), ('metacarpals_l', 90.0)]
-FIRE_PATTERN = 'MinDistance=0,MaxDistance=950,MinAngle=0,MaxAngle=180,MinDwellSeconds=3,Cooldown=4,Weight=4'
 
 def fireballs():
     start = copy_clip('RearingFireballs_Start')
@@ -316,7 +313,6 @@ def fireballs():
 BREATH_SPEED = 2500.0
 BREATH_FOLLOW_THROUGH_END = 0.40
 BREATH_HIT = ('DA_Dragon_LineBreathHit', 0.07, unreal.BFHitGrade.STAGGER, 20.0)
-BREATH_PATTERN = 'MinDistance=1800,MaxDistance=3500,MinAngle=0,MaxAngle=45,Cooldown=15,Weight=2'
 # Flame: NS_DragonFlame_Fire01 on Nose_l, its X axis along the level snout pitched 3 degrees down (relative rotation solved in
 # the editor from the Skill10_Loop pose, BREATH_FLAME_ROTATION). User.Lifetime shortens it to the 2,500 cm range (impl-1/fx).
 BREATH_FLAME_LIFETIME = 1.0  # impl-1/fx/probe_top.png: dense flame ends at 2,832 cm (1.2, default), 2,480 cm (1.0), 2,316 cm (0.9)
@@ -402,26 +398,6 @@ def follow_through():
         out[name] = end
     return out
 
-def pattern(name, attack_name, values):
-    p = unreal.BFBossPattern()
-    path = D + '/Data/' + attack_name + '.' + attack_name
-    p.import_text('(Name="%s",Attack="%s",%s)' % (name, path, values))
-    return p
-
-# Seven patterns of spec 3 "밸런스 추천값". RightClawSwipe and TailSwipeDouble keep main's values.
-def patterns():
-    s = base.data_asset(unreal.BFBossPatternSet, D + '/Data', 'DA_Dragon_Patterns_Phase1')
-    s.set_editor_property('patterns', [
-        pattern('RightClawSwipe', 'DA_Dragon_Attack_RightClawSwipe', 'MinDistance=950,MaxDistance=1150,MinAngle=0,MaxAngle=30,Cooldown=2,Weight=2'),
-        pattern('TailSwipeDouble', 'DA_Dragon_Attack_TailSwipeDouble', base.SWIPE_PATTERN),
-        pattern('RightClawAndBiteCombo', 'DA_Dragon_Attack_RightClawAndBiteCombo', COMBO_PATTERN),
-        pattern('RightClawSlam', 'DA_Dragon_Attack_RightClawSlam', SLAM_PATTERN),
-        pattern('Roar', 'DA_Dragon_Attack_Roar', ROAR_PATTERN),
-        pattern('RearingFireballs', 'DA_Dragon_Attack_RearingFireballs', FIRE_PATTERN),
-        pattern('LineBreath', 'DA_Dragon_Attack_LineBreath', BREATH_PATTERN),
-    ])
-    return [str(p.get_editor_property('name')) for p in s.get_editor_property('patterns')]
-
 # BP_Dragon gets the projectile component (the hit spheres of AC14). The C++ character is not changed.
 def projectile_component():
     bp = EAL.load_asset(D + '/BP_Dragon')
@@ -442,7 +418,7 @@ def projectile_component():
 
 def build():
     res = {}
-    for step in (combo, slam, roar, fireballs, breath, cues, follow_through, patterns, projectile_component, shield_fire_guard):
+    for step in (combo, slam, roar, fireballs, breath, cues, follow_through, projectile_component, shield_fire_guard):
         res[step.__name__] = step()
     with open(OUT, 'w', encoding='utf-8') as fh:
         json.dump(res, fh, indent=1, default=str)
@@ -455,7 +431,7 @@ PATHS = ['/Montages/AM_Dragon_RightClawAndBiteCombo', '/Montages/AM_Dragon_Right
          '/Data/DA_Dragon_LineBreathHit', '/Data/DA_Dragon_Projectile_Fireball', '/Data/DA_Dragon_Projectile_Breath',
          '/Data/DA_Dragon_Attack_RightClawAndBiteCombo', '/Data/DA_Dragon_Attack_RightClawSlam', '/Data/DA_Dragon_Attack_Roar',
          '/Data/DA_Dragon_Attack_RearingFireballs', '/Data/DA_Dragon_Attack_LineBreath', '/Data/DA_Dragon_Attack_RightClawSwipe',
-         '/Data/DA_Dragon_Attack_TailSwipeDouble', '/Data/DA_Dragon_Patterns_Phase1',
+         '/Data/DA_Dragon_Attack_TailSwipeDouble',
          '/Cues/GC_Dragon_Roar', '/Cues/GC_Dragon_Breath', '/Cues/GC_Dragon_Fireball', '/Cues/GC_Dragon_FireballExplosion', '/BP_Dragon'] + \
         ['/Animations/AS_Dragon_' + n + '_RootMotion' for n in COPIES]
 

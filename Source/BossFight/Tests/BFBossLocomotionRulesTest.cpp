@@ -16,18 +16,6 @@ bool FBFBossLocomotionRulesTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("Facing yaw 180 with a target at +Y is -90"), SignedYawToTarget(FVector::ZeroVector, 180.f, FVector(0.f, 100.f, 0.f)), -90.f, 0.01f);
 	TestEqual(TEXT("Same spot is yaw 0"), SignedYawToTarget(FVector::ZeroVector, 30.f, FVector(0.f, 0.f, 50.f)), 0.f);
 
-	TestEqual(TEXT("Beyond the turn angle on the left turns left"), ChooseMove(-60.f, 3000.f, 985.f, 45.f, false), EBFBossMove::TurnLeft);
-	TestEqual(TEXT("Beyond the turn angle on the right turns right"), ChooseMove(120.f, 500.f, 985.f, 45.f, false), EBFBossMove::TurnRight);
-	TestEqual(TEXT("Within the turn angle and far walks"), ChooseMove(30.f, 3000.f, 985.f, 45.f, false), EBFBossMove::Walk);
-	TestEqual(TEXT("Within the turn angle and near stops"), ChooseMove(30.f, 900.f, 985.f, 45.f, false), EBFBossMove::Stop);
-	TestEqual(TEXT("Exactly at the turn angle turns"), ChooseMove(45.f, 3000.f, 985.f, 45.f, false), EBFBossMove::TurnRight);
-	TestEqual(TEXT("Just under a 30-degree turn angle walks"), ChooseMove(29.9f, 3000.f, 985.f, 30.f, false), EBFBossMove::Walk);
-	TestEqual(TEXT("Exactly at a 30-degree turn angle turns right"), ChooseMove(30.0f, 3000.f, 985.f, 30.f, false), EBFBossMove::TurnRight);
-	TestEqual(TEXT("Exactly at a 30-degree turn angle on the left turns left"), ChooseMove(-30.0f, 3000.f, 985.f, 30.f, false), EBFBossMove::TurnLeft);
-	TestFalse(TEXT("Just under the turn angle needs no turn"), ShouldTurn(-29.9f, 30.f));
-	TestTrue(TEXT("Exactly at the turn angle needs a turn"), ShouldTurn(30.0f, 30.f));
-	TestEqual(TEXT("A locked facing never turns or walks"), ChooseMove(170.f, 3000.f, 985.f, 45.f, true), EBFBossMove::Stop);
-
 	TestFalse(TEXT("The turn keeps playing before the interruptible tail"), CanLeaveTurn(2.0f, 3.125f, 0.75f));
 	TestTrue(TEXT("The turn can be left in the tail"), CanLeaveTurn(2.4f, 3.125f, 0.75f));
 

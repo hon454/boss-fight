@@ -13,24 +13,6 @@ namespace BFBossLocomotionRules
 		return FRotator::NormalizeAxis(TargetYaw - FacingYaw);
 	}
 
-	bool ShouldTurn(float SignedYaw, float TurnStartAngle)
-	{
-		return FMath::Abs(SignedYaw) >= TurnStartAngle;
-	}
-
-	EBFBossMove ChooseMove(float SignedYaw, float Distance, float StopDistance, float TurnStartAngle, bool bFacingLocked)
-	{
-		if (bFacingLocked)
-		{
-			return EBFBossMove::Stop;
-		}
-		if (ShouldTurn(SignedYaw, TurnStartAngle))
-		{
-			return SignedYaw < 0.f ? EBFBossMove::TurnLeft : EBFBossMove::TurnRight;
-		}
-		return Distance > StopDistance ? EBFBossMove::Walk : EBFBossMove::Stop;
-	}
-
 	bool CanLeaveTurn(float Position, float Length, float InterruptibleBeforeEnd)
 	{
 		return Position >= Length - InterruptibleBeforeEnd;

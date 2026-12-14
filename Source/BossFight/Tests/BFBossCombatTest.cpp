@@ -10,7 +10,6 @@
 #include "Boss/BFBossAttackDefinition.h"
 #include "Boss/BFBossCombatComponent.h"
 #include "Boss/BFBossLocomotionComponent.h"
-#include "Boss/BFBossPatternSet.h"
 #include "Character/BFBossCharacter.h"
 #include "Character/BFTrainingDummy.h"
 #include "Components/SkeletalMeshComponent.h"
@@ -18,7 +17,7 @@
 #include "Animation/AnimMontage.h"
 #include "Boss/BFBossLocomotionRules.h"
 #include "Boss/BFBossLocomotionSettings.h"
-#include "Components/StateTreeComponent.h"
+#include "Components/StateTreeAIComponent.h"
 #include "Components/CapsuleComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
@@ -62,7 +61,6 @@ namespace BFBossCombatTestData
 {
 	const TCHAR* DragonClassPath = TEXT("/Game/_BossFight/Dragon/BP_Dragon.BP_Dragon_C");
 	const TCHAR* ClawSwipeAttackPath = TEXT("/Game/_BossFight/Dragon/Data/DA_Dragon_Attack_RightClawSwipe.DA_Dragon_Attack_RightClawSwipe");
-	const TCHAR* PatternSetPath = TEXT("/Game/_BossFight/Dragon/Data/DA_Dragon_Patterns_Phase1.DA_Dragon_Patterns_Phase1");
 	const TCHAR* SwipeAttackPath = TEXT("/Game/_BossFight/Dragon/Data/DA_Dragon_Attack_TailSwipeDouble.DA_Dragon_Attack_TailSwipeDouble");
 	const FVector TargetLocation(1000.f, 0.f, 0.f);
 	constexpr float TargetHP = 10000.f;
@@ -99,10 +97,6 @@ namespace BFBossCombatTestData
 		}
 		Scene.Dragon->GetCharacterMovement()->GravityScale = 0.f;
 		Scene.Dragon->GetMesh()->VisibilityBasedAnimTickOption = EVisibilityBasedAnimTickOption::AlwaysTickPoseAndRefreshBones;
-		if (UStateTreeComponent* Tree = Scene.Dragon->FindComponentByClass<UStateTreeComponent>())
-		{
-			Tree->StopLogic(TEXT("Test drives the dragon"));
-		}
 		Scene.DragonASC = Scene.Dragon->GetAbilitySystemComponent();
 		Scene.TargetASC = Scene.Target->GetAbilitySystemComponent();
 		Scene.Combat = Scene.Dragon->FindComponentByClass<UBFBossCombatComponent>();
@@ -114,6 +108,14 @@ namespace BFBossCombatTestData
 		Scene.TargetASC->SetNumericAttributeBase(UBFCombatAttributeSet::GetMaxHPAttribute(), TargetHP);
 		Scene.TargetASC->SetNumericAttributeBase(UBFCombatAttributeSet::GetHPAttribute(), TargetHP);
 		return true;
+	}
+
+	// A spawned dragon has no controller by default. A placed one is possessed before its BeginPlay; this makes the spawned one the same.
+	void PrepareDragonAI(AActor& Actor, bool bStartAI)
+	{
+		ABFBossCharacter& Dragon = *CastChecked<ABFBossCharacter>(&Actor);
+		Dragon.AutoPossessAI = EAutoPossessAI::PlacedInWorldOrSpawned;
+		Dragon.bStartAIOnBeginPlay = bStartAI;
 	}
 
 	void Tick(FBFTestWorld& World)
@@ -193,13 +195,11 @@ bool FBFBossAttackHitsOncePerWindowTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("The second window does not damage the target twice"), HP(), AfterSecond, Tolerance);
 	HitSweep->EndHitWindow(Montage, 2.f);
 
-	// A second request while the claw is in flight is refused and must keep the claw's bookkeeping.
+	// A second request while the claw is in flight is refused and leaves the claw running.
 	TestFalse(TEXT("A second attack request during an attack is refused"), Scene.Combat->StartAttack(Scene.Target, Scene.ClawSwipe));
-	TestFalse(TEXT("No Recovery is due before the attack ends"), Scene.DragonASC->HasMatchingGameplayTag(BFGameplayTags::State_Boss_Recovering));
+	TestTrue(TEXT("The first attack goes on after a refused second request"), IsAttackAbilityActive(*Scene.DragonASC));
 	Scene.DragonASC->CancelAllAbilities();
 	TestFalse(TEXT("The attack ability ends"), IsAttackAbilityActive(*Scene.DragonASC));
-	TestTrue(TEXT("The first attack's end is still recorded after a refused second request"), Scene.DragonASC->HasMatchingGameplayTag(BFGameplayTags::State_Boss_Recovering));
-	Scene.Combat->NotifyAttackEnded();
 	if (!TestTrue(TEXT("A new activation starts"), Scene.Combat->StartAttack(Scene.Target, Scene.ClawSwipe)))
 	{
 		return false;
@@ -233,15 +233,8 @@ bool FBFBossOutOfHPTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("The dragon carries State.Dead"), Scene.DragonASC->HasMatchingGameplayTag(BFGameplayTags::State_Dead));
 	TestFalse(TEXT("No attack ability stays active without a StateTree"), IsAttackAbilityActive(*Scene.DragonASC));
 	TestFalse(TEXT("State.Attack is gone"), Scene.DragonASC->HasMatchingGameplayTag(BFGameplayTags::State_Attack));
-	TestFalse(TEXT("A dragon that died mid-attack does not carry State.Boss.Recovering"), Scene.DragonASC->HasMatchingGameplayTag(BFGameplayTags::State_Boss_Recovering));
 
 	TestFalse(TEXT("A dead dragon refuses an attack request"), Scene.Combat->StartAttack(Scene.Target, Scene.ClawSwipe));
-	const UBFBossPatternSet* PatternSet = LoadObject<UBFBossPatternSet>(nullptr, PatternSetPath);
-	if (!TestNotNull(TEXT("The phase 1 pattern set loads"), PatternSet))
-	{
-		return false;
-	}
-	TestFalse(TEXT("A dead dragon refuses a chosen attack"), Scene.Combat->TryStartChosenAttack(*PatternSet, Scene.Target));
 	TestFalse(TEXT("No attack ability starts after death"), IsAttackAbilityActive(*Scene.DragonASC));
 
 	const FVector BehindTarget(-1000.f, 0.f, 0.f);
@@ -684,10 +677,10 @@ bool FBFBossStartAIOnBeginPlayTest::RunTest(const FString& Parameters)
 		FBFTestWorld World;
 		FActorSpawnParameters Params;
 		Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
-		Params.CustomPreSpawnInitialization = [bStartAI](AActor* Actor) { CastChecked<ABFBossCharacter>(Actor)->bStartAIOnBeginPlay = bStartAI; };
+		Params.CustomPreSpawnInitialization = [bStartAI](AActor* Actor) { PrepareDragonAI(*Actor, bStartAI); };
 		ABFBossCharacter* Dragon = World.Get()->SpawnActor<ABFBossCharacter>(DragonClass, FTransform::Identity, Params);
-		UStateTreeComponent* Tree = Dragon ? Dragon->FindComponentByClass<UStateTreeComponent>() : nullptr;
-		if (!TestNotNull(TEXT("Dragon spawns with a StateTree component"), Tree))
+		UStateTreeAIComponent* Tree = Dragon ? Dragon->GetStateTreeAI() : nullptr;
+		if (!TestNotNull(TEXT("Dragon spawns with a boss AI controller"), Tree))
 		{
 			return false;
 		}
@@ -714,16 +707,16 @@ bool FBFBossDeadStateTest::RunTest(const FString& Parameters)
 	{
 		return false;
 	}
-	const auto IsActive = [](const UStateTreeComponent& Tree, FName State) { return Tree.GetActiveStateNames().Contains(State); };
+	const auto IsActive = [](const UStateTreeAIComponent& Tree, FName State) { return Tree.GetActiveStateNames().Contains(State); };
 	for (const bool bStartAI : { true, false })
 	{
 		FBFTestWorld World;
 		FActorSpawnParameters Params;
 		Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
-		Params.CustomPreSpawnInitialization = [bStartAI](AActor* Actor) { CastChecked<ABFBossCharacter>(Actor)->bStartAIOnBeginPlay = bStartAI; };
+		Params.CustomPreSpawnInitialization = [bStartAI](AActor* Actor) { PrepareDragonAI(*Actor, bStartAI); };
 		ABFBossCharacter* Dragon = World.Get()->SpawnActor<ABFBossCharacter>(DragonClass, FTransform::Identity, Params);
-		UStateTreeComponent* Tree = Dragon ? Dragon->FindComponentByClass<UStateTreeComponent>() : nullptr;
-		if (!TestNotNull(TEXT("Dragon spawns with a StateTree component"), Tree))
+		UStateTreeAIComponent* Tree = Dragon ? Dragon->GetStateTreeAI() : nullptr;
+		if (!TestNotNull(TEXT("Dragon spawns with a boss AI controller"), Tree))
 		{
 			return false;
 		}
@@ -732,29 +725,27 @@ bool FBFBossDeadStateTest::RunTest(const FString& Parameters)
 		if (bStartAI)
 		{
 			Tick(World);
-			TestTrue(TEXT("A living dragon's tree runs Phase1"), IsActive(*Tree, TEXT("Phase1")));
+			TestTrue(TEXT("A living dragon's tree starts in Dormant"), IsActive(*Tree, TEXT("Dormant")));
 			ApplyLethalDamage(*Dragon->GetAbilitySystemComponent());
 			Tick(World);
 			TestTrue(TEXT("Event.Death takes the running tree to Dead"), IsActive(*Tree, TEXT("Dead")));
-			TestFalse(TEXT("Phase1 is left on death"), IsActive(*Tree, TEXT("Phase1")));
+			TestFalse(TEXT("Dormant is left on death"), IsActive(*Tree, TEXT("Dormant")));
 		}
 		else
 		{
-			// Sandbox: the dragon dies before bf.Cheat.BossAI on starts its tree.
+			// bStartAIOnBeginPlay is off: the dragon dies before bf.Cheat.BossAI on starts its tree.
 			ApplyLethalDamage(*Dragon->GetAbilitySystemComponent());
 			Tick(World);
 			Tree->StartLogic();
 			Tick(World);
 			TestTrue(TEXT("A tree started after death enters Dead"), IsActive(*Tree, TEXT("Dead")));
-			TestFalse(TEXT("A tree started after death does not enter Phase1"), IsActive(*Tree, TEXT("Phase1")));
+			TestFalse(TEXT("A tree started after death does not enter Dormant"), IsActive(*Tree, TEXT("Dormant")));
 		}
 		TestTrue(TEXT("The dead dragon carries State.Dead"), Dragon->GetAbilitySystemComponent()->HasMatchingGameplayTag(BFGameplayTags::State_Dead));
 		Tree->StopLogic(TEXT("Test end"));
 	}
 	return true;
 }
-
-#endif
 
 bool FBFBossTurnTargetLockTest::RunTest(const FString& Parameters)
 {
@@ -926,3 +917,5 @@ bool FBFBossDamagePerWindowTest::RunTest(const FString& Parameters)
 	Scene.DragonASC->CancelAllAbilities();
 	return true;
 }
+
+#endif

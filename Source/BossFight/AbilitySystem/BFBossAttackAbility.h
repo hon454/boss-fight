@@ -23,6 +23,8 @@ public:
 	static float FindFirstAttackStart(const UAnimMontage& Montage);
 	// Montage-second intervals in which the attack can hit: hit windows and projectile emission windows, in montage order.
 	static void FindAttackIntervals(const UAnimMontage& Montage, TArray<FFloatInterval>& OutIntervals);
+	// True when a roll between 0 and 1 takes a link of the chance.
+	static bool TakesOptionalLink(float Chance, float Roll) { return Roll < Chance; }
 
 protected:
 	virtual void ActivateAbility(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo, const FGameplayAbilityActivationInfo ActivationInfo, const FGameplayEventData* TriggerEventData) override;
