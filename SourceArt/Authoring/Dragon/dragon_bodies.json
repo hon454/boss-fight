@@ -1,0 +1,1697 @@
+{
+ "mesh": "/Game/Fab/UltimateDragonBoss/Meshes/SK_Dragon",
+ "pose": "/Game/Fab/UltimateDragonBoss/Animations/AS_Dragon_BattleReady frame 0",
+ "threshold_cm": 25.0,
+ "body_count": 49,
+ "failed": [],
+ "toes_outside_cm": {
+  "front_l": {
+   "vertices": 469,
+   "max": 21.7,
+   "median": -5.7
+  },
+  "front_r": {
+   "vertices": 467,
+   "max": 23.0,
+   "median": -5.7
+  },
+  "hind_l": {
+   "vertices": 309,
+   "max": 15.6,
+   "median": -3.9
+  },
+  "hind_r": {
+   "vertices": 308,
+   "max": 15.9,
+   "median": -3.8
+  }
+ },
+ "bodies": [
+  {
+   "bone": "Pelvis",
+   "shape": "capsule",
+   "radius": 120.0,
+   "length": 146.1,
+   "center": [
+    73.033,
+    0.0,
+    0.0
+   ],
+   "rotation_pyr": [
+    -90.0,
+    0.0,
+    0.0
+   ],
+   "axis": [
+    1.0,
+    0.0,
+    0.0
+   ],
+   "axis_rule": "bones",
+   "deviation": 17.2,
+   "bottom": 303.0,
+   "component_a": [
+    0.0,
+    -263.9,
+    423.0
+   ],
+   "component_b": [
+    -23.2,
+    -122.5,
+    450.8
+   ]
+  },
+  {
+   "bone": "Spine_01",
+   "shape": "capsule",
+   "radius": 110.0,
+   "length": 108.3,
+   "center": [
+    54.138,
+    0.0,
+    0.0
+   ],
+   "rotation_pyr": [
+    -90.0,
+    0.0,
+    0.0
+   ],
+   "axis": [
+    1.0,
+    0.0,
+    0.0
+   ],
+   "axis_rule": "bones",
+   "deviation": 24.2,
+   "bottom": 340.8,
+   "component_a": [
+    -23.2,
+    -122.5,
+    450.8
+   ],
+   "component_b": [
+    -32.5,
+    -22.9,
+    492.5
+   ]
+  },
+  {
+   "bone": "Spine_02",
+   "shape": "capsule",
+   "radius": 124.0,
+   "length": 280.5,
+   "center": [
+    140.242,
+    -0.0,
+    0.0
+   ],
+   "rotation_pyr": [
+    -90.0,
+    0.0,
+    -0.0
+   ],
+   "axis": [
+    1.0,
+    -0.0,
+    0.0
+   ],
+   "axis_rule": "bones",
+   "deviation": 21.1,
+   "bottom": 368.5,
+   "component_a": [
+    -32.5,
+    -22.9,
+    492.5
+   ],
+   "component_b": [
+    -18.1,
+    254.1,
+    533.8
+   ]
+  },
+  {
+   "bone": "Spine_03",
+   "shape": "capsule",
+   "radius": 140.0,
+   "length": 257.2,
+   "center": [
+    128.607,
+    -0.0,
+    0.0
+   ],
+   "rotation_pyr": [
+    -90.0,
+    0.0,
+    -0.0
+   ],
+   "axis": [
+    1.0,
+    -0.0,
+    0.0
+   ],
+   "axis_rule": "bones",
+   "deviation": 0.0,
+   "bottom": 371.2,
+   "component_a": [
+    -18.1,
+    254.1,
+    533.8
+   ],
+   "component_b": [
+    11.5,
+    508.6,
+    511.2
+   ]
+  },
+  {
+   "bone": "Neck_01",
+   "shape": "capsule",
+   "radius": 104.0,
+   "length": 225.6,
+   "center": [
+    112.819,
+    -0.0,
+    -0.0
+   ],
+   "rotation_pyr": [
+    -90.0,
+    180.0,
+    180.0
+   ],
+   "axis": [
+    1.0,
+    -0.0,
+    -0.0
+   ],
+   "axis_rule": "bones",
+   "deviation": 24.4,
+   "bottom": 405.2,
+   "component_a": [
+    11.5,
+    508.6,
+    511.2
+   ],
+   "component_b": [
+    60.9,
+    728.8,
+    509.2
+   ]
+  },
+  {
+   "bone": "Neck_02",
+   "shape": "capsule",
+   "radius": 88.0,
+   "length": 256.5,
+   "center": [
+    128.236,
+    -0.0,
+    -0.0
+   ],
+   "rotation_pyr": [
+    -90.0,
+    180.0,
+    180.0
+   ],
+   "axis": [
+    1.0,
+    -0.0,
+    -0.0
+   ],
+   "axis_rule": "bones",
+   "deviation": 24.4,
+   "bottom": 260.0,
+   "component_a": [
+    60.9,
+    728.8,
+    509.2
+   ],
+   "component_b": [
+    134.4,
+    914.3,
+    348.0
+   ]
+  },
+  {
+   "bone": "Neck_03",
+   "shape": "capsule",
+   "radius": 84.0,
+   "length": 243.0,
+   "center": [
+    121.48,
+    0.0,
+    -0.0
+   ],
+   "rotation_pyr": [
+    -90.0,
+    180.0,
+    -180.0
+   ],
+   "axis": [
+    1.0,
+    0.0,
+    -0.0
+   ],
+   "axis_rule": "bones",
+   "deviation": 7.6,
+   "bottom": 151.7,
+   "component_a": [
+    134.4,
+    914.3,
+    348.0
+   ],
+   "component_b": [
+    142.9,
+    1129.6,
+    235.7
+   ]
+  },
+  {
+   "bone": "Head",
+   "shape": "capsule",
+   "radius": 32.0,
+   "length": 270.9,
+   "center": [
+    134.563,
+    -15.356,
+    0.28
+   ],
+   "rotation_pyr": [
+    -89.881,
+    0.0,
+    -6.51
+   ],
+   "axis": [
+    0.99355,
+    -0.11338,
+    0.00207
+   ],
+   "axis_rule": "bones",
+   "deviation": 23.5,
+   "bottom": 203.7,
+   "component_a": [
+    142.9,
+    1129.6,
+    235.7
+   ],
+   "component_b": [
+    148.3,
+    1399.0,
+    263.3
+   ]
+  },
+  {
+   "bone": "Jaw",
+   "shape": "capsule",
+   "radius": 58.0,
+   "length": 132.4,
+   "center": [
+    65.41,
+    10.283,
+    -0.87
+   ],
+   "rotation_pyr": [
+    -89.238,
+    180.0,
+    -171.067
+   ],
+   "axis": [
+    0.98778,
+    0.15529,
+    -0.01314
+   ],
+   "axis_rule": "bones",
+   "deviation": 24.8,
+   "bottom": 146.8,
+   "component_a": [
+    141.4,
+    1187.6,
+    221.4
+   ],
+   "component_b": [
+    139.2,
+    1319.0,
+    204.8
+   ]
+  },
+  {
+   "bone": "Upperarm_l",
+   "shape": "capsule",
+   "radius": 62.0,
+   "length": 280.6,
+   "center": [
+    140.323,
+    0.0,
+    -0.0
+   ],
+   "rotation_pyr": [
+    -90.0,
+    180.0,
+    -180.0
+   ],
+   "axis": [
+    1.0,
+    0.0,
+    -0.0
+   ],
+   "axis_rule": "bones",
+   "deviation": 24.5,
+   "bottom": 363.8,
+   "component_a": [
+    226.3,
+    422.0,
+    590.1
+   ],
+   "component_b": [
+    392.1,
+    266.2,
+    425.8
+   ]
+  },
+  {
+   "bone": "Lowerarm_l",
+   "shape": "capsule",
+   "radius": 44.0,
+   "length": 266.4,
+   "center": [
+    133.225,
+    0.0,
+    0.0
+   ],
+   "rotation_pyr": [
+    -90.0,
+    0.0,
+    0.0
+   ],
+   "axis": [
+    1.0,
+    0.0,
+    0.0
+   ],
+   "axis_rule": "bones",
+   "deviation": 23.2,
+   "bottom": 129.3,
+   "component_a": [
+    392.1,
+    266.2,
+    425.8
+   ],
+   "component_b": [
+    476.9,
+    258.0,
+    173.3
+   ]
+  },
+  {
+   "bone": "Hand_l",
+   "shape": "capsule",
+   "radius": 46.0,
+   "length": 96.3,
+   "center": [
+    48.175,
+    0.0,
+    0.0
+   ],
+   "rotation_pyr": [
+    -90.0,
+    0.0,
+    0.0
+   ],
+   "axis": [
+    1.0,
+    0.0,
+    0.0
+   ],
+   "axis_rule": "bones",
+   "deviation": 23.5,
+   "bottom": 32.7,
+   "component_a": [
+    476.9,
+    258.0,
+    173.3
+   ],
+   "component_b": [
+    473.5,
+    275.6,
+    78.7
+   ]
+  },
+  {
+   "bone": "Thigh_l",
+   "shape": "capsule",
+   "radius": 68.0,
+   "length": 233.6,
+   "center": [
+    116.788,
+    -0.0,
+    0.0
+   ],
+   "rotation_pyr": [
+    -90.0,
+    0.0,
+    -0.0
+   ],
+   "axis": [
+    1.0,
+    -0.0,
+    0.0
+   ],
+   "axis_rule": "bones",
+   "deviation": 24.9,
+   "bottom": 302.0,
+   "component_a": [
+    119.7,
+    -244.4,
+    432.6
+   ],
+   "component_b": [
+    197.3,
+    -33.2,
+    370.0
+   ]
+  },
+  {
+   "bone": "Calf_l",
+   "shape": "capsule",
+   "radius": 50.0,
+   "length": 189.2,
+   "center": [
+    94.602,
+    -0.0,
+    0.0
+   ],
+   "rotation_pyr": [
+    -90.0,
+    0.0,
+    -0.0
+   ],
+   "axis": [
+    1.0,
+    -0.0,
+    0.0
+   ],
+   "axis_rule": "bones",
+   "deviation": 23.9,
+   "bottom": 198.1,
+   "component_a": [
+    197.3,
+    -33.2,
+    370.0
+   ],
+   "component_b": [
+    186.3,
+    -177.4,
+    248.1
+   ]
+  },
+  {
+   "bone": "Tarsus_l",
+   "shape": "capsule",
+   "radius": 28.0,
+   "length": 238.2,
+   "center": [
+    117.246,
+    -20.612,
+    4.089
+   ],
+   "rotation_pyr": [
+    -88.003,
+    0.0,
+    -9.965
+   ],
+   "axis": [
+    0.98432,
+    -0.17304,
+    0.03432
+   ],
+   "axis_rule": "bones",
+   "deviation": 23.4,
+   "bottom": -0.5,
+   "component_a": [
+    186.3,
+    -177.4,
+    248.1
+   ],
+   "component_b": [
+    266.5,
+    -136.7,
+    27.5
+   ]
+  },
+  {
+   "bone": "Ball_l",
+   "shape": "capsule",
+   "radius": 40.0,
+   "length": 37.2,
+   "center": [
+    18.554,
+    -0.991,
+    -0.17
+   ],
+   "rotation_pyr": [
+    -89.475,
+    180.0,
+    176.944
+   ],
+   "axis": [
+    0.99854,
+    -0.05332,
+    -0.00914
+   ],
+   "axis_rule": "bones",
+   "deviation": 23.9,
+   "bottom": -15.2,
+   "component_a": [
+    266.5,
+    -136.7,
+    27.5
+   ],
+   "component_b": [
+    282.5,
+    -103.3,
+    24.8
+   ]
+  },
+  {
+   "bone": "Wing_01_l",
+   "shape": "capsule",
+   "radius": 56.0,
+   "length": 640.0,
+   "center": [
+    320.003,
+    -0.0,
+    0.0
+   ],
+   "rotation_pyr": [
+    -90.0,
+    0.0,
+    -0.0
+   ],
+   "axis": [
+    1.0,
+    -0.0,
+    0.0
+   ],
+   "axis_rule": "bones",
+   "deviation": 10.4,
+   "bottom": 649.5,
+   "component_a": [
+    205.8,
+    456.5,
+    705.5
+   ],
+   "component_b": [
+    319.5,
+    -63.0,
+    1061.6
+   ]
+  },
+  {
+   "bone": "Wing_02_l",
+   "shape": "capsule",
+   "radius": 10.0,
+   "length": 996.1,
+   "center": [
+    498.05,
+    -0.0,
+    -0.0
+   ],
+   "rotation_pyr": [
+    -90.0,
+    180.0,
+    180.0
+   ],
+   "axis": [
+    1.0,
+    -0.0,
+    -0.0
+   ],
+   "axis_rule": "bones",
+   "deviation": 24.0,
+   "bottom": 378.9,
+   "component_a": [
+    319.5,
+    -63.0,
+    1061.6
+   ],
+   "component_b": [
+    791.8,
+    499.7,
+    388.9
+   ]
+  },
+  {
+   "bone": "Carpals_l",
+   "shape": "capsule",
+   "radius": 44.0,
+   "length": 63.0,
+   "center": [
+    44.945,
+    -7.285,
+    7.855
+   ],
+   "rotation_pyr": [
+    -4.299,
+    90.0,
+    179.156
+   ],
+   "axis": [
+    -0.01473,
+    -0.07496,
+    -0.99708
+   ],
+   "axis_rule": "vertices_40",
+   "deviation": 24.6,
+   "bottom": 2.6,
+   "component_a": [
+    446.4,
+    319.3,
+    47.4
+   ],
+   "component_b": [
+    506.0,
+    298.9,
+    46.6
+   ]
+  },
+  {
+   "bone": "Middle_01_l",
+   "shape": "capsule",
+   "radius": 28.0,
+   "length": 102.4,
+   "center": [
+    57.815,
+    -7.12,
+    -0.904
+   ],
+   "rotation_pyr": [
+    -89.054,
+    0.0,
+    -6.576
+   ],
+   "axis": [
+    0.99329,
+    -0.11451,
+    0.0164
+   ],
+   "axis_rule": "vertices_80",
+   "deviation": 24.2,
+   "bottom": 2.7,
+   "component_a": [
+    557.3,
+    333.2,
+    31.0
+   ],
+   "component_b": [
+    630.1,
+    405.3,
+    30.7
+   ]
+  },
+  {
+   "bone": "Index_01_l",
+   "shape": "capsule",
+   "radius": 28.0,
+   "length": 111.4,
+   "center": [
+    66.525,
+    -5.939,
+    0.08
+   ],
+   "rotation_pyr": [
+    -89.279,
+    0.0,
+    -4.898
+   ],
+   "axis": [
+    0.99627,
+    -0.08538,
+    0.01254
+   ],
+   "axis_rule": "vertices_80",
+   "deviation": 23.8,
+   "bottom": 1.9,
+   "component_a": [
+    500.5,
+    371.0,
+    29.9
+   ],
+   "component_b": [
+    538.4,
+    475.8,
+    30.5
+   ]
+  },
+  {
+   "bone": "Thumb_01_l",
+   "shape": "capsule",
+   "radius": 24.0,
+   "length": 110.5,
+   "center": [
+    63.016,
+    -9.829,
+    -0.837
+   ],
+   "rotation_pyr": [
+    -87.295,
+    180.0,
+    164.438
+   ],
+   "axis": [
+    0.96227,
+    -0.26829,
+    -0.04546
+   ],
+   "axis_rule": "vertices_80",
+   "deviation": 23.7,
+   "bottom": -0.5,
+   "component_a": [
+    438.1,
+    374.4,
+    23.5
+   ],
+   "component_b": [
+    440.1,
+    484.4,
+    33.4
+   ]
+  },
+  {
+   "bone": "Toe_01_l",
+   "shape": "capsule",
+   "radius": 24.0,
+   "length": 110.5,
+   "center": [
+    58.879,
+    -15.121,
+    -3.249
+   ],
+   "rotation_pyr": [
+    -88.742,
+    180.0,
+    160.55
+   ],
+   "axis": [
+    0.9427,
+    -0.33299,
+    -0.0207
+   ],
+   "axis_rule": "vertices_80",
+   "deviation": 23.5,
+   "bottom": -2.2,
+   "component_a": [
+    228.8,
+    -96.0,
+    21.8
+   ],
+   "component_b": [
+    241.5,
+    13.0,
+    35.6
+   ]
+  },
+  {
+   "bone": "Toe_02_l",
+   "shape": "capsule",
+   "radius": 26.0,
+   "length": 110.8,
+   "center": [
+    59.429,
+    -14.869,
+    -0.305
+   ],
+   "rotation_pyr": [
+    -89.324,
+    0.0,
+    -17.767
+   ],
+   "axis": [
+    0.95224,
+    -0.30514,
+    0.01124
+   ],
+   "axis_rule": "vertices_80",
+   "deviation": 24.8,
+   "bottom": -4.1,
+   "component_a": [
+    285.7,
+    -97.7,
+    21.9
+   ],
+   "component_b": [
+    323.7,
+    4.3,
+    42.1
+   ]
+  },
+  {
+   "bone": "Toe_03_l",
+   "shape": "capsule",
+   "radius": 24.0,
+   "length": 106.3,
+   "center": [
+    55.478,
+    -9.705,
+    2.28
+   ],
+   "rotation_pyr": [
+    -87.126,
+    0.0,
+    -14.864
+   ],
+   "axis": [
+    0.96532,
+    -0.25652,
+    0.04846
+   ],
+   "axis_rule": "vertices_80",
+   "deviation": 23.9,
+   "bottom": -3.2,
+   "component_a": [
+    327.7,
+    -135.2,
+    20.8
+   ],
+   "component_b": [
+    389.8,
+    -50.3,
+    36.7
+   ]
+  },
+  {
+   "bone": "Upperarm_r",
+   "shape": "capsule",
+   "radius": 62.0,
+   "length": 280.6,
+   "center": [
+    -140.324,
+    -0.0,
+    0.0
+   ],
+   "rotation_pyr": [
+    90.0,
+    -0.0,
+    -0.0
+   ],
+   "axis": [
+    -1.0,
+    -0.0,
+    0.0
+   ],
+   "axis_rule": "bones",
+   "deviation": 24.7,
+   "bottom": 192.3,
+   "component_a": [
+    -223.5,
+    539.1,
+    491.7
+   ],
+   "component_b": [
+    -359.2,
+    476.1,
+    254.3
+   ]
+  },
+  {
+   "bone": "Lowerarm_r",
+   "shape": "capsule",
+   "radius": 44.0,
+   "length": 266.4,
+   "center": [
+    -133.225,
+    -0.0,
+    -0.0
+   ],
+   "rotation_pyr": [
+    90.0,
+    180.0,
+    180.0
+   ],
+   "axis": [
+    -1.0,
+    -0.0,
+    -0.0
+   ],
+   "axis_rule": "bones",
+   "deviation": 24.0,
+   "bottom": 94.3,
+   "component_a": [
+    -359.2,
+    476.1,
+    254.3
+   ],
+   "component_b": [
+    -364.6,
+    715.9,
+    138.3
+   ]
+  },
+  {
+   "bone": "Hand_r",
+   "shape": "capsule",
+   "radius": 44.0,
+   "length": 96.3,
+   "center": [
+    -48.175,
+    0.0,
+    -0.0
+   ],
+   "rotation_pyr": [
+    90.0,
+    180.0,
+    -180.0
+   ],
+   "axis": [
+    -1.0,
+    0.0,
+    -0.0
+   ],
+   "axis_rule": "bones",
+   "deviation": 24.0,
+   "bottom": 16.7,
+   "component_a": [
+    -364.6,
+    715.9,
+    138.3
+   ],
+   "component_b": [
+    -362.1,
+    773.0,
+    60.7
+   ]
+  },
+  {
+   "bone": "Thigh_r",
+   "shape": "capsule",
+   "radius": 72.0,
+   "length": 233.6,
+   "center": [
+    -116.788,
+    -0.0,
+    0.0
+   ],
+   "rotation_pyr": [
+    90.0,
+    -0.0,
+    -0.0
+   ],
+   "axis": [
+    -1.0,
+    -0.0,
+    0.0
+   ],
+   "axis_rule": "bones",
+   "deviation": 24.6,
+   "bottom": 172.7,
+   "component_a": [
+    -120.2,
+    -282.5,
+    425.7
+   ],
+   "component_b": [
+    -245.3,
+    -360.9,
+    244.7
+   ]
+  },
+  {
+   "bone": "Calf_r",
+   "shape": "capsule",
+   "radius": 50.0,
+   "length": 189.1,
+   "center": [
+    -94.554,
+    -0.132,
+    0.306
+   ],
+   "rotation_pyr": [
+    89.814,
+    -0.0,
+    -0.08
+   ],
+   "axis": [
+    -0.99999,
+    -0.0014,
+    0.00324
+   ],
+   "axis_rule": "bones",
+   "deviation": 23.2,
+   "bottom": 171.4,
+   "component_a": [
+    -245.3,
+    -360.9,
+    244.7
+   ],
+   "component_b": [
+    -195.2,
+    -541.8,
+    221.4
+   ]
+  },
+  {
+   "bone": "Tarsus_r",
+   "shape": "capsule",
+   "radius": 24.0,
+   "length": 291.1,
+   "center": [
+    -98.369,
+    -47.484,
+    0.884
+   ],
+   "rotation_pyr": [
+    -89.641,
+    0.0,
+    -22.729
+   ],
+   "axis": [
+    0.92232,
+    -0.38638,
+    0.00578
+   ],
+   "axis_rule": "vertices_90",
+   "deviation": 24.4,
+   "bottom": 9.4,
+   "component_a": [
+    -265.8,
+    -659.4,
+    33.4
+   ],
+   "component_b": [
+    -134.8,
+    -605.2,
+    287.6
+   ]
+  },
+  {
+   "bone": "Ball_r",
+   "shape": "capsule",
+   "radius": 40.0,
+   "length": 37.2,
+   "center": [
+    -18.554,
+    0.991,
+    0.17
+   ],
+   "rotation_pyr": [
+    89.474,
+    -0.0,
+    3.056
+   ],
+   "axis": [
+    -0.99854,
+    0.05331,
+    0.00917
+   ],
+   "axis_rule": "bones",
+   "deviation": 24.4,
+   "bottom": -15.8,
+   "component_a": [
+    -272.4,
+    -597.0,
+    26.9
+   ],
+   "component_b": [
+    -291.4,
+    -565.2,
+    24.2
+   ]
+  },
+  {
+   "bone": "Wing_01_r",
+   "shape": "capsule",
+   "radius": 42.0,
+   "length": 640.0,
+   "center": [
+    -320.021,
+    -0.006,
+    -0.001
+   ],
+   "rotation_pyr": [
+    90.0,
+    180.0,
+    179.999
+   ],
+   "axis": [
+    -1.0,
+    -2e-05,
+    -0.0
+   ],
+   "axis_rule": "bones",
+   "deviation": 0.0,
+   "bottom": 599.7,
+   "component_a": [
+    -229.7,
+    496.3,
+    641.7
+   ],
+   "component_b": [
+    -481.3,
+    51.2,
+    1026.7
+   ]
+  },
+  {
+   "bone": "Wing_02_r",
+   "shape": "capsule",
+   "radius": 12.0,
+   "length": 996.1,
+   "center": [
+    -498.074,
+    0.0,
+    -0.006
+   ],
+   "rotation_pyr": [
+    89.999,
+    180.0,
+    -180.0
+   ],
+   "axis": [
+    -1.0,
+    0.0,
+    -1e-05
+   ],
+   "axis_rule": "bones",
+   "deviation": 24.8,
+   "bottom": 553.9,
+   "component_a": [
+    -481.3,
+    51.2,
+    1026.7
+   ],
+   "component_b": [
+    -604.8,
+    925.7,
+    565.9
+   ]
+  },
+  {
+   "bone": "Carpals_r",
+   "shape": "capsule",
+   "radius": 42.0,
+   "length": 71.7,
+   "center": [
+    -47.884,
+    3.142,
+    -5.009
+   ],
+   "rotation_pyr": [
+    -5.834,
+    90.0,
+    -177.09
+   ],
+   "axis": [
+    0.05078,
+    -0.10151,
+    -0.99354
+   ],
+   "axis_rule": "vertices_40",
+   "deviation": 23.3,
+   "bottom": -1.1,
+   "component_a": [
+    -397.2,
+    815.7,
+    40.9
+   ],
+   "component_b": [
+    -325.7,
+    819.1,
+    42.7
+   ]
+  },
+  {
+   "bone": "Middle_01_r",
+   "shape": "capsule",
+   "radius": 28.0,
+   "length": 102.0,
+   "center": [
+    -58.135,
+    7.085,
+    0.872
+   ],
+   "rotation_pyr": [
+    89.321,
+    180.0,
+    -173.135
+   ],
+   "axis": [
+    -0.99276,
+    0.11953,
+    -0.01176
+   ],
+   "axis_rule": "vertices_80",
+   "deviation": 24.1,
+   "bottom": 3.0,
+   "component_a": [
+    -435.2,
+    860.8,
+    31.0
+   ],
+   "component_b": [
+    -494.2,
+    944.1,
+    31.6
+   ]
+  },
+  {
+   "bone": "Index_01_r",
+   "shape": "capsule",
+   "radius": 28.0,
+   "length": 117.1,
+   "center": [
+    -63.42,
+    5.516,
+    0.197
+   ],
+   "rotation_pyr": [
+    88.806,
+    180.0,
+    -174.677
+   ],
+   "axis": [
+    -0.99547,
+    0.09278,
+    -0.02075
+   ],
+   "axis_rule": "vertices_80",
+   "deviation": 23.9,
+   "bottom": 1.7,
+   "component_a": [
+    -372.2,
+    881.4,
+    29.7
+   ],
+   "component_b": [
+    -390.9,
+    997.0,
+    31.6
+   ]
+  },
+  {
+   "bone": "Thumb_01_r",
+   "shape": "capsule",
+   "radius": 24.0,
+   "length": 110.5,
+   "center": [
+    -63.014,
+    9.734,
+    0.927
+   ],
+   "rotation_pyr": [
+    87.316,
+    -0.0,
+    15.885
+   ],
+   "axis": [
+    -0.96076,
+    0.2737,
+    0.04504
+   ],
+   "axis_rule": "vertices_80",
+   "deviation": 23.7,
+   "bottom": -0.6,
+   "component_a": [
+    -310.7,
+    879.7,
+    23.4
+   ],
+   "component_b": [
+    -293.0,
+    988.2,
+    34.3
+   ]
+  },
+  {
+   "bone": "Toe_01_r",
+   "shape": "capsule",
+   "radius": 24.0,
+   "length": 110.1,
+   "center": [
+    -58.858,
+    15.401,
+    4.243
+   ],
+   "rotation_pyr": [
+    88.338,
+    -0.0,
+    19.93
+   ],
+   "axis": [
+    -0.93971,
+    0.34087,
+    0.02726
+   ],
+   "axis_rule": "vertices_80",
+   "deviation": 23.4,
+   "bottom": -2.7,
+   "component_a": [
+    -239.2,
+    -552.8,
+    21.3
+   ],
+   "component_b": [
+    -262.5,
+    -446.2,
+    35.9
+   ]
+  },
+  {
+   "bone": "Toe_02_r",
+   "shape": "capsule",
+   "radius": 26.0,
+   "length": 111.4,
+   "center": [
+    -59.235,
+    15.196,
+    1.269
+   ],
+   "rotation_pyr": [
+    89.883,
+    180.0,
+    -161.62
+   ],
+   "axis": [
+    -0.94899,
+    0.31531,
+    -0.00194
+   ],
+   "axis_rule": "vertices_80",
+   "deviation": 24.6,
+   "bottom": -4.9,
+   "component_a": [
+    -295.4,
+    -560.5,
+    21.1
+   ],
+   "component_b": [
+    -343.7,
+    -462.4,
+    42.6
+   ]
+  },
+  {
+   "bone": "Toe_03_r",
+   "shape": "capsule",
+   "radius": 24.0,
+   "length": 106.3,
+   "center": [
+    -55.808,
+    10.63,
+    -1.177
+   ],
+   "rotation_pyr": [
+    86.772,
+    180.0,
+    -165.641
+   ],
+   "axis": [
+    -0.96723,
+    0.24799,
+    -0.05455
+   ],
+   "axis_rule": "vertices_80",
+   "deviation": 24.1,
+   "bottom": -2.6,
+   "component_a": [
+    -334.8,
+    -601.8,
+    21.4
+   ],
+   "component_b": [
+    -404.0,
+    -522.5,
+    36.4
+   ]
+  },
+  {
+   "bone": "Tail_01",
+   "shape": "capsule",
+   "radius": 90.0,
+   "length": 566.2,
+   "center": [
+    283.08,
+    -0.0,
+    -0.0
+   ],
+   "rotation_pyr": [
+    -90.0,
+    180.0,
+    180.0
+   ],
+   "axis": [
+    1.0,
+    -0.0,
+    -0.0
+   ],
+   "axis_rule": "bones",
+   "deviation": 0.0,
+   "bottom": 122.6,
+   "component_a": [
+    24.3,
+    -408.8,
+    376.0
+   ],
+   "component_b": [
+    133.2,
+    -939.9,
+    212.6
+   ]
+  },
+  {
+   "bone": "Tail_02",
+   "shape": "capsule",
+   "radius": 64.0,
+   "length": 506.0,
+   "center": [
+    252.997,
+    -0.0,
+    -0.0
+   ],
+   "rotation_pyr": [
+    -90.0,
+    180.0,
+    180.0
+   ],
+   "axis": [
+    1.0,
+    -0.0,
+    -0.0
+   ],
+   "axis_rule": "bones",
+   "deviation": 24.6,
+   "bottom": 108.5,
+   "component_a": [
+    133.2,
+    -939.9,
+    212.6
+   ],
+   "component_b": [
+    50.3,
+    -1437.4,
+    172.5
+   ]
+  },
+  {
+   "bone": "Tail_03",
+   "shape": "capsule",
+   "radius": 32.0,
+   "length": 419.8,
+   "center": [
+    209.885,
+    0.0,
+    0.0
+   ],
+   "rotation_pyr": [
+    -90.0,
+    0.0,
+    0.0
+   ],
+   "axis": [
+    1.0,
+    0.0,
+    0.0
+   ],
+   "axis_rule": "bones",
+   "deviation": 24.8,
+   "bottom": 140.5,
+   "component_a": [
+    50.3,
+    -1437.4,
+    172.5
+   ],
+   "component_b": [
+    -161.8,
+    -1781.0,
+    287.4
+   ]
+  },
+  {
+   "bone": "Tail_04",
+   "shape": "capsule",
+   "radius": 34.0,
+   "length": 278.2,
+   "center": [
+    158.484,
+    10.016,
+    30.371
+   ],
+   "rotation_pyr": [
+    86.959,
+    -0.0,
+    -7.169
+   ],
+   "axis": [
+    -0.99079,
+    -0.1248,
+    0.05263
+   ],
+   "axis_rule": "vertices_90",
+   "deviation": 23.9,
+   "bottom": 278.5,
+   "component_a": [
+    -357.1,
+    -1941.2,
+    446.3
+   ],
+   "component_b": [
+    -148.9,
+    -1814.2,
+    312.5
+   ]
+  },
+  {
+   "bone": "Tail_05",
+   "shape": "capsule",
+   "radius": 12.0,
+   "length": 463.6,
+   "center": [
+    231.787,
+    0.0,
+    -0.0
+   ],
+   "rotation_pyr": [
+    -90.0,
+    180.0,
+    -180.0
+   ],
+   "axis": [
+    1.0,
+    0.0,
+    -0.0
+   ],
+   "axis_rule": "bones",
+   "deviation": 13.1,
+   "bottom": 499.3,
+   "component_a": [
+    -416.6,
+    -1945.3,
+    511.3
+   ],
+   "component_b": [
+    -673.2,
+    -1944.5,
+    897.4
+   ]
+  },
+  {
+   "bone": "Tail_06",
+   "shape": "capsule",
+   "radius": 28.0,
+   "length": 314.9,
+   "center": [
+    157.43,
+    0.0,
+    0.0
+   ],
+   "rotation_pyr": [
+    -90.0,
+    0.0,
+    0.0
+   ],
+   "axis": [
+    1.0,
+    0.0,
+    0.0
+   ],
+   "axis_rule": "bones",
+   "deviation": 20.9,
+   "bottom": 869.4,
+   "component_a": [
+    -673.2,
+    -1944.5,
+    897.4
+   ],
+   "component_b": [
+    -837.9,
+    -1977.6,
+    1163.7
+   ]
+  },
+  {
+   "bone": "Tail_07",
+   "shape": "capsule",
+   "radius": 8.0,
+   "length": 50.4,
+   "center": [
+    48.671,
+    4.88,
+    -14.217
+   ],
+   "rotation_pyr": [
+    -78.788,
+    0.0,
+    -9.063
+   ],
+   "axis": [
+    0.96867,
+    -0.15752,
+    0.19201
+   ],
+   "axis_rule": "vertices_40",
+   "deviation": 22.3,
+   "bottom": 1161.4,
+   "component_a": [
+    -869.4,
+    -1980.4,
+    1169.4
+   ],
+   "component_b": [
+    -889.7,
+    -2005.3,
+    1208.3
+   ]
+  },
+  {
+   "bone": "Tail_08",
+   "shape": "capsule",
+   "radius": 12.0,
+   "length": 162.0,
+   "center": [
+    125.802,
+    -16.299,
+    -11.325
+   ],
+   "rotation_pyr": [
+    89.671,
+    180.0,
+    177.487
+   ],
+   "axis": [
+    -0.99902,
+    -0.04385,
+    -0.00573
+   ],
+   "axis_rule": "vertices_80",
+   "deviation": 24.8,
+   "bottom": 1359.0,
+   "component_a": [
+    -1113.1,
+    -2256.1,
+    1421.5
+   ],
+   "component_b": [
+    -1031.7,
+    -2125.4,
+    1371.0
+   ]
+  }
+ ]
+}

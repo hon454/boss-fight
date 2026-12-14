@@ -32,6 +32,12 @@ public class BossFight : ModuleRules
 
 		PrivateDependencyModuleNames.AddRange(new string[] { "AnimGraphRuntime", "AnimationLocomotionLibraryRuntime", "Niagara", "PhysicsCore", "AudioExtensions" });
 
+		// Editor automation tests read the dragon body manifest.
+		if (Target.bBuildEditor)
+		{
+			PrivateDependencyModuleNames.Add("Json");
+		}
+
 		PublicIncludePaths.AddRange(new string[] {
 			"BossFight",
 			"BossFight/Variant_Combat",

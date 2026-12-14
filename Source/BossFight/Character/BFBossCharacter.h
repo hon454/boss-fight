@@ -5,6 +5,7 @@
 #include "BFBossCharacter.generated.h"
 
 class UBFBossAttributeSet;
+class UBFBossBodyPushOutComponent;
 class UBFBossCombatComponent;
 class UBFBossLocomotionComponent;
 class UBFCombatAttributeSet;
@@ -32,6 +33,7 @@ public:
 
 	UBFBossCombatComponent* GetCombat() const { return Combat; }
 	UBFBossLocomotionComponent* GetLocomotion() const { return Locomotion; }
+	UBFBossBodyPushOutComponent* GetBodyPushOut() const { return BodyPushOut; }
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Lock-On")
 	TObjectPtr<const UBFLockOnPointSet> LockOnPoints;
@@ -55,6 +57,9 @@ private:
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Boss", meta = (AllowPrivateAccess = true))
 	TObjectPtr<UBFBossCombatComponent> Combat;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Boss", meta = (AllowPrivateAccess = true))
+	TObjectPtr<UBFBossBodyPushOutComponent> BodyPushOut;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Boss", meta = (AllowPrivateAccess = true))
 	TObjectPtr<UStateTreeComponent> StateTree;
