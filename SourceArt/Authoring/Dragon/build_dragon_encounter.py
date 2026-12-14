@@ -1,4 +1,4 @@
-# Builds the montages of the dragon's encounter states (docs/specs/2026-12-14-dragon-combat-ai.md): Dormant, Awaken and Dead of
+# Builds the montages of the dragon's encounter states (docs/specs/archive/2026-12-14-dragon-combat-ai.md): Dormant, Awaken and Dead of
 # ST_Dragon play them. Run it before build_dragon_statetree.py, which points the states at them.
 # Run in the editor (execute_python):
 #   g = {}; exec(open(PATH, encoding='utf-8').read(), g); g['build']()   -> builds and saves the montages, returns their values
