@@ -56,19 +56,66 @@ float TurnYawToward(float CurrentYaw, float TargetYaw, float TurnSpeed, float De
 	return FRotator::NormalizeAxis(CurrentYaw + Delta * Alpha);
 }
 
-float GetYawDeadZoneHalfWidth(const FBFLockOnYawDeadZoneSettings& Settings, float HorizontalDistance)
+float GetYawDeadZoneFarAlpha(const FBFLockOnYawDeadZoneSettings& Settings, float HorizontalDistance)
 {
 	if (Settings.FarDistance <= Settings.CloseDistance)
 	{
-		return HorizontalDistance <= Settings.CloseDistance ? Settings.CloseHalfWidth : Settings.FarHalfWidth;
+		return HorizontalDistance <= Settings.CloseDistance ? 0.f : 1.f;
 	}
-	const float Alpha = FMath::Clamp((HorizontalDistance - Settings.CloseDistance) / (Settings.FarDistance - Settings.CloseDistance), 0.f, 1.f);
-	return FMath::Lerp(Settings.CloseHalfWidth, Settings.FarHalfWidth, Alpha);
+	return FMath::Clamp((HorizontalDistance - Settings.CloseDistance) / (Settings.FarDistance - Settings.CloseDistance), 0.f, 1.f);
+}
+
+float GetYawDeadZoneHalfWidth(const FBFLockOnYawDeadZoneSettings& Settings, float HorizontalDistance)
+{
+	return FMath::Lerp(Settings.CloseHalfWidth, Settings.FarHalfWidth, GetYawDeadZoneFarAlpha(Settings, HorizontalDistance));
+}
+
+float BlendTowardFar(float CloseValue, float FarValue, float FarAlpha)
+{
+	return FarValue > 0.f ? FMath::Lerp(CloseValue, FarValue, FarAlpha) : CloseValue;
+}
+
+float GetOrbitYawRate(const FVector& PlayerLocation, const FVector& PlayerVelocity, const FVector& PointLocation)
+{
+	constexpr double MinDistanceSquared = 1.0;
+	const FVector2D ToPoint(PointLocation - PlayerLocation);
+	const double DistanceSquared = ToPoint.SizeSquared();
+	if (DistanceSquared < MinDistanceSquared)
+	{
+		return 0.f;
+	}
+	const double RadiansPerSecond = (ToPoint.Y * PlayerVelocity.X - ToPoint.X * PlayerVelocity.Y) / DistanceSquared;
+	return static_cast<float>(FMath::RadiansToDegrees(RadiansPerSecond));
+}
+
+float LimitYawRate(float DesiredRate, float PreviousRate, float MaxAcceleration, float MaxRate, float DeltaSeconds)
+{
+	float Allowed = TNumericLimits<float>::Max();
+	if (MaxAcceleration > 0.f)
+	{
+		const float Base = DesiredRate * PreviousRate > 0.f ? FMath::Abs(PreviousRate) : 0.f;
+		Allowed = Base + MaxAcceleration * DeltaSeconds;
+	}
+	if (MaxRate > 0.f)
+	{
+		Allowed = FMath::Min(Allowed, MaxRate);
+	}
+	return FMath::Sign(DesiredRate) * FMath::Min(FMath::Abs(DesiredRate), Allowed);
 }
 
 bool IsInsideYawDeadZone(double ScreenX, float CenterX, float HalfWidth)
 {
 	return FMath::Abs(ScreenX - CenterX) <= HalfWidth;
+}
+
+float GetYawDeadZoneEngagement(double ScreenX, float CenterX, float HalfWidth, float SoftWidth)
+{
+	const double Outside = FMath::Abs(ScreenX - CenterX) - HalfWidth;
+	if (Outside <= 0.0)
+	{
+		return 0.f;
+	}
+	return SoftWidth > 0.f ? static_cast<float>(FMath::Min(Outside / SoftWidth, 1.0)) : 1.f;
 }
 
 float StepControlYaw(const FBFLockOnControlYawQuery& Query)
@@ -77,11 +124,15 @@ float StepControlYaw(const FBFLockOnControlYawQuery& Query)
 	{
 		return Query.CurrentYaw;
 	}
-	if (Query.PointScreenX.IsSet() && IsInsideYawDeadZone(Query.PointScreenX.GetValue(), Query.DeadZoneCenterX, Query.DeadZoneHalfWidth))
+	const float Engagement = Query.PointScreenX.IsSet()
+		? GetYawDeadZoneEngagement(Query.PointScreenX.GetValue(), Query.DeadZoneCenterX, Query.DeadZoneHalfWidth, Query.DeadZoneSoftWidth)
+		: 1.f;
+	const float LedYaw = FRotator::NormalizeAxis(Query.CurrentYaw + Query.LeadDegreesPerSecond * Query.DeltaSeconds);
+	if (Engagement <= 0.f)
 	{
-		return Query.CurrentYaw;
+		return LedYaw;
 	}
-	return TurnYawToward(Query.CurrentYaw, Query.FacingYaw.GetValue(), Query.TurnSpeed, Query.DeltaSeconds);
+	return TurnYawToward(LedYaw, Query.FacingYaw.GetValue(), Query.TurnSpeed * Engagement, Query.DeltaSeconds);
 }
 
 int32 SelectSwitchPoint(const FBFLockOnSwitchQuery& Query, TConstArrayView<FVector> PointLocations, int32 CurrentIndex, EBFLockOnSwitchDirection Direction)

@@ -120,6 +120,22 @@ bool FBFLockOnHeldYawTest::RunTest(const FString& Parameters)
 	const double Across = StepHeldYaw(Query);
 	TestTrue(TEXT("The held yaw takes the short way across 180"), Across > 170.0 || Across < -170.0);
 
+	Query.HeldYaw = 0.0;
+	Query.FramedYaw = 0.0;
+	Query.Engagement = 0.0;
+	Query.LeadDegreesPerSecond = 50.0;
+	TestTrue(TEXT("The lead turns the held yaw without engagement"), FMath::IsNearlyEqual(StepHeldYaw(Query), 1.0, 1e-9));
+	Query.MaxDegreesPerSecond = 20.0;
+	TestTrue(TEXT("The speed cap also limits the lead"), FMath::IsNearlyEqual(StepHeldYaw(Query), 0.4, 1e-9));
+	Query.MaxDegreesPerSecond = 0.0;
+	Query.LeadDegreesPerSecond = 0.0;
+	Query.Engagement = 1.0;
+
+	TestTrue(TEXT("Without a close cap the far cap applies"), FMath::IsNearlyEqual(GetYawRateCap(0.0, 720.0, 0.0), 720.0));
+	TestTrue(TEXT("Between both caps the cap is linear"), FMath::IsNearlyEqual(GetYawRateCap(120.0, 720.0, 0.5), 420.0));
+	TestTrue(TEXT("Without a far cap the close cap rises"), FMath::IsNearlyEqual(GetYawRateCap(120.0, 0.0, 0.5), 240.0));
+	TestTrue(TEXT("Without a far cap there is no cap far away"), FMath::IsNearlyEqual(GetYawRateCap(120.0, 0.0, 1.0), 0.0));
+
 	TestTrue(TEXT("Without a re-engage time the damping is full at once"), FMath::IsNearlyEqual(GetEngagement(0.0, 0.0), 1.0));
 	TestTrue(TEXT("The re-engage ramp is linear"), FMath::IsNearlyEqual(GetEngagement(0.25, 0.5), 0.5));
 	TestTrue(TEXT("The re-engage ramp ends at full damping"), FMath::IsNearlyEqual(GetEngagement(2.0, 0.5), 1.0));
@@ -163,7 +179,9 @@ bool FBFLockOnRigValuesTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("Pitch stops at 45 degrees up"), Value(TEXT("MaxPitchDegrees")), 45.f);
 	TestEqual(TEXT("65% of the player stays on screen"), Value(TEXT("MinPlayerVisibleFraction")), 0.65f);
 	TestEqual(TEXT("Held yaw damping matches the T3 reframe damping"), Value(TEXT("YawDampingFactor")), 3.f);
-	TestEqual(TEXT("The yaw speed cap is off"), Value(TEXT("MaxYawDegreesPerSecond")), 0.f);
+	TestEqual(TEXT("Far held yaw damping is 15"), Value(TEXT("YawDampingFactorFar")), 15.f);
+	TestEqual(TEXT("The yaw speed cap is 180 degrees per second"), Value(TEXT("MaxYawDegreesPerSecond")), 180.f);
+	TestEqual(TEXT("The close yaw speed cap is off"), Value(TEXT("MaxYawDegreesPerSecondClose")), 0.f);
 	TestEqual(TEXT("The yaw re-engage ramp is off"), Value(TEXT("YawReengageSeconds")), 0.f);
 	return true;
 }

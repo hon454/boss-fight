@@ -216,6 +216,7 @@ void ABFPlayerCharacter::Tick(float DeltaSeconds)
 	UpdateGuardRequest();
 	UpdateSprintRequest();
 	UpdateMovementMode();
+	UpdateLockOnFacing(DeltaSeconds);
 	UpdateDodgeTurn(DeltaSeconds);
 	UpdateMoveCancel();
 	UpdateAttackTurn(DeltaSeconds);
@@ -604,9 +605,9 @@ void ABFPlayerCharacter::UpdateMovementMode()
 	Movement->MaxAcceleration = MovementSettings->MaxAcceleration;
 	UpdateBraking();
 
-	const bool bFaceTarget = bLockedOn && !bSprinting && !bDodging && !bAttacking;
-	Movement->bUseControllerDesiredRotation = bFaceTarget;
-	Movement->bOrientRotationToMovement = !bFaceTarget && !bDodging && !bAttacking;
+	bFacingLockOnTarget = bLockedOn && !bSprinting && !bDodging && !bAttacking;
+	Movement->bUseControllerDesiredRotation = false;
+	Movement->bOrientRotationToMovement = !bFacingLockOnTarget && !bDodging && !bAttacking;
 	Movement->RotationRate = FRotator(0.f, MovementSettings->RotationRateYaw, 0.f);
 }
 
@@ -674,6 +675,16 @@ void ABFPlayerCharacter::LatchStopBraking(float Speed)
 		Point(MovementSettings->SprintSpeed, EBFLocomotionGait::Sprint));
 	StopBrakingDeceleration = Braking.Deceleration;
 	StopBrakingFriction = Braking.Friction;
+}
+
+void ABFPlayerCharacter::UpdateLockOnFacing(float DeltaSeconds)
+{
+	if (!bFacingLockOnTarget || !MovementSettings || IsPlayingRootMotion())
+	{
+		return;
+	}
+	const float NewYaw = BFPlayerMovementRules::StepLockOnFacingYaw(GetActorRotation().Yaw, LockOn->GetFacingYaw(), MovementSettings->RotationRateYaw, DeltaSeconds);
+	SetActorRotation(FRotator(0.f, NewYaw, 0.f));
 }
 
 void ABFPlayerCharacter::UpdateDodgeTurn(float DeltaSeconds)

@@ -190,9 +190,20 @@ bool FBFLockOnControlYawTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("Between the distances the half width is linear"), FMath::IsNearlyEqual(GetYawDeadZoneHalfWidth(DeadZone, 900.f), 0.185f, 1e-5f));
 	TestEqual(TEXT("At the far distance the half width is the far value"), GetYawDeadZoneHalfWidth(DeadZone, 1200.f), 0.02f);
 	TestEqual(TEXT("Far points get the far half width"), GetYawDeadZoneHalfWidth(DeadZone, 3000.f), 0.02f);
+	TestEqual(TEXT("Close points have no far share"), GetYawDeadZoneFarAlpha(DeadZone, 100.f), 0.f);
+	TestTrue(TEXT("Halfway between the distances is half far"), FMath::IsNearlyEqual(GetYawDeadZoneFarAlpha(DeadZone, 900.f), 0.5f, 1e-5f));
+	TestEqual(TEXT("Far points are fully far"), GetYawDeadZoneFarAlpha(DeadZone, 3000.f), 1.f);
+	TestEqual(TEXT("A far value blends in by the far share"), BlendTowardFar(1.f, 8.f, 0.5f), 4.5f);
+	TestEqual(TEXT("A zero far value keeps the close value"), BlendTowardFar(1.f, 0.f, 1.f), 1.f);
 
 	TestTrue(TEXT("A point within the half width is inside"), IsInsideYawDeadZone(0.8, 0.5f, 0.35f));
 	TestFalse(TEXT("A point past the half width is outside"), IsInsideYawDeadZone(0.9, 0.5f, 0.35f));
+
+	TestEqual(TEXT("Inside the dead zone the camera does not engage"), GetYawDeadZoneEngagement(0.8, 0.5f, 0.35f, 0.1f), 0.f);
+	TestTrue(TEXT("Just past the edge the camera barely engages"), FMath::IsNearlyEqual(GetYawDeadZoneEngagement(0.86, 0.5f, 0.35f, 0.1f), 0.1f, 1e-4f));
+	TestTrue(TEXT("Halfway into the soft band the camera half engages"), FMath::IsNearlyEqual(GetYawDeadZoneEngagement(0.1, 0.5f, 0.35f, 0.1f), 0.5f, 1e-4f));
+	TestEqual(TEXT("Past the soft band the camera fully engages"), GetYawDeadZoneEngagement(0.98, 0.5f, 0.35f, 0.1f), 1.f);
+	TestEqual(TEXT("Without a soft band the camera fully engages past the edge"), GetYawDeadZoneEngagement(0.86, 0.5f, 0.35f, 0.f), 1.f);
 
 	FBFLockOnControlYawQuery Query;
 	Query.CurrentYaw = 10.f;
@@ -216,6 +227,26 @@ bool FBFLockOnControlYawTest::RunTest(const FString& Parameters)
 	Query.FacingYaw.Reset();
 	Query.PointScreenX = 0.95;
 	TestEqual(TEXT("A point inside the facing distance does not turn the control yaw"), StepControlYaw(Query), 10.f);
+
+	Query.FacingYaw = 90.f;
+	Query.PointScreenX = 0.6;
+	Query.LeadDegreesPerSecond = 50.f;
+	TestTrue(TEXT("The lead turns the control yaw inside the dead zone"), FMath::IsNearlyEqual(StepControlYaw(Query), 11.f, 1e-4f));
+
+	const float Orbit = GetOrbitYawRate(FVector::ZeroVector, FVector(0.0, 100.0, 0.0), FVector(500.0, 0.0, 0.0));
+	TestTrue(TEXT("Moving right of a point ahead turns the bearing left at speed over distance"), FMath::IsNearlyEqual(Orbit, -FMath::RadiansToDegrees(0.2f), 1e-3f));
+	TestEqual(TEXT("Moving straight at the point does not turn the bearing"), GetOrbitYawRate(FVector::ZeroVector, FVector(100.0, 0.0, 0.0), FVector(500.0, 0.0, 0.0)), 0.f);
+	TestEqual(TEXT("A point on the player gives no orbit rate"), GetOrbitYawRate(FVector::ZeroVector, FVector(0.0, 100.0, 0.0), FVector::ZeroVector), 0.f);
+
+	TestEqual(TEXT("A zero acceleration limit keeps the wanted rate"), LimitYawRate(180.f, 0.f, 0.f, 0.f, 0.02f), 180.f);
+	TestTrue(TEXT("From rest the rate rises by the acceleration limit"), FMath::IsNearlyEqual(LimitYawRate(180.f, 0.f, 400.f, 0.f, 0.02f), 8.f, 1e-4f));
+	TestTrue(TEXT("A turning rate keeps rising from where it was"), FMath::IsNearlyEqual(LimitYawRate(-180.f, -50.f, 400.f, 0.f, 0.02f), -58.f, 1e-4f));
+	TestEqual(TEXT("A rate within the limit is kept"), LimitYawRate(55.f, 50.f, 400.f, 0.f, 0.02f), 55.f);
+	TestEqual(TEXT("Slowing down is not limited"), LimitYawRate(5.f, 100.f, 400.f, 0.f, 0.02f), 5.f);
+	TestTrue(TEXT("Reversing starts again from rest"), FMath::IsNearlyEqual(LimitYawRate(-100.f, 100.f, 400.f, 0.f, 0.02f), -8.f, 1e-4f));
+	TestEqual(TEXT("A rate cap limits the wanted rate"), LimitYawRate(-180.f, -170.f, 0.f, 90.f, 0.02f), -90.f);
+	TestEqual(TEXT("A rate cap also limits a rising rate"), LimitYawRate(180.f, 88.f, 400.f, 90.f, 0.02f), 90.f);
+	TestEqual(TEXT("A rate under the cap is kept"), LimitYawRate(30.f, 30.f, 400.f, 90.f, 0.02f), 30.f);
 	return true;
 }
 

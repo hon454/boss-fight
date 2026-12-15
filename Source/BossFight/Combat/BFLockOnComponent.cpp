@@ -214,6 +214,7 @@ void UBFLockOnComponent::TickComponent(float DeltaTime, ELevelTick TickType, FAc
 
 	if (!bLocked)
 	{
+		ControlYawRate = 0.f;
 		return;
 	}
 
@@ -235,7 +236,13 @@ void UBFLockOnComponent::TickComponent(float DeltaTime, ELevelTick TickType, FAc
 	const FBFLockOnYawDeadZoneSettings DeadZoneSettings = Settings->GetYawDeadZoneSettings();
 	FBFCameraYawDeadZone DeadZone;
 	DeadZone.CenterX = DeadZoneSettings.CenterX;
-	DeadZone.HalfWidth = BFLockOnTargeting::GetYawDeadZoneHalfWidth(DeadZoneSettings, FVector::Dist2D(PointLocation, PlayerLocation));
+	const float HorizontalDistance = FVector::Dist2D(PointLocation, PlayerLocation);
+	DeadZone.HalfWidth = BFLockOnTargeting::GetYawDeadZoneHalfWidth(DeadZoneSettings, HorizontalDistance);
+	DeadZone.SoftWidth = DeadZoneSettings.SoftWidth;
+	DeadZone.FarAlpha = BFLockOnTargeting::GetYawDeadZoneFarAlpha(DeadZoneSettings, HorizontalDistance);
+	DeadZone.LeadDegreesPerSecond = BFLockOnTargeting::GetOrbitYawRate(PlayerLocation, GetOwner()->GetVelocity(), PointLocation)
+		* BFLockOnTargeting::BlendTowardFar(0.f, Settings->YawLeadFractionFar, DeadZone.FarAlpha);
+	DeadZone.MaxAcceleration = Settings->YawMaxAcceleration;
 	if (UBFCameraRequestComponent* CameraRequest = GetOwner()->FindComponentByClass<UBFCameraRequestComponent>())
 	{
 		CameraRequest->SetLockOnYawDeadZone(DeadZone);
@@ -250,9 +257,14 @@ void UBFLockOnComponent::TickComponent(float DeltaTime, ELevelTick TickType, FAc
 		Query.PointScreenX = GetPointScreenX(*PlayerController, PointLocation);
 		Query.DeadZoneCenterX = DeadZone.CenterX;
 		Query.DeadZoneHalfWidth = DeadZone.HalfWidth;
-		Query.TurnSpeed = Settings->YawTurnSpeed;
+		Query.DeadZoneSoftWidth = DeadZone.SoftWidth;
+		Query.TurnSpeed = BFLockOnTargeting::BlendTowardFar(Settings->YawTurnSpeed, Settings->YawTurnSpeedFar, DeadZone.FarAlpha);
+		Query.LeadDegreesPerSecond = DeadZone.LeadDegreesPerSecond;
 		Query.DeltaSeconds = DeltaTime;
-		ControlRotation.Yaw = BFLockOnTargeting::StepControlYaw(Query);
+		const float SteppedYaw = BFLockOnTargeting::StepControlYaw(Query);
+		const float WantedRate = DeltaTime > 0.f ? FMath::FindDeltaAngleDegrees(Query.CurrentYaw, SteppedYaw) / DeltaTime : 0.f;
+		ControlYawRate = BFLockOnTargeting::LimitYawRate(WantedRate, ControlYawRate, DeadZone.MaxAcceleration, Settings->YawMaxDegreesPerSecond, DeltaTime);
+		ControlRotation.Yaw = DeltaTime > 0.f ? FRotator::NormalizeAxis(Query.CurrentYaw + ControlYawRate * DeltaTime) : SteppedYaw;
 		PlayerController->SetControlRotation(ControlRotation);
 	}
 }

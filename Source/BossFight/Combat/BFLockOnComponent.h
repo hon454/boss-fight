@@ -51,6 +51,7 @@ private:
 	TWeakObjectPtr<AActor> Target;
 	FName PointName;
 	bool bLocked = false;
+	float ControlYawRate = 0.f;
 	FBFLockOnSwitchInputState SwitchInput;
 	mutable TSet<TPair<FObjectKey, FName>> WarnedMissingBones;
 };

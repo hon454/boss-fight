@@ -23,6 +23,7 @@ struct FBFLockOnYawStepQuery
 	double FramedYaw = 0.0;
 	double DampingFactor = 0.0;
 	double MaxDegreesPerSecond = 0.0;
+	double LeadDegreesPerSecond = 0.0;
 	double Engagement = 1.0;
 	double DeltaSeconds = 0.0;
 };
@@ -34,4 +35,5 @@ namespace BFLockOnCameraRules
 	BOSSFIGHT_API TOptional<double> GetScreenX(const FVector& CameraLocation, const FRotator& Rotation, double HorizontalHalfTan, const FVector& Point);
 	BOSSFIGHT_API double StepHeldYaw(const FBFLockOnYawStepQuery& Query);
 	BOSSFIGHT_API double GetEngagement(double SecondsOutside, double ReengageSeconds);
+	BOSSFIGHT_API double GetYawRateCap(double CloseCap, double FarCap, double FarAlpha);
 }

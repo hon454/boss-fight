@@ -25,9 +25,17 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Yaw", meta = (ClampMin = 0.0))
 	float YawDampingFactor = 0.f;
 
+	// YawDampingFactor when the point is beyond the lock-on yaw dead zone's far distance. Between the dead zone distances it is linear. 0 keeps YawDampingFactor at every distance.
+	UPROPERTY(EditAnywhere, Category = "Yaw", meta = (ClampMin = 0.0))
+	float YawDampingFactorFar = 0.f;
+
 	// 0 turns the cap off.
 	UPROPERTY(EditAnywhere, Category = "Yaw", meta = (ClampMin = 0.0, Units = "deg"))
 	float MaxYawDegreesPerSecond = 0.f;
+
+	// Cap at or within the lock-on yaw dead zone's close distance. Toward the far distance it moves linearly to MaxYawDegreesPerSecond, or rises without bound when that is 0. 0 turns this cap off.
+	UPROPERTY(EditAnywhere, Category = "Yaw", meta = (ClampMin = 0.0, Units = "deg"))
+	float MaxYawDegreesPerSecondClose = 0.f;
 
 	// Time over which the yaw damping rises to full after the point leaves the dead zone. 0 turns the ramp off.
 	UPROPERTY(EditAnywhere, Category = "Yaw", meta = (ClampMin = 0.0, Units = "s"))

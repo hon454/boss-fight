@@ -17,6 +17,10 @@ struct FBFCameraYawDeadZone
 {
 	float CenterX = 0.5f;
 	float HalfWidth = 0.f;
+	float SoftWidth = 0.f;
+	float FarAlpha = 0.f;
+	float LeadDegreesPerSecond = 0.f;
+	float MaxAcceleration = 0.f;
 };
 
 UCLASS(ClassGroup = Camera, meta = (BlueprintSpawnableComponent))

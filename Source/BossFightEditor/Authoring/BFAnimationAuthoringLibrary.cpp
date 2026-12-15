@@ -214,6 +214,21 @@ bool UBFAnimationAuthoringLibrary::SetTransitionAutomaticRule(UEdGraphNode* Tran
 	return true;
 }
 
+UEdGraphNode* UBFAnimationAuthoringLibrary::AddAnimGraphNode(UEdGraph* AnimGraph, TSubclassOf<UAnimGraphNode_Base> NodeClass, FVector2D Position)
+{
+	if (!AnimGraph || !NodeClass || NodeClass->HasAnyClassFlags(CLASS_Abstract))
+	{
+		return nullptr;
+	}
+	FGraphNodeCreator<UAnimGraphNode_Base> Creator(*AnimGraph);
+	UAnimGraphNode_Base* Node = Creator.CreateNode(false, NodeClass);
+	Node->NodePosX = FMath::RoundToInt(Position.X);
+	Node->NodePosY = FMath::RoundToInt(Position.Y);
+	Creator.Finalize();
+	MarkStructurallyModified(Node);
+	return Node;
+}
+
 UEdGraphNode* UBFAnimationAuthoringLibrary::AddSaveCachedPose(UEdGraph* AnimGraph, const FString& CacheName, FVector2D Position)
 {
 	if (!AnimGraph || CacheName.IsEmpty())

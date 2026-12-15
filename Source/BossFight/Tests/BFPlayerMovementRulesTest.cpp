@@ -227,6 +227,20 @@ bool FBFLockOnStrafeClipTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFLockOnFacingTest, "BossFight.MovementAndCamera.LockOnFacing",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+
+bool FBFLockOnFacingTest::RunTest(const FString& Parameters)
+{
+	using namespace BFPlayerMovementRules;
+
+	TestEqual(TEXT("The body turns toward the target by the turn rate"), StepLockOnFacingYaw(0.f, 90.f, 720.f, 0.05f), 36.f, 0.01f);
+	TestEqual(TEXT("The body stops on the target"), StepLockOnFacingYaw(80.f, 90.f, 720.f, 0.05f), 90.f, 0.01f);
+	TestEqual(TEXT("The body turns the short way across 180"), StepLockOnFacingYaw(170.f, -170.f, 720.f, 0.0125f), 179.f, 0.01f);
+	TestEqual(TEXT("The body holds its yaw when the target is too close to have a direction"), StepLockOnFacingYaw(35.f, TOptional<float>(), 720.f, 0.05f), 35.f, 0.01f);
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFMaxWalkSpeedTest, "BossFight.MovementAndCamera.MaxWalkSpeed",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
 

@@ -345,6 +345,13 @@ async def _create(call_tool, graph, type_id, x, y):
     return await call_tool(BLUEPRINT_TOOLS + 'CreateNode', graph=graph, typeId=type_id, pos={'x': x, 'y': y})
 
 
+def _create_anim_node(graph, node_class, x, y):
+    node = unreal.BFAnimationAuthoringLibrary.add_anim_graph_node(unreal.load_object(None, graph['refPath']), node_class, unreal.Vector2D(x, y))
+    if not node:
+        raise RuntimeError('Cannot create ' + node_class.__name__)
+    return {'refPath': node.get_path_name()}
+
+
 async def _set_node(call_tool, node, values):
     await call_tool('EditorToolset.ObjectToolset.SetProperties', instance={'refPath': node['refPath']}, values=json.dumps(values))
 
@@ -570,7 +577,13 @@ async def build_player_anim_blueprint(call_tool):
     await _set_node(call_tool, orientation, {'Node': ORIENTATION_WARPING})
     warp_angle = await _create(call_tool, graph, 'Variables|Locomotion|GetOrientationWarpAngle', -950, 550)
     to_local = await _create(call_tool, graph, 'Animation|ConvertSpaces|ComponentToLocal', -450, 300)
-    await _connect(call_tool, stride, 0, orientation, 0)
+    # Orientation Warping moves only the root in component space. Bones that Stride Warping already put in component space stay
+    # behind, so the pose goes through local space in between.
+    stride_to_local = _create_anim_node(graph, unreal.AnimGraphNode_ComponentToLocalSpace, -870, 220)
+    stride_to_component = _create_anim_node(graph, unreal.AnimGraphNode_LocalToComponentSpace, -870, 300)
+    await _connect(call_tool, stride, 0, stride_to_local, 0)
+    await _connect(call_tool, stride_to_local, 0, stride_to_component, 0)
+    await _connect(call_tool, stride_to_component, 0, orientation, 0)
     await _connect(call_tool, warp_angle, 0, orientation, ORIENTATION_ANGLE_PIN)
     await _connect(call_tool, orientation, 0, to_local, 0)
 

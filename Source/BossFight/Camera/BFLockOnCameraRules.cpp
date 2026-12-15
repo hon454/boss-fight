@@ -122,9 +122,10 @@ TOptional<double> GetScreenX(const FVector& CameraLocation, const FRotator& Rota
 
 double StepHeldYaw(const FBFLockOnYawStepQuery& Query)
 {
-	const double Delta = FMath::FindDeltaAngleDegrees(Query.HeldYaw, Query.FramedYaw);
+	const double Lead = Query.LeadDegreesPerSecond * Query.DeltaSeconds;
+	const double Delta = FMath::FindDeltaAngleDegrees(Query.HeldYaw + Lead, Query.FramedYaw);
 	const double Alpha = 1.0 - FMath::Exp(-Query.DampingFactor * Query.Engagement * Query.DeltaSeconds);
-	double Step = Delta * Alpha;
+	double Step = Lead + Delta * Alpha;
 	if (Query.MaxDegreesPerSecond > 0.0)
 	{
 		const double MaxStep = Query.MaxDegreesPerSecond * Query.DeltaSeconds;
@@ -136,6 +137,19 @@ double StepHeldYaw(const FBFLockOnYawStepQuery& Query)
 double GetEngagement(double SecondsOutside, double ReengageSeconds)
 {
 	return ReengageSeconds > 0.0 ? FMath::Clamp(SecondsOutside / ReengageSeconds, 0.0, 1.0) : 1.0;
+}
+
+double GetYawRateCap(double CloseCap, double FarCap, double FarAlpha)
+{
+	if (CloseCap <= 0.0)
+	{
+		return FarCap;
+	}
+	if (FarCap > 0.0)
+	{
+		return FMath::Lerp(CloseCap, FarCap, FarAlpha);
+	}
+	return FarAlpha < 1.0 ? CloseCap / (1.0 - FarAlpha) : 0.0;
 }
 
 }

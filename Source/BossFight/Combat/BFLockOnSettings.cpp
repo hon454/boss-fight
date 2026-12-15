@@ -19,5 +19,6 @@ FBFLockOnYawDeadZoneSettings UBFLockOnSettings::GetYawDeadZoneSettings() const
 	Result.FarHalfWidth = YawDeadZoneFarHalfWidth;
 	Result.CloseDistance = YawDeadZoneCloseDistance;
 	Result.FarDistance = YawDeadZoneFarDistance;
+	Result.SoftWidth = YawDeadZoneSoftWidth;
 	return Result;
 }

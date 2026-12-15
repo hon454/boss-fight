@@ -59,6 +59,7 @@ struct FBFLockOnYawDeadZoneSettings
 	float FarHalfWidth = 0.f;
 	float CloseDistance = 0.f;
 	float FarDistance = 0.f;
+	float SoftWidth = 0.f;
 };
 
 struct FBFLockOnControlYawQuery
@@ -68,7 +69,9 @@ struct FBFLockOnControlYawQuery
 	TOptional<double> PointScreenX;
 	float DeadZoneCenterX = 0.5f;
 	float DeadZoneHalfWidth = 0.f;
+	float DeadZoneSoftWidth = 0.f;
 	float TurnSpeed = 0.f;
+	float LeadDegreesPerSecond = 0.f;
 	float DeltaSeconds = 0.f;
 };
 
@@ -85,8 +88,13 @@ namespace BFLockOnTargeting
 	BOSSFIGHT_API TOptional<float> GetFacingYaw(const FVector& PlayerLocation, const FVector& PointLocation, float MinHorizontalDistance);
 	BOSSFIGHT_API float TurnYawToward(float CurrentYaw, float TargetYaw, float TurnSpeed, float DeltaSeconds);
 
+	BOSSFIGHT_API float GetYawDeadZoneFarAlpha(const FBFLockOnYawDeadZoneSettings& Settings, float HorizontalDistance);
 	BOSSFIGHT_API float GetYawDeadZoneHalfWidth(const FBFLockOnYawDeadZoneSettings& Settings, float HorizontalDistance);
+	BOSSFIGHT_API float BlendTowardFar(float CloseValue, float FarValue, float FarAlpha);
+	BOSSFIGHT_API float GetOrbitYawRate(const FVector& PlayerLocation, const FVector& PlayerVelocity, const FVector& PointLocation);
+	BOSSFIGHT_API float LimitYawRate(float DesiredRate, float PreviousRate, float MaxAcceleration, float MaxRate, float DeltaSeconds);
 	BOSSFIGHT_API bool IsInsideYawDeadZone(double ScreenX, float CenterX, float HalfWidth);
+	BOSSFIGHT_API float GetYawDeadZoneEngagement(double ScreenX, float CenterX, float HalfWidth, float SoftWidth);
 	BOSSFIGHT_API float StepControlYaw(const FBFLockOnControlYawQuery& Query);
 
 	BOSSFIGHT_API int32 SelectSwitchPoint(const FBFLockOnSwitchQuery& Query, TConstArrayView<FVector> PointLocations, int32 CurrentIndex, EBFLockOnSwitchDirection Direction);

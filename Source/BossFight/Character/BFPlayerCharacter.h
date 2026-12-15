@@ -117,6 +117,7 @@ private:
 	void UpdateGuardRequest();
 	void SpendGuardStamina(float Cost, float Floor);
 	void UpdateMovementMode();
+	void UpdateLockOnFacing(float DeltaSeconds);
 	void UpdateDodgeTurn(float DeltaSeconds);
 	void UpdateAttackTurn(float DeltaSeconds);
 	void UpdateMoveCancel();
@@ -168,6 +169,7 @@ private:
 	bool bWasMovingByInput = false;
 	bool bFlaskFilled = true;
 	bool bWasStopBraking = false;
+	bool bFacingLockOnTarget = false;
 	bool bSprintExhausted = false;
 	bool bSprintInputHeld = false;
 	bool bWalkHeld = false;

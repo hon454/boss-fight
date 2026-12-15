@@ -39,6 +39,7 @@ private:
 	FName HeldPointName;
 	double HeldYaw = 0.0;
 	double SecondsOutside = 0.0;
+	double HeldYawRate = 0.0;
 	bool bHasHeldYaw = false;
 };
 
@@ -117,6 +118,7 @@ void FBFLockOnLimitCameraNodeEvaluator::OnRun(const UE::Cameras::FCameraNodeEval
 		HeldPointName = PointName;
 		HeldYaw = FRotator3d::NormalizeAxis(Framed.Yaw);
 		SecondsOutside = 0.0;
+		HeldYawRate = 0.0;
 		bHasHeldYaw = true;
 	}
 
@@ -125,24 +127,33 @@ void FBFLockOnLimitCameraNodeEvaluator::OnRun(const UE::Cameras::FCameraNodeEval
 	const FVector PointLocation = BFLockOnTargeting::GetPointLocation(*Target, PointName);
 	const FBFCameraYawDeadZone& DeadZone = Request->GetLockOnYawDeadZone();
 	const TOptional<double> ScreenX = BFLockOnCameraRules::GetScreenX(Pose.GetLocation(), FRotator3d(Pitch, HeldYaw, 0.0), Tangents.Horizontal, PointLocation);
-	const bool bInside = ScreenX.IsSet() && BFLockOnTargeting::IsInsideYawDeadZone(ScreenX.GetValue(), DeadZone.CenterX, DeadZone.HalfWidth);
-	if (bInside)
+	const float EdgeEngagement = ScreenX.IsSet()
+		? BFLockOnTargeting::GetYawDeadZoneEngagement(ScreenX.GetValue(), DeadZone.CenterX, DeadZone.HalfWidth, DeadZone.SoftWidth)
+		: 0.f;
+	SecondsOutside = EdgeEngagement <= 0.f ? 0.0 : SecondsOutside + Params.DeltaTime;
+	if (EdgeEngagement > 0.f || DeadZone.LeadDegreesPerSecond != 0.f)
 	{
-		SecondsOutside = 0.0;
-	}
-	else
-	{
-		SecondsOutside += Params.DeltaTime;
 		FBFLockOnYawStepQuery YawQuery;
 		YawQuery.HeldYaw = HeldYaw;
 		YawQuery.FramedYaw = Framed.Yaw;
-		YawQuery.DampingFactor = Node->YawDampingFactor;
-		YawQuery.MaxDegreesPerSecond = Node->MaxYawDegreesPerSecond;
-		YawQuery.Engagement = BFLockOnCameraRules::GetEngagement(SecondsOutside, Node->YawReengageSeconds);
+		YawQuery.DampingFactor = BFLockOnTargeting::BlendTowardFar(Node->YawDampingFactor, Node->YawDampingFactorFar, DeadZone.FarAlpha);
+		YawQuery.MaxDegreesPerSecond = BFLockOnCameraRules::GetYawRateCap(Node->MaxYawDegreesPerSecondClose, Node->MaxYawDegreesPerSecond, DeadZone.FarAlpha);
+		YawQuery.LeadDegreesPerSecond = DeadZone.LeadDegreesPerSecond;
+		YawQuery.Engagement = BFLockOnCameraRules::GetEngagement(SecondsOutside, Node->YawReengageSeconds) * EdgeEngagement;
 		YawQuery.DeltaSeconds = Params.DeltaTime;
-		HeldYaw = BFLockOnCameraRules::StepHeldYaw(YawQuery);
+		const double SteppedYaw = BFLockOnCameraRules::StepHeldYaw(YawQuery);
+		if (Params.DeltaTime > 0.f)
+		{
+			const float WantedRate = static_cast<float>(FMath::FindDeltaAngleDegrees(HeldYaw, SteppedYaw) / Params.DeltaTime);
+			HeldYawRate = BFLockOnTargeting::LimitYawRate(WantedRate, static_cast<float>(HeldYawRate), DeadZone.MaxAcceleration, 0.f, Params.DeltaTime);
+			HeldYaw = FRotator3d::NormalizeAxis(HeldYaw + HeldYawRate * Params.DeltaTime);
+		}
 		PitchQuery.Yaw = HeldYaw;
 		Pitch = BFLockOnCameraRules::SolvePitch(PitchQuery);
+	}
+	else
+	{
+		HeldYawRate = 0.0;
 	}
 	OutResult.CameraPose.SetRotation(FRotator3d(Pitch, HeldYaw, 0.0));
 }

@@ -1,10 +1,12 @@
 #pragma once
 
 #include "Kismet/BlueprintFunctionLibrary.h"
+#include "Templates/SubclassOf.h"
 #include "BFAnimationAuthoringLibrary.generated.h"
 
 class UAnimationAsset;
 class UAnimationModifier;
+class UAnimGraphNode_Base;
 class UAnimMontage;
 class UAnimSequence;
 class UEdGraph;
@@ -47,6 +49,9 @@ public:
 
 	UFUNCTION(BlueprintCallable, Category = "BossFight|Authoring")
 	static bool SetTransitionAutomaticRule(UEdGraphNode* Transition, bool bAutomatic);
+
+	UFUNCTION(BlueprintCallable, Category = "BossFight|Authoring")
+	static UEdGraphNode* AddAnimGraphNode(UEdGraph* AnimGraph, TSubclassOf<UAnimGraphNode_Base> NodeClass, FVector2D Position);
 
 	UFUNCTION(BlueprintCallable, Category = "BossFight|Authoring")
 	static UEdGraphNode* AddSaveCachedPose(UEdGraph* AnimGraph, const FString& CacheName, FVector2D Position);

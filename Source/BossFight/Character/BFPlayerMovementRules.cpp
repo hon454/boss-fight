@@ -149,6 +149,15 @@ namespace BFPlayerMovementRules
 		return FMath::UnwindDegrees(InputYaw - GetDodgeRollDirectionYaw(Direction));
 	}
 
+	float StepLockOnFacingYaw(float CurrentYaw, const TOptional<float>& TargetYaw, float TurnRateYaw, float DeltaSeconds)
+	{
+		if (!TargetYaw.IsSet())
+		{
+			return CurrentYaw;
+		}
+		return FRotator::NormalizeAxis(FMath::FixedTurn(CurrentYaw, TargetYaw.GetValue(), TurnRateYaw * DeltaSeconds));
+	}
+
 	float SelectLockOnStrafeClipDirection(float MoveDirection, float CurrentClipDirection, float SideClipAngle, float BackClipAngle, float Hysteresis)
 	{
 		const float Angle = FMath::UnwindDegrees(MoveDirection);

@@ -61,8 +61,13 @@ bool FBFLockOnPointAssetTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("The yaw dead zone is centred on the screen"), Settings->YawDeadZoneCenterX, 0.5f);
 	TestEqual(TEXT("The close yaw dead zone is 35% each side"), Settings->YawDeadZoneCloseHalfWidth, 0.35f);
 	TestEqual(TEXT("The far yaw dead zone is the framing default 0.02"), Settings->YawDeadZoneFarHalfWidth, 0.02f);
-	TestEqual(TEXT("The close yaw dead zone holds within 600 cm"), Settings->YawDeadZoneCloseDistance, 600.f);
-	TestEqual(TEXT("The far yaw dead zone starts at 1200 cm"), Settings->YawDeadZoneFarDistance, 1200.f);
+	TestEqual(TEXT("The close yaw dead zone holds within 300 cm"), Settings->YawDeadZoneCloseDistance, 300.f);
+	TestEqual(TEXT("The far yaw dead zone starts at 600 cm"), Settings->YawDeadZoneFarDistance, 600.f);
+	TestEqual(TEXT("Far control yaw turns at speed 8"), Settings->YawTurnSpeedFar, 8.f);
+	TestEqual(TEXT("Far control yaw leads by half the orbit rate"), Settings->YawLeadFractionFar, 0.5f);
+	TestEqual(TEXT("The yaw speed-up limit is off"), Settings->YawMaxAcceleration, 0.f);
+	TestEqual(TEXT("The movement basis yaw cap is off"), Settings->YawMaxDegreesPerSecond, 0.f);
+	TestEqual(TEXT("The camera reaches full turn speed 10% of the screen past the dead zone"), Settings->YawDeadZoneSoftWidth, 0.1f);
 	return true;
 }
 
