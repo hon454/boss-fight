@@ -128,7 +128,7 @@ void ABFHUD::BindToPawn(APawn* Pawn)
 	}
 	if (PlayerFlask)
 	{
-		PlayerFlask->Bind(ASC, UBFPlayerAttributeSet::GetFlaskChargesAttribute());
-		UE_LOG(LogBossFight, Log, TEXT("BFHUD flask charges=%d"), PlayerFlask->GetCharges());
+		PlayerFlask->Bind(ASC, UBFPlayerAttributeSet::GetFlaskChargesAttribute(), UBFPlayerAttributeSet::GetMaxFlaskChargesAttribute(), FlaskIconSettings);
+		UE_LOG(LogBossFight, Log, TEXT("BFHUD flask charges=%d icon=%s"), PlayerFlask->GetCharges(), *GetNameSafe(PlayerFlask->GetIcon()));
 	}
 }

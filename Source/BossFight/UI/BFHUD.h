@@ -5,6 +5,7 @@
 
 class APawn;
 class UBFHealthBarSettings;
+class UBFFlaskIconSettings;
 class UBFFlaskViewModel;
 class UBFHealthBarViewModel;
 class UBFLockOnComponent;
@@ -37,6 +38,9 @@ public:
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "HUD")
 	TObjectPtr<const UBFHealthBarSettings> PlayerStaminaBarSettings;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "HUD")
+	TObjectPtr<const UBFFlaskIconSettings> FlaskIconSettings;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "HUD")
 	TObjectPtr<const UBFLockOnReticleSettings> LockOnReticleSettings;

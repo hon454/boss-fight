@@ -7,6 +7,19 @@ namespace BFFlaskRules
 		return FlaskCharges >= 1.f;
 	}
 
+	EBFFlaskFill GetFill(float FlaskCharges, float MaxFlaskCharges)
+	{
+		if (!HasCharge(FlaskCharges) || MaxFlaskCharges <= 0.f)
+		{
+			return EBFFlaskFill::Empty;
+		}
+		if (FlaskCharges >= MaxFlaskCharges)
+		{
+			return EBFFlaskFill::Full;
+		}
+		return FlaskCharges * 2.f >= MaxFlaskCharges ? EBFFlaskFill::Half : EBFFlaskFill::Quarter;
+	}
+
 	bool CanStartFlask(const FGameplayTagContainer& OwnedTags, const FGameplayTagContainer& ActionTags, const FGameplayTag& FlaskCancelWindowTag)
 	{
 		if (!OwnedTags.HasAny(ActionTags))

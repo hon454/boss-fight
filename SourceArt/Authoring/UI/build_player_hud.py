@@ -18,8 +18,9 @@
 # (T_UI_Battle_Special, the frame WBP_UI_Battle puts left of its bars) at the top left with the HP and Stamina bars to its right, and a
 # cross of equipment boxes at the bottom left (shield left, sword right, Flask below, an empty box above, no centre box).
 # The cross boxes are T_UI_Battle_WeaponBox* (164x182 with a transparent rim: the opaque frame starts 2 px in and the dark box 38 px in), drawn at
-# CROSS_SCALE. The Flask count is the only text of the HUD, at the lower right of the lower box. The Flask picture is the gold bottle while
-# charges remain and the green one at 0 (UBFFlaskViewModel::bHasCharges, bound to Visibility of the two images).
+# CROSS_SCALE. The Flask count is the only text of the HUD, at the lower right of the lower box. The Flask picture shows the bottle full,
+# half, a quarter or empty (UBFFlaskViewModel::Icon from DA_PlayerFlaskIcons, bound to SetBrushResourceObject of one image; 2026-12-15).
+# The four textures are imported from SourceArt/Generated/PlayerHudIcons/out on every run.
 # The ViewModels are Manual: ABFHUD creates them and sets them on the widget with UMVVMView::SetViewModelByClass. HP and Stamina
 # use two classes of the same gauge ViewModel, so each class appears once in the widget.
 # The lock-on reticle (spec 2026-12-14-lock-on-reticle) is one image under every other HUD element. M_UI_LockOnReticle draws the core and
@@ -47,8 +48,10 @@ BATTLE_TEXTURES = '/Game/Fab/DarkFantasyUI/Textures/Battle/'
 SQUARE_FRAME_TEXTURE = BATTLE_TEXTURES + 'T_UI_Battle_Special'
 ICON_SHIELD = UI_FOLDER + '/T_UI_Icon_Shield'
 ICON_SWORD = UI_FOLDER + '/T_UI_Icon_Sword'
-ICON_FLASK = UI_FOLDER + '/T_UI_Icon_Flask'
-ICON_FLASK_EMPTY = UI_FOLDER + '/T_UI_Icon_FlaskEmpty'
+FLASK_FILLS = ('Full', 'Half', 'Quarter', 'Empty')
+ICON_FLASK = UI_FOLDER + '/T_UI_Icon_Flask_Full'
+FLASK_ICON_SOURCE = 'SourceArt/Generated/PlayerHudIcons/out/'
+FLASK_ICON_SETTINGS = 'DA_PlayerFlaskIcons'
 
 SETTINGS = 'DA_PlayerHealthBar'
 SETTINGS_VALUES = {
@@ -136,7 +139,7 @@ STAMINA_BINDINGS = [
 ]
 FLASK_BINDINGS = [
     ('ChargesText', 'TextBlock_FlaskCount', 'Text', ''),
-    ('bHasCharges', 'Image_IconFlask', 'Visibility', 'Conv_BoolToSlateVisibility'),
+    ('Icon', 'Image_IconFlask', 'SetBrushResourceObject'),
 ]
 
 RETICLE_BINDINGS = [
@@ -535,9 +538,7 @@ async def _build_equipment_cross(call_tool, widget, root):
         if not icon:
             continue
         centre = (box_x + CROSS_BOX_SIZE[0] * 0.5, box_y + CROSS_BOX_SIZE[1] * 0.5)
-        names = [('Image_Icon%s' % cell, icon)]
-        if cell == 'Down':
-            names = [('Image_IconFlaskEmpty', ICON_FLASK_EMPTY), ('Image_IconFlask', ICON_FLASK)]
+        names = [('Image_IconFlask', icon)] if cell == 'Down' else [('Image_Icon%s' % cell, icon)]
         for name, texture_path in names:
             image = await _add(call_tool, widget, '/Script/UMG.Image', name, root)
             await _anchor_bottom_left(_obj(image, 'slot'), (centre[0] - icon_size[0] * 0.5, centre[1] - icon_size[1] * 0.5), icon_size)
@@ -591,6 +592,23 @@ async def _bind_view_model(call_tool, widget, targets, view_model_class, binding
     return created
 
 
+async def _import_flask_icons(call_tool):
+    # UI textures: UserInterface2D compression, no mips, UI group, as the other HUD icons.
+    source = unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_dir()) + FLASK_ICON_SOURCE
+    icons = {}
+    for fill in FLASK_FILLS:
+        name = 'T_UI_Icon_Flask_' + fill
+        await call_tool('EditorToolset.TextureToolset.ImportFile', folderPath=UI_FOLDER, assetName=name, sourceFile=source + name + '.png',
+                        bReplaceExisting=True)
+        texture = unreal.load_asset('%s/%s' % (UI_FOLDER, name))
+        texture.set_editor_property('compression_settings', unreal.TextureCompressionSettings.TC_EDITOR_ICON)
+        texture.set_editor_property('mip_gen_settings', unreal.TextureMipGenSettings.TMGS_NO_MIPMAPS)
+        texture.set_editor_property('lod_group', unreal.TextureGroup.TEXTUREGROUP_UI)
+        unreal.EditorAssetLibrary.save_loaded_asset(texture, False)
+        icons[fill] = texture
+    return icons
+
+
 def _find_or_create_hud():
     path = '%s/%s' % (UI_FOLDER, HUD)
     if unreal.EditorAssetLibrary.does_asset_exist(path):
@@ -627,6 +645,11 @@ async def build_player_hud(call_tool):
     report[RETICLE_SETTINGS] = json.loads(await call_tool('EditorToolset.ObjectToolset.GetProperties', instance={'refPath': reticle_settings.get_path_name()},
                                                           properties=list(RETICLE_SETTINGS_VALUES) + ['Material']))
 
+    flask_icons = await _import_flask_icons(call_tool)
+    flask_settings = _find_or_create_settings(FLASK_ICON_SETTINGS, unreal.BFFlaskIconSettings)
+    await _set(call_tool, flask_settings.get_path_name(), {fill + 'Icon': {'refPath': texture.get_path_name()} for fill, texture in flask_icons.items()})
+    saved.append(unreal.EditorAssetLibrary.save_loaded_asset(flask_settings, False))
+
     widget = await _find_or_create_widget(call_tool)
     targets = await _build_tree(call_tool, widget)
     report['bindings'] = await _bind(call_tool, widget, targets)
@@ -638,6 +661,7 @@ async def build_player_hud(call_tool):
     await _set(call_tool, hud_cdo, {'PlayerHUDWidgetClass': {'refPath': '%s/%s.%s_C' % (UI_FOLDER, WIDGET, WIDGET)},
                                     'PlayerHealthBarSettings': {'refPath': settings.get_path_name()},
                                     'PlayerStaminaBarSettings': {'refPath': stamina_settings.get_path_name()},
+                                    'FlaskIconSettings': {'refPath': flask_settings.get_path_name()},
                                     'LockOnReticleSettings': {'refPath': reticle_settings.get_path_name()}})
     await call_tool('BlueprintToolsets.BlueprintToolset.CompileBlueprint', blueprint={'refPath': hud.get_path_name()})
     saved.append(unreal.EditorAssetLibrary.save_loaded_asset(hud, False))
@@ -652,7 +676,8 @@ async def build_player_hud(call_tool):
                          await _widgets(call_tool, widget)]
     report['view_models'] = await call_tool('MVVMToolset.MVVMToolset.ListWidgetViewModels', widgetBlueprint={'refPath': widget.get_path_name()})
     report['hud'] = json.loads(await call_tool('EditorToolset.ObjectToolset.GetProperties', instance={'refPath': hud_cdo},
-                                               properties=['PlayerHUDWidgetClass', 'PlayerHealthBarSettings', 'PlayerStaminaBarSettings', 'LockOnReticleSettings']))
+                                               properties=['PlayerHUDWidgetClass', 'PlayerHealthBarSettings', 'PlayerStaminaBarSettings', 'FlaskIconSettings',
+                                                           'LockOnReticleSettings']))
     report['game_mode_hud'] = json.loads(await call_tool('EditorToolset.ObjectToolset.GetProperties', instance={'refPath': game_mode_cdo}, properties=['HUDClass']))
     report['saved'] = saved
     return report

@@ -31,6 +31,8 @@
 #include "Tests/BFTestMontageWindows.h"
 #include "Tests/BFTestStaminaCheat.h"
 #include "Tests/BFTestWorld.h"
+#include "Engine/Texture2D.h"
+#include "UI/BFFlaskIconSettings.h"
 #include "UI/BFFlaskViewModel.h"
 #include "UI/BFHealthBarSettings.h"
 #include "UI/BFStaminaBarViewModel.h"
@@ -325,6 +327,13 @@ bool FBFFlaskRulesTest::RunTest(const FString& Parameters)
 	TestFalse(TEXT("0 charges is empty"), HasCharge(0.f));
 	TestTrue(TEXT("1 charge can be drunk"), HasCharge(1.f));
 	TestFalse(TEXT("A fraction below 1 is not a charge"), HasCharge(0.5f));
+
+	TestEqual(TEXT("4 of 4 is a full Flask"), GetFill(4.f, 4.f), EBFFlaskFill::Full);
+	TestEqual(TEXT("3 of 4 is a half Flask"), GetFill(3.f, 4.f), EBFFlaskFill::Half);
+	TestEqual(TEXT("2 of 4 is a half Flask"), GetFill(2.f, 4.f), EBFFlaskFill::Half);
+	TestEqual(TEXT("1 of 4 is a quarter Flask"), GetFill(1.f, 4.f), EBFFlaskFill::Quarter);
+	TestEqual(TEXT("0 of 4 is an empty Flask"), GetFill(0.f, 4.f), EBFFlaskFill::Empty);
+	TestEqual(TEXT("No maximum is an empty Flask"), GetFill(1.f, 0.f), EBFFlaskFill::Empty);
 
 	FGameplayTagContainer Actions;
 	Actions.AddTag(BFGameplayTags::State_Attack);
@@ -1258,18 +1267,27 @@ bool FBFFlaskViewModelTest::RunTest(const FString& Parameters)
 	{
 		return false;
 	}
+	UBFFlaskIconSettings* Icons = NewObject<UBFFlaskIconSettings>();
+	Icons->FullIcon = NewObject<UTexture2D>(Icons, TEXT("Full"));
+	Icons->HalfIcon = NewObject<UTexture2D>(Icons, TEXT("Half"));
+	Icons->QuarterIcon = NewObject<UTexture2D>(Icons, TEXT("Quarter"));
+	Icons->EmptyIcon = NewObject<UTexture2D>(Icons, TEXT("Empty"));
 	UBFFlaskViewModel* ViewModel = NewObject<UBFFlaskViewModel>();
-	ViewModel->Bind(Fixture.ASC, UBFPlayerAttributeSet::GetFlaskChargesAttribute());
+	ViewModel->Bind(Fixture.ASC, UBFPlayerAttributeSet::GetFlaskChargesAttribute(), UBFPlayerAttributeSet::GetMaxFlaskChargesAttribute(), Icons);
+	TestTrue(TEXT("4 charges show the full icon"), ViewModel->GetIcon() == Icons->FullIcon);
 	TestEqual(TEXT("The view model starts at the current charges"), ViewModel->GetCharges(), 4);
 	TestEqual(TEXT("The text shows the charges"), ViewModel->GetChargesText().ToString(), FString(TEXT("4")));
 	Fixture.SetCharges(2.f);
 	TestEqual(TEXT("The view model follows the charges"), ViewModel->GetCharges(), 2);
 	TestEqual(TEXT("The text follows the charges"), ViewModel->GetChargesText().ToString(), FString(TEXT("2")));
+	TestTrue(TEXT("2 charges show the half icon"), ViewModel->GetIcon() == Icons->HalfIcon);
 	Fixture.SetCharges(0.f);
 	TestEqual(TEXT("The text shows 0"), ViewModel->GetChargesText().ToString(), FString(TEXT("0")));
 	TestFalse(TEXT("No charge left is reported"), ViewModel->HasCharges());
+	TestTrue(TEXT("0 charges show the empty icon"), ViewModel->GetIcon() == Icons->EmptyIcon);
 	Fixture.SetCharges(1.f);
 	TestTrue(TEXT("One charge left is reported"), ViewModel->HasCharges());
+	TestTrue(TEXT("1 charge shows the quarter icon"), ViewModel->GetIcon() == Icons->QuarterIcon);
 	Fixture.SetCharges(0.f);
 	ViewModel->Unbind();
 	Fixture.SetCharges(3.f);
