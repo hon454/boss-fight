@@ -259,8 +259,30 @@ def projectile(name, **values):
     return p
 
 # Snout tip in the Head bone's space (impl-1/clip_poses.json, Skill10_Loop: the nostril midpoint holds (269, -31, 1) from Head
-# in every frame). Fireballs and breath spheres leave from here.
+# in every frame). The fireballs leave from here.
 MOUTH_OFFSET = unreal.Vector(269.0, -31.0, 0.0)
+
+# --- BreathMuzzle (docs/specs/2026-12-15-dragon-fireball-scatter.md, section 3). A socket of the dragon's skeleton on the Head
+# bone, inside the mouth. The breath flame and the breath spheres leave from it, along its X axis. This script adds it only when
+# the skeleton has none: the user places it by hand in the skeleton editor, and the two follow it.
+# First values, in Head's space (impl-1/clip_poses.json; Nose_l keeps one transform from Head in every frame of every clip):
+#   rotation: X along the flame axis the breath had on Nose_l (the level snout pitched 3 degrees down in Skill10_Loop), Z toward
+#   the component's up in that pose.
+#   location: 215 cm along Head's X (forward), 15 cm along its Y (down), on the middle plane. In AS_Dragon_LineBreath_Loop_RootMotion
+#   (0.0 s and 0.8 s) the tongue tip Tongue_03 is at X 184-190, Y 27-56 and the nostrils Nose_l, Nose_r at X 269, Y -31: the socket
+#   is ahead of the tongue, behind the front teeth, between the jaws (impl-1/pie/muzzle_side_debug.mp4 of the fireball scatter spec).
+SKELETON = '/Game/Fab/UltimateDragonBoss/Meshes/SK_Dragon_Skeleton'
+MUZZLE = 'BreathMuzzle'
+MUZZLE_BONE = 'Head'
+MUZZLE_X = unreal.Vector(0.998, -0.063, -0.004)
+MUZZLE_Z = unreal.Vector(-0.113, -0.978, 0.153)
+MUZZLE_LOCATION = unreal.Vector(215.0, 15.0, 0.0)
+
+def muzzle():
+    skeleton = EAL.load_asset(SKELETON)
+    added = unreal.BFAnimationAuthoringLibrary.add_skeleton_socket_if_missing(skeleton, MUZZLE, MUZZLE_BONE, MUZZLE_LOCATION,
+                                                                              unreal.MathLibrary.make_rot_from_xz(MUZZLE_X, MUZZLE_Z))
+    return 'added' if added else 'present'
 
 # --- RearingFireballs (AC9, AC14). Skill7_Start at 1.3 (Q19), then Skill7_Loop three times, then Skill7_End.
 # Sections Start, Loop1, Loop2, Loop3, End run in order: three fireballs. The optional link from Loop2 to End, chance 0.5, cuts
@@ -305,16 +327,15 @@ def fireballs():
 # high through both loops (P8); it rises for the roar from Skill10_End 0.4 s. Breath: from the first loop's start to the second
 # loop's end. Follow-through: Skill10_End 0.40 s.
 # Spheres: one per 0.1 s, radius 50 -> 150 over the 2,500 cm range (Q12). Speed matches the flame (BREATH_SPEED, measured in
-# impl-1). They leave from the flame's socket along the flame's own axis (BREATH_FLAME_SOCKET, BREATH_FLAME_X), not levelled, so
-# the hit follows the flame through the head's bob. Levelled spheres from the Head bone left at mouth height (235-290 cm) and only
-# grazed a standing player's head when the head bobbed down, once per loop (impl-1/pie/level_breath). The flame axis taken in Head
-# space instead pointed 28 degrees up in play: Nose_l turns against Head in the clip (it matches Head only in the reference pose).
+# impl-1). They leave from the BreathMuzzle socket along its X axis, the flame's own axis, not levelled, so the hit follows the
+# flame through the head's bob. Levelled spheres from the Head bone left at mouth height (235-290 cm) and only grazed a standing
+# player's head when the head bobbed down, once per loop (impl-1/pie/level_breath).
 # Hit tracking 25 deg/s.
 BREATH_SPEED = 2500.0
 BREATH_FOLLOW_THROUGH_END = 0.40
 BREATH_HIT = ('DA_Dragon_LineBreathHit', 0.07, unreal.BFHitGrade.STAGGER, 20.0)
-# Flame: NS_DragonFlame_Fire01 on Nose_l, its X axis along the level snout pitched 3 degrees down (relative rotation solved in
-# the editor from the Skill10_Loop pose, BREATH_FLAME_ROTATION). User.Lifetime shortens it to the 2,500 cm range (impl-1/fx).
+# Flame: NS_DragonFlame_Fire01 on the BreathMuzzle socket, along its X axis. User.Lifetime shortens it to the 2,500 cm range
+# (impl-1/fx).
 BREATH_FLAME_LIFETIME = 1.0  # impl-1/fx/probe_top.png: dense flame ends at 2,832 cm (1.2, default), 2,480 cm (1.0), 2,316 cm (0.9)
 
 def breath():
@@ -325,8 +346,8 @@ def breath():
     set_sections(m, ['Default'], [0.0], ['None'])
     n, f, g, c = BREATH_HIT
     h = hit(n, f, g, c, unreal.BFDamageType.FIRE)
-    proj = projectile('DA_Dragon_Projectile_Breath', path=unreal.BFBossProjectilePath.STRAIGHT, spawn_bone=BREATH_FLAME_SOCKET, spawn_offset=unreal.Vector(0.0, 0.0, 0.0),
-                      spawn_direction=BREATH_FLAME_X, level_direction=False, emit_interval=0.1, speed=BREATH_SPEED, start_radius=50.0,
+    proj = projectile('DA_Dragon_Projectile_Breath', path=unreal.BFBossProjectilePath.STRAIGHT, spawn_bone=MUZZLE, spawn_offset=unreal.Vector(0.0, 0.0, 0.0),
+                      spawn_direction=unreal.Vector(1.0, 0.0, 0.0), level_direction=False, emit_interval=0.1, speed=BREATH_SPEED, start_radius=50.0,
                       end_radius=150.0, range=2500.0, min_hit_interval=0.75, hit_attack=h, damage_effect=ge_class())
     emit = (starts[1], starts[3])
     reset_track(m, 'HitWindow')
@@ -343,11 +364,6 @@ def breath():
 #   explosion NS_Explosion_Fire_01: radius about 130 cm per unit scale (explosion_side_0.35.png), so scale 3 for the 400 cm blast.
 FLAME = '/Game/Fab/DragonAndFlameFX/FX/DragonFlame/NS_DragonFlame_Fire01'
 EXPLOSION = '/Game/Fab/DarkSoulsFX/FX/Explosion/NS_Explosion_Fire_01'
-# The flame on Nose_l: its X axis along the level snout pitched 3 degrees down, Z toward the component's up. Both axes are in
-# Nose_l's space, averaged over Skill10_Loop (impl-1/clip_poses.json; the snout swings 6 degrees about it).
-BREATH_FLAME_SOCKET = 'Nose_l'
-BREATH_FLAME_X = unreal.Vector(0.764, -0.554, -0.331)
-BREATH_FLAME_Z = unreal.Vector(0.502, 0.306, 0.805)
 FIREBALL_SCALE = 0.5
 FIREBALL_LIFETIME = 0.3
 EXPLOSION_SCALE = 3.0
@@ -371,9 +387,9 @@ def looping(cdo, info, params, location=None, rotation=None):
 
 def cues():
     looping_cls = unreal.BFGameplayCueNotify_Looping
-    breath_rot = unreal.MathLibrary.make_rot_from_xz(BREATH_FLAME_X, BREATH_FLAME_Z)
+    # The relative transform stays on, at zero: without it the cue would give the attached flame a world rotation.
     cue_notify('GC_Dragon_Breath', looping_cls, 'GameplayCue.Dragon.Breath',
-               lambda c: looping(c, particle(FLAME, BREATH_FLAME_SOCKET, True), {'Lifetime': BREATH_FLAME_LIFETIME}, rotation=breath_rot))
+               lambda c: looping(c, particle(FLAME, MUZZLE, True), {'Lifetime': BREATH_FLAME_LIFETIME}, rotation=unreal.Rotator(0, 0, 0)))
     # The flight anchor faces the way the fireball moves; the flame points back along it, a tail behind the ball.
     cue_notify('GC_Dragon_Fireball', looping_cls, 'GameplayCue.Dragon.Fireball',
                lambda c: looping(c, particle(FLAME, 'None', True, scale=FIREBALL_SCALE), {'Lifetime': FIREBALL_LIFETIME}, rotation=unreal.Rotator(0, 180, 0)))
@@ -383,7 +399,7 @@ def cues():
         effects.import_text('(BurstParticles=(%s))' % particle(EXPLOSION, scale=EXPLOSION_SCALE))
         c.set_editor_property('burst_effects', effects)
     cue_notify('GC_Dragon_FireballExplosion', unreal.GameplayCueNotify_Burst, 'GameplayCue.Dragon.FireballExplosion', burst)
-    return {'breath_rotation': str(breath_rot)}
+    return {'breath_socket': MUZZLE}
 
 # --- Follow-through of the first two attacks (AC11). Part speeds (impl-1/clip_poses.json):
 #   RightClawSwipe (Skill2_1_Single): the forepaw stops at 1.60 s; the head settles under 200 cm/s by 2.00 s.
@@ -418,7 +434,7 @@ def projectile_component():
 
 def build():
     res = {}
-    for step in (combo, slam, roar, fireballs, breath, cues, follow_through, projectile_component, shield_fire_guard):
+    for step in (muzzle, combo, slam, roar, fireballs, breath, cues, follow_through, projectile_component, shield_fire_guard):
         res[step.__name__] = step()
     with open(OUT, 'w', encoding='utf-8') as fh:
         json.dump(res, fh, indent=1, default=str)
@@ -438,4 +454,6 @@ PATHS = ['/Montages/AM_Dragon_RightClawAndBiteCombo', '/Montages/AM_Dragon_Right
 def save_all():
     out = {p: EAL.save_asset(D + p, only_if_is_dirty=False) for p in PATHS}
     out[SHIELD] = EAL.save_asset(SHIELD, only_if_is_dirty=False)
+    # Saved only when muzzle() added the socket: a run that found it leaves the skeleton file alone.
+    out[SKELETON] = EAL.save_asset(SKELETON, only_if_is_dirty=True)
     return out

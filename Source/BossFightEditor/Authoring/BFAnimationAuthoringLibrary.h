@@ -94,6 +94,12 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "BossFight|Authoring")
 	static bool SetMontageSections(UAnimMontage* Montage, const TArray<FName>& Names, const TArray<float>& StartTimes, const TArray<FName>& NextNames);
 
+	// Adds a socket to the skeleton on the bone when the skeleton has no socket of that name. True when it added one. A socket
+	// that is already there keeps its bone, location and rotation: someone may have placed it by hand. Python does not reach
+	// USkeleton::Sockets.
+	UFUNCTION(BlueprintCallable, Category = "BossFight|Authoring")
+	static bool AddSkeletonSocketIfMissing(USkeleton* Skeleton, FName SocketName, FName BoneName, FVector RelativeLocation, FRotator RelativeRotation);
+
 	UFUNCTION(BlueprintCallable, Category = "BossFight|Authoring")
 	static bool SetSkeletalMeshEditorPreviewAnimation(USkeletalMesh* Mesh, UAnimationAsset* Animation, float Position);
 };

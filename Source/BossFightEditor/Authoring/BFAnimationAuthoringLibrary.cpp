@@ -27,6 +27,7 @@
 #include "AnimPreviewInstance.h"
 #include "Animation/DebugSkelMeshComponent.h"
 #include "Engine/SkeletalMesh.h"
+#include "Engine/SkeletalMeshSocket.h"
 #include "IPersonaPreviewScene.h"
 #include "IPersonaToolkit.h"
 #include "ISkeletalMeshEditor.h"
@@ -416,6 +417,23 @@ bool UBFAnimationAuthoringLibrary::AddSlotToGroup(USkeleton* Skeleton, FName Slo
 	Skeleton->SetSlotGroupName(SlotName, GroupName);
 	Skeleton->MarkPackageDirty();
 	return Skeleton->ContainsSlotName(SlotName) && Skeleton->GetSlotGroupName(SlotName) == GroupName;
+}
+
+bool UBFAnimationAuthoringLibrary::AddSkeletonSocketIfMissing(USkeleton* Skeleton, FName SocketName, FName BoneName, FVector RelativeLocation, FRotator RelativeRotation)
+{
+	if (!Skeleton || SocketName.IsNone() || Skeleton->GetReferenceSkeleton().FindBoneIndex(BoneName) == INDEX_NONE || Skeleton->FindSocket(SocketName))
+	{
+		return false;
+	}
+	Skeleton->Modify();
+	USkeletalMeshSocket* Socket = NewObject<USkeletalMeshSocket>(Skeleton, NAME_None, RF_Transactional);
+	Socket->SocketName = SocketName;
+	Socket->BoneName = BoneName;
+	Socket->RelativeLocation = RelativeLocation;
+	Socket->RelativeRotation = RelativeRotation;
+	Skeleton->Sockets.Add(Socket);
+	Skeleton->MarkPackageDirty();
+	return true;
 }
 
 FName UBFAnimationAuthoringLibrary::GetSlotGroupName(const USkeleton* Skeleton, FName SlotName)
