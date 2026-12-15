@@ -319,6 +319,8 @@ def build():
     res['tracking'] = tracking()
 
     combat = data_asset(unreal.BFBossCombatSettings, D + '/Data', 'DA_Dragon_Combat')
+    # A placeholder until the encounter spec names the dragon (spec 2026-12-15-boss-health-bar-and-hud-tuning). The HUD font has Latin glyphs only.
+    combat.set_editor_property('display_name', unreal.Text('Ancient Dragon'))
     combat.set_editor_property('awaken_distance', 2500.0)
     # Distances of the pattern table in build_dragon_statetree.py: RightClawSwipe 950-1050, RightClawAndBiteCombo 950-1700.
     # The approach stops where both can be picked. It starts beyond RightClawSwipe's range, so a combo on cooldown leaves no

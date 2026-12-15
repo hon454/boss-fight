@@ -7,10 +7,16 @@
 #include "BossFight.h"
 #include "Blueprint/UserWidget.h"
 #include "Blueprint/WidgetLayoutLibrary.h"
+#include "Boss/BFBossCombatComponent.h"
+#include "Boss/BFBossCombatSettings.h"
+#include "Character/BFBossCharacter.h"
 #include "Combat/BFLockOnComponent.h"
+#include "EngineUtils.h"
 #include "GameFramework/Pawn.h"
 #include "GameFramework/PlayerController.h"
 #include "MVVMSubsystem.h"
+#include "UI/BFBossHealthBarSettings.h"
+#include "UI/BFBossHealthBarViewModel.h"
 #include "UI/BFFlaskViewModel.h"
 #include "UI/BFHealthBarViewModel.h"
 #include "UI/BFLockOnReticleViewModel.h"
@@ -38,6 +44,7 @@ void ABFHUD::BeginPlay()
 	PlayerFlask = NewObject<UBFFlaskViewModel>(this);
 	LockOnReticle = NewObject<UBFLockOnReticleViewModel>(this);
 	LockOnReticle->Initialize(LockOnReticleSettings);
+	BossHealthBar = NewObject<UBFBossHealthBarViewModel>(this);
 	PlayerHUDWidget = CreateWidget<UUserWidget>(PlayerController, PlayerHUDWidgetClass);
 	if (!PlayerHUDWidget)
 	{
@@ -48,9 +55,10 @@ void ABFHUD::BeginPlay()
 	const bool bStaminaSet = View && View->SetViewModelByClass(PlayerStaminaBar);
 	const bool bFlaskSet = View && View->SetViewModelByClass(PlayerFlask);
 	const bool bReticleSet = View && View->SetViewModelByClass(LockOnReticle);
+	const bool bBossSet = View && View->SetViewModelByClass(BossHealthBar);
 	PlayerHUDWidget->AddToViewport();
-	UE_LOG(LogBossFight, Log, TEXT("BFHUD created widget=%s view=%s viewmodel_set=%d stamina_set=%d flask_set=%d reticle_set=%d"), *GetNameSafe(PlayerHUDWidget), *GetNameSafe(View), bSet ? 1 : 0,
-		bStaminaSet ? 1 : 0, bFlaskSet ? 1 : 0, bReticleSet ? 1 : 0);
+	UE_LOG(LogBossFight, Log, TEXT("BFHUD created widget=%s view=%s viewmodel_set=%d stamina_set=%d flask_set=%d reticle_set=%d boss_set=%d"), *GetNameSafe(PlayerHUDWidget), *GetNameSafe(View), bSet ? 1 : 0,
+		bStaminaSet ? 1 : 0, bFlaskSet ? 1 : 0, bReticleSet ? 1 : 0, bBossSet ? 1 : 0);
 	BindToPawn(PlayerController->GetPawn());
 }
 
@@ -67,6 +75,10 @@ void ABFHUD::EndPlay(const EEndPlayReason::Type EndPlayReason)
 	if (PlayerFlask)
 	{
 		PlayerFlask->Unbind();
+	}
+	if (BossHealthBar)
+	{
+		BossHealthBar->Unbind();
 	}
 	Super::EndPlay(EndPlayReason);
 }
@@ -94,6 +106,42 @@ void ABFHUD::Tick(float DeltaSeconds)
 	{
 		UpdateLockOnReticle(*PlayerController, DeltaSeconds);
 	}
+	if (BossHealthBar)
+	{
+		UpdateBossHealthBar(DeltaSeconds);
+	}
+}
+
+void ABFHUD::UpdateBossHealthBar(float DeltaSeconds)
+{
+	if (!BoundBoss.IsValid())
+	{
+		TActorIterator<ABFBossCharacter> It(GetWorld());
+		ABFBossCharacter* Boss = It ? *It : nullptr;
+		if (Boss || BoundBoss.IsStale())
+		{
+			BindToBoss(Boss);
+		}
+	}
+	const ABFBossCharacter* Boss = BoundBoss.Get();
+	const UBFBossCombatComponent* Combat = Boss ? Boss->GetCombat() : nullptr;
+	const bool bWasVisible = BossHealthBar->IsVisible();
+	BossHealthBar->Tick(DeltaSeconds);
+	BossHealthBar->AdvancePresence(DeltaSeconds, Combat && Combat->IsEngaged(), Combat && Combat->IsDead());
+	if (bWasVisible != BossHealthBar->IsVisible())
+	{
+		UE_LOG(LogBossFight, Log, TEXT("BFHUD boss bar visible=%d fill=%.4f delayed=%.4f time=%.3f"), BossHealthBar->IsVisible() ? 1 : 0, BossHealthBar->GetFillPercent(),
+			BossHealthBar->GetDelayedFillPercent(), GetWorld()->GetTimeSeconds());
+	}
+}
+
+void ABFHUD::BindToBoss(ABFBossCharacter* Boss)
+{
+	BoundBoss = Boss;
+	const UBFBossCombatComponent* Combat = Boss ? Boss->GetCombat() : nullptr;
+	const UBFBossCombatSettings* CombatSettings = Combat ? Combat->GetSettings() : nullptr;
+	BossHealthBar->BindBoss(UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(Boss), BossHealthBarSettings, CombatSettings ? CombatSettings->DisplayName : FText::GetEmpty());
+	UE_LOG(LogBossFight, Log, TEXT("BFHUD bound boss=%s name=%s fill=%.4f height=%.2f"), *GetNameSafe(Boss), *BossHealthBar->GetBossName().ToString(), BossHealthBar->GetFillPercent(), BossHealthBar->GetBarHeight());
 }
 
 void ABFHUD::UpdateLockOnReticle(const APlayerController& PlayerController, float DeltaSeconds)

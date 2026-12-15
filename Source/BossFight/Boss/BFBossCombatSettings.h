@@ -9,6 +9,10 @@ class BOSSFIGHT_API UBFBossCombatSettings : public UDataAsset
 	GENERATED_BODY()
 
 public:
+	// The name the boss health bar shows.
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Encounter")
+	FText DisplayName;
+
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Encounter", meta = (ClampMin = 0.0, Units = "cm"))
 	float AwakenDistance = 2500.f;
 

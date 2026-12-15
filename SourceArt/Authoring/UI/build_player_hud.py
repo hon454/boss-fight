@@ -27,6 +27,11 @@
 # the halo from parameters, and DA_LockOnReticle holds every value: UBFLockOnReticleViewModel puts them on a dynamic instance of the material.
 # The size box is centred on the canvas origin, so its render translation is the screen position. Pixel snapping is off: snapping would
 # step the reticle while the point moves.
+# The boss health bar (spec 2026-12-15-boss-health-bar-and-hud-tuning) sits at the bottom centre: the frame T_UI_Battle_BarFrameEnemy (942x35, the
+# opaque rim ends at column 18 and row 4) under the delayed fill and the fill MI_UI_Battle_EnemyHP, with the boss name above its left end. The
+# user chose every value on the HTML mock-up G:/BossFightShared/Review/2026-12-15-boss-health-bar-and-hud-mock/hud-mock.html (preset A).
+# The bar has a fixed length. UBFBossHealthBarViewModel gives the fills, the name, the opacity and the visibility; DA_BossHealthBar holds the
+# height, the delayed fill times and the fade time.
 import json
 
 import unreal
@@ -39,6 +44,7 @@ VIEW_MODEL_CLASS = '/Script/BossFight.BFHealthBarViewModel'
 STAMINA_VIEW_MODEL_CLASS = '/Script/BossFight.BFStaminaBarViewModel'
 FLASK_VIEW_MODEL_CLASS = '/Script/BossFight.BFFlaskViewModel'
 RETICLE_VIEW_MODEL_CLASS = '/Script/BossFight.BFLockOnReticleViewModel'
+BOSS_VIEW_MODEL_CLASS = '/Script/BossFight.BFBossHealthBarViewModel'
 STAMINA_FILL_SOURCE = '/Game/Fab/DarkFantasyUI/Materials/Gauges/MI_UI_Battle_SP'
 STAMINA_FILL = 'MI_UI_PlayerStaminaFill'
 # Linear Tint multiplied into the yellow T_UI_Battle_SPFill.
@@ -69,6 +75,28 @@ STAMINA_SETTINGS_VALUES = {
     'DelayedHoldSeconds': 0.5,
     'DelayedDrainPerSecond': 0.5,
 }
+BOSS_SETTINGS = 'DA_BossHealthBar'
+BOSS_BAR_LENGTH = 960.0
+BOSS_SETTINGS_VALUES = {
+    'LengthPerPoint': 0.0,  # not used: the widget fixes the length
+    'BarHeight': 35.0,
+    'MaxBarLength': BOSS_BAR_LENGTH,
+    'DelayedHoldSeconds': 0.5,
+    'DelayedDrainPerSecond': 0.5,
+    'FadeInSeconds': 0.5,
+}
+# Top left corner of the bar in 1920x1080. The bar is anchored to the bottom centre, so x stays centred on other aspect ratios.
+BOSS_BAR_POSITION = (960.0 - BOSS_BAR_LENGTH * 0.5, 968.0)
+BOSS_FRAME_TEXTURE = BATTLE_TEXTURES + 'T_UI_Battle_BarFrameEnemy'
+BOSS_FRAME_SIZE = (942.0, 35.0)
+BOSS_FRAME_SIDE_MARGIN = 21.0 / 942.0
+BOSS_FILL_MATERIAL = '/Game/Fab/DarkFantasyUI/Materials/Gauges/MI_UI_Battle_EnemyHP'
+BOSS_FILL_PADDING = (22.0, 5.0, 22.0, 5.0)  # fitted in the engine: the fill ends where the end caps start
+BOSS_DELAYED_FILL_COLOR = (0.417, 0.293, 0.031, 1.0)  # the same as the player bars
+BOSS_NAME_FONT_SIZE = 20
+BOSS_NAME_GAP = 2.0  # between the bottom of the name and the top of the bar
+BOSS_NAME_COLOR = (0xE8, 0xE2, 0xD0)  # sRGB
+BOSS_NAME_SHADOW_OFFSET = (1.0, 1.0)
 RETICLE_MATERIAL = 'M_UI_LockOnReticle'
 RETICLE_SETTINGS = 'DA_LockOnReticle'
 # The user confirmed these values (2026-12-14). CoreEdgeSoftness follows the mock-up, which blends the core
@@ -140,6 +168,19 @@ STAMINA_BINDINGS = [
 FLASK_BINDINGS = [
     ('ChargesText', 'TextBlock_FlaskCount', 'Text', ''),
     ('Icon', 'Image_IconFlask', 'SetBrushResourceObject'),
+]
+
+BOSS_BINDINGS = [
+    ('FillPercent', 'ProgressBar_Boss', 'Percent'),
+    ('DelayedFillPercent', 'ProgressBar_BossDelayed', 'Percent'),
+    # The delayed fill lies under the whole fill and would show through it while the bar fades.
+    ('bDelayedFillVisible', 'ProgressBar_BossDelayed', 'Visibility', 'Conv_BoolToSlateVisibility'),
+    ('BarHeight', 'SizeBox_BossBar', 'HeightOverride'),
+    ('Opacity', 'SizeBox_BossBar', 'RenderOpacity'),
+    ('bVisible', 'SizeBox_BossBar', 'Visibility', 'Conv_BoolToSlateVisibility'),
+    ('BossName', 'TextBlock_BossName', 'Text', ''),
+    ('Opacity', 'TextBlock_BossName', 'RenderOpacity'),
+    ('bVisible', 'TextBlock_BossName', 'Visibility', 'Conv_BoolToSlateVisibility'),
 ]
 
 RETICLE_BINDINGS = [
@@ -255,6 +296,17 @@ def _style_progress_bar(bar, fill_resource, fill_tint):
     bar.set_editor_property('bar_fill_style', unreal.ProgressBarFillStyle.SCALE)
     bar.set_editor_property('fill_color_and_opacity', unreal.LinearColor(1.0, 1.0, 1.0, 1.0))
     bar.set_editor_property('percent', 1.0)
+
+
+def _solid_fill(bar, fill_tint):
+    # The default fill brush keeps the engine's fill texture when its resource object is cleared, and that texture gets transparent toward its
+    # right end: a small delayed fill is then almost invisible. A new brush has no texture and draws the plain colour, as the mock-up does.
+    style = bar.get_editor_property('widget_style')
+    fill = unreal.SlateBrush()
+    fill.set_editor_property('draw_as', unreal.SlateBrushDrawType.IMAGE)
+    fill.set_editor_property('tint_color', unreal.SlateColor(specified_color=unreal.LinearColor(*fill_tint)))
+    style.set_editor_property('fill_image', fill)
+    bar.set_editor_property('widget_style', style)
 
 
 def _link(source, target, target_input):
@@ -416,11 +468,13 @@ async def _build_tree(call_tool, widget):
     fp = await _build_fp_bar(call_tool, widget, root)
     await _build_square_frame(call_tool, widget, root)
     flask = await _build_equipment_cross(call_tool, widget, root)
+    boss = await _build_boss_bar(call_tool, widget, root)
     targets = {'SizeBox_HealthBar': size_box, 'ProgressBar_Delayed': delayed, 'ProgressBar_HP': hp}
     targets.update(stamina)
     targets.update(fp)
     targets.update(flask)
     targets.update(reticle)
+    targets.update(boss)
     for info in targets.values():
         if not info['bIsVariable']:
             await call_tool('UMGEditor.WidgetBlueprintEditorSubsystem.ToggleWidgetAsVariable', widgetBlueprint={'refPath': widget.get_path_name()},
@@ -500,6 +554,62 @@ async def _build_fp_bar(call_tool, widget, root):
     return {'SizeBox_FPBar': size_box, 'ProgressBar_FPDelayed': delayed, 'ProgressBar_FP': fp}
 
 
+async def _build_boss_bar(call_tool, widget, root):
+    size_box = await _add(call_tool, widget, '/Script/UMG.SizeBox', 'SizeBox_BossBar', root)
+    overlay = await _add(call_tool, widget, '/Script/UMG.Overlay', 'Overlay_BossBar', size_box)
+    frame = await _add(call_tool, widget, '/Script/UMG.Image', 'Image_BossFrame', overlay)
+    fills = await _add(call_tool, widget, '/Script/UMG.Overlay', 'Overlay_BossFills', overlay)
+    delayed = await _add(call_tool, widget, '/Script/UMG.ProgressBar', 'ProgressBar_BossDelayed', fills)
+    boss = await _add(call_tool, widget, '/Script/UMG.ProgressBar', 'ProgressBar_Boss', fills)
+    name = await _add(call_tool, widget, '/Script/UMG.TextBlock', 'TextBlock_BossName', root)
+
+    bottom_centre = unreal.Anchors(minimum=unreal.Vector2D(0.5, 1.0), maximum=unreal.Vector2D(0.5, 1.0))
+    left = BOSS_BAR_POSITION[0] - 960.0
+    size_box_slot = _obj(size_box, 'slot')
+    size_box_slot.set_auto_size(True)
+    size_box_slot.set_anchors(bottom_centre)
+    size_box_slot.set_position(unreal.Vector2D(left, BOSS_BAR_POSITION[1] - 1080.0))
+    size_box_obj = _obj(size_box)
+    size_box_obj.set_width_override(BOSS_BAR_LENGTH)
+    size_box_obj.set_height_override(BOSS_SETTINGS_VALUES['BarHeight'])
+
+    frame_obj = _obj(frame)
+    brush = frame_obj.get_editor_property('brush')
+    brush.set_editor_property('resource_object', unreal.load_asset(BOSS_FRAME_TEXTURE))
+    brush.set_editor_property('draw_as', unreal.SlateBrushDrawType.BOX)
+    brush.set_editor_property('margin', unreal.Margin(BOSS_FRAME_SIDE_MARGIN, 0.0, BOSS_FRAME_SIDE_MARGIN, 0.0))
+    brush.set_editor_property('image_size', unreal.DeprecateSlateVector2D(*BOSS_FRAME_SIZE))
+    frame_obj.set_editor_property('brush', brush)
+    _fill_both(_obj(frame, 'slot'))
+
+    fills_slot = _obj(fills, 'slot')
+    _fill_both(fills_slot)
+    fills_slot.set_editor_property('padding', unreal.Margin(*BOSS_FILL_PADDING))
+    _style_progress_bar(_obj(delayed), None, BOSS_DELAYED_FILL_COLOR)
+    _solid_fill(_obj(delayed), BOSS_DELAYED_FILL_COLOR)
+    _fill_both(_obj(delayed, 'slot'))
+    _style_progress_bar(_obj(boss), unreal.load_asset(BOSS_FILL_MATERIAL), (1.0, 1.0, 1.0, 1.0))
+    _fill_both(_obj(boss, 'slot'))
+
+    # The name's lower left corner sits BOSS_NAME_GAP above the bar, where the fill starts.
+    name_slot = _obj(name, 'slot')
+    name_slot.set_auto_size(True)
+    name_slot.set_anchors(bottom_centre)
+    name_slot.set_alignment(unreal.Vector2D(0.0, 1.0))
+    name_slot.set_position(unreal.Vector2D(left + BOSS_FILL_PADDING[0], BOSS_BAR_POSITION[1] - BOSS_NAME_GAP - 1080.0))
+    text = _obj(name)
+    font = text.get_editor_property('font')
+    font.set_editor_property('font_object', unreal.load_asset(FLASK_FONT))
+    font.set_editor_property('size', BOSS_NAME_FONT_SIZE)
+    text.set_editor_property('font', font)
+    colour = unreal.MathLibrary.conv_color_to_linear_color(unreal.Color(r=BOSS_NAME_COLOR[0], g=BOSS_NAME_COLOR[1], b=BOSS_NAME_COLOR[2], a=255))
+    text.set_editor_property('color_and_opacity', unreal.SlateColor(specified_color=colour))
+    text.set_editor_property('shadow_offset', unreal.Vector2D(*BOSS_NAME_SHADOW_OFFSET))
+    text.set_editor_property('shadow_color_and_opacity', unreal.LinearColor(0.0, 0.0, 0.0, 0.8))
+    text.set_editor_property('text', unreal.Text('Boss Name'))
+    return {'SizeBox_BossBar': size_box, 'ProgressBar_BossDelayed': delayed, 'ProgressBar_Boss': boss, 'TextBlock_BossName': name}
+
+
 async def _anchor_bottom_left(slot, position, size):
     slot.set_auto_size(False)
     slot.set_anchors(unreal.Anchors(minimum=unreal.Vector2D(0.0, 1.0), maximum=unreal.Vector2D(0.0, 1.0)))
@@ -571,7 +681,7 @@ async def _build_equipment_cross(call_tool, widget, root):
 async def _bind(call_tool, widget, targets):
     created = {}
     for view_model_class, bindings in ((VIEW_MODEL_CLASS, BINDINGS), (STAMINA_VIEW_MODEL_CLASS, STAMINA_BINDINGS), (FLASK_VIEW_MODEL_CLASS, FLASK_BINDINGS),
-                                      (RETICLE_VIEW_MODEL_CLASS, RETICLE_BINDINGS)):
+                                      (RETICLE_VIEW_MODEL_CLASS, RETICLE_BINDINGS), (BOSS_VIEW_MODEL_CLASS, BOSS_BINDINGS)):
         created.update(await _bind_view_model(call_tool, widget, targets, view_model_class, bindings))
     return created
 
@@ -645,6 +755,12 @@ async def build_player_hud(call_tool):
     report[RETICLE_SETTINGS] = json.loads(await call_tool('EditorToolset.ObjectToolset.GetProperties', instance={'refPath': reticle_settings.get_path_name()},
                                                           properties=list(RETICLE_SETTINGS_VALUES) + ['Material']))
 
+    boss_settings = _find_or_create_settings(BOSS_SETTINGS, unreal.BFBossHealthBarSettings)
+    await _set(call_tool, boss_settings.get_path_name(), BOSS_SETTINGS_VALUES)
+    saved.append(unreal.EditorAssetLibrary.save_loaded_asset(boss_settings, False))
+    report[BOSS_SETTINGS] = json.loads(await call_tool('EditorToolset.ObjectToolset.GetProperties', instance={'refPath': boss_settings.get_path_name()},
+                                                       properties=list(BOSS_SETTINGS_VALUES)))
+
     flask_icons = await _import_flask_icons(call_tool)
     flask_settings = _find_or_create_settings(FLASK_ICON_SETTINGS, unreal.BFFlaskIconSettings)
     await _set(call_tool, flask_settings.get_path_name(), {fill + 'Icon': {'refPath': texture.get_path_name()} for fill, texture in flask_icons.items()})
@@ -662,7 +778,8 @@ async def build_player_hud(call_tool):
                                     'PlayerHealthBarSettings': {'refPath': settings.get_path_name()},
                                     'PlayerStaminaBarSettings': {'refPath': stamina_settings.get_path_name()},
                                     'FlaskIconSettings': {'refPath': flask_settings.get_path_name()},
-                                    'LockOnReticleSettings': {'refPath': reticle_settings.get_path_name()}})
+                                    'LockOnReticleSettings': {'refPath': reticle_settings.get_path_name()},
+                                    'BossHealthBarSettings': {'refPath': boss_settings.get_path_name()}})
     await call_tool('BlueprintToolsets.BlueprintToolset.CompileBlueprint', blueprint={'refPath': hud.get_path_name()})
     saved.append(unreal.EditorAssetLibrary.save_loaded_asset(hud, False))
 
@@ -677,7 +794,7 @@ async def build_player_hud(call_tool):
     report['view_models'] = await call_tool('MVVMToolset.MVVMToolset.ListWidgetViewModels', widgetBlueprint={'refPath': widget.get_path_name()})
     report['hud'] = json.loads(await call_tool('EditorToolset.ObjectToolset.GetProperties', instance={'refPath': hud_cdo},
                                                properties=['PlayerHUDWidgetClass', 'PlayerHealthBarSettings', 'PlayerStaminaBarSettings', 'FlaskIconSettings',
-                                                           'LockOnReticleSettings']))
+                                                           'LockOnReticleSettings', 'BossHealthBarSettings']))
     report['game_mode_hud'] = json.loads(await call_tool('EditorToolset.ObjectToolset.GetProperties', instance={'refPath': game_mode_cdo}, properties=['HUDClass']))
     report['saved'] = saved
     return report

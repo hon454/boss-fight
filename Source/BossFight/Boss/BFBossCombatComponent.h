@@ -22,6 +22,9 @@ public:
 	bool IsAttacking() const;
 	UFUNCTION(BlueprintCallable, Category = "Boss")
 	bool IsDead() const;
+	// True from the time the tree leaves its dormant state: the boss has noticed the player. Stays true after death.
+	UFUNCTION(BlueprintCallable, Category = "Boss")
+	bool IsEngaged() const;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat")
 	TObjectPtr<const UBFBossCombatSettings> Settings;

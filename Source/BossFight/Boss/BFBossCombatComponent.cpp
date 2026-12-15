@@ -6,6 +6,8 @@
 #include "AbilitySystem/BFGameplayTags.h"
 #include "Boss/BFBossAttackDefinition.h"
 #include "BossFight.h"
+#include "Character/BFBossCharacter.h"
+#include "Components/StateTreeAIComponent.h"
 #include "Engine/World.h"
 #include "GameFramework/Pawn.h"
 #include "Kismet/GameplayStatics.h"
@@ -58,4 +60,13 @@ bool UBFBossCombatComponent::IsDead() const
 {
 	const UAbilitySystemComponent* ASC = UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(GetOwner());
 	return ASC && ASC->HasMatchingGameplayTag(BFGameplayTags::State_Dead);
+}
+
+bool UBFBossCombatComponent::IsEngaged() const
+{
+	// The state the dragon's tree starts in (ST_Dragon, build_dragon_statetree.py).
+	static const FName DormantState(TEXT("Dormant"));
+	const ABFBossCharacter* Boss = Cast<ABFBossCharacter>(GetOwner());
+	const UStateTreeAIComponent* Tree = Boss ? Boss->GetStateTreeAI() : nullptr;
+	return Tree && Tree->IsRunning() && !Tree->GetActiveStateNames().Contains(DormantState);
 }

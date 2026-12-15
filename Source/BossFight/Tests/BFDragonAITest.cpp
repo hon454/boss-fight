@@ -9,6 +9,7 @@
 #include "Algo/Find.h"
 #include "Animation/AnimInstance.h"
 #include "Animation/AnimMontage.h"
+#include "Boss/BFBossCombatComponent.h"
 #include "Boss/BFBossCombatSettings.h"
 #include "Character/BFBossCharacter.h"
 #include "Character/BFTrainingDummy.h"
@@ -203,10 +204,13 @@ bool FBFDragonAwakenByDamageTest::RunTest(const FString& Parameters)
 	Scene.Tree->StartLogic();
 	Tick(World);
 	TestTrue(FString::Printf(TEXT("The dragon starts Dormant (in %s)"), *Scene.States()), Scene.IsIn(TEXT("Dormant")));
+	TestFalse(TEXT("A Dormant dragon is not engaged"), Scene.Dragon->GetCombat()->IsEngaged());
 	DamageDragon(Scene);
 	Tick(World);
 	TestTrue(FString::Printf(TEXT("Damage wakes a Dormant dragon (in %s)"), *Scene.States()), Scene.IsIn(TEXT("Awaken")));
+	TestTrue(TEXT("An awakening dragon is engaged"), Scene.Dragon->GetCombat()->IsEngaged());
 	Scene.Tree->StopLogic(TEXT("Test end"));
+	TestFalse(TEXT("A dragon whose tree does not run is not engaged"), Scene.Dragon->GetCombat()->IsEngaged());
 	return true;
 }
 
@@ -355,6 +359,8 @@ bool FBFDragonDeathFromAnyStateTest::RunTest(const FString& Parameters)
 		const float WatchSeconds = Death->GetPlayLength() + AfterDeathSeconds;
 		const float DeadSeconds = TickWhileIn(World, Scene, TEXT("Dead"), WatchSeconds);
 		TestTrue(FString::Printf(TEXT("The dragon stays in Dead (%.2f s)"), DeadSeconds), DeadSeconds >= WatchSeconds);
+		// The boss health bar stays until its delayed fill has drained: a dead dragon is still engaged.
+		TestTrue(TEXT("A dead dragon is dead and still engaged"), Scene.Dragon->GetCombat()->IsDead() && Scene.Dragon->GetCombat()->IsEngaged());
 		const UAnimInstance* AnimInstance = Scene.Dragon->GetMesh()->GetAnimInstance();
 		TestTrue(TEXT("The death montage stays on after its end"), AnimInstance->Montage_IsActive(Death));
 		TestEqual(TEXT("The dragon holds the last pose of the death montage"), AnimInstance->Montage_GetPosition(Death), Death->GetPlayLength(), 0.01f);
