@@ -23,6 +23,7 @@
 #include "Combat/BFHitReactionRules.h"
 #include "Combat/BFShieldDefinition.h"
 #include "Combat/BFHitSweepComponent.h"
+#include "Combat/BFSwordTrailComponent.h"
 #include "Combat/BFLockOnComponent.h"
 #include "Combat/BFWeaponDefinition.h"
 #include "Components/SkeletalMeshComponent.h"
@@ -64,6 +65,8 @@ ABFPlayerCharacter::ABFPlayerCharacter(const FObjectInitializer& ObjectInitializ
 	CameraRequest = CreateDefaultSubobject<UBFCameraRequestComponent>(TEXT("CameraRequest"));
 	LockOn = CreateDefaultSubobject<UBFLockOnComponent>(TEXT("LockOn"));
 	HitSweep = CreateDefaultSubobject<UBFHitSweepComponent>(TEXT("HitSweep"));
+	SwordTrail = CreateDefaultSubobject<UBFSwordTrailComponent>(TEXT("SwordTrail"));
+	SwordTrail->SetupAttachment(GetRootComponent());
 	WeaponMesh = CreateEquipmentMesh(*this, TEXT("WeaponMesh"), WeaponSocketName);
 	ShieldMesh = CreateEquipmentMesh(*this, TEXT("ShieldMesh"), ShieldSocketName);
 	// FlaskDefinition names the socket, so BeginPlay attaches the bottle to it. Hidden until State.FlaskVisible opens.
@@ -113,6 +116,7 @@ void ABFPlayerCharacter::BeginPlay()
 	if (WeaponDefinition)
 	{
 		HitSweep->SetWeapon(WeaponMesh, WeaponDefinition->SweepShape);
+		SwordTrail->SetWeapon(WeaponMesh, WeaponDefinition->SweepShape, WeaponDefinition->Trail);
 	}
 	if (ShieldDefinition)
 	{
@@ -420,6 +424,7 @@ void ABFPlayerCharacter::Respawn()
 		AnimInstance->StopAllMontages(0.f);
 	}
 	HitSweep->StopHitWindow();
+	SwordTrail->ClearTrail();
 	DodgeButton = FBFPressDurationClassifier();
 	bGuardHeld = false;
 	ShieldMesh->SetRelativeTransform(FTransform::Identity);

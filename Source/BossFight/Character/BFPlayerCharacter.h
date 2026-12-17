@@ -9,6 +9,7 @@
 class UBFCameraRequestComponent;
 class USkeletalMeshComponent;
 class UBFHitSweepComponent;
+class UBFSwordTrailComponent;
 class UBFLockOnComponent;
 class UBFCombatAttributeSet;
 class UBFPlayerAttributeSet;
@@ -143,6 +144,9 @@ private:
 
 	UPROPERTY(VisibleAnywhere, Category = "Combat")
 	TObjectPtr<UBFHitSweepComponent> HitSweep;
+
+	UPROPERTY(VisibleAnywhere, Category = "Combat")
+	TObjectPtr<UBFSwordTrailComponent> SwordTrail;
 
 	UPROPERTY(VisibleAnywhere, Category = "Equipment")
 	TObjectPtr<USkeletalMeshComponent> ShieldMesh;
