@@ -137,7 +137,7 @@ function Get-BFWorkspace {
 function Get-BFEngineRoot {
     param([string]$Project, [string]$Override)
     if ($Override) { return (ConvertTo-BFPath $Override) }
-    if ($env:UE_ROOT) { return (ConvertTo-BFPath $env:UE_ROOT) }
+    if ($env:BOSSFIGHT_UE_ROOT) { return (ConvertTo-BFPath $env:BOSSFIGHT_UE_ROOT) }
     $assoc = (Get-Content -Raw -Path $Project | ConvertFrom-Json).EngineAssociation
     if (-not $assoc) { throw "EngineAssociation is empty in $Project" }
     $dat = 'C:\ProgramData\Epic\UnrealEngineLauncher\LauncherInstalled.dat'
@@ -151,7 +151,7 @@ function Get-BFEngineRoot {
         $dir = (Get-ItemProperty $reg).InstalledDirectory
         if ($dir) { return (ConvertTo-BFPath $dir) }
     }
-    throw "Could not find engine '$assoc'. Pass -EngineRoot or set UE_ROOT."
+    throw "Could not find engine '$assoc'. Pass -EngineRoot or set BOSSFIGHT_UE_ROOT."
 }
 
 function Get-BFEditorProcesses {
