@@ -36,7 +36,7 @@ namespace BFDebugOverlay
 	TAutoConsoleVariable<bool> CVarBossProjectiles(TEXT("BF.Overlay.BossProjectiles"), false,
 		TEXT("Draws the sphere sweeps of boss projectiles (breath spheres, fireballs, explosions) of the last half second. Sweeps that hit are green, the others red."));
 	TAutoConsoleVariable<bool> CVarEnemySweeps(TEXT("BF.Overlay.EnemySweeps"), false,
-		TEXT("Draws the sweeps of each enemy's last Hit Window in yellow: the capsule of each sweep and the points it hit."));
+		TEXT("Draws in yellow where each enemy's attacks hit this frame: the capsules of an open Hit Window on its bones and the spheres of its projectiles (breath spheres, fireballs, explosions)."));
 	TAutoConsoleVariable<bool> CVarIFrames(TEXT("BF.Overlay.IFrames"), false,
 		TEXT("Draws a yellow sphere around the player while State.IFrames is on."));
 
@@ -52,7 +52,9 @@ namespace BFDebugOverlay
 	const FColor IFramesColor = FColor::Yellow;
 	constexpr int32 IFramesSphereSegments = 16;
 	constexpr int32 ProjectileSphereSegments = 16;
-	constexpr float IFramesSphereThickness = 1.f;
+	constexpr double CurrentProjectileSweepSeconds = 0.1;
+	constexpr float IFramesSphereThickness = 0.5f;
+	constexpr float EnemySweepThickness = 1.f;
 	const FLinearColor HeadingColor = FLinearColor::White;
 	const FLinearColor OpenColor = FLinearColor::Green;
 	const FLinearColor ClosedColor = FLinearColor::Gray;
@@ -74,6 +76,42 @@ namespace BFDebugOverlay
 		Item.EnableShadow(FLinearColor::Black);
 		Canvas.DrawItem(Item);
 		Y += Item.DrawnSize.Y;
+	}
+
+	TArray<FBFHitSweepRecord> GetCurrentSweeps(TConstArrayView<FBFHitSweepRecord> Sweeps)
+	{
+		TArray<FBFHitSweepRecord> Current;
+		if (Sweeps.IsEmpty())
+		{
+			return Current;
+		}
+		const int64 LastFrame = Sweeps.Last().Frame;
+		float LastPosition = -UE_BIG_NUMBER;
+		for (const FBFHitSweepRecord& Record : Sweeps)
+		{
+			if (Record.Frame == LastFrame)
+			{
+				LastPosition = FMath::Max(LastPosition, Record.EndPosition);
+			}
+		}
+		for (const FBFHitSweepRecord& Record : Sweeps)
+		{
+			if (Record.Frame == LastFrame && FMath::IsNearlyEqual(Record.EndPosition, LastPosition))
+			{
+				Current.Add(Record);
+			}
+		}
+		return Current;
+	}
+
+	TArray<FBFBossProjectileSweepRecord> GetCurrentProjectileSweeps(TConstArrayView<FBFBossProjectileSweepRecord> Sweeps, double Now)
+	{
+		if (Sweeps.IsEmpty() || Now - Sweeps.Last().Time > CurrentProjectileSweepSeconds)
+		{
+			return {};
+		}
+		const double LastTime = Sweeps.Last().Time;
+		return Sweeps.FilterByPredicate([LastTime](const FBFBossProjectileSweepRecord& Record) { return Record.Time == LastTime; });
 	}
 
 	const UBFAbilitySystemComponent* GetBFAbilitySystem(const AActor* Actor)
@@ -204,7 +242,7 @@ void UBFDebugOverlaySubsystem::DrawEnemySweeps() const
 #if ENABLE_DRAW_DEBUG
 	UWorld* World = GetWorld();
 	const APawn* PlayerPawn = GetPlayerPawn();
-	const float Thickness = BFDebugOverlay::CVarSweepThickness.GetValueOnGameThread();
+	const float Thickness = BFDebugOverlay::EnemySweepThickness;
 	for (TActorIterator<AActor> It(World); It; ++It)
 	{
 		if (*It == PlayerPawn)
@@ -212,17 +250,18 @@ void UBFDebugOverlaySubsystem::DrawEnemySweeps() const
 			continue;
 		}
 		const UBFHitSweepComponent* HitSweep = It->FindComponentByClass<UBFHitSweepComponent>();
-		if (!HitSweep)
+		if (HitSweep && HitSweep->IsHitWindowActive())
 		{
-			continue;
-		}
-		for (const FBFHitSweepRecord& Record : HitSweep->GetLastHitWindowSweeps())
-		{
-			DrawDebugCapsule(World, Record.End, Record.HalfHeight, Record.Radius, Record.Rotation.Quaternion(), BFDebugOverlay::EnemySweepColor, false, -1.f, SDPG_World, Thickness);
-			DrawDebugLine(World, Record.Start, Record.End, BFDebugOverlay::EnemySweepColor, false, -1.f, SDPG_World, Thickness);
-			for (const FVector& Point : Record.HitPoints)
+			for (const FBFHitSweepRecord& Record : BFDebugOverlay::GetCurrentSweeps(HitSweep->GetLastHitWindowSweeps()))
 			{
-				DrawDebugPoint(World, Point, BFDebugOverlay::HitPointSize, BFDebugOverlay::EnemySweepColor, false, -1.f, SDPG_Foreground);
+				DrawDebugCapsule(World, Record.End, Record.HalfHeight, Record.Radius, Record.Rotation.Quaternion(), BFDebugOverlay::EnemySweepColor, false, -1.f, SDPG_World, Thickness);
+			}
+		}
+		if (const UBFBossProjectileComponent* Projectiles = It->FindComponentByClass<UBFBossProjectileComponent>())
+		{
+			for (const FBFBossProjectileSweepRecord& Record : BFDebugOverlay::GetCurrentProjectileSweeps(Projectiles->GetRecentSweeps(), World->GetTimeSeconds()))
+			{
+				DrawDebugSphere(World, Record.To, Record.Radius, BFDebugOverlay::ProjectileSphereSegments, BFDebugOverlay::EnemySweepColor, false, -1.f, SDPG_World, Thickness);
 			}
 		}
 	}
