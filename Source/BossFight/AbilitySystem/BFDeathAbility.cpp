@@ -65,6 +65,14 @@ void UBFDeathAbility::ActivateAbility(const FGameplayAbilitySpecHandle Handle, c
 	UE_LOG(LogBossFight, Log, TEXT("BFDeath sequence rest_position=%.4f play_rate=%.4f rest=%.4f dissolve_start=%.4f dissolve_end=%.4f respawn=%.4f settings=%s"),
 		RestPosition.Get(-1.f), PlayRate, Sequence.RestSeconds, Sequence.DissolveStartSeconds, Sequence.DissolveEndSeconds, Sequence.RespawnSeconds, *GetNameSafe(Settings));
 
+	// The death cry replaces the hit sound of the killing blow. The knees and the body hitting the floor sound from notifies on the montage.
+	if (UAbilitySystemComponent* ASC = GetAbilitySystemComponentFromActorInfo())
+	{
+		FGameplayCueParameters CueParameters;
+		CueParameters.Instigator = TriggerEventData ? const_cast<AActor*>(TriggerEventData->Instigator.Get()) : nullptr;
+		ASC->ExecuteGameplayCue(BFGameplayTags::GameplayCue_Player_Death, CueParameters);
+	}
+
 	UAnimInstance* AnimInstance = ActorInfo ? ActorInfo->GetAnimInstance() : nullptr;
 	if (DeathMontage)
 	{

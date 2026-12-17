@@ -94,8 +94,13 @@ protected:
 	virtual void BeginPlay() override;
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 	virtual void SetupPlayerInputComponent(UInputComponent* PlayerInputComponent) override;
+	virtual void HandleDamaged(const FGameplayEffectContextHandle& Context, float Damage) override;
 
 private:
+	// Executes a hit sound cue for an attack. A hit with no attack definition plays none.
+	void ExecuteHitSoundCue(const FGameplayTag& CueTag, const UBFAttackDefinition* Attack, AActor* Attacker);
+	// Executes the hit sound cue of the attack's hit grade for an unguarded hit.
+	void ExecuteHitSoundCue(const FGameplayEffectContextHandle& Context);
 	void OnDeadTagChanged(const FGameplayTag Tag, int32 NewCount);
 	void OnWeaponHiddenTagChanged(const FGameplayTag Tag, int32 NewCount);
 	void OnFlaskVisibleTagChanged(const FGameplayTag Tag, int32 NewCount);

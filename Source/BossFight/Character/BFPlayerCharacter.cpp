@@ -544,6 +544,58 @@ void ABFPlayerCharacter::HandleGuardedHit(const UBFAttackDefinition& Attack, AAc
 	Payload.OptionalObject = &Attack;
 	Payload.EventMagnitude = Attack.GuardStaminaCost;
 	ASC->HandleGameplayEvent(EventTag, &Payload);
+	// The shield sounds only for a physical blow. A blocked fire attack is heard through its own fire sound.
+	if (Attack.DamageType == EBFDamageType::Physical)
+	{
+		ExecuteHitSoundCue(Result.Outcome == EBFGuardOutcome::GuardBreak ? BFGameplayTags::GameplayCue_Player_GuardBreak : BFGameplayTags::GameplayCue_Player_GuardHit,
+			&Attack, Attacker);
+	}
+}
+
+void ABFPlayerCharacter::HandleDamaged(const FGameplayEffectContextHandle& Context, float Damage)
+{
+	ExecuteHitSoundCue(Context);
+	Super::HandleDamaged(Context, Damage);
+}
+
+void ABFPlayerCharacter::ExecuteHitSoundCue(const FGameplayEffectContextHandle& Context)
+{
+	const UBFAttackDefinition* Attack = Cast<UBFAttackDefinition>(Context.GetSourceObject());
+	// The grade picks the impact weight and the pain voice. An attack without a definition reacts as a stagger, so it sounds like one.
+	// A fire hit plays only the voice: the breath and the fireball carry their own fire sound, and an armor impact would not fit.
+	const bool bFire = Attack && Attack->DamageType == EBFDamageType::Fire;
+	FGameplayTag CueTag;
+	switch (BFHitReactionRules::GetHitGrade(Attack))
+	{
+	case EBFHitGrade::SmallBlow:
+		CueTag = bFire ? BFGameplayTags::GameplayCue_Player_Hit_Fire_SmallBlow : BFGameplayTags::GameplayCue_Player_Hit_SmallBlow;
+		break;
+	case EBFHitGrade::LargeBlow:
+		CueTag = bFire ? BFGameplayTags::GameplayCue_Player_Hit_Fire_LargeBlow : BFGameplayTags::GameplayCue_Player_Hit_LargeBlow;
+		break;
+	case EBFHitGrade::Faceplant:
+		CueTag = bFire ? BFGameplayTags::GameplayCue_Player_Hit_Fire_Faceplant : BFGameplayTags::GameplayCue_Player_Hit_Faceplant;
+		break;
+	default:
+		CueTag = bFire ? BFGameplayTags::GameplayCue_Player_Hit_Fire_Stagger : BFGameplayTags::GameplayCue_Player_Hit_Stagger;
+		break;
+	}
+	ExecuteHitSoundCue(CueTag, Attack, Context.GetEffectCauser());
+}
+
+void ABFPlayerCharacter::ExecuteHitSoundCue(const FGameplayTag& CueTag, const UBFAttackDefinition* Attack, AActor* Attacker)
+{
+	UE_LOG(LogBossFight, Log, TEXT("BFHitSound cue=%s attack=%s attacker=%s played=%d frame=%llu time=%.4f"), *CueTag.ToString(), *GetNameSafe(Attack), *GetNameSafe(Attacker),
+		Attack ? 1 : 0, GFrameCounter, GetWorld()->GetTimeSeconds());
+	if (!Attack)
+	{
+		return;
+	}
+	FGameplayCueParameters Parameters;
+	Parameters.SourceObject = Attack;
+	Parameters.Instigator = Attacker;
+	Parameters.EffectCauser = Attacker;
+	GetBFAbilitySystemComponent()->ExecuteGameplayCue(CueTag, Parameters);
 }
 
 void ABFPlayerCharacter::SpendGuardStamina(float Cost, float Floor)

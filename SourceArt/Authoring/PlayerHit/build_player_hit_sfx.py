@@ -1,0 +1,168 @@
+# Builds the player hit sounds: one GameplayCueNotify_Burst per hit grade for unguarded physical hits, one per hit grade for
+# unguarded fire hits, one for a guard hit and one for a guard break. Each Burst plays its sound attached to the player.
+# ABFPlayerCharacter executes the cues in C++ when the hit lands (GameplayCue.Player.Hit.<Grade>, GameplayCue.Player.Hit.Fire.<Grade>,
+# GameplayCue.Player.GuardHit, GameplayCue.Player.GuardBreak). A physical hit plays an armor impact with a pain voice. A fire hit
+# plays only the voice, since the breath and the fireball carry their own fire sound.
+# MS_Player_GuardHit and MS_Player_Grunt_Light are MetaSounds that pick one of four waves at random without repeating the last one.
+# Run through unreal-mcp execute_python:
+#   exec(open(unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_dir())+'SourceArt/Authoring/PlayerHit/build_player_hit_sfx.py', encoding='utf-8').read())
+#   result = await build_player_hit_sfx(call_tool)
+# The waves are generated with ElevenLabs, see SourceArt/Generated/PlayerHit/, PlayerGuardHit/ and PlayerGuardBreak/README.md.
+import unreal
+
+PLAYER = '/Game/_BossFight/Player'
+# Every wave peaks at -1 dBFS. The level against the -9 dB footsteps and the -14 dB dodge sounds is a first guess to check in game.
+SOUND_VOLUME = 0.5
+WAVES = [
+    {'folder': PLAYER + '/Audio/Hit', 'name': 'SW_Player_Hit_Stagger', 'source': 'SourceArt/Generated/PlayerHit/SW_Player_Hit_Stagger.wav'},
+    {'folder': PLAYER + '/Audio/Hit', 'name': 'SW_Player_Hit_SmallBlow', 'source': 'SourceArt/Generated/PlayerHit/SW_Player_Hit_SmallBlow.wav'},
+    {'folder': PLAYER + '/Audio/Hit', 'name': 'SW_Player_Hit_LargeBlow', 'source': 'SourceArt/Generated/PlayerHit/SW_Player_Hit_LargeBlow.wav'},
+    {'folder': PLAYER + '/Audio/Guard', 'name': 'SW_Player_GuardBreak', 'source': 'SourceArt/Generated/PlayerGuardBreak/SW_Player_GuardBreak.wav'},
+    {'folder': PLAYER + '/Audio/Hit', 'name': 'SW_Player_Grunt_Pain', 'source': 'SourceArt/Generated/PlayerHit/SW_Player_Grunt_Pain.wav'},
+    {'folder': PLAYER + '/Audio/Hit', 'name': 'SW_Player_Grunt_Heavy', 'source': 'SourceArt/Generated/PlayerHit/SW_Player_Grunt_Heavy.wav'},
+] + [{'folder': PLAYER + '/Audio/Guard', 'name': 'SW_Player_GuardHit_%02d' % i, 'source': 'SourceArt/Generated/PlayerGuardHit/SW_Player_GuardHit_%02d.wav' % i}
+     for i in range(1, 5)] \
+  + [{'folder': PLAYER + '/Audio/Hit', 'name': 'SW_Player_Grunt_Light_%02d' % i, 'source': 'SourceArt/Generated/PlayerHit/SW_Player_Grunt_Light_%02d.wav' % i}
+     for i in range(1, 5)]
+RANDOM_METASOUNDS = [
+    {'folder': PLAYER + '/Audio/Guard', 'name': 'MS_Player_GuardHit', 'builder': 'BF_PlayerGuardHitMetaSound',
+     'waves': ['SW_Player_GuardHit_%02d' % i for i in range(1, 5)]},
+    # The breath hits every 0.75 s, so its stagger voice rotates through four takes.
+    {'folder': PLAYER + '/Audio/Hit', 'name': 'MS_Player_Grunt_Light', 'builder': 'BF_PlayerGruntLightMetaSound',
+     'waves': ['SW_Player_Grunt_Light_%02d' % i for i in range(1, 5)]},
+]
+# Faceplant has no wave of its own: it is as heavy as a large blow.
+CUES = [
+    {'cue': 'GC_Player_Hit_Stagger', 'tag': 'GameplayCue.Player.Hit.Stagger', 'sound': PLAYER + '/Audio/Hit/SW_Player_Hit_Stagger'},
+    {'cue': 'GC_Player_Hit_SmallBlow', 'tag': 'GameplayCue.Player.Hit.SmallBlow', 'sound': PLAYER + '/Audio/Hit/SW_Player_Hit_SmallBlow'},
+    {'cue': 'GC_Player_Hit_LargeBlow', 'tag': 'GameplayCue.Player.Hit.LargeBlow', 'sound': PLAYER + '/Audio/Hit/SW_Player_Hit_LargeBlow'},
+    {'cue': 'GC_Player_Hit_Faceplant', 'tag': 'GameplayCue.Player.Hit.Faceplant', 'sound': PLAYER + '/Audio/Hit/SW_Player_Hit_LargeBlow'},
+    {'cue': 'GC_Player_Hit_Fire_Stagger', 'tag': 'GameplayCue.Player.Hit.Fire.Stagger', 'sound': PLAYER + '/Audio/Hit/MS_Player_Grunt_Light'},
+    {'cue': 'GC_Player_Hit_Fire_SmallBlow', 'tag': 'GameplayCue.Player.Hit.Fire.SmallBlow', 'sound': PLAYER + '/Audio/Hit/SW_Player_Grunt_Pain'},
+    {'cue': 'GC_Player_Hit_Fire_LargeBlow', 'tag': 'GameplayCue.Player.Hit.Fire.LargeBlow', 'sound': PLAYER + '/Audio/Hit/SW_Player_Grunt_Heavy'},
+    {'cue': 'GC_Player_Hit_Fire_Faceplant', 'tag': 'GameplayCue.Player.Hit.Fire.Faceplant', 'sound': PLAYER + '/Audio/Hit/SW_Player_Grunt_Heavy'},
+    {'cue': 'GC_Player_GuardHit', 'tag': 'GameplayCue.Player.GuardHit', 'sound': PLAYER + '/Audio/Guard/MS_Player_GuardHit'},
+    {'cue': 'GC_Player_GuardBreak', 'tag': 'GameplayCue.Player.GuardBreak', 'sound': PLAYER + '/Audio/Guard/SW_Player_GuardBreak'},
+]
+
+TOOLS = 'MetaSoundToolset.MetaSoundAuthoringToolset.'
+ON_PLAY = 'UE.Source.OnPlay'
+ON_FINISHED = 'UE.Source.OneShot.OnFinished'
+AUDIO_OUT = 'UE.OutputFormat.Mono.Audio:0'
+RANDOM_GET = {'namespace': 'Array', 'name': 'Random Get', 'variant': 'WaveAsset:Array'}
+WAVE_PLAYER = {'namespace': 'UE', 'name': 'Wave Player', 'variant': 'Mono'}
+MIXER = {'namespace': 'AudioMixer', 'name': 'Audio Mixer (Mono, 2)', 'variant': ''}
+
+
+def _save(asset):
+    # EditorAssetLibrary.save_asset returned false for audio and cue assets on 2026-12-17 while save_packages wrote them.
+    if not unreal.EditorLoadingAndSavingUtils.save_packages([asset.get_outermost()], False):
+        raise RuntimeError('could not save ' + asset.get_path_name())
+
+
+def _tag(name):
+    tag = unreal.GameplayTag()
+    tag.import_text('(TagName="%s")' % name)
+    if tag.export_text() == '(TagName="")':
+        raise RuntimeError('unknown gameplay tag ' + name)
+    return tag
+
+
+def _check(report, step):
+    if not report['bOk']:
+        raise RuntimeError('%s failed: %s' % (step, report['errors']))
+    return report
+
+
+async def _import_wave(call_tool, wave):
+    source = unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_dir()) + wave['source']
+    await call_tool('EditorToolset.SoundWaveToolset.ImportFile', folderPath=wave['folder'], assetName=wave['name'], sourceFile=source,
+                    bReplaceExisting=True, bSave=False)
+    sound = unreal.load_asset(wave['folder'] + '/' + wave['name'])
+    sound.set_editor_property('volume', SOUND_VOLUME)
+    _save(sound)
+    return sound
+
+
+def _release_cues(sound_path):
+    for spec in CUES:
+        if spec['sound'] != sound_path:
+            continue
+        bp = unreal.load_asset(PLAYER + '/' + spec['cue'])
+        if bp:
+            unreal.get_default_object(bp.generated_class()).set_editor_property('burst_effects', unreal.GameplayCueNotify_BurstEffects())
+            unreal.BlueprintEditorLibrary.compile_blueprint(bp)
+
+
+async def _build_random_metasound(call_tool, spec):
+    # A Wave Player does not apply the SoundWave volume, so the mixer gain carries SOUND_VOLUME.
+    path = '%s/%s' % (spec['folder'], spec['name'])
+    if unreal.EditorAssetLibrary.does_asset_exist(path):
+        # A loaded cue holds the old MetaSound in memory, and BuildToAsset then fails on the name. Release the cues first.
+        _release_cues(path)
+        if not unreal.EditorAssetLibrary.delete_asset(path):
+            raise RuntimeError('could not delete ' + path)
+        unreal.SystemLibrary.collect_garbage()
+    await call_tool(TOOLS + 'CreateSourceBuilder', builderName=spec['builder'], outputFormat='Mono', bIsOneShot=True)
+    _check(await call_tool(TOOLS + 'AddGraphInputs', builderName=spec['builder'],
+                           inputs=[{'name': 'Waves', 'dataType': 'WaveAsset:Array'}]), 'AddGraphInputs')
+    added = _check(await call_tool(TOOLS + 'AddNodes', builderName=spec['builder'],
+                                   nodes=[{'className': RANDOM_GET}, {'className': WAVE_PLAYER}, {'className': MIXER}]), 'AddNodes')
+    random_get, player, mixer = [node['ref'] for node in added['nodes']]
+    _check(await call_tool(TOOLS + 'Connect', builderName=spec['builder'], connections=[
+        {'fromNode': ON_PLAY, 'toNode': random_get, 'toPin': 'Next'},
+        {'fromNode': 'Waves', 'toNode': random_get, 'toPin': 'In Array'},
+        {'fromNode': random_get, 'fromPin': 'On Next', 'toNode': player, 'toPin': 'Play'},
+        {'fromNode': random_get, 'fromPin': 'Value', 'toNode': player, 'toPin': 'Wave Asset'},
+        {'fromNode': player, 'fromPin': 'Out Mono', 'toNode': mixer, 'toPin': 'In 0'},
+        {'fromNode': mixer, 'fromPin': 'Out', 'toNode': AUDIO_OUT},
+        {'fromNode': player, 'fromPin': 'On Finished', 'toNode': ON_FINISHED},
+    ]), 'Connect')
+    waves = ['%s/%s.%s' % (spec['folder'], w, w) for w in spec['waves']]
+    # Shared state lets the no-repeat memory carry from one play to the next. Each play is a new MetaSound instance.
+    _check(await call_tool(TOOLS + 'SetDefaults', builderName=spec['builder'], defaults=[
+        {'node': '', 'pin': 'Waves', 'value': '[%s]' % ', '.join('"%s"' % w for w in waves)},
+        {'node': random_get, 'pin': 'Enable Shared State', 'value': 'true'},
+        {'node': mixer, 'pin': 'Gain 0', 'value': str(SOUND_VOLUME)},
+    ]), 'SetDefaults')
+    await call_tool(TOOLS + 'LayoutGraph', builderName=spec['builder'])
+    built = await call_tool(TOOLS + 'BuildToAsset', builderName=spec['builder'], assetName=spec['name'], packagePath=spec['folder'], author='BossFight')
+    asset = unreal.load_asset(path)
+    if not asset:
+        raise RuntimeError('MetaSound not built: %s' % built)
+    _save(asset)
+    return path
+
+
+def _build_cue(spec):
+    path = PLAYER + '/' + spec['cue']
+    bp = unreal.load_asset(path)
+    if not bp:
+        factory = unreal.BlueprintFactory()
+        factory.set_editor_property('parent_class', unreal.GameplayCueNotify_Burst)
+        bp = unreal.AssetToolsHelpers.get_asset_tools().create_asset(spec['cue'], PLAYER, unreal.Blueprint, factory)
+    cdo = unreal.get_default_object(bp.generated_class())
+    cdo.set_editor_property('gameplay_cue_tag', _tag(spec['tag']))
+    placement = unreal.GameplayCueNotify_PlacementInfo()
+    placement.import_text('(AttachPolicy=AttachToTarget)')
+    cdo.set_editor_property('default_placement_info', placement)
+    sound = unreal.load_asset(spec['sound'])
+    if not sound:
+        raise RuntimeError('missing sound ' + spec['sound'])
+    # FGameplayCueNotify_SoundInfo::Sound cannot be set from Python on an instance, so the effects are written as text.
+    effects = unreal.GameplayCueNotify_BurstEffects()
+    effects.import_text('(BurstSounds=((Sound="%s")))' % sound.get_path_name())
+    cdo.set_editor_property('burst_effects', effects)
+    unreal.BlueprintEditorLibrary.compile_blueprint(bp)
+    _save(bp)
+    return path
+
+
+async def build_player_hit_sfx(call_tool):
+    result = {'waves': {}}
+    for wave in WAVES:
+        sound = await _import_wave(call_tool, wave)
+        result['waves'][wave['name']] = round(sound.get_editor_property('duration'), 3)
+    result['metasounds'] = [await _build_random_metasound(call_tool, spec) for spec in RANDOM_METASOUNDS]
+    result['cues'] = [_build_cue(spec) for spec in CUES]
+    return result
