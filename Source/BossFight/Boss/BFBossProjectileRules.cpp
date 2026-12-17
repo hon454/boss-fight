@@ -49,4 +49,27 @@ namespace BFBossProjectileRules
 		const FVector Flat = bLevel ? FVector(Direction.X, Direction.Y, 0.f) : Direction;
 		return Flat.GetSafeNormal();
 	}
+
+	FVector AimDirection(const FVector& Forward, const FVector& ToTarget, float MaxAngleDegrees)
+	{
+		const FVector Axis = Forward.GetSafeNormal();
+		const FVector Wanted = ToTarget.GetSafeNormal();
+		if (Wanted.IsNearlyZero() || Axis.IsNearlyZero())
+		{
+			return Axis.IsNearlyZero() ? Wanted : Axis;
+		}
+		const float MaxRadians = FMath::DegreesToRadians(FMath::Max(MaxAngleDegrees, 0.f));
+		const float Angle = FMath::Acos(FMath::Clamp(FVector::DotProduct(Axis, Wanted), -1.f, 1.f));
+		if (Angle <= MaxRadians)
+		{
+			return Wanted;
+		}
+		// Turn Axis toward Wanted by MaxRadians in the plane the two share. Opposite vectors pick any plane through Axis.
+		FVector Side = Wanted - Axis * FVector::DotProduct(Axis, Wanted);
+		if (!Side.Normalize())
+		{
+			Side = FVector::CrossProduct(Axis, FMath::Abs(Axis.Z) < 0.9f ? FVector::UpVector : FVector::ForwardVector).GetSafeNormal();
+		}
+		return (Axis * FMath::Cos(MaxRadians) + Side * FMath::Sin(MaxRadians)).GetSafeNormal();
+	}
 }

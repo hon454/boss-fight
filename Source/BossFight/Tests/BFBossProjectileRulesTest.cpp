@@ -99,4 +99,27 @@ bool FBFBossProjectilePathTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFBossProjectileAimTest, "BossFight.Dragon.Projectile.Aim",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+
+bool FBFBossProjectileAimTest::RunTest(const FString& Parameters)
+{
+	using namespace BFBossProjectileRules;
+
+	const FVector Forward = FVector(1.f, 0.f, -1.f).GetSafeNormal();
+	const FVector Inside = FVector(1.f, 0.2f, -0.9f);
+	TestTrue(TEXT("A target inside the cone is aimed at directly"), AimDirection(Forward, Inside, 20.f).Equals(Inside.GetSafeNormal(), 1.e-4f));
+
+	const FVector Outside = FVector(0.f, 1.f, 0.f);
+	const FVector Clamped = AimDirection(Forward, Outside * 1500.f, 20.f);
+	TestEqual(TEXT("A target outside the cone is aimed at the cone's edge"), FMath::RadiansToDegrees(FMath::Acos(FVector::DotProduct(Clamped, Forward))), 20.0, 1.e-2);
+	TestTrue(TEXT("The edge leans toward the target"), FVector::DotProduct(Clamped, Outside) > 0.3f);
+	TestTrue(TEXT("The direction is a unit vector"), FMath::IsNearlyEqual(Clamped.Size(), 1.f, 1.e-4f));
+
+	TestTrue(TEXT("A target behind still gets a direction on the cone's edge"),
+		FMath::IsNearlyEqual(FMath::RadiansToDegrees(FMath::Acos(FVector::DotProduct(AimDirection(Forward, -Forward, 20.f), Forward))), 20.f, 1.e-2f));
+	TestTrue(TEXT("No target leaves the forward direction"), AimDirection(Forward, FVector::ZeroVector, 20.f).Equals(Forward, 1.e-4f));
+	return true;
+}
+
 #endif

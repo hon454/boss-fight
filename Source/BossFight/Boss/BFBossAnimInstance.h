@@ -16,7 +16,13 @@ public:
 
 	void SetLookAtTarget(AActor* Target);
 	void SetLookAtEnabled(bool bEnabled);
+	// Settings set here (the look-at cheat) keep the look-at on everywhere and win over a window.
 	void SetLookAtSettings(const UBFBossLookAtSettings* Settings);
+	// An attack's look-at window (UBFAnimNotifyState_BossLookAt): the head aims at the target with Settings, blended up to Alpha,
+	// until the window closes and the aim blends back out.
+	void OpenLookAtWindow(const UBFBossLookAtSettings* Settings, float Alpha);
+	void CloseLookAtWindow(const UBFBossLookAtSettings* Settings);
+	bool IsLookAtWindowOpen() const { return bWindowOpen; }
 	const UBFBossLookAtSettings* GetLookAtSettings() const { return LookAtSettings; }
 
 	UPROPERTY(BlueprintReadOnly, Category = "Look At")
@@ -56,7 +62,14 @@ private:
 	UPROPERTY(EditDefaultsOnly, Category = "Look At")
 	TObjectPtr<const UBFBossLookAtSettings> LookAtSettings;
 
+	UPROPERTY(Transient)
+	TObjectPtr<const UBFBossLookAtSettings> WindowSettings;
+
 	TWeakObjectPtr<AActor> ExplicitTarget;
+	float WindowAlpha = 0.f;
+	bool bWindowOpen = false;
 	FBFBossLookAtAngles CurrentAngles;
+	// The look-at weight before easing; LookAtAlpha is this eased.
+	float LookAtBlend = 0.f;
 	bool bLookAtEnabled = true;
 };

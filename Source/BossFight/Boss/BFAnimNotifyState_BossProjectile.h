@@ -5,7 +5,8 @@
 
 class UBFBossProjectileDefinition;
 
-// While open, the boss sends Projectile's hit spheres from its body (UBFBossProjectileComponent).
+// While open, the boss sends Projectile's hit spheres from its body (UBFBossProjectileComponent), one per EmitInterval: a
+// stream such as a breath. A single shot uses UBFAnimNotify_BossProjectile.
 UCLASS(meta = (DisplayName = "BF Boss Projectile"))
 class BOSSFIGHT_API UBFAnimNotifyState_BossProjectile : public UAnimNotifyState
 {

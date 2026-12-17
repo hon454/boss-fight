@@ -1,5 +1,6 @@
 #pragma once
 
+#include "Boss/BFBossMouth.h"
 #include "Engine/DataAsset.h"
 #include "BFBossLookAtSettings.generated.h"
 
@@ -43,11 +44,32 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Look At", meta = (ClampMin = 0.0, Units = "s"))
 	float AlphaBlendSeconds = 0.f;
 
+	// How long the look-at takes to let go after its window closes. 0 uses AlphaBlendSeconds. The head holds its last aim
+	// while it lets go, so only the weight moves.
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Look At", meta = (ClampMin = 0.0, Units = "s"))
+	float AlphaBlendOutSeconds = 0.f;
+
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Look At")
 	FName PivotBone;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Look At", meta = (Units = "cm"))
 	FVector TargetOffset = FVector::ZeroVector;
+
+	// When set, the look-at turns the head so the middle of the mouth, leaving from MouthOrigin, points at the target, instead of
+	// the head's forward direction from the pivot. The rig still aims the head's forward direction; the aim point moves by the angle
+	// between the two.
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Look At")
+	FBFBossMouth Mouth;
+
+	// The mouth's middle is taken with the lower jaw at this turn from its reference pose, in the upper jaw bone's space, such as
+	// the opening at the frame a shot leaves. A fixed opening holds the head still while the jaw snaps open; following the live jaw
+	// swings the head by half of every snap (impl-1, 2026-12-17: 47 degrees in 0.25 s before the first shot).
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Look At")
+	FRotator MouthOpening = FRotator::ZeroRotator;
+
+	// The bone or socket the mouth's line leaves from, such as the one a shot spawns at. None uses the pivot.
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Look At")
+	FName MouthOrigin;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Look At", meta = (ClampMin = 0.0, Units = "cm"))
 	float AimDistance = 0.f;

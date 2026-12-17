@@ -53,7 +53,10 @@ PATTERNS = [
     ('RightClawAndBiteCombo', 950.0, 1250.0, 0.0, 60.0, 6.0, 1.5, 0.0),
     ('RightClawSlam', 700.0, 950.0, 0.0, 30.0, 8.0, 1.0, 0.0),
     ('Roar', 0.0, 1500.0, 0.0, 180.0, 30.0, 3.0, 6.0),
-    ('RearingFireballs', 0.0, 950.0, 0.0, 180.0, 2.5, 4.0, 1.5),
+    # 2026-12-17: a straight shot from the rearing head at a target in front, 1,500-3,000 cm away (build_dragon_patterns_phase1.py,
+    # RearingFireballs). Closer than that the head would have to look down past its limit; before, it lobbed fireballs at a
+    # target under the dragon (0-950 cm, any angle).
+    ('RearingFireballs', 1500.0, 3000.0, 0.0, 30.0, 8.0, 3.0, 1.5),
     ('LineBreath', 1700.0, 3500.0, 0.0, 45.0, 15.0, 2.0, 0.0),
 ]
 ROAR_COOLDOWN = next(cooldown for name, _, _, _, _, cooldown, _, _ in PATTERNS if name == 'Roar')

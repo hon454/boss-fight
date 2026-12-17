@@ -58,6 +58,16 @@ namespace BFBossLookAtRules
 		return FMath::FInterpConstantTo(Current, Target, DeltaSeconds, 1.f / BlendSeconds);
 	}
 
+	float BlendSeconds(float Current, float Target, float BlendInSeconds, float BlendOutSeconds)
+	{
+		return Target < Current && BlendOutSeconds > 0.f ? BlendOutSeconds : BlendInSeconds;
+	}
+
+	float EaseAlpha(float Linear)
+	{
+		return FMath::SmoothStep(0.f, 1.f, Linear);
+	}
+
 	TArray<float> SequentialWeights(TConstArrayView<float> Shares)
 	{
 		TArray<float> Weights;

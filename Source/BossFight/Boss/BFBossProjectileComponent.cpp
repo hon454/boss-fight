@@ -22,6 +22,14 @@ UBFBossProjectileComponent::UBFBossProjectileComponent()
 	PrimaryComponentTick.bStartWithTickEnabled = true;
 }
 
+void UBFBossProjectileComponent::LaunchOnce(const UBFBossProjectileDefinition* Definition, USkeletalMeshComponent* Mesh)
+{
+	if (Definition && Mesh)
+	{
+		Launch(*Definition, *Mesh);
+	}
+}
+
 void UBFBossProjectileComponent::BeginEmitting(const UBFBossProjectileDefinition* Definition, USkeletalMeshComponent* Mesh)
 {
 	if (!Definition || !Mesh)
@@ -101,6 +109,13 @@ void UBFBossProjectileComponent::EndPlay(const EEndPlayReason::Type EndPlayReaso
 	Super::EndPlay(EndPlayReason);
 }
 
+FVector UBFBossProjectileComponent::FindTargetAimPoint(const UBFBossProjectileDefinition& Definition) const
+{
+	const UBFBossCombatComponent* Combat = GetOwner() ? GetOwner()->FindComponentByClass<UBFBossCombatComponent>() : nullptr;
+	const AActor* Target = Combat ? Combat->GetTarget() : nullptr;
+	return Target ? Target->GetActorLocation() + Definition.TargetOffset : FVector::ZeroVector;
+}
+
 FVector UBFBossProjectileComponent::FindLandingPoint() const
 {
 	const UBFBossCombatComponent* Combat = GetOwner() ? GetOwner()->FindComponentByClass<UBFBossCombatComponent>() : nullptr;
@@ -121,7 +136,14 @@ void UBFBossProjectileComponent::Launch(const UBFBossProjectileDefinition& Defin
 	Projectile.Definition = &Definition;
 	Projectile.Id = ++NextId;
 	Projectile.Origin = Bone.TransformPosition(Definition.SpawnOffset);
-	Projectile.Direction = BFBossProjectileRules::LevelDirection(Bone.TransformVectorNoScale(Definition.SpawnDirection), Definition.bLevelDirection);
+	FVector Gap = FVector::ZeroVector;
+	FVector Upper = FVector::ZeroVector;
+	const bool bFromMouth = Definition.Mouth.IsSet() && BFBossMouth::Directions(Mesh, Definition.Mouth, Gap, Upper);
+	const FVector Forward = BFBossProjectileRules::LevelDirection(bFromMouth ? Gap : Bone.TransformVectorNoScale(Definition.SpawnDirection), Definition.bLevelDirection);
+	const FVector AimPoint = Definition.bAimAtTarget ? FindTargetAimPoint(Definition) : FVector::ZeroVector;
+	Projectile.Direction = Definition.bAimAtTarget && !AimPoint.IsZero()
+		? BFBossProjectileRules::AimDirection(Forward, AimPoint - Projectile.Origin, Definition.MaxAimAngleDegrees)
+		: Forward;
 	Projectile.Landing = Definition.Path == EBFBossProjectilePath::Lob ? FindLandingPoint() : FVector::ZeroVector;
 	UE_LOG(LogBossFight, Log, TEXT("BFBossProjectile launch definition=%s id=%d path=%s origin=%s direction=%s landing=%s frame=%llu time=%.4f"), *GetNameSafe(&Definition), Projectile.Id,
 		Definition.Path == EBFBossProjectilePath::Lob ? TEXT("lob") : TEXT("straight"), *Projectile.Origin.ToCompactString(), *Projectile.Direction.ToCompactString(),
@@ -153,28 +175,45 @@ bool UBFBossProjectileComponent::Advance(FProjectile& Projectile, float DeltaTim
 	{
 		return false;
 	}
+	if (Projectile.bExploding)
+	{
+		Projectile.ExplosionAge += DeltaTime;
+		SweepSphere(*Definition, Projectile.Id, Projectile.Landing, Projectile.Landing, Definition->ExplosionRadius);
+		return Projectile.ExplosionAge < Definition->ExplosionSeconds;
+	}
+
 	if (Definition->Path == EBFBossProjectilePath::Straight)
 	{
 		const FVector From = BFBossProjectileRules::StraightPosition(Projectile.Origin, Projectile.Direction, Definition->Speed, Projectile.Age);
 		Projectile.Age += DeltaTime;
 		const float Age = BFBossProjectileRules::IsStraightSpent(Definition->Speed, Definition->Range, Projectile.Age) && Definition->Speed > 0.f ? Definition->Range / Definition->Speed : Projectile.Age;
-		const FVector To = BFBossProjectileRules::StraightPosition(Projectile.Origin, Projectile.Direction, Definition->Speed, Age);
+		FVector To = BFBossProjectileRules::StraightPosition(Projectile.Origin, Projectile.Direction, Definition->Speed, Age);
 		const float Radius = BFBossProjectileRules::StraightRadius(Definition->StartRadius, Definition->EndRadius, Definition->Range, Definition->Speed * Age);
-		SweepSphere(*Definition, Projectile.Id, From, To, Radius);
+		FVector WorldImpact = To;
+		const bool bHitWorld = Definition->bExplodeOnImpact && FindWorldImpact(From, To, Radius, WorldImpact);
+		if (bHitWorld)
+		{
+			To = WorldImpact;
+		}
+		FVector TargetImpact = To;
+		const bool bHitTarget = SweepSphere(*Definition, Projectile.Id, From, To, Radius, &TargetImpact) && Definition->bExplodeOnImpact;
+		if (bHitTarget)
+		{
+			To = TargetImpact;
+		}
 		MoveCueAnchor(Projectile, From, To);
+		if (bHitWorld || bHitTarget)
+		{
+			Projectile.Landing = To;
+			Explode(Projectile, *Definition);
+			return true;
+		}
 		if (BFBossProjectileRules::IsStraightSpent(Definition->Speed, Definition->Range, Projectile.Age))
 		{
 			EndFlightCue(Projectile, *Definition);
 			return false;
 		}
 		return true;
-	}
-
-	if (Projectile.bExploding)
-	{
-		Projectile.ExplosionAge += DeltaTime;
-		SweepSphere(*Definition, Projectile.Id, Projectile.Landing, Projectile.Landing, Definition->ExplosionRadius);
-		return Projectile.ExplosionAge < Definition->ExplosionSeconds;
 	}
 	const FVector From = BFBossProjectileRules::LobPosition(Projectile.Origin, Projectile.Landing, Definition->ArcHeight, Projectile.Age / Definition->FlightSeconds);
 	Projectile.Age += DeltaTime;
@@ -245,17 +284,34 @@ void UBFBossProjectileComponent::EndFlightCue(FProjectile& Projectile, const UBF
 	UGameplayCueManager::RemoveGameplayCue_NonReplicated(GetOwner(), Definition.FlightCue, Parameters);
 }
 
-void UBFBossProjectileComponent::SweepSphere(const UBFBossProjectileDefinition& Definition, int32 Id, const FVector& From, const FVector& To, float Radius)
+bool UBFBossProjectileComponent::FindWorldImpact(const FVector& From, const FVector& To, float Radius, FVector& OutCenter) const
+{
+	FHitResult Hit;
+	FCollisionQueryParams Params(SCENE_QUERY_STAT(BFBossProjectileWorld), false, GetOwner());
+	// Static and dynamic world objects: the Arena floor is a movable mesh on WorldDynamic (BlockAllDynamic), which a static-only
+	// sweep misses.
+	FCollisionObjectQueryParams Objects(FCollisionObjectQueryParams::InitType::AllStaticObjects);
+	Objects.AddObjectTypesToQuery(ECC_WorldDynamic);
+	if (!GetWorld()->SweepSingleByObjectType(Hit, From, To, FQuat::Identity, Objects, FCollisionShape::MakeSphere(FMath::Max(Radius, 1.f)), Params))
+	{
+		return false;
+	}
+	OutCenter = Hit.Location;
+	return true;
+}
+
+bool UBFBossProjectileComponent::SweepSphere(const UBFBossProjectileDefinition& Definition, int32 Id, const FVector& From, const FVector& To, float Radius, FVector* OutFirstHitCenter)
 {
 	if (Radius <= 0.f)
 	{
-		return;
+		return false;
 	}
 	TArray<FHitResult> Hits;
 	FCollisionQueryParams Params(SCENE_QUERY_STAT(BFBossProjectile), false, GetOwner());
 	GetWorld()->SweepMultiByChannel(Hits, From, To, FQuat::Identity, BFCollisionChannels::HitDetection, FCollisionShape::MakeSphere(Radius), Params);
 	TSet<TObjectKey<AActor>> Seen;
 	bool bAnyHit = false;
+	float FirstHitTime = TNumericLimits<float>::Max();
 	for (const FHitResult& Hit : Hits)
 	{
 		AActor* Actor = Hit.GetActor();
@@ -266,6 +322,11 @@ void UBFBossProjectileComponent::SweepSphere(const UBFBossProjectileDefinition& 
 			continue;
 		}
 		bAnyHit = true;
+		if (OutFirstHitCenter && Hit.Time < FirstHitTime)
+		{
+			FirstHitTime = Hit.Time;
+			*OutFirstHitCenter = Hit.bStartPenetrating ? From : Hit.Location;
+		}
 		ApplyHit(Definition, Id, Hit);
 	}
 	FBFBossProjectileSweepRecord& Record = RecentSweeps.AddDefaulted_GetRef();
@@ -274,6 +335,7 @@ void UBFBossProjectileComponent::SweepSphere(const UBFBossProjectileDefinition& 
 	Record.Radius = Radius;
 	Record.bHit = bAnyHit;
 	Record.Time = GetWorld()->GetTimeSeconds();
+	return bAnyHit;
 }
 
 void UBFBossProjectileComponent::ApplyHit(const UBFBossProjectileDefinition& Definition, int32 Id, const FHitResult& Hit)

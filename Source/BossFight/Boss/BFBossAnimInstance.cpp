@@ -1,6 +1,7 @@
 #include "Boss/BFBossAnimInstance.h"
 
 #include "Boss/BFBossLookAtSettings.h"
+#include "Boss/BFBossMouth.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Engine/World.h"
 #include "GameFramework/PlayerController.h"
@@ -26,6 +27,25 @@ void UBFBossAnimInstance::SetLookAtSettings(const UBFBossLookAtSettings* Setting
 	LookAtSettings = Settings;
 }
 
+void UBFBossAnimInstance::OpenLookAtWindow(const UBFBossLookAtSettings* Settings, float Alpha)
+{
+	if (!Settings)
+	{
+		return;
+	}
+	WindowSettings = Settings;
+	WindowAlpha = FMath::Clamp(Alpha, 0.f, 1.f);
+	bWindowOpen = true;
+}
+
+void UBFBossAnimInstance::CloseLookAtWindow(const UBFBossLookAtSettings* Settings)
+{
+	if (Settings == WindowSettings)
+	{
+		bWindowOpen = false;
+	}
+}
+
 AActor* UBFBossAnimInstance::ResolveLookAtTarget() const
 {
 	if (ExplicitTarget.IsValid())
@@ -42,36 +62,56 @@ void UBFBossAnimInstance::UpdateLookAt(float DeltaSeconds)
 	const USkeletalMeshComponent* Mesh = GetSkelMeshComponent();
 	const AActor* Owner = GetOwningActor();
 	const AActor* Target = ResolveLookAtTarget();
-	const bool bCanLook = bLookAtEnabled && LookAtSettings && Mesh && Owner && Target && Owner->GetWorld() && Owner->GetWorld()->IsGameWorld();
-	if (!LookAtSettings)
+	// The cheat's settings keep the look-at on everywhere; otherwise only an open attack window turns it on.
+	const UBFBossLookAtSettings* Settings = LookAtSettings ? LookAtSettings.Get() : WindowSettings.Get();
+	const bool bWanted = LookAtSettings || bWindowOpen;
+	const bool bCanLook = bLookAtEnabled && bWanted && Settings && Mesh && Owner && Target && Owner->GetWorld() && Owner->GetWorld()->IsGameWorld();
+	if (!Settings)
 	{
+		LookAtBlend = 0.f;
 		LookAtAlpha = 0.f;
 		return;
 	}
+	const float WantedAlpha = LookAtSettings ? 1.f : WindowAlpha;
 
 	const FTransform ActorTransform = Owner ? Owner->GetActorTransform() : FTransform::Identity;
-	const FVector PivotWorld = Mesh && Mesh->GetBoneIndex(LookAtSettings->PivotBone) != INDEX_NONE ? Mesh->GetBoneLocation(LookAtSettings->PivotBone) : ActorTransform.GetLocation();
+	const FVector PivotWorld = Mesh && Mesh->GetBoneIndex(Settings->PivotBone) != INDEX_NONE ? Mesh->GetBoneLocation(Settings->PivotBone) : ActorTransform.GetLocation();
 	const FVector PivotLocal = ActorTransform.InverseTransformPosition(PivotWorld);
 
-	FBFBossLookAtAngles Desired;
+	// While the look-at lets go, the head holds its last aim and only the weight falls, so the head eases back to the clip
+	// instead of swinging to straight ahead.
+	FBFBossLookAtAngles Desired = LookAtBlend > 0.f ? CurrentAngles : FBFBossLookAtAngles();
 	if (bCanLook)
 	{
-		const FVector TargetLocal = ActorTransform.InverseTransformPosition(Target->GetActorLocation() + LookAtSettings->TargetOffset);
+		FVector TargetWorld = Target->GetActorLocation() + Settings->TargetOffset;
+		FVector Gap = FVector::ZeroVector;
+		FVector Upper = FVector::ZeroVector;
+		if (Settings->Mouth.IsSet() && BFBossMouth::DirectionsAtOpening(*Mesh, Settings->Mouth, Settings->MouthOpening.Quaternion(), Gap, Upper))
+		{
+			// The rig points the head's forward direction (the upper jaw) at the aim point. Turning the line to the target by the
+			// angle from the gape to the upper jaw makes the gape the line that ends on the target.
+			const FVector Origin = Mesh->DoesSocketExist(Settings->MouthOrigin) ? Mesh->GetSocketLocation(Settings->MouthOrigin) : PivotWorld;
+			TargetWorld = PivotWorld + FQuat::FindBetweenNormals(Gap, Upper).RotateVector(TargetWorld - Origin);
+		}
+		const FVector TargetLocal = ActorTransform.InverseTransformPosition(TargetWorld);
 		const FBFBossLookAtAngles ToTarget = BFBossLookAtRules::AnglesToTarget(PivotLocal, TargetLocal);
 		TargetYaw = ToTarget.Yaw;
 		TargetPitch = ToTarget.Pitch;
-		Desired = BFBossLookAtRules::DesiredAngles(ToTarget, LookAtSettings->Limits);
+		Desired = BFBossLookAtRules::DesiredAngles(ToTarget, Settings->Limits);
 	}
 
-	CurrentAngles = BFBossLookAtRules::StepToward(CurrentAngles, Desired, LookAtSettings->FollowSpeedDegreesPerSecond, DeltaSeconds);
+	CurrentAngles = BFBossLookAtRules::StepToward(CurrentAngles, Desired, Settings->FollowSpeedDegreesPerSecond, DeltaSeconds);
 	LookAtYaw = CurrentAngles.Yaw;
 	LookAtPitch = CurrentAngles.Pitch;
-	LookAtAlpha = BFBossLookAtRules::StepAlpha(LookAtAlpha, bCanLook ? 1.f : 0.f, LookAtSettings->AlphaBlendSeconds, DeltaSeconds);
+	const float BlendTarget = bCanLook ? 1.f : 0.f;
+	const float Seconds = BFBossLookAtRules::BlendSeconds(LookAtBlend, BlendTarget, Settings->AlphaBlendSeconds, Settings->AlphaBlendOutSeconds);
+	LookAtBlend = BFBossLookAtRules::StepAlpha(LookAtBlend, BlendTarget, Seconds, DeltaSeconds);
+	LookAtAlpha = WantedAlpha * BFBossLookAtRules::EaseAlpha(LookAtBlend);
 
-	const FVector AimLocal = BFBossLookAtRules::AimPoint(PivotLocal, CurrentAngles, LookAtSettings->AimDistance);
+	const FVector AimLocal = BFBossLookAtRules::AimPoint(PivotLocal, CurrentAngles, Settings->AimDistance);
 	LookAtTarget = Mesh ? Mesh->GetComponentTransform().InverseTransformPosition(ActorTransform.TransformPosition(AimLocal)) : AimLocal;
 
-	const TArray<float> Weights = BFBossLookAtRules::SequentialWeights(LookAtSettings->ChainShares);
+	const TArray<float> Weights = BFBossLookAtRules::SequentialWeights(Settings->ChainShares);
 	float* const Slots[] = { &LookAtChainWeight0, &LookAtChainWeight1, &LookAtChainWeight2, &LookAtChainWeight3 };
 	for (int32 Index = 0; Index < UE_ARRAY_COUNT(Slots); ++Index)
 	{

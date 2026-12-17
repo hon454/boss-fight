@@ -273,7 +273,7 @@ bool FBFDragonPatternCooldownTest::RunTest(const FString& Parameters)
 {
 	using namespace BFDragonAITestData;
 
-	// LineBreath is the only pattern that reaches this far.
+	// LineBreath and RearingFireballs reach this far. RearingFireballs stays blocked, so LineBreath is the only pattern in range.
 	const FName Breath = TEXT("LineBreath");
 	FBFTestWorld World;
 	FDragonAIScene Scene;
@@ -281,6 +281,8 @@ bool FBFDragonPatternCooldownTest::RunTest(const FString& Parameters)
 	{
 		return false;
 	}
+	constexpr float BlockSeconds = 60.f;
+	UBFTagCooldownEffect::Apply(*Scene.DragonASC, BFGameplayTags::Cooldown_Dragon_RearingFireballs, BlockSeconds);
 	// Counted from before the awakening, so it ends while the dragon approaches.
 	constexpr float CooldownSeconds = 13.f;
 	UBFTagCooldownEffect::Apply(*Scene.DragonASC, BFGameplayTags::Cooldown_Dragon_LineBreath, CooldownSeconds);

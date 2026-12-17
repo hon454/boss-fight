@@ -69,6 +69,14 @@ bool FBFBossLookAtFollowTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("Alpha rises by time over blend"), StepAlpha(0.f, 1.f, 0.5f, 0.1f), 0.2f, 0.001f);
 	TestEqual(TEXT("Alpha with no blend jumps"), StepAlpha(0.f, 1.f, 0.f, 0.1f), 1.f);
 	TestEqual(TEXT("Alpha falls toward zero"), StepAlpha(1.f, 0.f, 0.5f, 0.1f), 0.8f, 0.001f);
+	TestEqual(TEXT("Rising uses the blend-in time"), BlendSeconds(0.2f, 1.f, 0.3f, 0.8f), 0.3f);
+	TestEqual(TEXT("Falling uses the blend-out time"), BlendSeconds(0.8f, 0.f, 0.3f, 0.8f), 0.8f);
+	TestEqual(TEXT("Falling with no blend-out uses the blend-in time"), BlendSeconds(0.8f, 0.f, 0.3f, 0.f), 0.3f);
+	TestEqual(TEXT("Eased alpha starts at zero"), EaseAlpha(0.f), 0.f);
+	TestEqual(TEXT("Eased alpha ends at one"), EaseAlpha(1.f), 1.f);
+	TestEqual(TEXT("Eased alpha passes the middle"), EaseAlpha(0.5f), 0.5f, 0.001f);
+	TestTrue(TEXT("Eased alpha starts slowly"), EaseAlpha(0.1f) < 0.05f);
+	TestTrue(TEXT("Eased alpha ends slowly"), EaseAlpha(0.9f) > 0.95f);
 	return true;
 }
 

@@ -16,4 +16,7 @@ namespace BFBossProjectileRules
 	BOSSFIGHT_API int32 CountEmissions(float PreviousAge, float Age, float Interval);
 	// Unit flight direction; bLevel drops the vertical part so the sphere flies level with the ground.
 	BOSSFIGHT_API FVector LevelDirection(const FVector& Direction, bool bLevel);
+	// Unit direction from the spawn point toward ToTarget, turned back inside a cone of MaxAngleDegrees around Forward so a shot
+	// never leaves far from where the mouth points. A zero ToTarget gives Forward.
+	BOSSFIGHT_API FVector AimDirection(const FVector& Forward, const FVector& ToTarget, float MaxAngleDegrees);
 }

@@ -1,5 +1,6 @@
 #pragma once
 
+#include "Boss/BFBossMouth.h"
 #include "Engine/DataAsset.h"
 #include "GameplayTagContainer.h"
 #include "Templates/SubclassOf.h"
@@ -38,9 +39,25 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Spawn")
 	FVector SpawnDirection = FVector::ForwardVector;
 
+	// Straight only: when set, flies out of the middle of the open mouth instead of along SpawnDirection. bAimAtTarget then turns
+	// it toward the target inside its cone.
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Spawn")
+	FBFBossMouth Mouth;
+
 	// Keeps a Straight flight level with the ground.
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Spawn")
 	bool bLevelDirection = true;
+
+	// Straight only: flies at the boss's target instead of along SpawnDirection (or the mouth), turned back inside a cone of
+	// MaxAimAngleDegrees around it. The aim point is the target's location plus TargetOffset, taken when the sphere leaves.
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Spawn")
+	bool bAimAtTarget = false;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Spawn", meta = (EditCondition = "bAimAtTarget", ClampMin = 0.0, ClampMax = 90.0, Units = "deg"))
+	float MaxAimAngleDegrees = 20.f;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Spawn", meta = (EditCondition = "bAimAtTarget", Units = "cm"))
+	FVector TargetOffset = FVector::ZeroVector;
 
 	// Time between spheres while the emit notify is open. 0 sends one sphere when the notify opens.
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Spawn", meta = (ClampMin = 0.0, Units = "s"))
@@ -58,6 +75,11 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Straight", meta = (ClampMin = 0.0, Units = "cm"))
 	float Range = 2500.f;
 
+	// Straight only: the sphere stops where it first touches the world or a target it can hit, and explodes there like a Lob
+	// (ExplosionRadius, ExplosionSeconds, ExplosionCue). Off, it flies through everything to the end of Range.
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Straight")
+	bool bExplodeOnImpact = false;
+
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Lob", meta = (ClampMin = 0.01, Units = "s"))
 	float FlightSeconds = 0.8f;
 
@@ -69,10 +91,11 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Lob", meta = (ClampMin = 0.0, Units = "cm"))
 	float FlightRadius = 0.f;
 
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Lob", meta = (ClampMin = 0.0, Units = "cm"))
+	// The explosion of a Lob, and of a Straight sphere with bExplodeOnImpact.
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Explosion", meta = (ClampMin = 0.0, Units = "cm"))
 	float ExplosionRadius = 400.f;
 
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Lob", meta = (ClampMin = 0.0, Units = "s"))
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Explosion", meta = (ClampMin = 0.0, Units = "s"))
 	float ExplosionSeconds = 0.3f;
 
 	// Shortest time between two hits of these spheres on one target within one boss attack.
@@ -89,7 +112,7 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Cue", meta = (Categories = "GameplayCue"))
 	FGameplayTag FlightCue;
 
-	// Executed once at the impact point of a Lob. Empty for none.
+	// Executed once where the sphere explodes. Empty for none.
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Cue", meta = (Categories = "GameplayCue"))
 	FGameplayTag ExplosionCue;
 };

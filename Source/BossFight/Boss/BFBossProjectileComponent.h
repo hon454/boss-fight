@@ -9,7 +9,7 @@ class USceneComponent;
 class USkeletalMeshComponent;
 struct FHitResult;
 
-// One sphere sweep a boss projectile made, kept for a short while for the developer overlay (BF.Overlay.BossProjectiles).
+// One sphere sweep a boss projectile made, kept for a short while for the developer overlay (bf.Overlay.BossProjectiles).
 struct FBFBossProjectileSweepRecord
 {
 	FVector From = FVector::ZeroVector;
@@ -29,6 +29,8 @@ class BOSSFIGHT_API UBFBossProjectileComponent : public UActorComponent
 public:
 	UBFBossProjectileComponent();
 
+	// Sends one sphere now (UBFAnimNotify_BossProjectile).
+	void LaunchOnce(const UBFBossProjectileDefinition* Definition, USkeletalMeshComponent* Mesh);
 	void BeginEmitting(const UBFBossProjectileDefinition* Definition, USkeletalMeshComponent* Mesh);
 	void EndEmitting(const UBFBossProjectileDefinition* Definition);
 	void StopEmitting();
@@ -67,7 +69,12 @@ private:
 	void Launch(const UBFBossProjectileDefinition& Definition, const USkeletalMeshComponent& Mesh);
 	// Advances one projectile by DeltaTime. False once it is spent.
 	bool Advance(FProjectile& Projectile, float DeltaTime);
-	void SweepSphere(const UBFBossProjectileDefinition& Definition, int32 Id, const FVector& From, const FVector& To, float Radius);
+	// Applies the hits of a sphere moving From To. True if it touched a target; OutFirstHitCenter is then the sphere's center at
+	// the first touch.
+	bool SweepSphere(const UBFBossProjectileDefinition& Definition, int32 Id, const FVector& From, const FVector& To, float Radius, FVector* OutFirstHitCenter = nullptr);
+	// Where a sphere moving From To first touches the world, as the sphere's center. False if it does not.
+	bool FindWorldImpact(const FVector& From, const FVector& To, float Radius, FVector& OutCenter) const;
+	FVector FindTargetAimPoint(const UBFBossProjectileDefinition& Definition) const;
 	void ApplyHit(const UBFBossProjectileDefinition& Definition, int32 Id, const FHitResult& Hit);
 	void Explode(FProjectile& Projectile, const UBFBossProjectileDefinition& Definition);
 	void MoveCueAnchor(FProjectile& Projectile, const FVector& From, const FVector& To);

@@ -100,6 +100,20 @@ def projectile_windows(m, windows, projectile):
         state = unreal.AnimationLibrary.add_animation_notify_state_event(m, 'Projectile', start, end - start, unreal.BFAnimNotifyState_BossProjectile)
         state.set_editor_property('projectile', projectile)
 
+def projectile_shots(m, times, projectile):
+    # One sphere per notify, Queued so the spawn socket is read from the frame's final pose (look-at included).
+    reset_track(m, 'Projectile')
+    for time in times:
+        shot = unreal.AnimationLibrary.add_animation_notify_event(m, 'Projectile', time, unreal.BFAnimNotify_BossProjectile)
+        shot.set_editor_property('projectile', projectile)
+
+def look_at_windows(m, windows, settings, alpha):
+    reset_track(m, 'LookAt')
+    for start, end in windows:
+        state = unreal.AnimationLibrary.add_animation_notify_state_event(m, 'LookAt', start, end - start, unreal.BFAnimNotifyState_BossLookAt)
+        state.set_editor_property('settings', settings)
+        state.set_editor_property('alpha', alpha)
+
 def cue_track(m, executes=(), actives=()):
     # executes: [(time, tag)] instant cues; actives: [(start, end, tag)] cues kept on while the notify is open.
     reset_track(m, 'Cue')
@@ -291,21 +305,123 @@ def muzzle():
                                                                               unreal.MathLibrary.make_rot_from_xz(MUZZLE_X, MUZZLE_Z))
     return 'added' if added else 'present'
 
-# --- RearingFireballs (AC9, AC14). Skill7_Start at 1.3 (Q19), then Skill7_Loop three times, then Skill7_End.
+# --- RearingFireballs (AC9, AC14; direct shot 2026-12-17). Skill7_Start at 1.3 (Q19), then Skill7_Loop three times, then Skill7_End.
 # Sections Start, Loop1, Loop2, Loop3, End run in order: three fireballs. The optional link from Loop2 to End, chance 0.5, cuts
-# it to two (Q18). Each Loop section has its own projectile notify.
-# Launch time in Skill7_Loop (impl-1/clip_poses.json): the head rises 0.1-0.85 s and snaps down 0.85-1.05 s
-# (Head 6,800-12,900 cm/s at 0.90-1.00 s). The fireball leaves at 0.95 s, the fastest frame.
+# it to two (Q18). Each Loop section has its own shot notify.
+# Launch time in Skill7_Loop (impl-1/clip_poses.json): the head rises 0.1-0.85 s and snaps down 0.85-1.08 s
+# (Head 6,800-12,900 cm/s at 0.90-1.00 s), then settles 650-680 cm high, 626 cm ahead of the root. The lobbed fireball left at
+# 0.95 s, the fastest frame. The direct shot leaves at 1.08 s, where the snap ends: at 0.95 s the head was still 640 cm above
+# where it stops, and from the side the ball left before the throw ended (user, 2026-12-17).
 # Landing forepaws: Skill7_End 2.13-2.35 s, the right forepaw comes down 4,000-4,400 cm/s at 2.20-2.25 s to (-356, 707) at 2.35 s;
 # the left one lands at (447, 214) by 2.15 s (P1). Window 2.10-2.36 s. Follow-through: the head settles by Skill7_End 2.60 s.
+# 2026-12-17 (user): the fireballs fly straight at the target instead of lobbing to its feet, a ball a little larger than the
+# head, and the neck aims the head at the target while the dragon fires. The Head body is a 271 cm capsule of radius 32 and the
+# Jaw one of radius 58 (dragon_bodies.json), so a ball of radius 100 cm reads a little larger than the head.
+# At the shot the Head bone is about 680 cm high and 626 cm ahead of the root (Skill7_Loop 1.08 s); while it rises it is up to
+# 1,800 cm high. Seen from the shot, a target 1,500 cm from the root is about 35 degrees down; the look-at follows the target
+# down to 55 degrees through the loop. The near end of the pattern's range (build_dragon_statetree.py) keeps the rising head
+# inside that limit.
 FIRE_START_RATE = 1.3
-FIRE_LAUNCH = 0.95
+FIRE_LAUNCH = 1.08
 FIRE_LAND_WINDOW = (2.10, 2.36)
 FIRE_FOLLOW_THROUGH = 2.60
+FIRE_RADIUS = 100.0
+FIRE_SPEED = 2200.0
+FIRE_RANGE = 3500.0
+# The ball leaves along the snout (Head to the nostrils' midpoint), the line the eye reads as the head's, and turns at most
+# The ball leaves along the middle of the open mouth, between the upper jaw (Head to the nostrils) and the lower jaw (Jaw), and turns
+# at most FIRE_AIM_CONE toward the target. The look-at aims that same middle line, so a target the neck cannot reach is missed
+# instead of hit with a kink at the mouth (user, 2026-12-17: "the ball leaves at an obtuse angle to the head", and a sketch of the
+# line between the jaws).
+FIRE_AIM_CONE = 3.0
+# Both the look-at and the ball aim 40 cm above the target's capsule centre, at the chest (about 130 cm up), so the ball's
+# radius of 100 clears the floor until it reaches the target. With the mouth's middle line 2.5 to 5.5 degrees off and the centre
+# as the aim, the ball touched down 4.1 to 4.7 m short at 3000 cm; 100 cm up then read as a shot at the head (user, 2026-12-17).
+FIRE_TARGET_OFFSET = (0.0, 0.0, 40.0)
+FIRE_EXPLOSION_RADIUS = 250.0
+# The look-at holds from the first loop to the end of the last one. Alpha 1: the head points at the target when the ball leaves.
+FIRE_LOOK_AT_ALPHA = 1.0
+FIRE_TRACKING = 15.0
+FIRE_LOOK_AT = {'yaw_limit': 45.0, 'pitch_up_limit': 50.0, 'pitch_down_limit': 55.0, 'follow_speed': 200.0, 'alpha_blend': 0.3, 'alpha_blend_out': 0.8,
+                'pivot': 'Head', 'target_offset': FIRE_TARGET_OFFSET, 'aim_distance': 3000.0, 'shares': [0.15, 0.25, 0.25, 0.35]}
+# The mouth's bones: Head is the upper jaw, the nostrils its tip, Jaw the lower jaw.
+# Lean 1: the lower jaw's line ends on the target, and the ball leaves along it (user, 2026-12-17: the middle line still read as
+# leaving from the nostrils; "raise the head until the cyan line lies on the magenta one").
+FIRE_MOUTH = {'upper_jaw_bone': 'Head', 'upper_tip_bones': ['Nose_l', 'Nose_r'], 'lower_jaw_bone': 'Jaw', 'lean': 1.0}
+# The ball's centre sits this far out along the lower jaw from the Jaw bone, between the teeth.
+FIRE_JAW_REACH = 150.0
+
+def set_mouth(asset):
+    # Edited on the asset's own struct, like the look-at limits: a free-standing struct counts as an instance and refuses the edit.
+    m = asset.get_editor_property('mouth')
+    for k, v in FIRE_MOUTH.items():
+        m.set_editor_property(k, v)
+    asset.set_editor_property('mouth', m)
 # Explosion: 0.15 fire, SmallBlow (Q21). Landing forepaws: 0.08, Stagger (Q15). Guard Stamina costs are the implementation's first values.
 FIRE_HIT = ('DA_Dragon_RearingFireballsExplosionHit', 0.15, unreal.BFHitGrade.SMALL_BLOW, 40.0)
 LAND_HIT = ('DA_Dragon_RearingFireballsLandingHit', 0.08, unreal.BFHitGrade.STAGGER, 25.0)
 LAND_SHAPES = [('hand_r', 60.0, 'middle_01_r'), ('metacarpals_r', 90.0), ('hand_l', 60.0, 'middle_01_l'), ('metacarpals_l', 90.0)]
+
+def snout_in_muzzle():
+    """The snout, Head to the midpoint of the nostrils in the reference pose, in BreathMuzzle's space. The socket is a child of Head
+    and the nostrils keep one transform from Head in every clip, so the vector holds in every frame."""
+    ext = unreal.AnimPoseExtensions
+    pose = ext.get_reference_pose(EAL.load_asset(SKELETON))
+    world = unreal.AnimPoseSpaces.WORLD
+    head = ext.get_bone_pose(pose, 'Head', world)
+    nose = (ext.get_bone_pose(pose, 'Nose_l', world).translation + ext.get_bone_pose(pose, 'Nose_r', world).translation) * 0.5
+    snout = head.rotation.unrotate_vector((nose - head.translation).normal())
+    socket = EAL.load_asset('/Game/Fab/UltimateDragonBoss/Meshes/SK_Dragon').find_socket(MUZZLE)
+    return socket.get_editor_property('relative_rotation').quaternion().unrotate_vector(snout).normal()
+
+def lower_jaw_axis():
+    """The upper jaw's direction (Head to the nostrils) in the reference pose, in the Jaw bone's space: the line the lower jaw runs
+    along, since it lies along the upper jaw when the mouth is shut."""
+    ext = unreal.AnimPoseExtensions
+    world = unreal.AnimPoseSpaces.WORLD
+    ref = ext.get_reference_pose(unreal.load_asset(SKELETON))
+    head = ext.get_bone_pose(ref, FIRE_MOUTH['upper_jaw_bone'], world)
+    tips = [ext.get_bone_pose(ref, b, world).translation for b in FIRE_MOUTH['upper_tip_bones']]
+    tip = tips[0]
+    for t in tips[1:]:
+        tip = tip + t
+    tip = tip * (1.0 / len(tips))
+    jaw = ext.get_bone_pose(ref, FIRE_MOUTH['lower_jaw_bone'], world)
+    return jaw.rotation.unrotate_vector((tip - head.translation).normal())
+
+def jaw_opening_at(anim, time):
+    """The lower jaw's turn from the reference pose, in the upper jaw bone's space, in anim at time."""
+    ext = unreal.AnimPoseExtensions
+    up, low = FIRE_MOUTH['upper_jaw_bone'], FIRE_MOUTH['lower_jaw_bone']
+    world = unreal.AnimPoseSpaces.WORLD
+    ref = ext.get_reference_pose(anim.get_editor_property('skeleton'))
+    pose = ext.get_anim_pose_at_time(anim, time, unreal.AnimPoseEvaluationOptions())
+    def in_upper(p):
+        return ext.get_bone_pose(p, up, world).rotation.inversed() * ext.get_bone_pose(p, low, world).rotation
+    return (in_upper(pose) * in_upper(ref).inversed()).rotator()
+
+def fireball_look_at(loop):
+    s = base.data_asset(unreal.BFBossLookAtSettings, D + '/Data', 'DA_Dragon_LookAt_Fireball')
+    v = FIRE_LOOK_AT
+    limits = s.get_editor_property('limits')
+    limits.set_editor_property('yaw_limit_degrees', v['yaw_limit'])
+    limits.set_editor_property('pitch_up_limit_degrees', v['pitch_up_limit'])
+    limits.set_editor_property('pitch_down_limit_degrees', v['pitch_down_limit'])
+    limits.set_editor_property('beyond_limit', unreal.BFBossLookAtBeyondLimit.HOLD_AT_LIMIT)
+    s.set_editor_property('limits', limits)
+    s.set_editor_property('follow_speed_degrees_per_second', v['follow_speed'])
+    s.set_editor_property('alpha_blend_seconds', v['alpha_blend'])
+    s.set_editor_property('alpha_blend_out_seconds', v.get('alpha_blend_out', 0.0))
+    s.set_editor_property('pivot_bone', v['pivot'])
+    s.set_editor_property('target_offset', unreal.Vector(*v['target_offset']))
+    s.set_editor_property('aim_distance', v['aim_distance'])
+    s.set_editor_property('chain_shares', v['shares'])
+    set_mouth(s)
+    s.set_editor_property('mouth_origin', FIRE_MOUTH['lower_jaw_bone'])
+    # The head holds the opening of the shot frame, so the jaw's snap brings the mouth's middle onto the target instead of the
+    # head swinging after it.
+    s.set_editor_property('mouth_opening', jaw_opening_at(loop, FIRE_LAUNCH))
+    return s
 
 def fireballs():
     start = copy_clip('RearingFireballs_Start')
@@ -317,16 +433,25 @@ def fireballs():
     set_sections(m, names, starts, ['Loop1', 'Loop2', 'Loop3', 'End', 'None'])
     n, f, g, c = FIRE_HIT
     explosion = hit(n, f, g, c, unreal.BFDamageType.FIRE)
-    proj = projectile('DA_Dragon_Projectile_Fireball', path=unreal.BFBossProjectilePath.LOB, spawn_bone='Head', spawn_offset=MOUTH_OFFSET,
-                      flight_seconds=0.8, arc_height=300.0, flight_radius=0.0, explosion_radius=400.0, explosion_seconds=0.3,
+    jaw_axis = lower_jaw_axis()
+    proj = projectile('DA_Dragon_Projectile_Fireball', path=unreal.BFBossProjectilePath.STRAIGHT, spawn_bone=FIRE_MOUTH['lower_jaw_bone'],
+                      spawn_offset=jaw_axis * FIRE_JAW_REACH, spawn_direction=jaw_axis, level_direction=False,
+                      aim_at_target=True, max_aim_angle_degrees=FIRE_AIM_CONE, target_offset=unreal.Vector(*FIRE_TARGET_OFFSET),
+                      speed=FIRE_SPEED, start_radius=FIRE_RADIUS, end_radius=FIRE_RADIUS, range=FIRE_RANGE, explode_on_impact=True,
+                      flight_radius=FIRE_RADIUS, explosion_radius=FIRE_EXPLOSION_RADIUS, explosion_seconds=0.3,
                       min_hit_interval=0.75, hit_attack=explosion, damage_effect=ge_class(),
                       flight_cue=tag_of('GameplayCue.Dragon.Fireball'), explosion_cue=tag_of('GameplayCue.Dragon.FireballExplosion'))
-    projectile_windows(m, [(starts[i] + FIRE_LAUNCH, starts[i] + FIRE_LAUNCH + 0.05) for i in (1, 2, 3)], proj)
+    set_mouth(proj)
+    projectile_shots(m, [starts[i] + FIRE_LAUNCH for i in (1, 2, 3)], proj)
+    look_at_windows(m, [(starts[1], starts[4])], fireball_look_at(loop), FIRE_LOOK_AT_ALPHA)
     hit_windows(m, [(starts[4] + FIRE_LAND_WINDOW[0], starts[4] + FIRE_LAND_WINDOW[1])])
     n, f, g, c = LAND_HIT
     land = hit(n, f, g, c)
-    a = attack('DA_Dragon_Attack_RearingFireballs', m, land, [shape(*s) for s in LAND_SHAPES], follow_through=starts[4] + FIRE_FOLLOW_THROUGH,
-               link=('Loop2', 'End', 0.5))
+    # The body turns slowly toward the target through the shots; the neck covers the rest up to the look-at's yaw limit. At 15 deg/s
+    # the planted hind feet slide less and the head visibly leads; a player sprinting round at 1000 cm gets past the neck's limit
+    # in about 5 s (user picked 15 from 30/15/10, 2026-12-18).
+    a = attack('DA_Dragon_Attack_RearingFireballs', m, land, [shape(*s) for s in LAND_SHAPES], tracking=(FIRE_TRACKING, 0.2),
+               follow_through=starts[4] + FIRE_FOLLOW_THROUGH, link=('Loop2', 'End', 0.5))
     return {'montage': m.get_path_name(), 'starts': starts, 'length': length, 'attack': a.get_path_name(), 'projectile': proj.get_path_name()}
 
 # --- LineBreath (AC10, AC3, AC14). Skill10_Start, Skill10_Loop twice (3.17 s, Q10), Skill10_End, all at 1.0. No sections: the
@@ -366,14 +491,15 @@ def breath():
 # --- GameplayCues (AC8, AC9, AC10). Effects are Fab Niagara systems used as they are; the cue assets set placement and user
 # parameters. Sizes measured in impl-1/fx:
 #   breath flame NS_DragonFlame_Fire01: User.Lifetime 1.0 puts the dense flame's end at 2,480 cm (probe_top.png).
-#   fireball NS_DragonFlame_Fire01 cut to User.Lifetime 0.3 at half size, pointing back along the flight: a burning ball with a
-#   short tail (trails_top.png, trails_persp.png; the ArrowTrail systems are thin streaks, P9).
-#   explosion NS_Explosion_Fire_01: radius about 130 cm per unit scale (explosion_side_0.35.png), so scale 3 for the 400 cm blast.
+#   fireball NS_Dragon_Fireball (build_dragon_fireball_fx.py), a flipbook ball with a burning wake, sized in that script to the
+#   100 cm hit sphere (FIRE_RADIUS). Until 2026-12-17 it was NS_DragonFlame_Fire01 cut short and pointed back along the flight,
+#   which read as a jet from the mouth, not a ball (user, 2026-12-17).
+#   explosion NS_Explosion_Fire_01: radius about 130 cm per unit scale (explosion_side_0.35.png), so scale 2 for the 250 cm blast
+#   (FIRE_EXPLOSION_RADIUS; scale 3 for the 400 cm blast of the lobbed fireball before 2026-12-17).
 FLAME = '/Game/Fab/DragonAndFlameFX/FX/DragonFlame/NS_DragonFlame_Fire01'
 EXPLOSION = '/Game/Fab/DarkSoulsFX/FX/Explosion/NS_Explosion_Fire_01'
-FIREBALL_SCALE = 0.5
-FIREBALL_LIFETIME = 0.3
-EXPLOSION_SCALE = 3.0
+FIREBALL = '/Game/_BossFight/Dragon/FX/NS_Dragon_Fireball'
+EXPLOSION_SCALE = 2.0
 
 def particle(system, socket='None', attach=False, rule='SnapToTarget', scale=1.0):
     # The cue structs' fields are EditDefaultsOnly, so Python cannot set them on struct instances; text import can.
@@ -397,9 +523,9 @@ def cues():
     # The relative transform stays on, at zero: without it the cue would give the attached flame a world rotation.
     cue_notify('GC_Dragon_Breath', looping_cls, 'GameplayCue.Dragon.Breath',
                lambda c: looping(c, particle(FLAME, MUZZLE, True), {'Lifetime': BREATH_FLAME_LIFETIME}, rotation=unreal.Rotator(0, 0, 0)))
-    # The flight anchor faces the way the fireball moves; the flame points back along it, a tail behind the ball.
+    # The ball rides the flight anchor; its wake is in world space, so it stays behind the ball whichever way the anchor faces.
     cue_notify('GC_Dragon_Fireball', looping_cls, 'GameplayCue.Dragon.Fireball',
-               lambda c: looping(c, particle(FLAME, 'None', True, scale=FIREBALL_SCALE), {'Lifetime': FIREBALL_LIFETIME}, rotation=unreal.Rotator(0, 180, 0)))
+               lambda c: looping(c, particle(FIREBALL, 'None', True), {}, rotation=unreal.Rotator(0, 0, 0)))
 
     def burst(c):
         effects = unreal.GameplayCueNotify_BurstEffects()
@@ -451,7 +577,7 @@ PATHS = ['/Montages/AM_Dragon_RightClawAndBiteCombo', '/Montages/AM_Dragon_Right
          '/Montages/AM_Dragon_RearingFireballs', '/Montages/AM_Dragon_LineBreath',
          '/Data/DA_Dragon_RightClawAndBiteComboHit', '/Data/DA_Dragon_RightClawAndBiteComboHit2', '/Data/DA_Dragon_RightClawSlamHit',
          '/Data/DA_Dragon_RoarHit', '/Data/DA_Dragon_RearingFireballsExplosionHit', '/Data/DA_Dragon_RearingFireballsLandingHit',
-         '/Data/DA_Dragon_LineBreathHit', '/Data/DA_Dragon_Projectile_Fireball', '/Data/DA_Dragon_Projectile_Breath',
+         '/Data/DA_Dragon_LineBreathHit', '/Data/DA_Dragon_Projectile_Fireball', '/Data/DA_Dragon_Projectile_Breath', '/Data/DA_Dragon_LookAt_Fireball',
          '/Data/DA_Dragon_Attack_RightClawAndBiteCombo', '/Data/DA_Dragon_Attack_RightClawSlam', '/Data/DA_Dragon_Attack_Roar',
          '/Data/DA_Dragon_Attack_RearingFireballs', '/Data/DA_Dragon_Attack_LineBreath', '/Data/DA_Dragon_Attack_RightClawSwipe',
          '/Data/DA_Dragon_Attack_TailSwipeDouble',
