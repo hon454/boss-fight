@@ -35,6 +35,8 @@ namespace BFDebugOverlay
 		TEXT("Shows the HP of each Lock-On target and the last damage it took."));
 	TAutoConsoleVariable<bool> CVarBossProjectiles(TEXT("BF.Overlay.BossProjectiles"), false,
 		TEXT("Draws the sphere sweeps of boss projectiles (breath spheres, fireballs, explosions) of the last half second. Sweeps that hit are green, the others red."));
+	TAutoConsoleVariable<bool> CVarEnemySweeps(TEXT("BF.Overlay.EnemySweeps"), false,
+		TEXT("Draws the sweeps of each enemy's last Hit Window in yellow: the capsule of each sweep and the points it hit."));
 	TAutoConsoleVariable<bool> CVarIFrames(TEXT("BF.Overlay.IFrames"), false,
 		TEXT("Draws a yellow sphere around the player while State.IFrames is on."));
 
@@ -46,6 +48,7 @@ namespace BFDebugOverlay
 	const FColor HitSweepColor = FColor::Green;
 	const FColor SubstepSweepColor = FColor::Magenta;
 	const FColor HitPointColor = FColor::Yellow;
+	const FColor EnemySweepColor = FColor::Yellow;
 	const FColor IFramesColor = FColor::Yellow;
 	constexpr int32 IFramesSphereSegments = 16;
 	constexpr int32 ProjectileSphereSegments = 16;
@@ -57,7 +60,7 @@ namespace BFDebugOverlay
 
 	bool IsAnyOn()
 	{
-		return CVarSweeps.GetValueOnGameThread() || CVarBossProjectiles.GetValueOnGameThread() || CVarIFrames.GetValueOnGameThread() || CVarInputBuffer.GetValueOnGameThread() || CVarWindows.GetValueOnGameThread() || CVarDamage.GetValueOnGameThread();
+		return CVarSweeps.GetValueOnGameThread() || CVarEnemySweeps.GetValueOnGameThread() || CVarBossProjectiles.GetValueOnGameThread() || CVarIFrames.GetValueOnGameThread() || CVarInputBuffer.GetValueOnGameThread() || CVarWindows.GetValueOnGameThread() || CVarDamage.GetValueOnGameThread();
 	}
 
 	bool IsTextOn()
@@ -129,6 +132,10 @@ void UBFDebugOverlaySubsystem::Tick(float DeltaTime)
 	{
 		DrawSweeps();
 	}
+	if (BFDebugOverlay::CVarEnemySweeps.GetValueOnGameThread())
+	{
+		DrawEnemySweeps();
+	}
 	if (BFDebugOverlay::CVarBossProjectiles.GetValueOnGameThread())
 	{
 		DrawBossProjectiles();
@@ -186,6 +193,36 @@ void UBFDebugOverlaySubsystem::DrawSweeps() const
 			for (const FVector& Point : Record.HitPoints)
 			{
 				DrawDebugPoint(World, Point, BFDebugOverlay::HitPointSize, BFDebugOverlay::HitPointColor, false, -1.f, SDPG_Foreground);
+			}
+		}
+	}
+#endif
+}
+
+void UBFDebugOverlaySubsystem::DrawEnemySweeps() const
+{
+#if ENABLE_DRAW_DEBUG
+	UWorld* World = GetWorld();
+	const APawn* PlayerPawn = GetPlayerPawn();
+	const float Thickness = BFDebugOverlay::CVarSweepThickness.GetValueOnGameThread();
+	for (TActorIterator<AActor> It(World); It; ++It)
+	{
+		if (*It == PlayerPawn)
+		{
+			continue;
+		}
+		const UBFHitSweepComponent* HitSweep = It->FindComponentByClass<UBFHitSweepComponent>();
+		if (!HitSweep)
+		{
+			continue;
+		}
+		for (const FBFHitSweepRecord& Record : HitSweep->GetLastHitWindowSweeps())
+		{
+			DrawDebugCapsule(World, Record.End, Record.HalfHeight, Record.Radius, Record.Rotation.Quaternion(), BFDebugOverlay::EnemySweepColor, false, -1.f, SDPG_World, Thickness);
+			DrawDebugLine(World, Record.Start, Record.End, BFDebugOverlay::EnemySweepColor, false, -1.f, SDPG_World, Thickness);
+			for (const FVector& Point : Record.HitPoints)
+			{
+				DrawDebugPoint(World, Point, BFDebugOverlay::HitPointSize, BFDebugOverlay::EnemySweepColor, false, -1.f, SDPG_Foreground);
 			}
 		}
 	}

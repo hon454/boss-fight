@@ -33,6 +33,7 @@ protected:
 private:
 	APawn* GetPlayerPawn() const;
 	void DrawSweeps() const;
+	void DrawEnemySweeps() const;
 	void DrawBossProjectiles() const;
 	void DrawIFrames() const;
 	void TrackTargets();
