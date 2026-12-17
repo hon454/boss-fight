@@ -333,7 +333,7 @@ def fireballs():
 # montage plays straight through. The head settles at Skill10_Start 3.0 s and holds the mouth 1,227-1,251 cm ahead, 235-290 cm
 # high through both loops (P8); it rises for the roar from Skill10_End 0.4 s. Breath: from the first loop's start to the second
 # loop's end. Follow-through: Skill10_End 0.40 s.
-# Spheres: one per 0.1 s, radius 50 -> 150 over the 2,500 cm range (Q12). Speed matches the flame (BREATH_SPEED, measured in
+# Spheres: one per 0.1 s, radius 60 -> 180 over the 2,500 cm range (Q12's 50 -> 150, 1.2 times by the user on 2026-12-17). Speed matches the flame (BREATH_SPEED, measured in
 # impl-1). They leave from the BreathMuzzle socket along its X axis, the flame's own axis, not levelled, so the hit follows the
 # flame through the head's bob. Levelled spheres from the Head bone left at mouth height (235-290 cm) and only grazed a standing
 # player's head when the head bobbed down, once per loop (impl-1/pie/level_breath).
@@ -354,8 +354,8 @@ def breath():
     n, f, g, c = BREATH_HIT
     h = hit(n, f, g, c, unreal.BFDamageType.FIRE)
     proj = projectile('DA_Dragon_Projectile_Breath', path=unreal.BFBossProjectilePath.STRAIGHT, spawn_bone=MUZZLE, spawn_offset=unreal.Vector(0.0, 0.0, 0.0),
-                      spawn_direction=unreal.Vector(1.0, 0.0, 0.0), level_direction=False, emit_interval=0.1, speed=BREATH_SPEED, start_radius=50.0,
-                      end_radius=150.0, range=2500.0, min_hit_interval=0.75, hit_attack=h, damage_effect=ge_class())
+                      spawn_direction=unreal.Vector(1.0, 0.0, 0.0), level_direction=False, emit_interval=0.1, speed=BREATH_SPEED, start_radius=60.0,
+                      end_radius=180.0, range=2500.0, min_hit_interval=0.75, hit_attack=h, damage_effect=ge_class())
     emit = (starts[1], starts[3])
     reset_track(m, 'HitWindow')
     projectile_windows(m, [emit], proj)
