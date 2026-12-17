@@ -13,16 +13,16 @@
 namespace BFSwordTrailTuning
 {
 	// Overrides for tuning in play. A negative value keeps the weapon's Trail setting (DA_Player_Sword).
-	TAutoConsoleVariable<float> CVarTipExtension(TEXT("BF.Trail.TipExtension"), -1.f,
+	TAutoConsoleVariable<float> CVarTipExtension(TEXT("bf.Trail.TipExtension"), -1.f,
 		TEXT("Overrides how far, in cm, the sword trail reaches past the blade tip. Negative uses the weapon's Trail setting."));
-	TAutoConsoleVariable<float> CVarHiltOffset(TEXT("BF.Trail.HiltOffset"), 0.f,
+	TAutoConsoleVariable<float> CVarHiltOffset(TEXT("bf.Trail.HiltOffset"), 0.f,
 		TEXT("Moves where the sword trail starts along the blade, in cm. Positive starts it further toward the tip, negative toward the hand."));
-	TAutoConsoleVariable<float> CVarLifetime(TEXT("BF.Trail.Lifetime"), -1.f,
+	TAutoConsoleVariable<float> CVarLifetime(TEXT("bf.Trail.Lifetime"), -1.f,
 		TEXT("Overrides how long, in seconds, a part of the sword trail stays. Negative uses the weapon's Trail setting."));
-	TAutoConsoleVariable<float> CVarOpacity(TEXT("BF.Trail.Opacity"), -1.f,
+	TAutoConsoleVariable<float> CVarOpacity(TEXT("bf.Trail.Opacity"), -1.f,
 		TEXT("Overrides the sword trail strength (the Trail color's alpha, 0-1). Negative uses the weapon's Trail setting."));
 
-	FAutoConsoleCommandWithWorld PrintCommand(TEXT("BF.Trail.Print"),
+	FAutoConsoleCommandWithWorld PrintCommand(TEXT("bf.Trail.Print"),
 		TEXT("Prints the sword trail values in use, overrides applied, to copy into DA_Player_Sword."),
 		FConsoleCommandWithWorldDelegate::CreateLambda([](UWorld* World)
 		{

@@ -183,7 +183,7 @@ namespace BFLockOnCameraPreset
 	}
 
 	FAutoConsoleCommand Command(
-		TEXT("BF.LockOn.CameraPreset"),
+		TEXT("bf.LockOn.CameraPreset"),
 		TEXT("Temporary play test. Sets the lock-on camera tracking speed: Saved (the asset values), T3 (the values before Mix2), M, F, Mix (T3 within 3 m, F beyond 6 m), Lead (Mix with orbit lead beyond 3 m and a cap of 120 deg/s within 3 m rising to 180 deg/s at 6 m), Mix2 (Mix with half the orbit lead and a cap of 180 deg/s), Ease (Mix2 that speeds up by at most 360 deg/s each second, with a 0.3 close half width) or Basis (Ease with the movement basis turning at most 90 deg/s). The saved values come back when play ends."),
 		FConsoleCommandWithArgsDelegate::CreateLambda([](const TArray<FString>& Args)
 		{
@@ -195,7 +195,7 @@ namespace BFLockOnCameraPreset
 			const TOptional<FValues> Values = Make(Name);
 			if (!Values.IsSet())
 			{
-				UE_LOG(LogTemp, Warning, TEXT("BF.LockOn.CameraPreset: use Saved, T3, M, F, Mix, Lead, Mix2, Ease or Basis"));
+				UE_LOG(LogTemp, Warning, TEXT("bf.LockOn.CameraPreset: use Saved, T3, M, F, Mix, Lead, Mix2, Ease or Basis"));
 				return;
 			}
 			Write(Values.GetValue());

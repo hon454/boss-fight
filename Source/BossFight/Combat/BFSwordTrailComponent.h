@@ -27,7 +27,7 @@ public:
 
 	bool IsRecording() const { return ActiveCount > 0; }
 	int32 GetSampleCount() const { return Samples.Num(); }
-	// Logs the values in use, console overrides applied (BF.Trail.Print).
+	// Logs the values in use, console overrides applied (bf.Trail.Print).
 	void PrintTunedTrail() const;
 
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
@@ -35,9 +35,9 @@ public:
 private:
 	void OnPoseFinalized();
 	void RebuildMesh(const FBFWeaponTrail& Tuned);
-	// The weapon's trail settings with any BF.Trail.* console overrides applied (not in Shipping).
+	// The weapon's trail settings with any bf.Trail.* console overrides applied (not in Shipping).
 	FBFWeaponTrail GetTunedTrail() const;
-	// How far the sheet's hilt edge moves along the blade from the sweep start (BF.Trail.HiltOffset), in cm.
+	// How far the sheet's hilt edge moves along the blade from the sweep start (bf.Trail.HiltOffset), in cm.
 	static float GetHiltOffset();
 	void UnbindPoseMesh();
 

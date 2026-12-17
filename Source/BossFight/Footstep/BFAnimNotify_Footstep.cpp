@@ -14,7 +14,7 @@
 
 namespace BFFootstepDebug
 {
-	TAutoConsoleVariable<bool> CVarTrace(TEXT("BF.Footstep.Trace"), false, TEXT("Draws the footstep traces. Red is a miss and green is a hit."));
+	TAutoConsoleVariable<bool> CVarTrace(TEXT("bf.Footstep.Trace"), false, TEXT("Draws the footstep traces. Red is a miss and green is a hit."));
 	constexpr float DrawSeconds = 2.f;
 }
 

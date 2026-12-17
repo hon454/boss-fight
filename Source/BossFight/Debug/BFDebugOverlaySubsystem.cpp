@@ -21,23 +21,23 @@
 #if ENABLE_DRAW_DEBUG
 namespace BFDebugOverlay
 {
-	TAutoConsoleVariable<bool> CVarSweeps(TEXT("BF.Overlay.Sweeps"), false,
+	TAutoConsoleVariable<bool> CVarSweeps(TEXT("bf.Overlay.Sweeps"), false,
 		TEXT("Draws the sweeps of the player's last Hit Window: the capsule of each sweep and the points it hit. Sweeps that hit are green, the others red."));
-	TAutoConsoleVariable<float> CVarSweepThickness(TEXT("BF.Overlay.SweepThickness"), 0.5f,
-		TEXT("Line thickness of the sweep capsules and lines drawn by BF.Overlay.Sweeps."));
-	TAutoConsoleVariable<float> CVarHitSweepThicknessScale(TEXT("BF.Overlay.HitSweepThicknessScale"), 2.f,
-		TEXT("Multiplier of BF.Overlay.SweepThickness for the sweeps that hit, so they stand out from the others."));
-	TAutoConsoleVariable<bool> CVarInputBuffer(TEXT("BF.Overlay.InputBuffer"), false,
+	TAutoConsoleVariable<float> CVarSweepThickness(TEXT("bf.Overlay.SweepThickness"), 0.5f,
+		TEXT("Line thickness of the sweep capsules and lines drawn by bf.Overlay.Sweeps."));
+	TAutoConsoleVariable<float> CVarHitSweepThicknessScale(TEXT("bf.Overlay.HitSweepThicknessScale"), 2.f,
+		TEXT("Multiplier of bf.Overlay.SweepThickness for the sweeps that hit, so they stand out from the others."));
+	TAutoConsoleVariable<bool> CVarInputBuffer(TEXT("bf.Overlay.InputBuffer"), false,
 		TEXT("Shows the buffered input of the player and its time left, or that it waits for its Cancel Window."));
-	TAutoConsoleVariable<bool> CVarWindows(TEXT("BF.Overlay.Windows"), false,
+	TAutoConsoleVariable<bool> CVarWindows(TEXT("bf.Overlay.Windows"), false,
 		TEXT("Shows which Cancel Windows and input windows of the player are open."));
-	TAutoConsoleVariable<bool> CVarDamage(TEXT("BF.Overlay.Damage"), false,
+	TAutoConsoleVariable<bool> CVarDamage(TEXT("bf.Overlay.Damage"), false,
 		TEXT("Shows the HP of each Lock-On target and the last damage it took."));
-	TAutoConsoleVariable<bool> CVarBossProjectiles(TEXT("BF.Overlay.BossProjectiles"), false,
+	TAutoConsoleVariable<bool> CVarBossProjectiles(TEXT("bf.Overlay.BossProjectiles"), false,
 		TEXT("Draws the sphere sweeps of boss projectiles (breath spheres, fireballs, explosions) of the last half second. Sweeps that hit are green, the others red."));
-	TAutoConsoleVariable<bool> CVarEnemySweeps(TEXT("BF.Overlay.EnemySweeps"), false,
+	TAutoConsoleVariable<bool> CVarEnemySweeps(TEXT("bf.Overlay.EnemySweeps"), false,
 		TEXT("Draws in yellow where each enemy's attacks hit this frame: the capsules of an open Hit Window on its bones and the spheres of its projectiles (breath spheres, fireballs, explosions)."));
-	TAutoConsoleVariable<bool> CVarIFrames(TEXT("BF.Overlay.IFrames"), false,
+	TAutoConsoleVariable<bool> CVarIFrames(TEXT("bf.Overlay.IFrames"), false,
 		TEXT("Draws a yellow sphere around the player while State.IFrames is on."));
 
 	constexpr float TextLeft = 40.f;
