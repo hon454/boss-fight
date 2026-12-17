@@ -16,7 +16,7 @@ import unreal
 
 CLIP_FOLDER = '/Game/_BossFight/Player/Animation'
 FOOTSTEP_TRACKS = {'LEFT': 'Footstep_L', 'RIGHT': 'Footstep_R'}
-CUE_TAG = 'GameplayCue.Footstep.Player'
+CUE_TAG = 'GameplayCue.Player.Footstep'
 FEET = (('ball_l', 'LEFT'), ('ball_r', 'RIGHT'))
 
 CONTACT_HEIGHT_CM = 2.0

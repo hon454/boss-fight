@@ -80,7 +80,7 @@ ASH_INPUTS = [
 
 CUE_FOLDER = '/Game/_BossFight/Player'
 CUE_NAME = 'GC_Player_DeathDissolve'
-CUE_TAG = 'GameplayCue.Death.Dissolve'
+CUE_TAG = 'GameplayCue.Player.Death.Dissolve'
 LEAF_INSTANCES = [
     'MI_DC_Knight_Gauntlets', 'MI_DC_Knight_Belt', 'MI_DC_Knight_Greaves', 'MI_DC_Knight_Knife', 'MI_DC_Knight_Body_armor',
     'MI_DC_Knight_Head', 'MI_DC_Knight_Sword_Golden', 'MI_DC_Knight_Shield_Golden', 'MI_DC_Knight_Cloth_Silver',

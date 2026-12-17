@@ -96,7 +96,7 @@ void UBFDeathAbility::EndAbility(const FGameplayAbilitySpecHandle Handle, const 
 		}
 		if (UAbilitySystemComponent* ASC = GetAbilitySystemComponentFromActorInfo())
 		{
-			ASC->RemoveGameplayCue(BFGameplayTags::GameplayCue_Death_Dissolve);
+			ASC->RemoveGameplayCue(BFGameplayTags::GameplayCue_Player_Death_Dissolve);
 		}
 		UE_LOG(LogBossFight, Log, TEXT("BFDeath ended ability=%s frame=%llu time=%.4f cancelled=%d rested=%d dissolving=%d"), *GetName(), GFrameCounter, GetWorldSeconds(),
 			bWasCancelled ? 1 : 0, bRested ? 1 : 0, bDissolving ? 1 : 0);
@@ -174,7 +174,7 @@ void UBFDeathAbility::StartDissolve()
 	Parameters.SourceObject = this;
 	const double Now = GetWorldSeconds();
 	UE_LOG(LogBossFight, Log, TEXT("BFDeath dissolve cue added seconds=%.4f since_death=%.4f time=%.4f frame=%llu"), Parameters.RawMagnitude, Now - ActivatedAt, Now, GFrameCounter);
-	ASC->AddGameplayCue(BFGameplayTags::GameplayCue_Death_Dissolve, Parameters);
+	ASC->AddGameplayCue(BFGameplayTags::GameplayCue_Player_Death_Dissolve, Parameters);
 }
 
 void UBFDeathAbility::UnbindMontageNotify()
