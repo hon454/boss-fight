@@ -85,6 +85,7 @@ namespace BFGameplayTags
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(GameplayCue_Player_Swing_Light1, "GameplayCue.Player.Swing.Light1", "Swing of the player's light attack 1, executed once when the blade starts its fastest run. Holds the swing SFX.");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(GameplayCue_Player_Swing_Light2, "GameplayCue.Player.Swing.Light2", "Swing of the player's light attack 2, executed once when the blade starts its fastest run. Holds the swing SFX.");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(GameplayCue_Player_Swing_Light3, "GameplayCue.Player.Swing.Light3", "Swing of the player's light attack 3, executed once when the blade starts its fastest run. Holds the swing SFX.");
+	UE_DEFINE_GAMEPLAY_TAG_COMMENT(GameplayCue_Player_DodgeRoll, "GameplayCue.Player.DodgeRoll", "Dodge roll of the player, executed once when a roll montage starts. Holds the armor rattle and body roll SFX.");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(GameplayCue_Dragon_Roar, "GameplayCue.Dragon.Roar", "The dragon's Roar, executed once when the shock wave goes out. Holds the Roar VFX and SFX.");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(GameplayCue_Dragon_Breath, "GameplayCue.Dragon.Breath", "The dragon's line fire breath, active while the flame pours from the mouth.");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(GameplayCue_Dragon_Fireball, "GameplayCue.Dragon.Fireball", "One fireball of the dragon in flight, active from launch to impact and attached to the fireball's point.");
@@ -109,7 +110,7 @@ namespace BFGameplayTags
 			State_HitReact, State_Dead, State_CancelWindow_Guard, State_Guard, State_GuardHit, State_GuardBreak, State_Recovering, State_CancelWindow_Flask, State_WeaponHidden, State_FlaskVisible,
 			Damage, Damage_Guarded, Damage_Fire, Hitzone, Event, Event_Hit, Event_Damaged, Event_Death, Event_GuardHit, Event_GuardBreak, SetByCaller, SetByCaller_AttackMultiplier, SetByCaller_StaminaCost, SetByCaller_Duration, Cooldown, Cooldown_Dragon_RightClawSwipe, Cooldown_Dragon_TailSwipeDouble, Cooldown_Dragon_RightClawAndBiteCombo, Cooldown_Dragon_RightClawSlam, Cooldown_Dragon_Roar, Cooldown_Dragon_RearingFireballs, Cooldown_Dragon_LineBreath,
 			Effect, Effect_ContinuousDrain, GameplayCue_HitStop, GameplayCue_Player_Death_Dissolve, GameplayCue_Player_Footstep,
-			GameplayCue_Player_Swing_Light1, GameplayCue_Player_Swing_Light2, GameplayCue_Player_Swing_Light3,
+			GameplayCue_Player_Swing_Light1, GameplayCue_Player_Swing_Light2, GameplayCue_Player_Swing_Light3, GameplayCue_Player_DodgeRoll,
 			GameplayCue_Dragon_Roar, GameplayCue_Dragon_Breath, GameplayCue_Dragon_Fireball, GameplayCue_Dragon_FireballExplosion };
 		return All;
 	}
