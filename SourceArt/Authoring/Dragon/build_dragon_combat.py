@@ -277,7 +277,9 @@ def build():
     ge_class = ge.generated_class() if hasattr(ge, 'generated_class') else ge
     claw = data_asset(unreal.BFBossAttackDefinition, D + '/Data', 'DA_Dragon_Attack_RightClawSwipe')
     claw.set_editor_property('montage', claw_m)
-    claw.set_editor_property('shapes', [shape('hand_r', 60.0, 'middle_01_r'), shape('metacarpals_r', 90.0)])
+    # Forearm capsule and a large forepaw sphere, tuned by the user in the hit shape artifact (2026-12-17). The same shapes as
+    # the claw part of RightClawAndBiteCombo (CLAW_SHAPES in build_dragon_patterns_phase1.py).
+    claw.set_editor_property('shapes', [shape('Lowerarm_r', 115.0, 'Carpals_r'), shape('MetaCarpals_r', 200.0)])
     claw.set_editor_property('hit_attack', claw_hit)
     claw.set_editor_property('damage_effect', ge_class)
     slam = data_asset(unreal.BFBossAttackDefinition, D + '/Data', 'DA_Dragon_Attack_RightClawSlam')
@@ -322,11 +324,11 @@ def build():
     # A placeholder until the encounter spec names the dragon (spec 2026-12-15-boss-health-bar-and-hud-tuning). The HUD font has Latin glyphs only.
     combat.set_editor_property('display_name', unreal.Text('Ancient Dragon'))
     combat.set_editor_property('awaken_distance', 2500.0)
-    # Distances of the pattern table in build_dragon_statetree.py: RightClawSwipe 950-1050, RightClawAndBiteCombo 950-1700.
-    # The approach stops where both can be picked. It starts beyond RightClawSwipe's range, so a combo on cooldown leaves no
-    # distance where the dragon stands and waits.
-    combat.set_editor_property('approach_stop_distance', 985.0)
-    combat.set_editor_property('approach_start_distance', 1050.0)
+    # Distances of the pattern table in build_dragon_statetree.py: RightClawSwipe and RightClawAndBiteCombo 950-1250, the band
+    # where the claw lands on a still player (2026-12-17). The approach stops inside it and starts at its far edge, so no
+    # distance in front leaves the dragon standing and waiting.
+    combat.set_editor_property('approach_stop_distance', 1050.0)
+    combat.set_editor_property('approach_start_distance', 1250.0)
 
     res['shapes_claw'] = [s.export_text() for s in claw.get_editor_property('shapes')]
     res['claw_multiplier'] = mult(0.2)

@@ -48,9 +48,9 @@ DUMP_FILE = 'SourceArt/Authoring/Dragon/ST_Dragon.dump.txt'
 # name, distance min~max (cm), |angle| min~max (degrees), cooldown (s), weight, dwell (s). The dwell is how long the target must have
 # stayed within the maximum distance. The attack is DA_Dragon_Attack_<name>, the cooldown tag Cooldown.Dragon.<name>.
 PATTERNS = [
-    ('RightClawSwipe', 950.0, 1050.0, 0.0, 30.0, 2.0, 2.0, 0.0),
+    ('RightClawSwipe', 950.0, 1250.0, 0.0, 60.0, 2.0, 2.0, 0.0),
     ('TailSwipeDouble', 900.0, 1950.0, 150.0, 180.0, 2.0, 2.0, 0.0),
-    ('RightClawAndBiteCombo', 950.0, 1700.0, 0.0, 30.0, 6.0, 1.5, 0.0),
+    ('RightClawAndBiteCombo', 950.0, 1250.0, 0.0, 60.0, 6.0, 1.5, 0.0),
     ('RightClawSlam', 700.0, 950.0, 0.0, 30.0, 8.0, 1.0, 0.0),
     ('Roar', 0.0, 1500.0, 0.0, 180.0, 30.0, 3.0, 6.0),
     ('RearingFireballs', 0.0, 950.0, 0.0, 180.0, 2.5, 4.0, 1.5),

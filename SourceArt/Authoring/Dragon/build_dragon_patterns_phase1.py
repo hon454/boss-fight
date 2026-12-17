@@ -154,8 +154,9 @@ def attack(name, montage, hit_attack, shapes, aim=0.0, tracking=(0.0, 0.2), hit_
     a.set_editor_property('optional_link_chance', chance)
     return a
 
-# Forepaw shapes of the claw (RightClawSwipe's values, not measured on the mesh).
-CLAW_SHAPES = [('hand_r', 60.0, 'middle_01_r'), ('metacarpals_r', 90.0)]
+# Forepaw shapes of the claw: a forearm capsule and a large forepaw sphere, tuned by the user in the hit shape artifact
+# (2026-12-17). RightClawSwipe uses the same shapes (build_dragon_combat.py).
+CLAW_SHAPES = [('Lowerarm_r', 115.0, 'Carpals_r'), ('MetaCarpals_r', 200.0)]
 
 # --- RightClawAndBiteCombo (AC1, AC5). Skill2_1_Combo then Skill2_2 in one montage, both at 1.0.
 # Windows from part speeds (impl/clip_poses.json, premise poses.json):
@@ -166,8 +167,13 @@ CLAW_SHAPES = [('hand_r', 60.0, 'middle_01_r'), ('metacarpals_r', 90.0)]
 # The tail swing at the end is not a hit (Q13).
 COMBO_WINDOWS = [(1.30, 1.52), (2.67, 2.87)]
 COMBO_FOLLOW_THROUGH = 3.10
-# Bite shapes: the snout from the head to each nostril. Radius is a first value, not measured on the mesh.
-BITE_SHAPES = [('Head', 75.0, 'Nose_l'), ('Head', 75.0, 'Nose_r')]
+# Bite shapes: a neck-to-head capsule and a large jaw sphere, tuned by the user in the hit shape artifact (2026-12-17). The
+# capsule starts at Neck_02 so a still player inside the claw's band (900-1300 cm) is bitten too.
+BITE_SHAPES = [('Neck_02', 150.0, 'Head'), ('Jaw', 250.0)]
+# The bite lands 0-20 degrees left of the facing, so the dragon faces 8 degrees right of the target (negative aim). It keeps
+# turning toward the target through the hit windows, so the bite aims again after the claw (user, 2026-12-17).
+COMBO_AIM = -8.0
+COMBO_HIT_TRACKING = 30.0
 # Damage and grade (spec 3 "밸런스 추천값", Q13). Guard Stamina costs are the implementation's first values: the claw part is
 # lighter than the single claw (35), the bite heavier.
 COMBO_HITS = [('DA_Dragon_RightClawAndBiteComboHit', 0.12, unreal.BFHitGrade.STAGGER, 30.0),
@@ -181,7 +187,8 @@ def combo():
     hit_windows(m, COMBO_WINDOWS)
     hits = [hit(n, f, g, c) for n, f, g, c in COMBO_HITS]
     claw_shapes = [shape(*s) for s in CLAW_SHAPES]
-    a = attack('DA_Dragon_Attack_RightClawAndBiteCombo', m, hits[0], claw_shapes, tracking=(30.0, 0.2), follow_through=COMBO_FOLLOW_THROUGH,
+    a = attack('DA_Dragon_Attack_RightClawAndBiteCombo', m, hits[0], claw_shapes, aim=COMBO_AIM, tracking=(30.0, 0.2),
+               hit_tracking=COMBO_HIT_TRACKING, follow_through=COMBO_FOLLOW_THROUGH,
                window_hits=hits, window_shapes=[claw_shapes, [shape(*s) for s in BITE_SHAPES]])
     return {'montage': m.get_path_name(), 'starts': starts, 'length': length, 'attack': a.get_path_name()}
 

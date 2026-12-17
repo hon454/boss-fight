@@ -317,8 +317,9 @@ bool FBFDragonDeathFromAnyStateTest::RunTest(const FString& Parameters)
 	const FCase Cases[] = {
 		{ TEXT("Dormant"), FVector(5000.f, 0.f, 0.f), NAME_None },
 		{ TEXT("Awaken"), FVector(2000.f, 0.f, 0.f), NAME_None },
-		{ TEXT("RightClawAndBiteCombo"), FVector(1300.f, 0.f, 0.f), NAME_None },
-		{ TEXT("Recover"), FVector(1300.f, 0.f, 0.f), TEXT("RightClawAndBiteCombo") },
+		// The two claws share 950-1250 cm in front, so the single claw is blocked to leave the combo.
+		{ TEXT("RightClawAndBiteCombo"), FVector(1100.f, 0.f, 0.f), NAME_None, BFGameplayTags::Cooldown_Dragon_RightClawSwipe },
+		{ TEXT("Recover"), FVector(1100.f, 0.f, 0.f), TEXT("RightClawAndBiteCombo"), BFGameplayTags::Cooldown_Dragon_RightClawSwipe },
 		{ TEXT("Turn"), FVector(0.f, 1200.f, 0.f), NAME_None },
 		{ TEXT("Approach"), FVector(5000.f, 0.f, 0.f), NAME_None },
 		{ TEXT("Wait"), FVector(500.f, 0.f, 0.f), NAME_None, BFGameplayTags::Cooldown_Dragon_RearingFireballs }
