@@ -4,7 +4,7 @@
   then frees its work worktree and deletes the branch.
 
 .DESCRIPTION
-  The script refuses unless all of these hold (docs/developing/workspaces.md, "Merge"):
+  The script refuses unless all of these hold (docs/developing/workspaces.md, "병합"):
   1. The main workspace has the target branch (main) checked out.
   2. No other merge runs (lock file in the git common dir).
   3. No editor has the main workspace's .uproject open.
@@ -34,7 +34,7 @@
 .EXAMPLE
   powershell -NoProfile -ExecutionPolicy Bypass -File Tools\Merge-Item.ps1 -Item Q-004 -MessageFile msg.txt -DryRun
   The message file holds the whole commit message: an English Conventional Commits subject, a blank line,
-  then Korean bullets (AGENTS.md).
+  then Korean bullets (docs/developing/workspaces.md).
 #>
 [CmdletBinding()]
 param(

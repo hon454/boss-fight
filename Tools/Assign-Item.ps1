@@ -15,7 +15,7 @@
   main workspace's context\specs). It compares them with the folders of the item checked out in every occupied work
   worktree, and of every item waiting on a judgment (status needs-human). Any prefix overlap stops the assignment (exit 3).
   When the folders of an occupied worktree's item, or of this item, are unknown (no spec, no row), the script stops
-  unless -AllowUnknownOverlap. An unknown judgment-waiting item is only noted. A missing spec file is a note, not an error.
+  unless -AllowUnknownOverlap. The same holds for an item waiting on a judgment. A missing spec file is a note, not an error.
   After the switch the script empties <worktree>\context\, except context\test-results\ (Run-Tests.ps1 records).
   It never touches the main workspace's context\.
   The script does not edit queue.json. The factory manager sets the item's status to in-progress and its worktree.
@@ -134,7 +134,11 @@ foreach ($wt in $work) {
 # Items waiting on a judgment: binary assets cannot be reverted one item at a time.
 foreach ($j in @(@($queue.Items) | Where-Object { $_.Status -eq 'needs-human' -and $_.Id -ne $id -and $checkedOut -notcontains $_.Id })) {
     $jf = Get-ItemFolders $j
-    if ($null -eq $jf -or $null -eq $mineFolders) { Write-Host ("  note  {0} waits on a judgment; asset-folder overlap unknown" -f $j.Id); continue }
+    if ($null -eq $jf -or $null -eq $mineFolders) {
+        $msg = "{0} waits on a judgment; asset-folder overlap unknown" -f $j.Id
+        if ($AllowUnknownOverlap) { Write-Warning $msg } else { Write-Host ($msg + ' -> stop (-AllowUnknownOverlap skips)'); $blocked = $true }
+        continue
+    }
     $pairs = @(Test-BFFolderOverlap -A $mineFolders -B $jf)
     if ($pairs.Count -gt 0) {
         Write-Host ("{0} waits on a judgment and its asset folders overlap: {1}" -f $j.Id, ($pairs -join '; '))

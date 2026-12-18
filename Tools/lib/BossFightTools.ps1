@@ -19,7 +19,6 @@ try { [Console]::OutputEncoding = $script:BFUtf8NoBom } catch { }
 # Korean words the scripts match in documents. Escaped so this file stays ASCII.
 $script:BFWord = @{
     Status       = [regex]::Unescape('\uC0C1\uD0DC')                                  # status row
-    Approved     = [regex]::Unescape('\uC2B9\uC778')                                  # approved
     AssetFolders = [regex]::Unescape('\uAC74\uB4DC\uB9B4 \uC5D0\uC14B \uD3F4\uB354')  # asset folders row
     None         = [regex]::Unescape('\uC5C6\uC74C')                                  # none
     Inbox        = [regex]::Unescape('\uC218\uC2E0\uD568')                            # docs/inbox.md heading
