@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-  Session-start hook. Prints about five lines of workspace state for the new session.
+  Session-start hook. Prints about four lines of workspace state for the new session.
 
 .DESCRIPTION
   Registered in .claude/settings.json (SessionStart). Fails open: it never blocks a session and always exits 0.
@@ -8,8 +8,7 @@
   1. this workspace, its MCP port and branch (and whether .mcp.json matches the port);
   2. spec lines: the branch of each delegated worktree (read from git worktree list);
   3. judging-loop lines and queue items in <Shared>\Notes\board.md;
-  4. inbox lines in the main workspace's docs/backlog.md;
-  5. last cleanup date from board.md.
+  4. inbox lines in the main workspace's docs/backlog.md.
 #>
 $ErrorActionPreference = 'Stop'
 try { [Console]::OutputEncoding = New-Object System.Text.UTF8Encoding($false) } catch { }
@@ -48,22 +47,19 @@ try {
         Out-Line ("spec lines: " + ($parts -join ', '))
     }
 
-    # 3 and 5. board.md.
+    # 3. board.md.
     $board = Join-Path (Get-BFSharedRoot) 'Notes\board.md'
     if (Test-Path $board) {
         $section = ''
-        $judging = 0; $queue = 0; $last = $null
+        $judging = 0; $queue = 0
         foreach ($line in ((Read-BFUtf8 $board) -split "`r?`n")) {
             if ($line -match '^##\s+(.+?)\s*$') { $section = $Matches[1]; continue }
-            if ($line -match ('^' + [regex]::Escape($W.LastCleanup) + '\s*[:=]?\s*(\d{4}-\d{2}-\d{2})')) { $last = $Matches[1]; continue }
             $isItem = $line -match '^\s*(-|\d+\.)\s+\S'
             if (-not $isItem) { continue }
             if ($section -eq $W.Judging) { $judging++ }
             elseif ($section -eq $W.Queue) { $queue++ }
         }
         Out-Line ("board: judging loop {0} line(s), queue {1} item(s) ({2})" -f $judging, $queue, $board)
-        $lastText = if ($last) { $last } else { 'not recorded' }
-        Out-Line ("last cleanup session: {0}" -f $lastText)
     } else {
         Out-Line ("board: {0} not found" -f $board)
     }

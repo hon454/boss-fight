@@ -25,7 +25,6 @@ $script:BFWord = @{
     Inbox        = [regex]::Unescape('\uC218\uC2E0\uD568')                            # backlog inbox heading
     Judging      = [regex]::Unescape('\uD310\uC815 \uBC18\uBCF5')                     # board: judging loop heading
     Queue        = [regex]::Unescape('\uB300\uAE30\uC5F4')                            # board: queue heading
-    LastCleanup  = [regex]::Unescape('\uB9C8\uC9C0\uB9C9 \uC815\uB9AC')               # board: last cleanup line
     Backtick     = [regex]::Unescape('\uBC31\uD2F1')                                  # word in the TEMPLATE guidance
 }
 
