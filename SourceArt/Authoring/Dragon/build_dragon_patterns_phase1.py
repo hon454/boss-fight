@@ -283,7 +283,7 @@ def projectile(name, **values):
 # in every frame). The fireballs leave from here.
 MOUTH_OFFSET = unreal.Vector(269.0, -31.0, 0.0)
 
-# --- BreathMuzzle (docs/specs/archive/2026-12-15-dragon-fireball-scatter.md, section 3). A socket of the dragon's skeleton on the Head
+# --- BreathMuzzle (옛 스펙 2026-12-15-dragon-fireball-scatter, section 3). A socket of the dragon's skeleton on the Head
 # bone, inside the mouth. The breath flame and the breath spheres leave from it, along its X axis. This script adds it only when
 # the skeleton has none: the user places it by hand in the skeleton editor, and the two follow it.
 # First values, in Head's space (impl-1/clip_poses.json; Nose_l keeps one transform from Head in every frame of every clip):

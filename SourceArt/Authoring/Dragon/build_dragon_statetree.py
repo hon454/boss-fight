@@ -1,4 +1,4 @@
-# Builds ST_Dragon, the dragon's StateTree (docs/specs/archive/2026-12-14-dragon-combat-ai.md). This file is the text source of the
+# Builds ST_Dragon, the dragon's StateTree (옛 스펙 2026-12-14-dragon-combat-ai). This file is the text source of the
 # tree: one run clears the asset in place and rebuilds it, so BP_Dragon keeps its reference.
 # The montages come from build_dragon_encounter.py, the attacks from build_dragon_combat.py and build_dragon_patterns_phase1.py.
 # Before a build that renames or removes a node or instance data struct this tree uses, take the node out of the saved tree:

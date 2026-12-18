@@ -51,7 +51,7 @@ if ($status -ne $W.Approved -and -not $AllowDraft) {
 }
 $rawFolders = Get-BFSpecTableValue -Text $text -Key $W.AssetFolders
 if ($null -eq $rawFolders) {
-    Exit-BF "The spec has no asset-folder row in its top table. Add it (see docs/specs/TEMPLATE.md)." 2
+    Exit-BF "The spec has no asset-folder row in its top table. Add it (see docs/developing/spec-template.md)." 2
 }
 if ($rawFolders.Contains($W.Backtick)) {
     Exit-BF "The asset-folder row still holds the TEMPLATE guidance. Replace it with the folders." 2

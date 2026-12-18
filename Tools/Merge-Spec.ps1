@@ -4,7 +4,7 @@
   then frees its delegated worktree and deletes the branch.
 
 .DESCRIPTION
-  The script refuses unless all of these hold (docs/architecture/workspaces.md, "Merge"):
+  The script refuses unless all of these hold (docs/developing/workspaces.md, "Merge"):
   1. The main workspace has the target branch (main) checked out.
   2. No other merge runs (lock file in the git common dir).
   3. No editor has the main workspace's .uproject open.

@@ -2,7 +2,7 @@
 # Dot-source this file: . "$PSScriptRoot\lib\BossFightTools.ps1"
 # Works on Windows PowerShell 5.1 and PowerShell 7. Keep this file ASCII.
 #
-# Layout rules (docs/architecture/workspaces.md):
+# Layout rules (docs/developing/workspaces.md):
 #   <Main>              main workspace, always on main, MCP port 8000
 #   <Main>WorkTree<N>   delegated worktree N, MCP port 8000 + N
 #   G:\BossFightShared  shared folder outside the repository
@@ -363,7 +363,7 @@ function Split-BFChunks {
 }
 
 function Get-BFBranchContainment {
-    # Decides whether everything a branch changed is on $Target (docs/architecture/workspaces.md, "Release").
+    # Decides whether everything a branch changed is on $Target (docs/developing/workspaces.md, "Release").
     # Contained when either holds:
     #   A. the branch tip is an ancestor of $Target;
     #   B. for every path the branch changed between the merge base and its tip, the branch's final state of

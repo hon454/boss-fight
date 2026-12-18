@@ -3,7 +3,7 @@
   Frees the worktree a branch is checked out in and deletes the branch, without a merge.
 
 .DESCRIPTION
-  For branches that will not be merged, or that were merged but left behind (docs/architecture/workspaces.md,
+  For branches that will not be merged, or that were merged but left behind (docs/developing/workspaces.md,
   "Release"): a failed spec, a premise check or a pre-approval trial that ended, a merge run with -KeepBranch,
   a merge whose worktree had an open editor, or a merge from before Merge-Spec.ps1.
 

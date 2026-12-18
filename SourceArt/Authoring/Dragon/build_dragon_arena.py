@@ -1,4 +1,4 @@
-# Builds Maps/Arena, the level of the dragon fight (docs/specs/archive/2026-12-14-dragon-combat-ai.md): flat floor, light, the player start
+# Builds Maps/Arena, the level of the dragon fight (옛 스펙 2026-12-14-dragon-combat-ai): flat floor, light, the player start
 # and one coiled dragon that starts with its AI on. The first run copies Maps/Sandbox for its floor, sky and light. Later runs keep
 # those and place the player start and the dragon again.
 # Run in the editor (execute_python), outside PIE:
