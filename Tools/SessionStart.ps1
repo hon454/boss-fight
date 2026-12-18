@@ -82,14 +82,13 @@ try {
             }
             $parts = @($counts.Keys | ForEach-Object { "{0} {1}" -f $_, $counts[$_] })
             $detail = if ($parts.Count -gt 0) { ' (' + ($parts -join ', ') + ')' } else { '' }
-            # The waiting playtests and decisions in worklist.md, which the manager posts here in batches.
+            # The waiting decisions in worklist.md, which the manager posts here in batches.
             $wait = ''
             $workFile = Join-Path $docs 'worklist.md'
             if (Test-Path $workFile) {
                 $wl = (Read-BFUtf8 $workFile) -split "`r?`n"
-                $pt = @($wl | Where-Object { $_ -match '^\|\s*PT-\d+' }).Count
                 $dq = @($wl | Where-Object { $_ -match '^\|\s*DQ-\d+' }).Count
-                $wait = "; waiting in worklist: playtests $pt, decisions $dq"
+                $wait = "; decisions waiting in worklist: $dq"
             }
             Out-Line ("needs-human: {0} item(s){1}{2}" -f $total, $detail, $wait)
         } else {
