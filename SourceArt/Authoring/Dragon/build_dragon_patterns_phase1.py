@@ -537,7 +537,8 @@ def cues():
 # --- Follow-through of the first two attacks (AC11). Part speeds (impl-1/clip_poses.json):
 #   RightClawSwipe (Skill2_1_Single): the forepaw stops at 1.60 s; the head settles under 200 cm/s by 2.00 s.
 #   TailSwipeDouble: the second swing slows from 13,500 cm/s at 2.6 s to under 4,300 cm/s at 3.50 s.
-FOLLOW_THROUGH = {'DA_Dragon_Attack_RightClawSwipe': 2.00, 'DA_Dragon_Attack_TailSwipeDouble': 3.50}
+#   LeftClawSwipe (v15a, spec 2026-12-18-dragon-left-claw-swipe): the right swipe mirrored on the same beat, so the same end.
+FOLLOW_THROUGH = {'DA_Dragon_Attack_RightClawSwipe': 2.00, 'DA_Dragon_Attack_LeftClawSwipe': 2.00, 'DA_Dragon_Attack_TailSwipeDouble': 3.50}
 
 def follow_through():
     out = {}
@@ -579,7 +580,7 @@ PATHS = ['/Montages/AM_Dragon_RightClawAndBiteCombo', '/Montages/AM_Dragon_Right
          '/Data/DA_Dragon_RoarHit', '/Data/DA_Dragon_RearingFireballsExplosionHit', '/Data/DA_Dragon_RearingFireballsLandingHit',
          '/Data/DA_Dragon_LineBreathHit', '/Data/DA_Dragon_Projectile_Fireball', '/Data/DA_Dragon_Projectile_Breath', '/Data/DA_Dragon_LookAt_Fireball',
          '/Data/DA_Dragon_Attack_RightClawAndBiteCombo', '/Data/DA_Dragon_Attack_RightClawSlam', '/Data/DA_Dragon_Attack_Roar',
-         '/Data/DA_Dragon_Attack_RearingFireballs', '/Data/DA_Dragon_Attack_LineBreath', '/Data/DA_Dragon_Attack_RightClawSwipe',
+         '/Data/DA_Dragon_Attack_RearingFireballs', '/Data/DA_Dragon_Attack_LineBreath', '/Data/DA_Dragon_Attack_RightClawSwipe', '/Data/DA_Dragon_Attack_LeftClawSwipe',
          '/Data/DA_Dragon_Attack_TailSwipeDouble',
          '/Cues/GC_Dragon_Roar', '/Cues/GC_Dragon_Breath', '/Cues/GC_Dragon_Fireball', '/Cues/GC_Dragon_FireballExplosion', '/BP_Dragon'] + \
         ['/Animations/AS_Dragon_' + n + '_RootMotion' for n in COPIES]

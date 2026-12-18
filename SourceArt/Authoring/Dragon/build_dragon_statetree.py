@@ -49,6 +49,9 @@ DUMP_FILE = 'SourceArt/Authoring/Dragon/ST_Dragon.dump.txt'
 # stayed within the maximum distance. The attack is DA_Dragon_Attack_<name>, the cooldown tag Cooldown.Dragon.<name>.
 PATTERNS = [
     ('RightClawSwipe', 950.0, 1250.0, 0.0, 60.0, 2.0, 2.0, 0.0),
+    # 2026-12-18: the left forepaw's swipe, the right swipe's row as it is (spec 2026-12-18-dragon-left-claw-swipe). The two swipes
+    # come up equally often at the same distance, so the player has to read which forepaw comes.
+    ('LeftClawSwipe', 950.0, 1250.0, 0.0, 60.0, 2.0, 2.0, 0.0),
     ('TailSwipeDouble', 900.0, 1950.0, 150.0, 180.0, 2.0, 2.0, 0.0),
     ('RightClawAndBiteCombo', 950.0, 1250.0, 0.0, 60.0, 6.0, 1.5, 0.0),
     ('RightClawSlam', 700.0, 950.0, 0.0, 30.0, 8.0, 1.0, 0.0),

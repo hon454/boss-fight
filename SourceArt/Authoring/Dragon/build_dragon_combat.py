@@ -70,7 +70,7 @@ SWIPE_AIM_YAW = 180.0
 # Wind-up tracking per attack (boss attack spec, question 36: C). It used to be one shared value on DA_Dragon_Locomotion.
 #   claw: 30 deg/s and lock 0.2 s before the first window (morning questions 19 and 20). The RightClawSlam (Skill4 copy) keeps the same.
 #   double tail swipe: tracking off. The clip's own root rotation still plays. The lock lead has no effect while the rate is 0.
-TRACKING = {'DA_Dragon_Attack_RightClawSwipe': (30.0, 0.2), 'DA_Dragon_Attack_RightClawSlam': (30.0, 0.2), 'DA_Dragon_Attack_TailSwipeDouble': (0.0, 0.2)}
+TRACKING = {'DA_Dragon_Attack_RightClawSwipe': (30.0, 0.2), 'DA_Dragon_Attack_LeftClawSwipe': (30.0, 0.2), 'DA_Dragon_Attack_RightClawSlam': (30.0, 0.2), 'DA_Dragon_Attack_TailSwipeDouble': (0.0, 0.2)}
 
 # Tail shapes of the double tail swipe (question 37: C). tail_03-tail_07 are still the Skill4 copy's values.
 # tail_01 and tail_02 are new, measured on the mesh (rest pose of TailSwipeDouble_v27.blend): the larger of the side and
@@ -244,6 +244,7 @@ def tracking():
 # GuardHitSize is not set (left at the default, Small): the user has not chosen it. A LargeBlow is guarded as Large by
 # BFGuardRules::SelectGuardHitSize whatever this value is.
 HIT_FEEL = {'DA_Dragon_RightClawSwipeHit': (unreal.BFHitGrade.STAGGER, 35.0),
+            'DA_Dragon_LeftClawSwipeHit': (unreal.BFHitGrade.STAGGER, 35.0),
             'DA_Dragon_TailSwipeDoubleHit': (unreal.BFHitGrade.STAGGER, 30.0),
             'DA_Dragon_TailSwipeDoubleHit2': (unreal.BFHitGrade.LARGE_BLOW, 50.0)}
 
@@ -289,6 +290,8 @@ def build():
     slam.set_editor_property('hit_attack', slam_hit)
     slam.set_editor_property('aim_yaw_degrees', 167.0)  # low tail pass sits behind at about 167 degrees (PIE A2, A5)
     slam.set_editor_property('damage_effect', ge_class)
+
+    res['left_claw_swipe'] = left_claw_swipe()
 
     # The double tail swipe (v27, now v30 b) is the attack behind the dragon.
     # Start values: see SWIPE_* above (spec 2026-12-11-boss-attack-minimum, questions 37-41).
@@ -373,8 +376,100 @@ def assign_bp():
     unreal.BlueprintEditorLibrary.compile_blueprint(bp)
     return str(loco.get_editor_property('settings')), str(combat.get_editor_property('settings'))
 
+# Left forepaw swipe v15a (spec 2026-12-18-dragon-left-claw-swipe), authored in Blender (SourceArt/Generated/DragonLeftClawSwipe).
+# The FBX stays outside the repository. The body is Skill2_1_Single (RightClawSwipe) mirrored, started and ended in BattleReady, on
+# the same beat (4.708 s, 114 keys at 24 fps). The user confirmed v15a in Blender on 2026-12-18 and approved the right swipe's values,
+# mirrored, for every number below: the same hit window, damage, grade, guard cost, tracking and follow-through end.
+LEFT_CLAW_FBX = 'G:/BossFightAssets/LeftClawSwipe/fbx/AS_Dragon_LeftClawSwipe_v15a.fbx'
+# Hit window (AC2). Blender (logs/measure_v15a.json): Hand_l starts down at frame 29 (1.21 s), sweeps 100-505 cm a frame at frames
+# 30-36 (1.25-1.50 s), stops at 37 (1.54 s) and plants at 40 (1.67 s). Measured again in the editor with measure_left_claw_swipe():
+# see LEFT_CLAW_MEASURE. The right swipe's 1.2-1.6 s holds the whole sweep and ends between the stop and the plant.
+LEFT_CLAW_WINDOW = (1.2, 1.6)
+# The right swipe's shapes (2026-12-17, CLAW_SHAPES in build_dragon_patterns_phase1.py) on the left forearm and forepaw.
+LEFT_CLAW_SHAPES = [('Lowerarm_l', 115.0, 'Carpals_l'), ('MetaCarpals_l', 200.0)]
+LEFT_CLAW_DAMAGE_FRACTION = 0.2
+LEFT_CLAW_MEASURE = 'G:/BossFightShared/Evidence/2026-12-18-dragon-left-claw-swipe/impl-1/ac1-ac2_measure.json'
+
+def left_claw_swipe():
+    # Imports the clip and builds its montage, hit attack and attack (AC1-AC3). Tracking and follow-through come from TRACKING here
+    # and FOLLOW_THROUGH in build_dragon_patterns_phase1.py, which are set again below so this step stands on its own.
+    seq = import_animation(LEFT_CLAW_FBX, 'AS_Dragon_LeftClawSwipe')
+    m = montage_windows(seq, 'AM_Dragon_LeftClawSwipe', [LEFT_CLAW_WINDOW])
+    right = EAL.load_asset(D + '/Montages/AM_Dragon_RightClawSwipe')
+    for k in ('blend_in', 'blend_out', 'blend_out_trigger_time', 'enable_auto_blend_out'):
+        m.set_editor_property(k, right.get_editor_property(k))
+    hit = data_asset(unreal.BFAttackDefinition, D + '/Data', 'DA_Dragon_LeftClawSwipeHit')
+    hit.set_editor_property('attack_multiplier', mult(LEFT_CLAW_DAMAGE_FRACTION))
+    hit_feel(hit)
+    ge = unreal.load_asset('/Game/_BossFight/Shared/GE_Damage')
+    a = data_asset(unreal.BFBossAttackDefinition, D + '/Data', 'DA_Dragon_Attack_LeftClawSwipe')
+    a.set_editor_property('montage', m)
+    a.set_editor_property('shapes', [shape(*x) for x in LEFT_CLAW_SHAPES])
+    a.set_editor_property('hit_attack', hit)
+    a.set_editor_property('damage_effect', ge.generated_class() if hasattr(ge, 'generated_class') else ge)
+    rate, lead = TRACKING['DA_Dragon_Attack_LeftClawSwipe']
+    a.set_editor_property('tracking_rate', rate)
+    a.set_editor_property('facing_lock_lead', lead)
+    right_attack = EAL.load_asset(D + '/Data/DA_Dragon_Attack_RightClawSwipe')
+    a.set_editor_property('follow_through_end', right_attack.get_editor_property('follow_through_end'))
+    return {'sequence': seq.get_path_name(), 'montage': m.get_path_name(),
+            'notifies': [e.export_text() for e in unreal.AnimationLibrary.get_animation_notify_events(m)],
+            'hit': {k: str(hit.get_editor_property(k)) for k in ('attack_multiplier', 'hit_grade', 'guard_stamina_cost', 'guard_hit_size', 'weight')},
+            'attack': {k: str(a.get_editor_property(k)) for k in ('tracking_rate', 'facing_lock_lead', 'follow_through_end', 'aim_yaw_degrees', 'play_rate')},
+            'shapes': [x.export_text() for x in a.get_editor_property('shapes')],
+            'right_attack': {k: str(right_attack.get_editor_property(k)) for k in ('tracking_rate', 'facing_lock_lead', 'follow_through_end', 'aim_yaw_degrees', 'play_rate')},
+            'right_hit': {k: str(right_attack.get_editor_property('hit_attack').get_editor_property(k)) for k in ('attack_multiplier', 'hit_grade', 'guard_stamina_cost', 'guard_hit_size', 'weight')}}
+
+def measure_left_claw_swipe(out=LEFT_CLAW_MEASURE):
+    # AC1 and AC2 evidence: length, bone tracks, the first and last poses against BattleReady's first pose, and the swiping hand's
+    # speed each frame in component space, beside the right swipe's Hand_r. Writes out and returns the summary.
+    import os
+    ext = unreal.AnimPoseExtensions
+    comp = unreal.AnimPoseSpaces.WORLD
+    opts = unreal.AnimPoseEvaluationOptions()
+    seq = EAL.load_asset(D + '/Animations/AS_Dragon_LeftClawSwipe')
+    idle = unreal.load_asset('/Game/Fab/UltimateDragonBoss/Animations/AS_Dragon_BattleReady')
+    right = EAL.load_asset(D + '/Animations/AS_Dragon_RightClawSwipe_RootMotion')
+    length = seq.get_play_length()
+    bones = [str(b) for b in ext.get_bone_names(ext.get_anim_pose_at_time(seq, 0.0, opts))]
+    idle0 = ext.get_anim_pose_at_time(idle, 0.0, opts)
+
+    def gap(pose):
+        d = [(ext.get_bone_pose(pose, b, comp).translation - ext.get_bone_pose(idle0, b, comp).translation).length() for b in bones]
+        return {'max_cm': max(d), 'mean_cm': sum(d) / len(d), 'max_bone': bones[d.index(max(d))]}
+
+    def hand_speeds(anim, bone):
+        frames = int(round(anim.get_play_length() * 24.0))
+        pts = [ext.get_bone_pose(ext.get_anim_pose_at_time(anim, f / 24.0, opts), bone, comp).translation for f in range(frames + 1)]
+        return [{'frame': f, 'time': round(f / 24.0, 4), 'cm_per_frame': round((pts[f] - pts[f - 1]).length(), 1)} for f in range(1, frames + 1)]
+
+    left = hand_speeds(seq, 'Hand_l')
+    res = {'asset': seq.get_path_name(), 'length_s': length, 'frames': seq.get_editor_property('number_of_sampled_frames') if hasattr(seq, 'number_of_sampled_frames') else None,
+           'root_motion': seq.get_editor_property('enable_root_motion'), 'skeleton': seq.get_editor_property('skeleton').get_path_name(),
+           'bone_count': len(bones), 'root_bone': bones[0],
+           'start_vs_battleready': gap(ext.get_anim_pose_at_time(seq, 0.0, opts)),
+           'end_vs_battleready': gap(ext.get_anim_pose_at_time(seq, length, opts)),
+           'root_end': str(unreal.AnimationLibrary.get_bone_pose_for_time(seq, 'Root', length, False)),
+           'hand_l': left, 'right_hand_r': hand_speeds(right, 'Hand_r')}
+    fast = [x for x in left if x['cm_per_frame'] >= 100.0]
+    res['hand_l_fast_frames'] = [fast[0]['frame'], fast[-1]['frame']] if fast else None
+    res['hand_l_peak'] = max(left, key=lambda x: x['cm_per_frame'])
+    m = EAL.load_asset(D + '/Montages/AM_Dragon_LeftClawSwipe')
+    res['montage_windows'] = [e.export_text() for e in unreal.AnimationLibrary.get_animation_notify_events(m)]
+    res['montage_first_window_start'] = unreal.BFBossAttackAbility.find_first_hit_window_start(m) if hasattr(unreal.BFBossAttackAbility, 'find_first_hit_window_start') else None
+    os.makedirs(os.path.dirname(out), exist_ok=True)
+    with open(out, 'w', encoding='utf-8') as f:
+        json.dump(res, f, indent=1, default=str)
+    return {k: v for k, v in res.items() if k not in ('hand_l', 'right_hand_r')}
+
+LEFT_CLAW_PATHS = ['/Animations/AS_Dragon_LeftClawSwipe', '/Montages/AM_Dragon_LeftClawSwipe', '/Data/DA_Dragon_LeftClawSwipeHit', '/Data/DA_Dragon_Attack_LeftClawSwipe']
+
+def save_left_claw_swipe():
+    return {p: EAL.save_asset(D + p, only_if_is_dirty=False) for p in LEFT_CLAW_PATHS}
+
 PATHS = ['/Animations/AS_Dragon_RightClawSwipe_RootMotion', '/Animations/AS_Dragon_RightClawSlam_RootMotion', '/Montages/AM_Dragon_RightClawSwipe', '/Montages/AM_Dragon_RightClawSlam',
          '/Data/DA_Dragon_RightClawSwipeHit', '/Data/DA_Dragon_RightClawSlamHit', '/Data/DA_Dragon_Attack_RightClawSwipe', '/Data/DA_Dragon_Attack_RightClawSlam',
+         '/Animations/AS_Dragon_LeftClawSwipe', '/Montages/AM_Dragon_LeftClawSwipe', '/Data/DA_Dragon_LeftClawSwipeHit', '/Data/DA_Dragon_Attack_LeftClawSwipe',
          '/Animations/AS_Dragon_TailSwipeDouble', '/Montages/AM_Dragon_TailSwipeDouble', '/Data/DA_Dragon_TailSwipeDoubleHit', '/Data/DA_Dragon_TailSwipeDoubleHit2', '/Data/DA_Dragon_Attack_TailSwipeDouble',
          '/Montages/AM_Dragon_Turn90L', '/Montages/AM_Dragon_Turn90R', '/Animations/AS_Dragon_Turn45L', '/Animations/AS_Dragon_Turn45R',
          '/Montages/AM_Dragon_Turn45L', '/Montages/AM_Dragon_Turn45R', '/Data/DA_Dragon_Locomotion', '/Data/DA_Dragon_Combat', '/Data/DA_Dragon_LockOnPoints', '/BP_Dragon']

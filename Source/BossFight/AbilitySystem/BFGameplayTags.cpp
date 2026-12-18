@@ -71,6 +71,7 @@ namespace BFGameplayTags
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(SetByCaller_Duration, "SetByCaller.Duration", "Seconds a gameplay effect lasts, given by whoever applies it.");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Cooldown, "Cooldown", "Root of cooldown tags. Cooldown.<Owner>.<Name>.");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Cooldown_Dragon_RightClawSwipe, "Cooldown.Dragon.RightClawSwipe", "The dragon's RightClawSwipe pattern cannot be chosen.");
+	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Cooldown_Dragon_LeftClawSwipe, "Cooldown.Dragon.LeftClawSwipe", "The dragon's LeftClawSwipe pattern cannot be chosen.");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Cooldown_Dragon_TailSwipeDouble, "Cooldown.Dragon.TailSwipeDouble", "The dragon's TailSwipeDouble pattern cannot be chosen.");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Cooldown_Dragon_RightClawAndBiteCombo, "Cooldown.Dragon.RightClawAndBiteCombo", "The dragon's RightClawAndBiteCombo pattern cannot be chosen.");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Cooldown_Dragon_RightClawSlam, "Cooldown.Dragon.RightClawSlam", "The dragon's RightClawSlam pattern cannot be chosen.");
@@ -120,7 +121,7 @@ namespace BFGameplayTags
 			State, State_Sprint, State_LockOn, State_Dodge, State_IFrames, State_StaminaRegenDelay,
 			State_Attack, State_CancelWindow, State_CancelWindow_Attack, State_CancelWindow_Dodge, State_CancelWindow_Move, State_InputWindow, State_InputWindow_Dodge, State_InputWindow_Flask, State_HitWindow, State_TurnWindow,
 			State_HitReact, State_Dead, State_CancelWindow_Guard, State_Guard, State_GuardHit, State_GuardBreak, State_Recovering, State_CancelWindow_Flask, State_WeaponHidden, State_FlaskVisible,
-			Damage, Damage_Guarded, Damage_Fire, Hitzone, Event, Event_Hit, Event_Damaged, Event_Death, Event_GuardHit, Event_GuardBreak, SetByCaller, SetByCaller_AttackMultiplier, SetByCaller_StaminaCost, SetByCaller_Duration, Cooldown, Cooldown_Dragon_RightClawSwipe, Cooldown_Dragon_TailSwipeDouble, Cooldown_Dragon_RightClawAndBiteCombo, Cooldown_Dragon_RightClawSlam, Cooldown_Dragon_Roar, Cooldown_Dragon_RearingFireballs, Cooldown_Dragon_LineBreath,
+			Damage, Damage_Guarded, Damage_Fire, Hitzone, Event, Event_Hit, Event_Damaged, Event_Death, Event_GuardHit, Event_GuardBreak, SetByCaller, SetByCaller_AttackMultiplier, SetByCaller_StaminaCost, SetByCaller_Duration, Cooldown, Cooldown_Dragon_RightClawSwipe, Cooldown_Dragon_LeftClawSwipe, Cooldown_Dragon_TailSwipeDouble, Cooldown_Dragon_RightClawAndBiteCombo, Cooldown_Dragon_RightClawSlam, Cooldown_Dragon_Roar, Cooldown_Dragon_RearingFireballs, Cooldown_Dragon_LineBreath,
 			Effect, Effect_ContinuousDrain, GameplayCue_HitStop, GameplayCue_Player_Death_Dissolve, GameplayCue_Player_Footstep,
 			GameplayCue_Player_Swing_Light1, GameplayCue_Player_Swing_Light2, GameplayCue_Player_Swing_Light3, GameplayCue_Player_DodgeRoll, GameplayCue_Player_Backstep,
 			GameplayCue_Player_Hit_Stagger, GameplayCue_Player_Hit_SmallBlow, GameplayCue_Player_Hit_LargeBlow, GameplayCue_Player_Hit_Faceplant,

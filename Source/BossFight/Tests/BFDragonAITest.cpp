@@ -28,6 +28,8 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFDragonFrontPatternTest, "BossFight.Dragon.AI
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFDragonBehindPatternTest, "BossFight.Dragon.AI.BehindPicksTailSwipeDouble",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFDragonLeftClawSwipeTest, "BossFight.Dragon.AI.FrontPicksLeftClawSwipe",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFDragonPatternCooldownTest, "BossFight.Dragon.AI.CooldownBlocksPattern",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFDragonDeathFromAnyStateTest, "BossFight.Dragon.AI.DeathFromAnyState",
@@ -228,7 +230,7 @@ bool FBFDragonFrontPatternTest::RunTest(const FString& Parameters)
 	{
 		return false;
 	}
-	const FName FrontPatterns[] = { TEXT("RightClawSwipe"), TEXT("RightClawAndBiteCombo"), TEXT("RightClawSlam") };
+	const FName FrontPatterns[] = { TEXT("RightClawSwipe"), TEXT("LeftClawSwipe"), TEXT("RightClawAndBiteCombo"), TEXT("RightClawSlam") };
 	const FName* Picked = Algo::FindByPredicate(FrontPatterns, [&Scene](FName Pattern) { return Scene.IsIn(Pattern); });
 	if (!TestNotNull(FString::Printf(TEXT("A close player in front makes the dragon pick a front pattern (in %s)"), *Scene.States()), Picked))
 	{
@@ -265,6 +267,35 @@ bool FBFDragonBehindPatternTest::RunTest(const FString& Parameters)
 		return false;
 	}
 	TestTrue(FString::Printf(TEXT("A player behind makes the dragon pick TailSwipeDouble (in %s)"), *Scene.States()), Scene.IsIn(TEXT("TailSwipeDouble")));
+	Scene.Tree->StopLogic(TEXT("Test end"));
+	return true;
+}
+
+bool FBFDragonLeftClawSwipeTest::RunTest(const FString& Parameters)
+{
+	using namespace BFDragonAITestData;
+
+	// The left swipe shares 950-1250 cm in front with the right swipe and the combo. With those two on cooldown it is the only
+	// pattern there, so the tree must reach it and run it to Recover with its own cooldown.
+	const FName Left = TEXT("LeftClawSwipe");
+	FBFTestWorld World;
+	FDragonAIScene Scene;
+	if (!SpawnPlayer(*this, World, FVector(1100.f, 0.f, 0.f), Scene) || !SpawnDragon(*this, World, Scene))
+	{
+		return false;
+	}
+	constexpr float BlockSeconds = 60.f;
+	UBFTagCooldownEffect::Apply(*Scene.DragonASC, BFGameplayTags::Cooldown_Dragon_RightClawSwipe, BlockSeconds);
+	UBFTagCooldownEffect::Apply(*Scene.DragonASC, BFGameplayTags::Cooldown_Dragon_RightClawAndBiteCombo, BlockSeconds);
+	if (!StartAwake(*this, World, Scene))
+	{
+		return false;
+	}
+	TestTrue(FString::Printf(TEXT("A player 1100 cm in front with the right claws blocked makes the dragon pick LeftClawSwipe (in %s)"), *Scene.States()), Scene.IsIn(Left));
+	TestTrue(TEXT("LeftClawSwipe runs the attack ability"), Scene.DragonASC->HasMatchingGameplayTag(BFGameplayTags::State_Attack));
+	const float Seconds = TickWhileIn(World, Scene, Left, 10.f);
+	TestTrue(FString::Printf(TEXT("The finished LeftClawSwipe goes to Recover (in %s after %.2f s)"), *Scene.States(), Seconds), Scene.IsIn(TEXT("Recover")));
+	TestTrue(TEXT("The finished LeftClawSwipe is on cooldown"), Scene.DragonASC->HasMatchingGameplayTag(BFGameplayTags::Cooldown_Dragon_LeftClawSwipe));
 	Scene.Tree->StopLogic(TEXT("Test end"));
 	return true;
 }
@@ -313,18 +344,18 @@ bool FBFDragonDeathFromAnyStateTest::RunTest(const FString& Parameters)
 		FVector PlayerLocation;
 		// The state the awake dragon picks here. It runs to its end to reach State.
 		FName StartState;
-		// Put on before the dragon wakes, so the pattern in range cannot run.
-		FGameplayTag BlockedPattern;
+		// Put on before the dragon wakes, so the patterns in range cannot run.
+		TArray<FGameplayTag> BlockedPatterns;
 	};
 	const FCase Cases[] = {
 		{ TEXT("Dormant"), FVector(5000.f, 0.f, 0.f), NAME_None },
 		{ TEXT("Awaken"), FVector(2000.f, 0.f, 0.f), NAME_None },
-		// The two claws share 950-1250 cm in front, so the single claw is blocked to leave the combo.
-		{ TEXT("RightClawAndBiteCombo"), FVector(1100.f, 0.f, 0.f), NAME_None, BFGameplayTags::Cooldown_Dragon_RightClawSwipe },
-		{ TEXT("Recover"), FVector(1100.f, 0.f, 0.f), TEXT("RightClawAndBiteCombo"), BFGameplayTags::Cooldown_Dragon_RightClawSwipe },
+		// The three claws share 950-1250 cm in front, so the two single swipes are blocked to leave the combo.
+		{ TEXT("RightClawAndBiteCombo"), FVector(1100.f, 0.f, 0.f), NAME_None, { BFGameplayTags::Cooldown_Dragon_RightClawSwipe, BFGameplayTags::Cooldown_Dragon_LeftClawSwipe } },
+		{ TEXT("Recover"), FVector(1100.f, 0.f, 0.f), TEXT("RightClawAndBiteCombo"), { BFGameplayTags::Cooldown_Dragon_RightClawSwipe, BFGameplayTags::Cooldown_Dragon_LeftClawSwipe } },
 		{ TEXT("Turn"), FVector(0.f, 1200.f, 0.f), NAME_None },
 		{ TEXT("Approach"), FVector(5000.f, 0.f, 0.f), NAME_None },
-		{ TEXT("Wait"), FVector(500.f, 0.f, 0.f), NAME_None, BFGameplayTags::Cooldown_Dragon_RearingFireballs }
+		{ TEXT("Wait"), FVector(500.f, 0.f, 0.f), NAME_None, { BFGameplayTags::Cooldown_Dragon_RearingFireballs } }
 	};
 	for (const FCase& Case : Cases)
 	{
@@ -334,10 +365,10 @@ bool FBFDragonDeathFromAnyStateTest::RunTest(const FString& Parameters)
 		{
 			return false;
 		}
-		if (Case.BlockedPattern.IsValid())
+		for (const FGameplayTag& BlockedPattern : Case.BlockedPatterns)
 		{
 			constexpr float BlockSeconds = 60.f;
-			UBFTagCooldownEffect::Apply(*Scene.DragonASC, Case.BlockedPattern, BlockSeconds);
+			UBFTagCooldownEffect::Apply(*Scene.DragonASC, BlockedPattern, BlockSeconds);
 		}
 		if (Case.State == TEXT("Dormant") || Case.State == TEXT("Awaken"))
 		{
