@@ -11,6 +11,8 @@ Set-StrictMode -Version 2.0
 
 $script:BFBasePort = 8000
 $script:BFUtf8NoBom = New-Object System.Text.UTF8Encoding($false)
+# Paths an open editor reads. A branch switch that changes one of them needs the editor closed.
+$script:BFEditorPaths = @('Content', 'Config', 'Source', 'Plugins', 'BossFight.uproject')
 
 # Windows PowerShell 5.1 writes stdout and stderr in the console code page (CP949 here), which mangles the
 # Korean words in messages. The scripts print UTF-8, like git and SessionStart.ps1.
@@ -167,6 +169,14 @@ function Get-BFEditorProcesses {
         }
     }
     return $hits
+}
+
+function Get-BFEditorFileChanges {
+    # Files an open editor reads (Content, Config, Source, Plugins, BossFight.uproject) that differ between two commits.
+    # A branch switch that changes none of them is safe with the worktree's editor open: the editor keeps what it loaded,
+    # and closing it can cost the worker its MCP tools (docs/developing/workspaces.md, the section on starting work editors).
+    param([string]$Repo, [string]$From, [string]$To)
+    return @(Invoke-BFGit -Repo $Repo -GitArgs (@('diff', '--name-only', $From, $To, '--') + $script:BFEditorPaths))
 }
 
 function Get-BFProjectlessEditors {

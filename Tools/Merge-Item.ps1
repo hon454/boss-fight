@@ -29,7 +29,8 @@
   After the squash commit the script checks that main's tree equals the branch's tree, apart from the
   documents main changed since the branch point. Only then it
   detaches the worktree at main and deletes the branch with -D (a squash merge leaves the branch unmerged
-  in git's view). -KeepBranch skips both.
+  in git's view). -KeepBranch skips both. An editor open in the worktree stays open when the switch to main changes
+  no file it reads (Content/, Config/, Source/, Plugins/, BossFight.uproject); otherwise the script asks to close it.
 
 .EXAMPLE
   powershell -NoProfile -ExecutionPolicy Bypass -File Tools\Merge-Item.ps1 -Item Q-004 -MessageFile msg.txt -DryRun
@@ -238,8 +239,13 @@ try {
     if ($wt) {
         $wtEditor = @(Get-BFEditorProcesses -Project (Join-Path $wt.Path 'BossFight.uproject'))
         if ($wtEditor.Count -gt 0) {
-            Write-Warning ("An editor has {0} open (PID {1}). Close it, then run: git -C {0} switch --detach {2}; git branch -D {3}" -f $wt.Path, $wtEditor[0].ProcessId, $TargetBranch, $branch)
-            exit 0
+            # The editor may stay open when the switch to main changes no file it reads.
+            $changes = @(Get-BFEditorFileChanges -Repo $wt.Path -From 'HEAD' -To $TargetBranch)
+            if ($changes.Count -gt 0) {
+                Write-Warning ("An editor has {0} open (PID {1}) and the switch to {2} changes {3} file(s) it reads. Close it, then run: git -C {0} switch --detach {2}; git branch -D {4}" -f $wt.Path, $wtEditor[0].ProcessId, $TargetBranch, $changes.Count, $branch)
+                exit 0
+            }
+            Write-Host ("An editor has {0} open (PID {1}); the switch to {2} changes no file it reads, so it stays open." -f $wt.Path, $wtEditor[0].ProcessId, $TargetBranch)
         }
         Invoke-BFGit -Repo $wt.Path -GitArgs @('switch', '--detach', $TargetBranch) | Out-Null
         Write-Host ("Detached {0} at {1}" -f $wt.Path, $TargetBranch)

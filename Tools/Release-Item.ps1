@@ -11,8 +11,8 @@
   The script refuses (exit 2) when any of these holds:
   - the branch is the target branch (main) or is checked out in the main workspace;
   - the branch does not exist;
-  - the branch's worktree has an open editor, tracked changes, or untracked files under
-    Content/, Config/, Source/, Plugins/ or BossFight.uproject;
+  - the branch's worktree has tracked changes, or untracked files under Content/, Config/, Source/, Plugins/ or
+    BossFight.uproject, or an open editor while the switch to main changes one of those files;
   - a worktree is rebasing or bisecting the branch (git worktree list shows it detached), or the branch's
     worktree has a rebase, bisect, merge, cherry-pick or revert in progress.
   It exits 3 when another merge or release holds the lock file in the git common dir.
@@ -104,7 +104,12 @@ try {
     if ($wt) {
         if ($wt.IsMain) { Exit-BF "The branch is checked out in the main workspace." 2 }
         $ed = @(Get-BFEditorProcesses -Project (Join-Path $wt.Path 'BossFight.uproject'))
-        if ($ed.Count -gt 0) { Add-Problem ("an editor has {0} open (PID {1})" -f $wt.Path, (($ed | ForEach-Object { $_.ProcessId }) -join ', ')) }
+        if ($ed.Count -gt 0) {
+            # The editor may stay open when the switch to main changes no file it reads.
+            $edChanges = @(Get-BFEditorFileChanges -Repo $wt.Path -From 'HEAD' -To "refs/heads/$TargetBranch")
+            if ($edChanges.Count -gt 0) { Add-Problem ("an editor has {0} open (PID {1}) and the switch to {2} changes {3} file(s) it reads" -f $wt.Path, (($ed | ForEach-Object { $_.ProcessId }) -join ', '), $TargetBranch, $edChanges.Count) }
+            else { Add-Pass ("an editor has {0} open (PID {1}); the switch to {2} changes no file it reads, so it stays open" -f $wt.Path, (($ed | ForEach-Object { $_.ProcessId }) -join ', '), $TargetBranch) }
+        }
         else { Add-Pass ("no editor has {0} open" -f $wt.Path) }
         foreach ($u in @(Get-BFProjectlessEditors)) {
             Write-Host ("  note  editor PID {0} has no .uproject on its command line; make sure it is not {1}'s editor" -f $u.ProcessId, $wt.Path)

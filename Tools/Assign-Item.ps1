@@ -10,7 +10,9 @@
   A work worktree is free when all of these hold:
   - HEAD is detached (no branch checked out);
   - it has no tracked changes;
-  - no editor has its .uproject open.
+  - no editor has its .uproject open, or the switch from its HEAD to main changes no file the editor reads
+    (Content/, Config/, Source/, Plugins/, BossFight.uproject). Then the editor stays open: the worker keeps its
+    MCP tools (docs/developing/workspaces.md).
   Asset folders: the script reads the asset-folder row of each spec the item lists (queue.json "spec", paths in the
   main workspace's context\specs). It compares them with the folders of the item checked out in every occupied work
   worktree, and of every item waiting on a judgment (status needs-human). Any prefix overlap stops the assignment (exit 3).
@@ -100,7 +102,17 @@ foreach ($wt in $work) {
     $dirty = @(Invoke-BFGit -Repo $wt.Path -GitArgs @('status', '--porcelain', '--untracked-files=no'))
     if ($wt.Detached) {
         if ($dirty.Count -gt 0) { Write-Host ("{0}: detached but has tracked changes, not free" -f $wt.Path); continue }
-        if ($editor.Count -gt 0) { Write-Host ("{0}: detached but an editor is open (PID {1}), not free" -f $wt.Path, $editor[0].ProcessId); continue }
+        if ($editor.Count -gt 0) {
+            # The editor may stay open when the switch to the new branch changes no file it reads.
+            $changes = @(Get-BFEditorFileChanges -Repo $wt.Path -From 'HEAD' -To "refs/heads/$TargetBranch")
+            if ($changes.Count -gt 0) {
+                Write-Host ("{0}: an editor is open (PID {1}) and the switch to {2} changes {3} file(s) it reads (first: {4}), not free. Close the editor, then assign." -f $wt.Path, $editor[0].ProcessId, $TargetBranch, $changes.Count, $changes[0])
+                continue
+            }
+            $free += $wt
+            Write-Host ("{0}: free (port {1}); its editor stays open (PID {2}), the switch to {3} changes no file it reads" -f $wt.Path, $wt.Port, $editor[0].ProcessId, $TargetBranch)
+            continue
+        }
         $free += $wt
         Write-Host ("{0}: free (port {1})" -f $wt.Path, $wt.Port)
         continue
