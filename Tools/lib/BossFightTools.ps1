@@ -22,9 +22,7 @@ $script:BFWord = @{
     Approved     = [regex]::Unescape('\uC2B9\uC778')                                  # approved
     AssetFolders = [regex]::Unescape('\uAC74\uB4DC\uB9B4 \uC5D0\uC14B \uD3F4\uB354')  # asset folders row
     None         = [regex]::Unescape('\uC5C6\uC74C')                                  # none
-    Inbox        = [regex]::Unescape('\uC218\uC2E0\uD568')                            # backlog inbox heading
-    Judging      = [regex]::Unescape('\uD310\uC815 \uBC18\uBCF5')                     # board: judging loop heading
-    Queue        = [regex]::Unescape('\uB300\uAE30\uC5F4')                            # board: queue heading
+    Inbox        = [regex]::Unescape('\uC218\uC2E0\uD568')                            # docs/inbox.md heading
     Backtick     = [regex]::Unescape('\uBC31\uD2F1')                                  # word in the TEMPLATE guidance
 }
 

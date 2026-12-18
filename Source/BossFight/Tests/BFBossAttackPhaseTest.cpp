@@ -10,7 +10,7 @@
 
 namespace BFBossAttackPhaseTestData
 {
-	// Roadmap M2 "선딜레이 규칙": the tell and the attack together take at least 340 ms; the follow-through pose at least 170 ms.
+	// docs/game-rules.md "선딜레이 규칙": the tell and the attack together take at least 340 ms; the follow-through pose at least 170 ms.
 	constexpr float MinWindup = 0.34f;
 	constexpr float MinFollowThrough = 0.17f;
 	const FName DragonDataPath = TEXT("/Game/_BossFight/Dragon/Data");

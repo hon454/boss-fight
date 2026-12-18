@@ -1,14 +1,16 @@
 <#
 .SYNOPSIS
-  Session-start hook. Prints about four lines of workspace state for the new session.
+  Session-start hook. Prints about six lines of workspace state for the new session.
 
 .DESCRIPTION
   Registered in .claude/settings.json (SessionStart). Fails open: it never blocks a session and always exits 0.
   Lines:
   1. this workspace, its MCP port and branch (and whether .mcp.json matches the port);
   2. spec lines: the branch of each delegated worktree (read from git worktree list);
-  3. judging-loop lines and queue items in <Shared>\Notes\board.md;
-  4. inbox lines in the main workspace's docs/backlog.md.
+  3. the factory queue in the main workspace's docs/queue.json (mode and items by status);
+  4. items per section in docs/needs-human.md;
+  5. inbox lines in docs/inbox.md.
+  It shows state only, never instructions (ADR 0028).
 #>
 $ErrorActionPreference = 'Stop'
 try { [Console]::OutputEncoding = New-Object System.Text.UTF8Encoding($false) } catch { }
@@ -47,36 +49,68 @@ try {
         Out-Line ("spec lines: " + ($parts -join ', '))
     }
 
-    # 3. board.md.
-    $board = Join-Path (Get-BFSharedRoot) 'Notes\board.md'
-    if (Test-Path $board) {
-        $section = ''
-        $judging = 0; $queue = 0
-        foreach ($line in ((Read-BFUtf8 $board) -split "`r?`n")) {
-            if ($line -match '^##\s+(.+?)\s*$') { $section = $Matches[1]; continue }
-            $isItem = $line -match '^\s*(-|\d+\.)\s+\S'
-            if (-not $isItem) { continue }
-            if ($section -eq $W.Judging) { $judging++ }
-            elseif ($section -eq $W.Queue) { $queue++ }
-        }
-        Out-Line ("board: judging loop {0} line(s), queue {1} item(s) ({2})" -f $judging, $queue, $board)
-    } else {
-        Out-Line ("board: {0} not found" -f $board)
-    }
-
-    # 4. Inbox of the main workspace's backlog (main holds the shared documents).
+    # 3-5. Planning files in the main workspace (main holds the shared documents). ADR 0027.
     $mainRoot = if ($ws) { $ws.Main.Path } else { $root }
-    $backlog = Join-Path $mainRoot 'docs\backlog.md'
-    if (Test-Path $backlog) {
-        $in = $false; $count = 0
-        foreach ($line in ((Read-BFUtf8 $backlog) -split "`r?`n")) {
-            if ($line -match '^##\s+(.+?)\s*$') { $in = ($Matches[1] -eq $W.Inbox); continue }
-            if ($in -and $line -match '^-\s+\S') { $count++ }
+    $docs = Join-Path $mainRoot 'docs'
+
+    # 3. Factory queue.
+    try {
+        $queueFile = Join-Path $docs 'queue.json'
+        if (Test-Path $queueFile) {
+            $q = (Read-BFUtf8 $queueFile) | ConvertFrom-Json
+            $items = @($q.items)
+            $byStatus = @($items | Group-Object -Property status | ForEach-Object { "{0} {1}" -f $_.Name, $_.Count })
+            $statusText = if ($byStatus.Count -gt 0) { ' (' + ($byStatus -join ', ') + ')' } else { '' }
+            Out-Line ("queue: mode {0}, {1} item(s){2}" -f $q.mode, $items.Count, $statusText)
+        } else {
+            Out-Line ("queue: {0} not found" -f $queueFile)
         }
-        Out-Line ("backlog inbox: {0} line(s) ({1})" -f $count, $backlog)
-    } else {
-        Out-Line ("backlog inbox: {0} not found" -f $backlog)
-    }
+    } catch { Out-Line ("queue: error: {0}" -f $_.Exception.Message) }
+
+    # 4. Needs-human: item lines per section. Empty means nothing waits on the user.
+    try {
+        $humanFile = Join-Path $docs 'needs-human.md'
+        if (Test-Path $humanFile) {
+            $section = ''; $counts = [ordered]@{}; $total = 0
+            foreach ($line in ((Read-BFUtf8 $humanFile) -split "`r?`n")) {
+                # Item lines start with a date: "- 2026-12-18 | ...". Other bullets (usage notes) are not items.
+                if ($line -match '^##\s+(.+?)\s*$') { $section = $Matches[1]; continue }
+                if ($section -and $line -match '^-\s+\d{4}-\d{2}-\d{2}\s*\|') {
+                    if (-not $counts.Contains($section)) { $counts[$section] = 0 }
+                    $counts[$section]++; $total++
+                }
+            }
+            $parts = @($counts.Keys | ForEach-Object { "{0} {1}" -f $_, $counts[$_] })
+            $detail = if ($parts.Count -gt 0) { ' (' + ($parts -join ', ') + ')' } else { '' }
+            # The waiting playtests and decisions in worklist.md, which the manager posts here in batches.
+            $wait = ''
+            $workFile = Join-Path $docs 'worklist.md'
+            if (Test-Path $workFile) {
+                $wl = (Read-BFUtf8 $workFile) -split "`r?`n"
+                $pt = @($wl | Where-Object { $_ -match '^\|\s*PT-\d+' }).Count
+                $dq = @($wl | Where-Object { $_ -match '^\|\s*DQ-\d+' }).Count
+                $wait = "; waiting in worklist: playtests $pt, decisions $dq"
+            }
+            Out-Line ("needs-human: {0} item(s){1}{2}" -f $total, $detail, $wait)
+        } else {
+            Out-Line ("needs-human: {0} not found" -f $humanFile)
+        }
+    } catch { Out-Line ("needs-human: error: {0}" -f $_.Exception.Message) }
+
+    # 5. Inbox lines.
+    try {
+        $inboxFile = Join-Path $docs 'inbox.md'
+        if (Test-Path $inboxFile) {
+            $in = $false; $count = 0
+            foreach ($line in ((Read-BFUtf8 $inboxFile) -split "`r?`n")) {
+                if ($line -match '^##\s+(.+?)\s*$') { $in = ($Matches[1] -eq $W.Inbox); continue }
+                if ($in -and $line -match '^-\s+\S') { $count++ }
+            }
+            Out-Line ("inbox: {0} line(s)" -f $count)
+        } else {
+            Out-Line ("inbox: {0} not found" -f $inboxFile)
+        }
+    } catch { Out-Line ("inbox: error: {0}" -f $_.Exception.Message) }
 } catch {
     Out-Line ("[BossFight workspace] hook error: {0}" -f $_.Exception.Message)
 }

@@ -2,7 +2,7 @@
 
 #include "CoreMinimal.h"
 
-// Windup and follow-through of a boss attack in real seconds (roadmap M2 "선딜레이 규칙").
+// Windup and follow-through of a boss attack in real seconds (docs/game-rules.md "선딜레이 규칙").
 struct FBFBossAttackPhases
 {
 	bool bHasAttack = false;
