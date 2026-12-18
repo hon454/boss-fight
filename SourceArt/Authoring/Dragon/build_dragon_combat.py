@@ -47,7 +47,7 @@ def montage(seq, name, window):
 SKELETON = '/Game/Fab/UltimateDragonBoss/Meshes/SK_Dragon_Skeleton'
 # Double tail swipe v30 b, authored in Blender (SourceArt/Generated/DragonTailSwipeDouble). The FBX stays outside the repository.
 # v30 b is v27 with the tail lowered toward the ground while it sweeps (frames 23-73). Length, root motion and body are v27's.
-TAIL_SWIPE_FBX = 'G:/BossFightAssets/TailSwipeDoubleLow/06_fbx/AS_Dragon_TailSwipeDouble_v30b.fbx'
+TAIL_SWIPE_FBX = 'G:/BossFightShared/Clips/Dragon/TailSwipeDoubleLow/06_fbx/AS_Dragon_TailSwipeDouble_v30b.fbx'
 
 # Start values the user chose on 2026-12-11 (boss attack spec questions 37, 38, 40, 41). The evidence below is what they
 # were chosen from. Earlier evidence: G:/BossFightShared/Evidence/2026-12-11-boss-attack-minimum/swap-v27/ (outside the repository).
@@ -148,8 +148,8 @@ TURN_WARP_MAX_RATE = 360.0
 
 # 45-degree turn clips (user's decision 2026-12-11 16:18: make 45-degree clips and warp them too; Blender: left v2 approved,
 # right v2 chosen). Authored in Blender (SourceArt/Generated/DragonTurn45). The FBX files stay outside the repository.
-TURN45_FBX = {'L': 'G:/BossFightAssets/DragonTurn45/Turn45L/fbx/AS_Dragon_Turn45L_v2.fbx',
-              'R': 'G:/BossFightAssets/DragonTurn45/Turn45R/fbx/AS_Dragon_Turn45R_v2.fbx'}
+TURN45_FBX = {'L': 'G:/BossFightShared/Clips/Dragon/DragonTurn45/Turn45L/fbx/AS_Dragon_Turn45L_v2.fbx',
+              'R': 'G:/BossFightShared/Clips/Dragon/DragonTurn45/Turn45R/fbx/AS_Dragon_Turn45R_v2.fbx'}
 # Which clip a turn plays (DA_Dragon_Locomotion). PROVISIONAL start values, not decided by the user: turns of 30-60 degrees play
 # the 45-degree clip, larger ones the 90-degree clip, and a standing boss turns from 30 degrees (it was 45). The Blender warp
 # estimate put the 45-degree clips' usable range at 30-61 degrees (left) and 30-57 degrees (right). Measurements:
@@ -383,7 +383,7 @@ def assign_bp():
 # The FBX stays outside the repository. The body is Skill2_1_Single (RightClawSwipe) mirrored, started and ended in BattleReady, on
 # the same beat (4.708 s, 114 keys at 24 fps). The user confirmed v15a in Blender on 2026-12-18 and approved the right swipe's values,
 # mirrored, for every number below: the same hit window, damage, grade, guard cost, tracking and follow-through end.
-LEFT_CLAW_FBX = 'G:/BossFightAssets/LeftClawSwipe/fbx/AS_Dragon_LeftClawSwipe_v15a.fbx'
+LEFT_CLAW_FBX = 'G:/BossFightShared/Clips/Dragon/LeftClawSwipe/fbx/AS_Dragon_LeftClawSwipe_v15a.fbx'
 # Hit window (AC2). Blender (logs/measure_v15a.json): Hand_l starts down at frame 29 (1.21 s), sweeps 100-505 cm a frame at frames
 # 30-36 (1.25-1.50 s), stops at 37 (1.54 s) and plants at 40 (1.67 s). Measured again in the editor with measure_left_claw_swipe():
 # see LEFT_CLAW_MEASURE. The right swipe's 1.2-1.6 s holds the whole sweep and ends between the stop and the plant.
@@ -475,7 +475,7 @@ def save_left_claw_swipe():
 # 24 fps (6.625 s), about 0.9 s longer than Skill4 for four steps back to BattleReady. The user confirmed v4 in Blender on 2026-12-18
 # and approved the right slam's values, mirrored, for every number below (SLAM_* in build_dragon_patterns_phase1.py).
 # The montage plays the whole clip: blending out early would cut the front right paw's return that v2-v4 fixed.
-LEFT_SLAM_FBX = 'G:/BossFightAssets/LeftClawSlam/fbx/Dragon_LeftClawSlam_v4.fbx'
+LEFT_SLAM_FBX = 'G:/BossFightShared/Clips/Dragon/LeftClawSlam/fbx/Dragon_LeftClawSlam_v4.fbx'
 # Hit window (AC2): the right slam's SLAM_WINDOWS. Blender: Middle_01_l lifts at frame 14 and plants at 46 (1.92 s), where the right
 # slam's paw lands. Measured again in the editor with measure_left_claw_slam(): see LEFT_SLAM_MEASURE.
 LEFT_SLAM_WINDOW = (1.72, 1.95)
