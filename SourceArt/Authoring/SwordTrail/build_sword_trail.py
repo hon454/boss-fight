@@ -1,6 +1,6 @@
 # Builds the player sword trail material in Content/_BossFight/Player/FX/SwordTrail, gives it to DA_Player_Sword and turns the
 # trail on in the light attack montages.
-# Run through unreal-mcp execute_python after make_sword_trail_mask.py has written the mask PNG:
+# Run in the editor with Tools\Editor.ps1 python after make_sword_trail_mask.py has written the mask PNG:
 #   exec(open(unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_dir())+'SourceArt/Authoring/SwordTrail/build_sword_trail.py', encoding='utf-8').read())
 #   result = await build_sword_trail(call_tool)
 # The look: a pale sheet over the whole blade, visible only

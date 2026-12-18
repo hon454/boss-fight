@@ -11,8 +11,7 @@
   - HEAD is detached (no branch checked out);
   - it has no tracked changes;
   - no editor has its .uproject open, or the switch from its HEAD to main changes no file the editor reads
-    (Content/, Config/, Source/, Plugins/, BossFight.uproject). Then the editor stays open: the worker keeps its
-    MCP tools (docs/developing/workspaces.md).
+    (Content/, Config/, Source/, Plugins/, BossFight.uproject). Then the editor stays open.
   Asset folders: the script reads the asset-folder row of each spec the item lists (queue.json "spec", paths in the
   main workspace's context\specs). It compares them with the folders of the item checked out in every occupied work
   worktree, and of every item waiting on a judgment (status needs-human). Any prefix overlap stops the assignment (exit 3).
@@ -200,5 +199,5 @@ foreach ($e in $clear) {
 }
 if ($clear.Count -gt 0) { Write-Host ("Emptied {0} ({1} entr(ies)); kept test-results" -f $context, $clear.Count) }
 Write-Host ("queue.json: set {0} status in-progress, worktree ""{1}""." -f $id, $pick.Name)
-Write-Host "Next: build with Tools\Build-Editor.ps1 and open the editor with Tools\Start-Editor.ps1 in that worktree."
+Write-Host "Next: build with Tools\Build-Editor.ps1 and open the editor with Tools\Editor.ps1 start -Workspace <worktree> when the item needs it."
 exit 0

@@ -1,5 +1,5 @@
 # Places BF Footstep notifies (UBFAnimNotify_Footstep) on the player's AS_Player_ clips at the frames where a foot touches down.
-# Run through unreal-mcp execute_python:
+# Run in the editor with Tools\Editor.ps1 python:
 #   exec(open(unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_dir())+'SourceArt/Authoring/Footstep/generate_player_footsteps.py', encoding='utf-8').read())
 #   result = generate_player_footsteps()
 # duplicate_player_clips() calls it at its end, so a rerun of the clip duplication also places the footsteps again.

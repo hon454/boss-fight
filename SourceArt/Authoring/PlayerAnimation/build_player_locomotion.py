@@ -33,7 +33,7 @@
 # wrapped to the running pose at the start of the clip (sprint distance matching reaches the clip end before the blend ends).
 # The entry functions are Become Relevant, as in Lyra: Initial Update ran only on the first entry even with
 # Always Reset On Entry (MoveEntryCount and StopEntryCount stayed at 1 over several stops in one PIE session).
-# Run duplicate_player_clips.py first, then through unreal-mcp execute_python:
+# Run duplicate_player_clips.py first, then in the editor with Tools\Editor.ps1 python:
 #   exec(open(unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_dir())+'SourceArt/Authoring/PlayerAnimation/build_player_locomotion.py', encoding='utf-8').read())
 #   result = await build_player_locomotion(call_tool)
 #   result = await apply_player_movement(call_tool)

@@ -167,9 +167,6 @@ try {
             Exit-BF ("git refused to detach {0} at {1}. The branch {2} was kept. Fix the cause above, then retry." -f $wt.Path, $TargetBranch, $name) 4
         }
         Write-Host ("Detached {0} at {1}" -f $wt.Path, $TargetBranch)
-        if (-not (Test-Path -LiteralPath (Join-Path $wt.Path '.mcp.json'))) {
-            Write-Host ("  note  {0}\.mcp.json is missing after the switch. Tools\Start-Editor.ps1 makes it again." -f $wt.Path)
-        }
     }
     # Delete only the tip that was judged. Another session may have committed to the branch since then,
     # or checked it out somewhere.

@@ -1,7 +1,7 @@
 # Builds the guard: the guard hit and Guard Break montages, IA_Guard and its keys,
 # the guard abilities, DA_Player_Shield, the guard half angle in DA_DamageReaction, and grants them to BP_PlayerCharacter
 # (spec 2026-12-09-guard-and-guard-break AC1, AC3 ~ AC5).
-# Run through unreal-mcp execute_python after duplicate_player_clips.py, then build_player_stamina.py for the guard effects
+# Run in the editor with Tools\Editor.ps1 python after duplicate_player_clips.py, then build_player_stamina.py for the guard effects
 # and build_player_locomotion.py build_player_anim_blueprint for the upper body layer:
 #   exec(open(unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_dir())+'SourceArt/Authoring/PlayerAbilities/build_player_guard.py', encoding='utf-8').read())
 #   result = await build_player_guard(call_tool)

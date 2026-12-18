@@ -1,7 +1,7 @@
 # Places the footstep surface lanes in Maps/Sandbox: stone, dirt and one without a physical material. Each lane is a thin
 # engine cube on the floor along +X, left of the start so the existing scenarios (start at the PlayerStart, dummy 8m ahead,
 # move right) do not cross them. Re-running replaces the lanes.
-# Run through unreal-mcp execute_python with Maps/Sandbox loaded:
+# Run in the editor with Tools\Editor.ps1 python with Maps/Sandbox loaded:
 #   exec(open(unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_dir())+'SourceArt/Authoring/Footstep/build_footstep_sandbox_zones.py', encoding='utf-8').read())
 #   result = build_footstep_sandbox_zones()
 import unreal

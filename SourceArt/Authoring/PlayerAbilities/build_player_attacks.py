@@ -1,6 +1,6 @@
 # Builds the Light Attack combo: three montages with their window notifies, three attack definitions,
 # the melee attack ability blueprint and the weapon definition, and gives the weapon definition to BP_PlayerCharacter.
-# Run through unreal-mcp execute_python after duplicate_player_clips.py:
+# Run in the editor with Tools\Editor.ps1 python after duplicate_player_clips.py:
 #   exec(open(unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_dir())+'SourceArt/Authoring/PlayerAbilities/build_player_attacks.py', encoding='utf-8').read())
 #   result = await build_player_attacks(call_tool)
 # The values are the proposals of spec 2026-12-08-melee-attack-foundation ("제안값"). The user tunes them at the M1 gate.

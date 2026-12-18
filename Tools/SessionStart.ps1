@@ -5,7 +5,7 @@
 .DESCRIPTION
   Registered in .claude/settings.json (SessionStart). Fails open: it never blocks a session and always exits 0.
   Lines:
-  1. this workspace, its MCP port and branch (and whether .mcp.json matches the port);
+  1. this workspace, its editor port and branch, and whether its editor is on;
   2. work worktrees: the branch of each work worktree (item/Q-NNN or free, read from git worktree list);
   3. the factory queue in the main workspace's docs/queue.json (mode, items by status, items in progress and where,
      and how many problems Tools\Check-Planning.ps1 would report for the queue);
@@ -32,12 +32,8 @@ try {
     if ($ws) {
         $role = if ($ws.IsMain) { 'main workspace' } else { 'work worktree' }
         $br = if ($ws.Branch) { $ws.Branch } else { 'detached HEAD (free)' }
-        $mcp = Get-BFMcpPort -File (Join-Path $ws.Root '.mcp.json')
-        $mcpNote = if ($null -eq $mcp) { '.mcp.json missing: Tools\Start-Editor.ps1 creates it' }
-                   elseif ($mcp -ne $ws.Port -and (Test-BFMcpTracked -Root $ws.Root)) { ".mcp.json points at $mcp and is tracked at this commit: merge or switch to main before Tools\Start-Editor.ps1" }
-                   elseif ($mcp -ne $ws.Port) { ".mcp.json points at $mcp, expected $($ws.Port)" }
-                   else { '.mcp.json ok' }
-        Out-Line ("workspace: {0} | {1} | MCP port {2} | branch {3} | {4}" -f $ws.Root, $role, $ws.Port, $br, $mcpNote)
+        $edNote = if (Get-BFListeningProcess -Port $ws.Port) { 'editor on' } else { 'editor off' }
+        Out-Line ("workspace: {0} | {1} | editor port {2} ({3}) | branch {4}" -f $ws.Root, $role, $ws.Port, $edNote, $br)
         if ($ws.IsMain -and $ws.Branch -ne 'main') { Out-Line ("warning: the main workspace must stay on main; it is on {0}" -f $br) }
 
         # 2. Work worktrees.

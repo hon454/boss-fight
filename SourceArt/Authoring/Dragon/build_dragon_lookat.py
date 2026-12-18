@@ -1,7 +1,7 @@
 # Builds the look-at trial of the 2026-12-10 night (S4): a Control Rig that aims the neck chain and the head,
 # and the Control Rig node between the montage slot and the output pose of ABP_Dragon.
 # The decisions (limits, speeds, shares, what happens behind) live in UBFBossAnimInstance and its settings asset.
-# Run through unreal-mcp execute_python from the workspace that should own the result:
+# Run in the editor with Tools\Editor.ps1 python from the workspace that should own the result:
 #   exec(open(unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_dir()) + 'SourceArt/Authoring/Dragon/build_dragon_lookat.py', encoding='utf-8').read())
 #   result = build_lookat_control_rig()
 #   result = await insert_lookat_node(call_tool)

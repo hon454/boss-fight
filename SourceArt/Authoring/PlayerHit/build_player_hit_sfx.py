@@ -4,7 +4,7 @@
 # GameplayCue.Player.GuardHit, GameplayCue.Player.GuardBreak). A physical hit plays an armor impact with a pain voice. A fire hit
 # plays only the voice, since the breath and the fireball carry their own fire sound.
 # MS_Player_GuardHit and MS_Player_Grunt_Light are MetaSounds that pick one of four waves at random without repeating the last one.
-# Run through unreal-mcp execute_python:
+# Run in the editor with Tools\Editor.ps1 python:
 #   exec(open(unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_dir())+'SourceArt/Authoring/PlayerHit/build_player_hit_sfx.py', encoding='utf-8').read())
 #   result = await build_player_hit_sfx(call_tool)
 # The waves are generated with ElevenLabs, see SourceArt/Generated/PlayerHit/, PlayerGuardHit/ and PlayerGuardBreak/README.md.

@@ -1,7 +1,7 @@
 # Builds MS_Footstep: a mono one-shot MetaSound source that plays the foot wave and the armor wave together.
 # GC_Player_Footstep picks the waves, gains and pitch shifts in C++ and passes them as the graph inputs below. The graph has
 # no randomness. OnFinished fires once both wave players finish.
-# Run through unreal-mcp execute_python:
+# Run in the editor with Tools\Editor.ps1 python:
 #   exec(open(unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_dir())+'SourceArt/Authoring/Footstep/build_footstep_metasound.py', encoding='utf-8').read())
 #   result = await build_footstep_metasound(call_tool)
 import unreal

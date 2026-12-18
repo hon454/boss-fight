@@ -2,7 +2,7 @@
 # player. UBFDeathAbility executes GameplayCue.Player.Death when it starts, so the killing blow plays the death voice in place
 # of a hit sound. The knees and the body hitting the floor are AnimNotify_PlaySound notifies on AM_Player_Death, so they
 # stay on the frames of the montage if its rate or length changes.
-# Run through unreal-mcp execute_python:
+# Run in the editor with Tools\Editor.ps1 python:
 #   exec(open(unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_dir())+'SourceArt/Authoring/PlayerDeath/build_player_death_sfx.py', encoding='utf-8').read())
 #   result = await build_player_death_sfx(call_tool)
 # The cue blueprint gets its tag after it is created, so restart the editor after the first run before testing the cue.

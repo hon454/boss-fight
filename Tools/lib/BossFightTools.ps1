@@ -3,8 +3,8 @@
 # Works on Windows PowerShell 5.1 and PowerShell 7. Keep this file ASCII.
 #
 # Layout rules (docs/developing/workspaces.md):
-#   <Main>              main workspace, always on main, MCP port 8000
-#   <Main>WorkTree<N>   work worktree N, MCP port 8000 + N
+#   <Main>              main workspace, always on main, editor port 8000
+#   <Main>WorkTree<N>   work worktree N, editor port 8000 + N
 #   G:\BossFightShared  shared folder outside the repository
 
 Set-StrictMode -Version 2.0
@@ -174,7 +174,7 @@ function Get-BFEditorProcesses {
 function Get-BFEditorFileChanges {
     # Files an open editor reads (Content, Config, Source, Plugins, BossFight.uproject) that differ between two commits.
     # A branch switch that changes none of them is safe with the worktree's editor open: the editor keeps what it loaded,
-    # and closing it can cost the worker its MCP tools (docs/developing/workspaces.md, the section on starting work editors).
+    # so it is left open.
     param([string]$Repo, [string]$From, [string]$To)
     return @(Invoke-BFGit -Repo $Repo -GitArgs (@('diff', '--name-only', $From, $To, '--') + $script:BFEditorPaths))
 }
@@ -254,53 +254,6 @@ function Get-BFRecordingLocks {
         $live += $l
     }
     return $live
-}
-
-function Get-BFMcpPort {
-    # Port in the unreal-mcp url of a .mcp.json file, or $null.
-    param([string]$File)
-    if (-not (Test-Path $File)) { return $null }
-    try {
-        $j = Get-Content -Raw -Path $File | ConvertFrom-Json
-        $url = $j.mcpServers.'unreal-mcp'.url
-        if ($url -match ':(\d+)/') { return [int]$Matches[1] }
-    } catch { }
-    return $null
-}
-
-function Test-BFMcpTracked {
-    # True when .mcp.json is tracked at the checked-out commit (commits before it was untracked).
-    param([string]$Root)
-    $null = Invoke-BFGit -Repo $Root -GitArgs @('ls-files', '--error-unmatch', '--', '.mcp.json') -AllowFail
-    return ($global:BFLastGitExit -eq 0)
-}
-
-function Set-BFMcpConfig {
-    # Makes <Root>\.mcp.json point unreal-mcp at $Port. Creates it from .mcp.json.example when missing.
-    # Returns a short description of what it did.
-    param([string]$Root, [int]$Port)
-    $file = Join-Path $Root '.mcp.json'
-    $example = Join-Path $Root '.mcp.json.example'
-    if (-not (Test-Path $file)) {
-        if (-not (Test-Path $example)) { throw "Neither .mcp.json nor .mcp.json.example exists in $Root" }
-        $text = [System.IO.File]::ReadAllText($example)
-        $text = [regex]::Replace($text, '(http://(127\.0\.0\.1|localhost)):\d+/mcp', ('$1:' + $Port + '/mcp'))
-        [System.IO.File]::WriteAllText($file, $text, $script:BFUtf8NoBom)
-        return "created .mcp.json from .mcp.json.example (port $Port)"
-    }
-    $current = Get-BFMcpPort -File $file
-    if ($current -eq $Port) { return ".mcp.json already uses port $Port" }
-    if (Test-BFMcpTracked -Root $Root) {
-        # Commits before the untracking commit still track .mcp.json (port 8000). Editing it would block
-        # switch and merge; leave it and bring the checkout up to main first.
-        throw (".mcp.json is tracked at this commit (port {0}), so it was not changed. The checkout is older than the commit that untracked it. " +
-               "Free worktree: git switch --detach main. Item branch: git merge main. Then run Tools\Start-Editor.ps1 again.") -f $current
-    }
-    $text = [System.IO.File]::ReadAllText($file)
-    $new = [regex]::Replace($text, '(http://(127\.0\.0\.1|localhost)):\d+/mcp', ('$1:' + $Port + '/mcp'))
-    if ($new -eq $text) { throw ".mcp.json in $Root has no unreal-mcp url to rewrite" }
-    [System.IO.File]::WriteAllText($file, $new, $script:BFUtf8NoBom)
-    return ".mcp.json port changed from $current to $Port"
 }
 
 function Read-BFUtf8 {

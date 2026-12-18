@@ -14,7 +14,7 @@
 # Socket: flask_r on the weapon_r bone (a child of hand_r that the drink clip animates as the grip). The user set the transform by
 # hand in the skeletal mesh editor; FLASK_SOCKET holds that value for rebuilding the socket. The socket scale is 1. This script writes the socket transform only when it creates the socket, so a
 # rerun keeps the user's value. Copy a hand-set value into FLASK_SOCKET with read_flask_socket() if the socket must be rebuilt.
-# Run through unreal-mcp execute_python:
+# Run in the editor with Tools\Editor.ps1 python:
 #   exec(open(unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_dir())+'SourceArt/Authoring/PlayerAbilities/build_player_flask_bottle.py', encoding='utf-8').read())
 #   result = await build_player_flask_bottle(call_tool)
 # To prepare the socket placement: open SK_DarkKnight and pause the preview on the drink clip.

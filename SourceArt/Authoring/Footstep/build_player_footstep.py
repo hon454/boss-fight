@@ -1,6 +1,6 @@
 # Builds the player footstep data: physical materials, DA_Player_Footstep, GC_Player_Footstep, the footstep attenuation and
 # concurrency, and the footstep settings on BP_PlayerCharacter. It imports the trimmed waves from PROCESSED into SOUND_FOLDER and fills the cells with them.
-# Run through unreal-mcp execute_python after build_footstep_dust.py and build_footstep_metasound.py:
+# Run in the editor with Tools\Editor.ps1 python after build_footstep_dust.py and build_footstep_metasound.py:
 #   exec(open(unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_dir())+'SourceArt/Authoring/Footstep/build_player_footstep.py', encoding='utf-8').read())
 #   result = await build_player_footstep(call_tool)
 # Dust values start from the approved shape (spec 2026-12-11-knight-footstep-vfx-sfx, "승인 때 정할 것"): the NS_Footstep_Gravel

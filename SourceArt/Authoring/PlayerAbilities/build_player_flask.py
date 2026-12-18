@@ -3,7 +3,7 @@
 # effect to BP_PlayerCharacter (spec 2026-12-09-flask-stamina-bar AC1 ~ AC6, reworked by 2026-12-10-flask-draw-drink-stow).
 # MaxFlaskCharges is set by its own startup effect after GE_Player_InitAttributes. GE_Player_InitAttributes has no build script, and
 # writing its six modifiers back through SetProperties fails (EGameplayModEvaluationChannel 0 is refused for added elements).
-# Run through unreal-mcp execute_python after build_player_locomotion.py build_player_anim_blueprint (it registers the
+# Run in the editor with Tools\Editor.ps1 python after build_player_locomotion.py build_player_anim_blueprint (it registers the
 # UpperBody slot and puts it on the upper body layer):
 #   exec(open(unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_dir())+'SourceArt/Authoring/PlayerAbilities/build_player_flask.py', encoding='utf-8').read())
 #   result = await build_player_flask(call_tool)

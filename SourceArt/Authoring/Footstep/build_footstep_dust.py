@@ -1,5 +1,5 @@
 # Builds the footstep dust copies in Content/_BossFight/Shared from the Niagara examples. Content/Fab stays untouched.
-# Run through unreal-mcp execute_python:
+# Run in the editor with Tools\Editor.ps1 python:
 #   exec(open(unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_dir())+'SourceArt/Authoring/Footstep/build_footstep_dust.py', encoding='utf-8').read())
 #   result = await build_footstep_dust(call_tool)
 # NDC_Footstep (copy of NDC_Footsteps, Gameplay Burst) spawns NS_Footstep_Dust (copy of NS_NDC_Footsteps) once per 2500 cm grid

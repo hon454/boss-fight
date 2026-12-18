@@ -1,6 +1,6 @@
 # Builds the player HUD: DA_PlayerHealthBar, DA_PlayerStaminaBar, M_UI_LockOnReticle, DA_LockOnReticle, WBP_PlayerHUD with its MVVM bindings, BP_HUD, and sets
 # BP_GameMode's HUD class (spec 2026-12-09-player-hit-reaction-death-hp-bar AC6, AC7; spec 2026-12-09-flask-stamina-bar AC7, AC8).
-# Run through unreal-mcp execute_python after the editor target is built:
+# Run in the editor with Tools\Editor.ps1 python after the editor target is built:
 #   exec(open(unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_dir())+'SourceArt/Authoring/UI/build_player_hud.py', encoding='utf-8').read())
 #   result = await build_player_hud(call_tool)
 # The widget tree is made again on every run so a rerun gives the same tree and the same bindings.

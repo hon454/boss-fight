@@ -2,7 +2,7 @@
 # GameplayCueNotify_Burst per light attack (GC_Player_Swing_Light1..3) that plays its wave on the weapon_r socket, and puts
 # one BFAnimNotify_GameplayCue per light attack montage at the start of its SwordTrail notify, so the sound starts when the
 # blade starts its fastest run. Light attack N executes GameplayCue.Player.Swing.LightN.
-# Run through unreal-mcp execute_python after SourceArt/Authoring/SwordTrail/build_sword_trail.py has placed the trail notifies:
+# Run in the editor with Tools\Editor.ps1 python after SourceArt/Authoring/SwordTrail/build_sword_trail.py has placed the trail notifies:
 #   exec(open(unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_dir())+'SourceArt/Authoring/PlayerSwing/build_player_swing_sfx.py', encoding='utf-8').read())
 #   result = await build_player_swing_sfx(call_tool)
 import unreal

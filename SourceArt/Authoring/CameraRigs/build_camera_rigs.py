@@ -1,5 +1,5 @@
 # Rebuilds the player camera asset and its rigs with UBFCameraAuthoringLibrary.
-# Run through unreal-mcp execute_python:
+# Run in the editor with Tools\Editor.ps1 python:
 #   exec(open(unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_dir())+'SourceArt/Authoring/CameraRigs/build_camera_rigs.py', encoding='utf-8').read())
 #   await build_camera_rigs(call_tool)
 import json

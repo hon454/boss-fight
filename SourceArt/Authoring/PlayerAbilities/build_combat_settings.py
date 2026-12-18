@@ -1,5 +1,5 @@
 # Builds DA_Combat (UBFCombatSettings) and wires it to BP_PlayerCharacter.
-# Run through unreal-mcp execute_python:
+# Run in the editor with Tools\Editor.ps1 python:
 #   exec(open(unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_dir())+'SourceArt/Authoring/PlayerAbilities/build_combat_settings.py', encoding='utf-8').read())
 #   result = await build_combat_settings(call_tool)
 # The values are the proposals of spec 2026-12-08-melee-attack-foundation ("제안값"). The user tunes them at the M1 gate.

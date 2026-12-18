@@ -2,7 +2,7 @@
 # GameplayCueNotify_Burst that plays it attached to the player, and puts one BFAnimNotify_GameplayCue at the start of each of
 # its montages, so the armor rattle starts with the dodge and runs into the landing footsteps (the footstep cue plays those).
 # Every dodge roll executes GameplayCue.Player.DodgeRoll and the backstep executes GameplayCue.Player.Backstep.
-# Run through unreal-mcp execute_python:
+# Run in the editor with Tools\Editor.ps1 python:
 #   exec(open(unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_dir())+'SourceArt/Authoring/PlayerRoll/build_player_roll_sfx.py', encoding='utf-8').read())
 #   result = await build_player_roll_sfx(call_tool)
 # The waves are generated with ElevenLabs, see SourceArt/Generated/PlayerRoll/README.md and SourceArt/Generated/PlayerBackstep/README.md.

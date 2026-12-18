@@ -1,5 +1,5 @@
 # Records one move of the PIE player as an MP4 for visual review.
-# Run through unreal-mcp execute_python, with the editor on the map to record in:
+# Run in the editor with Tools\Editor.ps1 python, with the editor on the map to record in:
 #   exec(open(unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_dir())+'SourceArt/Authoring/VisualReview/capture.py', encoding='utf-8').read())
 #   job = launch(call_tool, out_dir=OUT_DIR, name='run_side', view='side', inputs=[move(0, 1, 3.0)], seconds=3.0, slow=True)
 #   frame='body' frames the side view tighter for moves that stay close to the body (run, backstep); the default 'full' fits attacks and rolls.

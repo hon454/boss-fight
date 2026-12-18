@@ -1,5 +1,5 @@
 # Builds the dragon's camera fade (spec 2026-12-12-boss-close-range-camera AC9).
-# Run through unreal-mcp execute_python:
+# Run in the editor with Tools\Editor.ps1 python:
 #   exec(open(unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_dir())+'SourceArt/Authoring/DragonCameraFade/build_dragon_camera_fade.py', encoding='utf-8').read())
 #   result = await build_dragon_camera_fade(call_tool)
 # Dragon surfaces closer to the camera than Hidden Distance are not drawn. Between Hidden Distance and Fade Start Distance

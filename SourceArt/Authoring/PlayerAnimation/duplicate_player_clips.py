@@ -1,6 +1,6 @@
 # Duplicates the Essential Sword & Shield Animation clips the player uses into _BossFight and swaps their
 # skeleton to SKEL_DarkKnight. Run add_player_bones.py first so the shield_l and weapon_r tracks survive the swap.
-# Run through unreal-mcp execute_python:
+# Run in the editor with Tools\Editor.ps1 python:
 #   exec(open(unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_dir())+'SourceArt/Authoring/PlayerAnimation/duplicate_player_clips.py', encoding='utf-8').read())
 #   result = duplicate_player_clips()   # ends by placing the footstep notifies (SourceArt/Authoring/Footstep)
 #   removed = remove_retired_clips()   # after build_player_locomotion.py no longer uses them

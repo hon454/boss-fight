@@ -1,5 +1,5 @@
 # Builds the player's camera fade (spec 2026-12-12-boss-close-range-camera AC11).
-# Run through unreal-mcp execute_python after build_player_death_dissolve.py:
+# Run in the editor with Tools\Editor.ps1 python after build_player_death_dissolve.py:
 #   exec(open(unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_dir())+'SourceArt/Authoring/PlayerCameraFade/build_player_camera_fade.py', encoding='utf-8').read())
 #   result = await build_player_camera_fade(call_tool)
 # Player surfaces closer to the camera than Hidden Distance are not drawn. Between Hidden Distance and Fade Start Distance
