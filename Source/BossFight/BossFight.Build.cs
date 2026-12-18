@@ -32,10 +32,11 @@ public class BossFight : ModuleRules
 
 		PrivateDependencyModuleNames.AddRange(new string[] { "AnimGraphRuntime", "AnimationLocomotionLibraryRuntime", "Niagara", "PhysicsCore", "AudioExtensions", "ProceduralMeshComponent" });
 
-		// Editor automation tests read the dragon body manifest.
+		// Editor automation tests read the dragon body manifest, and the smoke test closes its PIE window.
 		if (Target.bBuildEditor)
 		{
 			PrivateDependencyModuleNames.Add("Json");
+			PrivateDependencyModuleNames.Add("SlateCore");
 		}
 
 		PublicIncludePaths.AddRange(new string[] {
