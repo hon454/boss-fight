@@ -11,6 +11,7 @@
 #include "Character/BFPlayerCharacter.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Engine/World.h"
+#include "Player/BFFightFlowSubsystem.h"
 #include "TimerManager.h"
 
 UBFDeathAbility::UBFDeathAbility()
@@ -163,9 +164,15 @@ void UBFDeathAbility::StartRestSequence(const TCHAR* Trigger)
 		StartDissolve();
 	}
 
-	if (ABFPlayerCharacter* Player = Cast<ABFPlayerCharacter>(GetAvatarActorFromActorInfo()))
+	ABFPlayerCharacter* Player = Cast<ABFPlayerCharacter>(GetAvatarActorFromActorInfo());
+	UBFFightFlowSubsystem* FightFlow = GetWorld()->GetSubsystem<UBFFightFlowSubsystem>();
+	if (Player && FightFlow)
 	{
-		Player->ScheduleRespawn(Sequence.RespawnSeconds - Sequence.RestSeconds);
+		FightFlow->HandlePlayerDeathRested(*Player, Sequence.RespawnSeconds - Sequence.RestSeconds);
+	}
+	else if (Player)
+	{
+		UE_LOG(LogBossFight, Warning, TEXT("BFDeath has no fight flow in world=%s; the player does not stand up"), *GetNameSafe(GetWorld()));
 	}
 }
 

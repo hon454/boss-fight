@@ -61,6 +61,29 @@ void UBFBossProjectileComponent::StopEmitting()
 	Emitters.Reset();
 }
 
+void UBFBossProjectileComponent::ClearAll()
+{
+	const int32 Count = Projectiles.Num();
+	for (FProjectile& Projectile : Projectiles)
+	{
+		const UBFBossProjectileDefinition* Definition = Projectile.Definition.Get();
+		if (Definition && !Projectile.bExploding)
+		{
+			EndFlightCue(Projectile, *Definition);
+		}
+		if (USceneComponent* Anchor = Projectile.CueAnchor.Get())
+		{
+			CueAnchors.Remove(Anchor);
+			Anchor->DestroyComponent();
+		}
+	}
+	Projectiles.Reset();
+	Emitters.Reset();
+	LastHitTimes.Reset();
+	RecentSweeps.Reset();
+	UE_LOG(LogBossFight, Log, TEXT("BFBossProjectile clear projectiles=%d frame=%llu time=%.4f"), Count, GFrameCounter, GetWorld()->GetTimeSeconds());
+}
+
 void UBFBossProjectileComponent::ResetHitHistory()
 {
 	LastHitTimes.Reset();

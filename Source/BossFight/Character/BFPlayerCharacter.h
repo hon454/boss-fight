@@ -53,8 +53,6 @@ public:
 	// Puts the full or the empty materials of FlaskDefinition on the bottle. Only the full bottle is used for now.
 	void SetFlaskFilled(bool bFilled);
 	bool IsFlaskFilled() const { return bFlaskFilled; }
-	bool IsRespawnPending() const;
-	void ScheduleRespawn(float DelaySeconds);
 	void Respawn();
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Input")
@@ -166,7 +164,6 @@ private:
 	TObjectPtr<UBFPlayerAttributeSet> PlayerAttributes;
 
 	FActiveGameplayEffectHandle StaminaRegenDelayHandle;
-	FTimerHandle RespawnTimer;
 	FTransform StartTransform;
 	FBFPressDurationClassifier DodgeButton;
 	FVector2D MoveInput = FVector2D::ZeroVector;

@@ -34,6 +34,8 @@ public:
 	void BeginEmitting(const UBFBossProjectileDefinition* Definition, USkeletalMeshComponent* Mesh);
 	void EndEmitting(const UBFBossProjectileDefinition* Definition);
 	void StopEmitting();
+	// Puts the component back as it was before the fight, for a retry.
+	void ClearAll();
 	// Starts a new boss attack: earlier hits no longer hold back the next ones.
 	void ResetHitHistory();
 

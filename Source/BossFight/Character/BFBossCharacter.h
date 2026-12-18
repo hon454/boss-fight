@@ -36,6 +36,8 @@ public:
 	UBFBossBodyPushOutComponent* GetBodyPushOut() const { return BodyPushOut; }
 	// The tree component on the boss AI controller. Null while no boss AI controller possesses the boss.
 	UStateTreeAIComponent* GetStateTreeAI() const;
+	// Puts the boss back as it stood when play began, for a retry (ADR 0030). A running tree starts again from its first state.
+	void ResetForRetry();
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Lock-On")
 	TObjectPtr<const UBFLockOnPointSet> LockOnPoints;
@@ -48,6 +50,8 @@ protected:
 private:
 	// Does nothing while the tree does not run: the engine warns about an event sent to a stopped tree.
 	void SendStateTreeEvent(const FGameplayTag& EventTag) const;
+
+	FTransform StartTransform;
 
 	UPROPERTY(VisibleAnywhere, Category = "Abilities")
 	TObjectPtr<UBFCombatAttributeSet> CombatAttributes;

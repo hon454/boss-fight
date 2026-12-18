@@ -3,16 +3,20 @@
 #include "AbilitySystem/BFBossAttributeSet.h"
 #include "AbilitySystem/BFCombatAttributeSet.h"
 #include "AbilitySystem/BFGameplayTags.h"
+#include "Animation/AnimInstance.h"
 #include "Boss/AI/BFBossAIController.h"
 #include "Boss/BFBossBodyPushOutComponent.h"
 #include "Boss/BFBossCombatComponent.h"
 #include "Boss/BFBossLocomotionComponent.h"
+#include "Boss/BFBossProjectileComponent.h"
 #include "BossFight.h"
 #include "Combat/BFCollisionChannels.h"
 #include "Combat/BFHitSweepComponent.h"
 #include "Combat/BFLockOnPointSet.h"
 #include "Components/CapsuleComponent.h"
+#include "Components/SkeletalMeshComponent.h"
 #include "Components/StateTreeAIComponent.h"
+#include "GameFramework/CharacterMovementComponent.h"
 #include "MotionWarpingComponent.h"
 #include "StateTree.h"
 
@@ -49,6 +53,8 @@ void ABFBossCharacter::BeginPlay()
 {
 	Super::BeginPlay();
 
+	StartTransform = GetActorTransform();
+
 	UStateTreeAIComponent* StateTreeAI = GetStateTreeAI();
 	if (AIStateTree && StateTreeAI && bStartAIOnBeginPlay)
 	{
@@ -60,6 +66,55 @@ UStateTreeAIComponent* ABFBossCharacter::GetStateTreeAI() const
 {
 	const ABFBossAIController* BossController = Cast<ABFBossAIController>(GetController());
 	return BossController ? BossController->GetStateTreeAI() : nullptr;
+}
+
+void ABFBossCharacter::ResetForRetry()
+{
+	// Stopped first: the tree's tasks then let go of the attack and put no cooldown on.
+	UStateTreeAIComponent* StateTreeAI = GetStateTreeAI();
+	const bool bTreeWasRunning = StateTreeAI && StateTreeAI->IsRunning();
+	if (bTreeWasRunning)
+	{
+		StateTreeAI->StopLogic(TEXT("Retry"));
+	}
+
+	UBFAbilitySystemComponent* ASC = GetBFAbilitySystemComponent();
+	ASC->CancelAllAbilities();
+	ASC->CloseAllMontageWindows();
+	if (UAnimInstance* AnimInstance = GetMesh()->GetAnimInstance())
+	{
+		AnimInstance->StopAllMontages(0.f);
+	}
+	ASC->RemoveActiveEffectsWithGrantedTags(FGameplayTagContainer(BFGameplayTags::Cooldown));
+	// A tree started with State.Dead on goes to Dead.
+	ASC->SetLooseGameplayTagCount(BFGameplayTags::State_Dead, 0);
+	FillAllVitalsToMax();
+
+	Locomotion->ResetForRetry();
+	HitSweep->StopHitWindow();
+	if (UBFBossProjectileComponent* Projectiles = FindComponentByClass<UBFBossProjectileComponent>())
+	{
+		Projectiles->ClearAll();
+	}
+
+	TeleportTo(StartTransform.GetLocation(), StartTransform.Rotator(), false, true);
+	GetCharacterMovement()->StopMovementImmediately();
+	if (Controller)
+	{
+		Controller->SetControlRotation(StartTransform.Rotator());
+	}
+
+	if (bTreeWasRunning)
+	{
+		StateTreeAI->StartLogic();
+	}
+
+	FGameplayTagContainer OwnedTags;
+	ASC->GetOwnedGameplayTags(OwnedTags);
+	UE_LOG(LogBossFight, Log, TEXT("BFBoss reset location=%s yaw=%.2f hp=%.2f tags=%s states=%s time=%.4f frame=%llu"), *GetActorLocation().ToCompactString(), GetActorRotation().Yaw,
+		CombatAttributes->GetHP(), *OwnedTags.ToStringSimple(),
+		StateTreeAI ? *FString::JoinBy(StateTreeAI->GetActiveStateNames(), TEXT("/"), [](FName Name) { return Name.ToString(); }) : TEXT("none"), GetWorld()->GetTimeSeconds(),
+		GFrameCounter);
 }
 
 void ABFBossCharacter::SendStateTreeEvent(const FGameplayTag& EventTag) const

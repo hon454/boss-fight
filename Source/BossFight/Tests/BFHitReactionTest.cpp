@@ -24,6 +24,7 @@
 #include "Engine/World.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GameplayEffect.h"
+#include "Player/BFFightFlowSubsystem.h"
 #include "Tests/BFTestAttackRules.h"
 #include "Tests/BFTestHitSweepActor.h"
 #include "Tests/BFTestMontageWindows.h"
@@ -839,7 +840,12 @@ bool FBFPlayerDeathTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("Death starts once"), Fixture.Count(DeathClassName), 1);
 	TestEqual(TEXT("A lethal hit starts no hit reaction"), Fixture.Count(HitReactionClassName), 0);
 	TestEqual(TEXT("The death montage plays"), GetNameSafe(Fixture.ActiveMontage()), FString(TEXT("AM_Player_Death")));
-	TestFalse(TEXT("The respawn waits for the body to rest"), Fixture.Player->IsRespawnPending());
+	const UBFFightFlowSubsystem* FightFlow = Fixture.World.Get()->GetSubsystem<UBFFightFlowSubsystem>();
+	if (!TestNotNull(TEXT("The world has a fight flow"), FightFlow))
+	{
+		return false;
+	}
+	TestFalse(TEXT("The respawn waits for the body to rest"), FightFlow->IsRetryPending());
 
 	const int32 ActivationsBefore = Fixture.Activations.Num();
 	Fixture.Press(BFGameplayTags::InputTag_Dodge_DodgeRoll);
@@ -856,7 +862,7 @@ bool FBFPlayerDeathTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("HP stays 0"), Fixture.HP(), 0.f);
 
 	Fixture.AdvanceTo(LyingCheckSeconds);
-	TestTrue(TEXT("The respawn is pending once the body rests"), Fixture.Player->IsRespawnPending());
+	TestTrue(TEXT("The respawn is pending once the body rests"), FightFlow->IsRetryPending());
 	TestTrue(TEXT("The death montage holds its last pose"), Fixture.IsActive(DeathClassName) && GetNameSafe(Fixture.ActiveMontage()) == TEXT("AM_Player_Death"));
 	TestTrue(TEXT("State.Dead stays on while lying"), Fixture.Has(BFGameplayTags::State_Dead));
 	return true;

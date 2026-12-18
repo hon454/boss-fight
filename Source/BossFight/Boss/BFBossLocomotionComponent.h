@@ -37,6 +37,8 @@ public:
 	bool IsTurning() const;
 	UFUNCTION(BlueprintCallable, Category = "Boss")
 	void StopMoving();
+	// Puts the locomotion back as it was before the fight, for a retry.
+	void ResetForRetry();
 
 	// TrackingRate comes from the attack; 0 keeps the boss from turning toward the target. HitTrackingRate is the turn rate
 	// after the facing locks; 0 holds the locked facing.

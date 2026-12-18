@@ -400,21 +400,8 @@ void ABFPlayerCharacter::SetFlaskFilled(bool bFilled)
 	}
 }
 
-void ABFPlayerCharacter::ScheduleRespawn(float DelaySeconds)
-{
-	GetWorldTimerManager().SetTimer(RespawnTimer, this, &ThisClass::Respawn, FMath::Max(DelaySeconds, UE_KINDA_SMALL_NUMBER), false);
-	UE_LOG(LogBossFight, Log, TEXT("BFRespawn scheduled player=%s delay=%.3f time=%.4f frame=%llu"), *GetName(), DelaySeconds, GetWorld()->GetTimeSeconds(), GFrameCounter);
-}
-
-bool ABFPlayerCharacter::IsRespawnPending() const
-{
-	return GetWorldTimerManager().IsTimerActive(RespawnTimer);
-}
-
 void ABFPlayerCharacter::Respawn()
 {
-	GetWorldTimerManager().ClearTimer(RespawnTimer);
-
 	UBFAbilitySystemComponent* ASC = GetBFAbilitySystemComponent();
 	ASC->CancelAllAbilities();
 	ASC->ClearInputBuffer();

@@ -86,6 +86,34 @@ void UBFBossLocomotionComponent::StopMoving()
 	SetRotationRate(0.f);
 }
 
+void UBFBossLocomotionComponent::ResetForRetry()
+{
+	StopWalk();
+	bFacingLocked = false;
+	HitTrackingRate = 0.f;
+	TrackedTarget.Reset();
+	TrackedAimYaw = 0.f;
+	LockMontage.Reset();
+	LockPosition = -1.f;
+	UMotionWarpingComponent* MotionWarping = GetMotionWarping();
+	if (MotionWarping && Settings)
+	{
+		MotionWarping->RemoveWarpTarget(Settings->TurnWarpTargetName);
+	}
+	TurnTarget.Reset();
+	TurnMontage.Reset();
+	TurnStartYaw = 0.f;
+	TurnWarpYaw = 0.f;
+	SetRotationRate(0.f);
+	if (AAIController* Controller = GetAIController())
+	{
+		for (EAIFocusPriority::Type Priority = 0; Priority <= EAIFocusPriority::LastFocusPriority; ++Priority)
+		{
+			Controller->ClearFocus(Priority);
+		}
+	}
+}
+
 namespace
 {
 	constexpr float FocusPointDistance = 1000.f;

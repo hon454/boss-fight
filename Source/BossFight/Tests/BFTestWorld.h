@@ -3,9 +3,11 @@
 #if WITH_EDITOR && WITH_DEV_AUTOMATION_TESTS
 
 #include "Engine/Engine.h"
+#include "Engine/GameInstance.h"
 #include "Engine/World.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "GameFramework/Character.h"
+#include "GameFramework/GameModeBase.h"
 #include "GameFramework/WorldSettings.h"
 
 namespace BFTestWorldData
@@ -16,13 +18,24 @@ namespace BFTestWorldData
 class FBFTestWorld
 {
 public:
-	FBFTestWorld()
+	// With a game mode class the world gets a game instance and that game mode, as a loaded map does: the game mode then finds
+	// the APlayerStart actors a test places (AGameModeBase::FindPlayerStart). Timers then run on the game instance's timer manager.
+	explicit FBFTestWorld(TSubclassOf<AGameModeBase> GameModeClass = nullptr)
 	{
 		World = UWorld::CreateWorld(EWorldType::Game, false);
 		FWorldContext& WorldContext = GEngine->CreateNewWorldContext(EWorldType::Game);
 		WorldContext.SetCurrentWorld(World);
 
 		const FURL URL;
+		if (GameModeClass)
+		{
+			GameInstance = NewObject<UGameInstance>(GEngine);
+			GameInstance->AddToRoot();
+			WorldContext.OwningGameInstance = GameInstance;
+			World->SetGameInstance(GameInstance);
+			World->GetWorldSettings()->DefaultGameMode = GameModeClass;
+			World->SetGameMode(URL);
+		}
 		World->InitializeActorsForPlay(URL);
 		World->BeginPlay();
 		if (!World->HasBegunPlay())
@@ -36,6 +49,10 @@ public:
 		World->EndPlay(EEndPlayReason::Quit);
 		GEngine->DestroyWorldContext(World);
 		World->DestroyWorld(false);
+		if (GameInstance)
+		{
+			GameInstance->RemoveFromRoot();
+		}
 	}
 
 	FBFTestWorld(const FBFTestWorld&) = delete;
@@ -73,6 +90,7 @@ public:
 
 private:
 	UWorld* World = nullptr;
+	UGameInstance* GameInstance = nullptr;
 };
 
 #endif
