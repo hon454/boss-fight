@@ -55,6 +55,9 @@ PATTERNS = [
     ('TailSwipeDouble', 900.0, 1950.0, 150.0, 180.0, 2.0, 2.0, 0.0),
     ('RightClawAndBiteCombo', 950.0, 1250.0, 0.0, 60.0, 6.0, 1.5, 0.0),
     ('RightClawSlam', 700.0, 950.0, 0.0, 30.0, 8.0, 1.0, 0.0),
+    # 2026-12-18: the left forepaw's slam, the right slam's row as it is (spec 2026-12-18-dragon-left-claw-slam). The two slams
+    # come up equally often at the same distance, so the player has to read which forepaw comes down.
+    ('LeftClawSlam', 700.0, 950.0, 0.0, 30.0, 8.0, 1.0, 0.0),
     ('Roar', 0.0, 1500.0, 0.0, 180.0, 30.0, 3.0, 6.0),
     # 2026-12-17: a straight shot from the rearing head at a target in front, 1,500-3,000 cm away (build_dragon_patterns_phase1.py,
     # RearingFireballs). Closer than that the head would have to look down past its limit; before, it lobbed fireballs at a

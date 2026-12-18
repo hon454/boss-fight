@@ -30,6 +30,8 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFDragonBehindPatternTest, "BossFight.Dragon.A
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFDragonLeftClawSwipeTest, "BossFight.Dragon.AI.FrontPicksLeftClawSwipe",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFDragonLeftClawSlamTest, "BossFight.Dragon.AI.FrontPicksLeftClawSlam",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFDragonPatternCooldownTest, "BossFight.Dragon.AI.CooldownBlocksPattern",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFDragonDeathFromAnyStateTest, "BossFight.Dragon.AI.DeathFromAnyState",
@@ -230,7 +232,7 @@ bool FBFDragonFrontPatternTest::RunTest(const FString& Parameters)
 	{
 		return false;
 	}
-	const FName FrontPatterns[] = { TEXT("RightClawSwipe"), TEXT("LeftClawSwipe"), TEXT("RightClawAndBiteCombo"), TEXT("RightClawSlam") };
+	const FName FrontPatterns[] = { TEXT("RightClawSwipe"), TEXT("LeftClawSwipe"), TEXT("RightClawAndBiteCombo"), TEXT("RightClawSlam"), TEXT("LeftClawSlam") };
 	const FName* Picked = Algo::FindByPredicate(FrontPatterns, [&Scene](FName Pattern) { return Scene.IsIn(Pattern); });
 	if (!TestNotNull(FString::Printf(TEXT("A close player in front makes the dragon pick a front pattern (in %s)"), *Scene.States()), Picked))
 	{
@@ -296,6 +298,35 @@ bool FBFDragonLeftClawSwipeTest::RunTest(const FString& Parameters)
 	const float Seconds = TickWhileIn(World, Scene, Left, 10.f);
 	TestTrue(FString::Printf(TEXT("The finished LeftClawSwipe goes to Recover (in %s after %.2f s)"), *Scene.States(), Seconds), Scene.IsIn(TEXT("Recover")));
 	TestTrue(TEXT("The finished LeftClawSwipe is on cooldown"), Scene.DragonASC->HasMatchingGameplayTag(BFGameplayTags::Cooldown_Dragon_LeftClawSwipe));
+	Scene.Tree->StopLogic(TEXT("Test end"));
+	return true;
+}
+
+bool FBFDragonLeftClawSlamTest::RunTest(const FString& Parameters)
+{
+	using namespace BFDragonAITestData;
+
+	// The left slam shares 700-950 cm in front with the right slam. With the right slam on cooldown it is the only pattern there
+	// (the roar is on cooldown from the awakening), so the tree must reach it and run it to Recover with its own cooldown.
+	const FName Left = TEXT("LeftClawSlam");
+	FBFTestWorld World;
+	FDragonAIScene Scene;
+	if (!SpawnPlayer(*this, World, FVector(800.f, 0.f, 0.f), Scene) || !SpawnDragon(*this, World, Scene))
+	{
+		return false;
+	}
+	constexpr float BlockSeconds = 60.f;
+	UBFTagCooldownEffect::Apply(*Scene.DragonASC, BFGameplayTags::Cooldown_Dragon_RightClawSlam, BlockSeconds);
+	if (!StartAwake(*this, World, Scene))
+	{
+		return false;
+	}
+	TestTrue(FString::Printf(TEXT("A player 800 cm in front with the right slam blocked makes the dragon pick LeftClawSlam (in %s)"), *Scene.States()), Scene.IsIn(Left));
+	TestTrue(TEXT("LeftClawSlam runs the attack ability"), Scene.DragonASC->HasMatchingGameplayTag(BFGameplayTags::State_Attack));
+	TestFalse(TEXT("The cooldown does not start with the attack"), Scene.DragonASC->HasMatchingGameplayTag(BFGameplayTags::Cooldown_Dragon_LeftClawSlam));
+	const float Seconds = TickWhileIn(World, Scene, Left, 10.f);
+	TestTrue(FString::Printf(TEXT("The finished LeftClawSlam goes to Recover (in %s after %.2f s)"), *Scene.States(), Seconds), Scene.IsIn(TEXT("Recover")));
+	TestTrue(TEXT("The finished LeftClawSlam is on cooldown"), Scene.DragonASC->HasMatchingGameplayTag(BFGameplayTags::Cooldown_Dragon_LeftClawSlam));
 	Scene.Tree->StopLogic(TEXT("Test end"));
 	return true;
 }

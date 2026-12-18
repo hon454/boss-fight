@@ -416,6 +416,10 @@ namespace BFBossCombatTestData
 	const TCHAR* TailSwipeDoubleAttackPath = TEXT("/Game/_BossFight/Dragon/Data/DA_Dragon_Attack_TailSwipeDouble.DA_Dragon_Attack_TailSwipeDouble");
 	// The left forepaw's swipe (spec 2026-12-18-dragon-left-claw-swipe), the right swipe's values mirrored.
 	const TCHAR* LeftClawSwipeAttackPath = TEXT("/Game/_BossFight/Dragon/Data/DA_Dragon_Attack_LeftClawSwipe.DA_Dragon_Attack_LeftClawSwipe");
+	// The left forepaw's slam (spec 2026-12-18-dragon-left-claw-slam), the right slam's values mirrored.
+	const TCHAR* LeftClawSlamAttackPath = TEXT("/Game/_BossFight/Dragon/Data/DA_Dragon_Attack_LeftClawSlam.DA_Dragon_Attack_LeftClawSlam");
+	// The right forepaw's slam, its shapes matched to the left slam's on 2026-12-18.
+	const TCHAR* RightClawSlamAttackPath = TEXT("/Game/_BossFight/Dragon/Data/DA_Dragon_Attack_RightClawSlam.DA_Dragon_Attack_RightClawSlam");
 
 	// World points of every shape's ends (a sphere has one, a capsule two), on the current pose.
 	void ShapePoints(const USkeletalMeshComponent& Mesh, const UBFBossAttackDefinition& Attack, TArray<FVector>& OutPoints)
@@ -568,6 +572,8 @@ bool FBFBossAttackHitsAtThirtyFpsTest::RunTest(const FString& Parameters)
 	using namespace BFBossCombatTestData;
 	CheckHitAtThirtyFps(*this, ClawSwipeAttackPath);
 	CheckHitAtThirtyFps(*this, LeftClawSwipeAttackPath);
+	CheckHitAtThirtyFps(*this, RightClawSlamAttackPath);
+	CheckHitAtThirtyFps(*this, LeftClawSlamAttackPath);
 	CheckHitAtThirtyFps(*this, TailSwipeDoubleAttackPath);
 	return true;
 }
