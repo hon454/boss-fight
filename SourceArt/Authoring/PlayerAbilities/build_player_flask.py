@@ -7,6 +7,7 @@
 # UpperBody slot and puts it on the upper body layer):
 #   exec(open(unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_dir())+'SourceArt/Authoring/PlayerAbilities/build_player_flask.py', encoding='utf-8').read())
 #   result = await build_player_flask(call_tool)
+# rebuild_mirror_table() rebuilds only the Mirror Data Table.
 # The source clip drinks with the left (shield) hand. The user chose the right hand (2026-12-09), so the clip
 # is copied from the Fab original, moved to SKEL_DarkKnight, and mirrored left to right with a Mirror Data Table that pairs every
 # _l bone with its _r bone and maps each bone on the mirror plane (root, pelvis, spine, neck, head) to itself.
@@ -162,13 +163,17 @@ def _delete(path):
 
 
 def _mirror_table():
+    # The Skeleton is not set here. In 5.9 a Skeleton change through PostEditChangeProperty calls
+    # UMirrorDataTable::InvalidateCachedSkeletonData, which saves a stale skeleton GUID, and every load after that (cook, PIE,
+    # tests) warns "MirrorDataTable ... is out of date with its skeleton" (Q-010). The JSON import in _fill_mirror_rows makes the
+    # table object again with no GUID, and the engine warns only for a stale GUID, not for an unset one. The only engine call that
+    # writes the real GUID (UpdateFromFindReplaceExpressions) would rewrite the rows.
     path = '%s/%s' % (ANIMATION_FOLDER, MIRROR_TABLE)
     table = unreal.load_asset(path) if EAL.does_asset_exist(path) else None
     if not table:
         table = unreal.BFAnimationAuthoringLibrary.create_mirror_data_table(unreal.load_asset(SKELETON), ANIMATION_FOLDER, MIRROR_TABLE)
         if not table:
             raise RuntimeError('could not create ' + path)
-    table.set_editor_property('skeleton', unreal.load_asset(SKELETON))
     return table
 
 
@@ -195,7 +200,10 @@ def _fill_mirror_rows(table, sequence):
             rows.append({'Name': name, 'MirroredName': name, 'MirrorEntryType': 'Bone'})
     if not unreal.DataTableFunctionLibrary.fill_data_table_from_json_string(table, json.dumps(rows), unreal.MirrorTableRow.static_struct()):
         raise RuntimeError('could not fill ' + MIRROR_TABLE)
-    table.set_editor_property('skeleton', unreal.load_asset(SKELETON))
+    # The JSON import makes the table object again, so its Skeleton is empty after it. The Skeleton is set without notification
+    # (see _mirror_table). Setting the mirror axis with notification then refills the table's mirror arrays for the MirrorModifier.
+    table.set_editor_property('skeleton', unreal.load_asset(SKELETON), unreal.PropertyAccessChangeNotifyMode.NEVER)
+    table.set_editor_property('mirror_axis', axis, unreal.PropertyAccessChangeNotifyMode.ALWAYS)
     EAL.save_loaded_asset(table, False)
     return {'rows': len(rows), 'self': sorted(r['Name'] for r in rows if r['Name'] == r['MirroredName']),
             'unpaired': [n for n in names if not any(r['Name'] == n for r in rows)]}
@@ -938,6 +946,13 @@ async def _grant(call_tool, saved, report):
     await _set(call_tool, player_cdo, {'StartupEffects': effects})
     await _compile_and_save(call_tool, unreal.load_asset(PLAYER), saved)
     report['player'] = await _get(call_tool, player_cdo, ['StartupAbilities', 'StartupEffects'])
+
+
+def rebuild_mirror_table():
+    # Rebuilds only MIRROR_TABLE, without baking the clip again. The rows come from the skeleton's bone names and reference pose,
+    # so the saved clip gives the same rows as the copy the full build mirrors.
+    table = _mirror_table()
+    return _fill_mirror_rows(table, unreal.load_asset('%s/%s' % (ANIMATION_FOLDER, CLIP)))
 
 
 async def build_player_flask(call_tool):
