@@ -6,10 +6,12 @@
   Registered in .claude/settings.json (SessionStart). Fails open: it never blocks a session and always exits 0.
   Lines:
   1. this workspace, its MCP port and branch (and whether .mcp.json matches the port);
-  2. spec lines: the branch of each delegated worktree (read from git worktree list);
-  3. the factory queue in the main workspace's docs/queue.json (mode and items by status);
-  4. items per section in docs/needs-human.md;
+  2. work worktrees: the branch of each work worktree (item/Q-NNN or free, read from git worktree list);
+  3. the factory queue in the main workspace's docs/queue.json (mode, items by status, items in progress and where,
+     and how many problems Tools\Check-Planning.ps1 would report for the queue);
+  4. items per section in docs/needs-human.md, and the open decisions (DQ rows not deferred) in docs/worklist.md;
   5. inbox lines in docs/inbox.md.
+  It reads the files through Tools\lib\BossFightPlanning.ps1, the parser Check-Planning.ps1 uses.
   It shows state only, never instructions (ADR 0028).
 #>
 $ErrorActionPreference = 'Stop'
@@ -18,8 +20,7 @@ try { [Console]::OutputEncoding = New-Object System.Text.UTF8Encoding($false) } 
 function Out-Line([string]$s) { [Console]::Out.WriteLine($s) }
 
 try {
-    . (Join-Path $PSScriptRoot 'lib\BossFightTools.ps1')
-    $W = $script:BFWord
+    . (Join-Path $PSScriptRoot 'lib\BossFightPlanning.ps1')
     $root = $env:CLAUDE_PROJECT_DIR
     if (-not $root) { $root = Join-Path $PSScriptRoot '..' }
 
@@ -29,7 +30,7 @@ try {
     $ws = $null
     try { $ws = Get-BFWorkspace -Path $root } catch { Out-Line ("workspace: {0} ({1})" -f $root, $_.Exception.Message) }
     if ($ws) {
-        $role = if ($ws.IsMain) { 'main workspace' } else { 'delegated worktree' }
+        $role = if ($ws.IsMain) { 'main workspace' } else { 'work worktree' }
         $br = if ($ws.Branch) { $ws.Branch } else { 'detached HEAD (free)' }
         $mcp = Get-BFMcpPort -File (Join-Path $ws.Root '.mcp.json')
         $mcpNote = if ($null -eq $mcp) { '.mcp.json missing: Tools\Start-Editor.ps1 creates it' }
@@ -39,14 +40,14 @@ try {
         Out-Line ("workspace: {0} | {1} | MCP port {2} | branch {3} | {4}" -f $ws.Root, $role, $ws.Port, $br, $mcpNote)
         if ($ws.IsMain -and $ws.Branch -ne 'main') { Out-Line ("warning: the main workspace must stay on main; it is on {0}" -f $br) }
 
-        # 2. Spec lines.
+        # 2. Work worktrees.
         $parts = @()
         foreach ($wt in ($ws.All | Where-Object { -not $_.IsMain })) {
             $b = if ($wt.Branch) { $wt.Branch } else { 'free' }
             $parts += ("{0}={1}" -f $wt.Name, $b)
         }
-        if ($parts.Count -eq 0) { $parts = @('no delegated worktree') }
-        Out-Line ("spec lines: " + ($parts -join ', '))
+        if ($parts.Count -eq 0) { $parts = @('no work worktree') }
+        Out-Line ("work worktrees: " + ($parts -join ', '))
     }
 
     # 3-5. Planning files in the main workspace (main holds the shared documents). ADR 0027.
@@ -57,11 +58,16 @@ try {
     try {
         $queueFile = Join-Path $docs 'queue.json'
         if (Test-Path $queueFile) {
-            $q = (Read-BFUtf8 $queueFile) | ConvertFrom-Json
-            $items = @($q.items)
-            $byStatus = @($items | Group-Object -Property status | ForEach-Object { "{0} {1}" -f $_.Name, $_.Count })
+            $q = Read-BFQueue -Path $queueFile
+            $items = @($q.Items)
+            $byStatus = @($items | Group-Object -Property Status | ForEach-Object { "{0} {1}" -f $_.Name, $_.Count })
             $statusText = if ($byStatus.Count -gt 0) { ' (' + ($byStatus -join ', ') + ')' } else { '' }
-            Out-Line ("queue: mode {0}, {1} item(s){2}" -f $q.mode, $items.Count, $statusText)
+            $running = @($items | Where-Object { $_.Status -eq 'in-progress' } | ForEach-Object {
+                $at = if ($_.Worktree) { $_.Worktree } else { $_.RunIn }
+                "{0}@{1}" -f $_.Id, $at })
+            $runText = if ($running.Count -gt 0) { '; in progress: ' + ($running -join ', ') } else { '' }
+            $probText = if ($q.Problems.Count -gt 0) { ("; {0} problem(s), see Tools\Check-Planning.ps1" -f $q.Problems.Count) } else { '' }
+            Out-Line ("queue: mode {0}, {1} item(s){2}{3}{4}" -f $q.Mode, $items.Count, $statusText, $runText, $probText)
         } else {
             Out-Line ("queue: {0} not found" -f $queueFile)
         }
@@ -71,26 +77,23 @@ try {
     try {
         $humanFile = Join-Path $docs 'needs-human.md'
         if (Test-Path $humanFile) {
-            $section = ''; $counts = [ordered]@{}; $total = 0
-            foreach ($line in ((Read-BFUtf8 $humanFile) -split "`r?`n")) {
-                # Item lines start with a date: "- 2026-12-18 | ...". Other bullets (usage notes) are not items.
-                if ($line -match '^##\s+(.+?)\s*$') { $section = $Matches[1]; continue }
-                if ($section -and $line -match '^-\s+\d{4}-\d{2}-\d{2}\s*\|') {
-                    if (-not $counts.Contains($section)) { $counts[$section] = 0 }
-                    $counts[$section]++; $total++
-                }
+            $nh = Read-BFNeedsHuman -Text (Read-BFUtf8 $humanFile)
+            $counts = [ordered]@{}
+            foreach ($it in $nh.Items) {
+                if (-not $counts.Contains($it.Section)) { $counts[$it.Section] = 0 }
+                $counts[$it.Section]++
             }
             $parts = @($counts.Keys | ForEach-Object { "{0} {1}" -f $_, $counts[$_] })
             $detail = if ($parts.Count -gt 0) { ' (' + ($parts -join ', ') + ')' } else { '' }
-            # The waiting decisions in worklist.md, which the manager posts here in batches.
+            # The open decisions in worklist.md, which the manager posts here in batches. Deferred ones do not wait.
             $wait = ''
             $workFile = Join-Path $docs 'worklist.md'
             if (Test-Path $workFile) {
-                $wl = (Read-BFUtf8 $workFile) -split "`r?`n"
-                $dq = @($wl | Where-Object { $_ -match '^\|\s*DQ-\d+' }).Count
-                $wait = "; decisions waiting in worklist: $dq"
+                $dq = @(Get-BFDecisionRows -Text (Read-BFUtf8 $workFile))
+                $open = @($dq | Where-Object { -not $_.Deferred }).Count
+                $wait = ("; decisions waiting in worklist: {0} ({1} deferred not counted)" -f $open, ($dq.Count - $open))
             }
-            Out-Line ("needs-human: {0} item(s){1}{2}" -f $total, $detail, $wait)
+            Out-Line ("needs-human: {0} item(s){1}{2}" -f @($nh.Items).Count, $detail, $wait)
         } else {
             Out-Line ("needs-human: {0} not found" -f $humanFile)
         }
@@ -100,12 +103,7 @@ try {
     try {
         $inboxFile = Join-Path $docs 'inbox.md'
         if (Test-Path $inboxFile) {
-            $in = $false; $count = 0
-            foreach ($line in ((Read-BFUtf8 $inboxFile) -split "`r?`n")) {
-                if ($line -match '^##\s+(.+?)\s*$') { $in = ($Matches[1] -eq $W.Inbox); continue }
-                if ($in -and $line -match '^-\s+\S') { $count++ }
-            }
-            Out-Line ("inbox: {0} line(s)" -f $count)
+            Out-Line ("inbox: {0} line(s)" -f (Get-BFInboxLines -Text (Read-BFUtf8 $inboxFile)))
         } else {
             Out-Line ("inbox: {0} not found" -f $inboxFile)
         }

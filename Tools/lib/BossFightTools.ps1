@@ -4,7 +4,7 @@
 #
 # Layout rules (docs/developing/workspaces.md):
 #   <Main>              main workspace, always on main, MCP port 8000
-#   <Main>WorkTree<N>   delegated worktree N, MCP port 8000 + N
+#   <Main>WorkTree<N>   work worktree N, MCP port 8000 + N
 #   G:\BossFightShared  shared folder outside the repository
 
 Set-StrictMode -Version 2.0
@@ -24,6 +24,7 @@ $script:BFWord = @{
     None         = [regex]::Unescape('\uC5C6\uC74C')                                  # none
     Inbox        = [regex]::Unescape('\uC218\uC2E0\uD568')                            # docs/inbox.md heading
     Backtick     = [regex]::Unescape('\uBC31\uD2F1')                                  # word in the TEMPLATE guidance
+    Deferred     = [regex]::Unescape('\uBBF8\uB8F8')                                  # deferred (worklist status)
 }
 
 function Get-BFSharedRoot {
@@ -190,7 +191,7 @@ function Get-BFListeningProcess {
     }
 }
 
-function Get-BFRecordingLocks {
+function Get-BFRecordingLockFiles {
     # Capture lock files: <Shared>\Notes\RECORDING.lock and <Shared>\Notes\<folder>\RECORDING.lock.
     $notes = Join-Path (Get-BFSharedRoot) 'Notes'
     $locks = @()
@@ -202,6 +203,48 @@ function Get-BFRecordingLocks {
             Where-Object { Test-Path $_ } | ForEach-Object { Get-Item $_ })
     }
     return $locks
+}
+
+function Get-BFRecordingLockLine {
+    # The one line a capture lock holds: "<session> | <workspace> | <local time> | pid <PID of the capturing editor>".
+    param([string]$Session, [string]$Workspace, [int]$ProcessId)
+    return ('{0} | {1} | {2} | pid {3}' -f $Session, $Workspace, (Get-Date -Format s), $ProcessId)
+}
+
+function Get-BFRecordingLocks {
+    # Live capture locks. A lock whose "pid <N>" names a process that has ended, or a process that started after the
+    # lock was written (the PID was reused), is stale: it is deleted and left out, with a note on the host.
+    # A lock without a PID (older format, or written by hand) is kept: nothing proves it stale.
+    $live = @()
+    foreach ($l in @(Get-BFRecordingLockFiles)) {
+        $text = (Get-Content -Raw -Path $l.FullName -ErrorAction SilentlyContinue)
+        if ($null -eq $text) { $text = '' }
+        $m = [regex]::Match($text, '(?i)\bpid\s*[:=]?\s*(\d+)')
+        if (-not $m.Success) { $live += $l; continue }
+        $lockPid = [int]$m.Groups[1].Value
+        $proc = Get-Process -Id $lockPid -ErrorAction SilentlyContinue
+        $stale = $null
+        if (-not $proc) {
+            $stale = "PID $lockPid has ended"
+        } else {
+            $started = $null
+            try { $started = $proc.StartTime } catch { $started = $null }
+            if ($started -and $started -gt $l.LastWriteTime.AddSeconds(5)) {
+                $stale = ("PID {0} is a newer process ({1}, started {2:s})" -f $lockPid, $proc.ProcessName, $started)
+            }
+        }
+        if ($stale) {
+            try {
+                Remove-Item -LiteralPath $l.FullName -ErrorAction Stop
+                Write-Host ("Removed a stale capture lock {0}: {1}" -f $l.FullName, $stale)
+            } catch {
+                Write-Host ("Stale capture lock {0} ({1}) could not be removed: {2}" -f $l.FullName, $stale, $_.Exception.Message)
+            }
+            continue
+        }
+        $live += $l
+    }
+    return $live
 }
 
 function Get-BFMcpPort {
@@ -242,7 +285,7 @@ function Set-BFMcpConfig {
         # Commits before the untracking commit still track .mcp.json (port 8000). Editing it would block
         # switch and merge; leave it and bring the checkout up to main first.
         throw (".mcp.json is tracked at this commit (port {0}), so it was not changed. The checkout is older than the commit that untracked it. " +
-               "Free worktree: git switch --detach main. Spec branch: git merge main. Then run Tools\Start-Editor.ps1 again.") -f $current
+               "Free worktree: git switch --detach main. Item branch: git merge main. Then run Tools\Start-Editor.ps1 again.") -f $current
     }
     $text = [System.IO.File]::ReadAllText($file)
     $new = [regex]::Replace($text, '(http://(127\.0\.0\.1|localhost)):\d+/mcp', ('$1:' + $Port + '/mcp'))
@@ -256,13 +299,26 @@ function Read-BFUtf8 {
     return [System.IO.File]::ReadAllText($Path, [System.Text.Encoding]::UTF8)
 }
 
-function Get-BFSpecName {
-    # Accepts 'docs/specs/2026-12-10-x.md', '2026-12-10-x.md', '2026-12-10-x' or 'spec/2026-12-10-x'.
-    param([string]$Spec)
-    $n = Split-Path ($Spec -replace '\\', '/') -Leaf
-    $n = $n -replace '\.md$', ''
-    if ($n -notmatch '^\d{4}-\d{2}-\d{2}-[a-z0-9-]+$') { throw "'$Spec' is not a spec file name (yyyy-mm-dd-title)." }
-    return $n
+function Get-BFItemId {
+    # Accepts 'Q-012', 'q-12' or 'item/Q-012'. Returns 'Q-012'. Throws on anything else.
+    param([string]$Item)
+    $v = ($Item -replace '^refs/heads/', '') -replace '^item/', ''
+    if ($v -notmatch '^[Qq]-(\d{1,4})$') { throw "'$Item' is not an item ID (Q-NNN)." }
+    return ('Q-{0:D3}' -f [int]$Matches[1])
+}
+
+function Resolve-BFWorktree {
+    # Finds a worktree of $Repo by folder name ('BossFightWorkTree1') or by path. Returns the Get-BFWorktrees object or $null.
+    # A bare name is matched against worktree names, never resolved against the current directory.
+    param([string]$Repo, [string]$Worktree)
+    $all = Get-BFWorktrees -Repo $Repo
+    $hit = $all | Where-Object { $_.Name -ieq $Worktree } | Select-Object -First 1
+    if ($hit) { return $hit }
+    if ($Worktree -match '[\\/:]') {
+        $want = ConvertTo-BFPath $Worktree
+        return ($all | Where-Object { $_.Path -ieq $want } | Select-Object -First 1)
+    }
+    return $null
 }
 
 function Get-BFSpecTableValue {
@@ -277,7 +333,7 @@ function Get-BFSpecTableValue {
 
 function Get-BFAssetFolders {
     # Parses the asset-folder row: backticked paths, or a "none" word. Returns $null when the row is missing,
-    # still holds the TEMPLATE guidance, or has no backticked folder (Assign-Spec.ps1 tells these apart).
+    # still holds the TEMPLATE guidance, or has no backticked folder (Assign-Item.ps1 tells these apart).
     param([string]$Text, [string]$Key, [string]$NoneWord)
     $v = Get-BFSpecTableValue -Text $Text -Key $Key
     if ($null -eq $v) { return $null }
@@ -304,7 +360,7 @@ function Get-BFGitDirOperations {
     # Returns the operations in progress in one worktree's git dir: Op (rebase, bisect, merge, cherry-pick,
     # revert) and Branch (the branch the operation holds, short name, or $null).
     # During a rebase or bisect git worktree list shows the worktree as detached, but git branch -D still
-    # refuses to delete the branch being rebased or bisected. Release-Spec.ps1 refuses the same way.
+    # refuses to delete the branch being rebased or bisected. Release-Item.ps1 refuses the same way.
     param([string]$GitDir)
     $ops = @()
     foreach ($d in @('rebase-merge', 'rebase-apply')) {

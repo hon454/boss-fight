@@ -14,7 +14,9 @@ AT = unreal.AssetToolsHelpers.get_asset_tools()
 EAL = unreal.EditorAssetLibrary
 D = base.D
 FAB = '/Game/Fab/UltimateDragonBoss/Animations/AS_Dragon_'
-OUT = 'G:/BossFightShared/Evidence/2026-12-12-dragon-phase1-patterns/impl-1/build_patterns.json'
+# Output goes to this worktree's context/out/build_dragon_patterns_phase1/ (gitignored). The project folder is the worktree root.
+OUT = os.path.join(unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_dir()), 'context', 'out', 'build_dragon_patterns_phase1',
+                   'build_patterns.json')
 mult = base.mult
 shape = base.shape
 
@@ -570,6 +572,7 @@ def build():
     res = {}
     for step in (muzzle, combo, slam, roar, fireballs, breath, cues, follow_through, projectile_component, shield_fire_guard):
         res[step.__name__] = step()
+    os.makedirs(os.path.dirname(OUT), exist_ok=True)
     with open(OUT, 'w', encoding='utf-8') as fh:
         json.dump(res, fh, indent=1, default=str)
     return res

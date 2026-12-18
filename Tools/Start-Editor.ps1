@@ -5,6 +5,10 @@
 .DESCRIPTION
   - Picks the port from the folder name: <Main> = 8000, <Main>WorkTree<N> = 8000 + N.
   - Refuses to start while a capture lock exists (Shared\Notes\RECORDING.lock or Shared\Notes\<folder>\RECORDING.lock).
+    A lock holds one line: "<session> | <workspace> | <local time> | pid <PID of the capturing editor>".
+    A lock whose PID has ended, or whose PID now belongs to a process started after the lock was written, is stale:
+    the script deletes it and goes on. A lock without a PID still blocks.
+    After the start the script prints the lock line for the new editor, ready to write into the lock file.
   - Refuses to start when the port is taken or an editor already has this .uproject open.
   - Creates .mcp.json from .mcp.json.example when missing, or fixes its unreal-mcp port.
   - Starts UnrealEditor.exe with -ModelContextProtocolPort=N and prints the PID.
@@ -32,14 +36,14 @@ if (-not $Workspace) { $Workspace = Join-Path $PSScriptRoot '..' }
 $ws = Get-BFWorkspace -Path $Workspace
 Write-Host ("Workspace: {0}  port {1}  branch {2}" -f $ws.Root, $ws.Port, $(if ($ws.Branch) { $ws.Branch } else { '(detached)' }))
 
-# 1. Capture lock: only one editor records PIE video at a time.
+# 1. Capture lock: only one editor records PIE video at a time. Stale locks (dead PID) are removed here.
 $locks = @(Get-BFRecordingLocks)
 if ($locks.Count -gt 0 -and -not $IgnoreRecordingLock) {
     foreach ($l in $locks) {
         Write-Host ("Capture lock: {0} (since {1})" -f $l.FullName, $l.LastWriteTime)
         Write-Host ("  " + ((Get-Content -Raw -Path $l.FullName -ErrorAction SilentlyContinue) -replace "`r?`n", ' '))
     }
-    Exit-BF "Another editor is capturing. Wait until the lock file is gone, then run again." 3
+    Exit-BF "Another editor is capturing. Wait until the lock file is gone, then run again. A lock without 'pid <N>' is never removed automatically." 3
 }
 
 # 2. One editor per workspace, one workspace per port.
@@ -63,6 +67,7 @@ if (-not (Test-Path $exe)) { throw "UnrealEditor.exe not found: $exe" }
 $argList = @(('"{0}"' -f $ws.Project), ("-ModelContextProtocolPort={0}" -f $ws.Port)) + $ExtraArgs
 $proc = Start-Process -FilePath $exe -ArgumentList $argList -PassThru
 Write-Host ("Started PID {0}: {1} {2}" -f $proc.Id, $exe, ($argList -join ' '))
+Write-Host ("Capture lock line for this editor: {0}" -f (Get-BFRecordingLockLine -Session '<session>' -Workspace $ws.Root -ProcessId $proc.Id))
 
 if ($NoVerify) { exit 0 }
 

@@ -1,9 +1,11 @@
 # Builds the dragon combat data for the overnight attack/AI stages.
-import unreal, json
+import unreal, json, os
 AT = unreal.AssetToolsHelpers.get_asset_tools()
 EAL = unreal.EditorAssetLibrary
 D = '/Game/_BossFight/Dragon'
-OUT = 'G:/BossFightShared/Evidence/2026-12-09-dragon-setup/impl-1/attack/attack_assets.json'
+# Outputs go to this worktree's context/out/build_dragon_combat/ (gitignored). The project folder is the worktree root.
+OUT_DIR = os.path.join(unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_dir()), 'context', 'out', 'build_dragon_combat')
+OUT = os.path.join(OUT_DIR, 'attack_assets.json')
 PLAYER_MAX_HP = 671.3333740234375
 DRAGON_ATTACK_POWER = 150.0
 PLAYER_NEGATION = 0.1
@@ -50,13 +52,13 @@ SKELETON = '/Game/Fab/UltimateDragonBoss/Meshes/SK_Dragon_Skeleton'
 TAIL_SWIPE_FBX = 'G:/BossFightShared/Clips/Dragon/TailSwipeDoubleLow/06_fbx/AS_Dragon_TailSwipeDouble_v30b.fbx'
 
 # Start values the user chose on 2026-12-11 (boss attack spec questions 37, 38, 40, 41). The evidence below is what they
-# were chosen from. Earlier evidence: G:/BossFightShared/Evidence/2026-12-11-boss-attack-minimum/swap-v27/ (outside the repository).
+# were chosen from. Earlier evidence: G:/BossFightShared/Archive/Evidence/2026-12-11-boss-attack-minimum/swap-v27/ (outside the repository).
 #   windows: first and last contact of each swing with two wide windows (W_wide_first_contact.txt): 1.125-1.930 and 2.368-2.712.
 #   v30 b kept them. With wide windows, leaving out targets a shape already overlapped when a window opened, tail_03-07 first
 #   touch targets behind the dragon at 1.066-1.929 s and 2.350-2.829 s, and the tail-root shapes at 0.932-2.196 s and
 #   2.335-2.787 s (W_wide_contact_by_shape.txt). The Blender ground-skim frames (25-40, 57-66) as windows did not reduce the
 #   hits at a window's opening (19 against 18). Evidence:
-#   G:/BossFightShared/Evidence/2026-12-11-boss-attack-minimum/swap-v30b/ (outside the repository).
+#   G:/BossFightShared/Archive/Evidence/2026-12-11-boss-attack-minimum/swap-v30b/ (outside the repository).
 #   windows (question 41): kept as they were.
 #   damage (question 40): 15% of the player's max HP for the first swing and 25% for the second, one hit attack per window
 #   (WindowHitAttacks). Guard values and weight on the hit attacks are not decided and stay as they are.
@@ -75,13 +77,13 @@ TRACKING = {'DA_Dragon_Attack_RightClawSwipe': (30.0, 0.2), 'DA_Dragon_Attack_Le
 # Tail shapes of the double tail swipe (question 37: C). tail_03-tail_07 are still the Skill4 copy's values.
 # tail_01 and tail_02 are new, measured on the mesh (rest pose of TailSwipeDouble_v27.blend): the larger of the side and
 # underside 90th percentiles of each segment's skin, rounded to 5 cm. The radial figure is not used, because the dorsal spikes
-# inflate it. Evidence: G:/BossFightShared/Evidence/2026-12-11-boss-attack-minimum/swing-damage-tracking-root/tail_radius.md
+# inflate it. Evidence: G:/BossFightShared/Archive/Evidence/2026-12-11-boss-attack-minimum/swing-damage-tracking-root/tail_radius.md
 # Tail blade sphere (question 43: (다1) small sphere, user's answer 2026-12-11). The blade (tail_05-tail_07, flat with large
 # barbs) gets one sphere on tail_06 and no capsules; the body shapes keep their values. Centre on the spine 34 cm rootward of the
 # tail_06 head (rest pose), as an offset in tail_06 bone space. Radius 209 cm is half of the 418 cm sphere that holds 95% of the
 # blade's vertices; this one holds 27.5% of them and 11% of the barb vertices. The larger sphere also swelled 418 cm above and
 # below the flat blade and hit targets the mesh passed 80-314 cm away from. Evidence:
-# G:/BossFightShared/Evidence/2026-12-11-boss-attack-minimum/swap-v30b/tail-blade/sphere/REPORT.md (outside the repository).
+# G:/BossFightShared/Archive/Evidence/2026-12-11-boss-attack-minimum/swap-v30b/tail-blade/sphere/REPORT.md (outside the repository).
 SWIPE_BLADE_SPHERE_OFFSET = (-33.8, 2.4, 0.0)
 SWIPE_SHAPES = [('tail_01', 115.0, 'tail_02'), ('tail_02', 105.0, 'tail_03'),
                 ('tail_03', 120.0, 'tail_04'), ('tail_04', 100.0, 'tail_05'), ('tail_05', 80.0, 'tail_06'),
@@ -153,7 +155,7 @@ TURN45_FBX = {'L': 'G:/BossFightShared/Clips/Dragon/DragonTurn45/Turn45L/fbx/AS_
 # Which clip a turn plays (DA_Dragon_Locomotion). PROVISIONAL start values, not decided by the user: turns of 30-60 degrees play
 # the 45-degree clip, larger ones the 90-degree clip, and a standing boss turns from 30 degrees (it was 45). The Blender warp
 # estimate put the 45-degree clips' usable range at 30-61 degrees (left) and 30-57 degrees (right). Measurements:
-# G:/BossFightShared/Evidence/2026-12-09-dragon-setup/turn45/ (outside the repository).
+# G:/BossFightShared/Archive/Evidence/2026-12-09-dragon-setup/turn45/ (outside the repository).
 TURN_START_ANGLE = 30.0
 TURN_SMALL_MAX_ANGLE = 60.0
 
@@ -349,6 +351,7 @@ def build():
     res['claw_window_start'] = unreal.BFBossAttackAbility.find_first_hit_window_start(claw_m) if hasattr(unreal.BFBossAttackAbility, 'find_first_hit_window_start') else None
     res['claw_notifies'] = [str(e.get_editor_property('notify_state_class')) for e in unreal.AnimationLibrary.get_animation_notify_events(claw_m)]
     res['slam_notifies'] = [str(e.get_editor_property('notify_state_class')) for e in unreal.AnimationLibrary.get_animation_notify_events(slam_m)]
+    os.makedirs(os.path.dirname(OUT), exist_ok=True)
     with open(OUT, 'w', encoding='utf-8') as f:
         json.dump(res, f, indent=1, default=str)
     return res
@@ -385,13 +388,14 @@ def assign_bp():
 # mirrored, for every number below: the same hit window, damage, grade, guard cost, tracking and follow-through end.
 LEFT_CLAW_FBX = 'G:/BossFightShared/Clips/Dragon/LeftClawSwipe/fbx/AS_Dragon_LeftClawSwipe_v15a.fbx'
 # Hit window (AC2). Blender (logs/measure_v15a.json): Hand_l starts down at frame 29 (1.21 s), sweeps 100-505 cm a frame at frames
-# 30-36 (1.25-1.50 s), stops at 37 (1.54 s) and plants at 40 (1.67 s). Measured again in the editor with measure_left_claw_swipe():
-# see LEFT_CLAW_MEASURE. The right swipe's 1.2-1.6 s holds the whole sweep and ends between the stop and the plant.
+# 30-36 (1.25-1.50 s), stops at 37 (1.54 s) and plants at 40 (1.67 s). Measured again in the editor with measure_left_claw_swipe()
+# on 2026-12-18: G:/BossFightShared/Archive/Evidence/2026-12-18-dragon-left-claw-swipe/impl-1/ac1-ac2_measure.json. The right
+# swipe's 1.2-1.6 s holds the whole sweep and ends between the stop and the plant.
 LEFT_CLAW_WINDOW = (1.2, 1.6)
 # The right swipe's shapes (2026-12-17, CLAW_SHAPES in build_dragon_patterns_phase1.py) on the left forearm and forepaw.
 LEFT_CLAW_SHAPES = [('Lowerarm_l', 115.0, 'Carpals_l'), ('MetaCarpals_l', 200.0)]
 LEFT_CLAW_DAMAGE_FRACTION = 0.2
-LEFT_CLAW_MEASURE = 'G:/BossFightShared/Evidence/2026-12-18-dragon-left-claw-swipe/impl-1/ac1-ac2_measure.json'
+LEFT_CLAW_MEASURE = os.path.join(OUT_DIR, 'left_claw_swipe_measure.json')
 
 def left_claw_swipe():
     # Imports the clip and builds its montage, hit attack and attack (AC1-AC3). Tracking and follow-through come from TRACKING here
@@ -424,7 +428,7 @@ def left_claw_swipe():
             'right_hit': {k: str(right_attack.get_editor_property('hit_attack').get_editor_property(k)) for k in ('attack_multiplier', 'hit_grade', 'guard_stamina_cost', 'guard_hit_size', 'weight')}}
 
 def measure_left_claw_swipe(out=LEFT_CLAW_MEASURE):
-    # AC1 and AC2 evidence: length, bone tracks, the first and last poses against BattleReady's first pose, and the swiping hand's
+    # AC1 and AC2 measurements: length, bone tracks, the first and last poses against BattleReady's first pose, and the swiping hand's
     # speed each frame in component space, beside the right swipe's Hand_r. Writes out and returns the summary.
     import os
     ext = unreal.AnimPoseExtensions
@@ -477,14 +481,15 @@ def save_left_claw_swipe():
 # The montage plays the whole clip: blending out early would cut the front right paw's return that v2-v4 fixed.
 LEFT_SLAM_FBX = 'G:/BossFightShared/Clips/Dragon/LeftClawSlam/fbx/Dragon_LeftClawSlam_v4.fbx'
 # Hit window (AC2): the right slam's SLAM_WINDOWS. Blender: Middle_01_l lifts at frame 14 and plants at 46 (1.92 s), where the right
-# slam's paw lands. Measured again in the editor with measure_left_claw_slam(): see LEFT_SLAM_MEASURE.
+# slam's paw lands. Measured again in the editor with measure_left_claw_slam() on 2026-12-18:
+# G:/BossFightShared/Archive/Evidence/2026-12-18-dragon-left-claw-slam/impl-1/ac1-ac3_measure.json.
 LEFT_SLAM_WINDOW = (1.72, 1.95)
 LEFT_SLAM_DAMAGE_FRACTION = 0.30
 LEFT_SLAM_FOLLOW_THROUGH = 2.30
 # The right slam's paw lands 7-8 degrees right of the facing, so it aims +7 (the dragon faces 7 degrees left of the target). The left
-# paw lands on the mirrored spot, so the left slam aims -7. Confirmed in the editor: see LEFT_SLAM_MEASURE, 'landing'.
+# paw lands on the mirrored spot, so the left slam aims -7. Confirmed in the editor: 'landing' in the 2026-12-18 measurement above.
 LEFT_SLAM_AIM = -7.0
-LEFT_SLAM_MEASURE = 'G:/BossFightShared/Evidence/2026-12-18-dragon-left-claw-slam/impl-1/ac1-ac3_measure.json'
+LEFT_SLAM_MEASURE = os.path.join(OUT_DIR, 'left_claw_slam_measure.json')
 LEFT_SLAM_PATHS = ['/Animations/AS_Dragon_LeftClawSlam', '/Montages/AM_Dragon_LeftClawSlam', '/Data/DA_Dragon_LeftClawSlamHit', '/Data/DA_Dragon_Attack_LeftClawSlam']
 
 def left_claw_slam():
@@ -522,7 +527,7 @@ def left_claw_slam():
             'right_hit': {k: str(right_attack.get_editor_property('hit_attack').get_editor_property(k)) for k in hit_keys}}
 
 def measure_left_claw_slam(out=LEFT_SLAM_MEASURE):
-    # AC1-AC3 evidence: length, bone tracks, the first and last poses against BattleReady's first pose, the slamming paw's height and
+    # AC1-AC3 measurements: length, bone tracks, the first and last poses against BattleReady's first pose, the slamming paw's height and
     # speed each frame beside the right slam's, and where each paw lands in the actor's frame (the aim yaw's sign).
     import os, math
     ext = unreal.AnimPoseExtensions

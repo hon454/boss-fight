@@ -1,7 +1,7 @@
 # Records one move of the PIE player as an MP4 for visual review.
 # Run through unreal-mcp execute_python, with the editor on the map to record in:
 #   exec(open(unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_dir())+'SourceArt/Authoring/VisualReview/capture.py', encoding='utf-8').read())
-#   job = launch(call_tool, evidence=EVIDENCE, name='run_side', view='side', inputs=[move(0, 1, 3.0)], seconds=3.0, slow=True)
+#   job = launch(call_tool, out_dir=OUT_DIR, name='run_side', view='side', inputs=[move(0, 1, 3.0)], seconds=3.0, slow=True)
 #   frame='body' frames the side view tighter for moves that stay close to the body (run, backstep); the default 'full' fits attacks and rolls.
 #   frame='dragon' with anchor='BFBossCharacter' frames the whole dragon in the side and top views; the camera rides on the dragon.
 #   setup(world, pawn) runs after PIE starts and before the camera is placed; action(world, pawn) is awaited from the first input on.
@@ -49,14 +49,14 @@ TAP_ATTEMPTS = 3
 SIDE_FOV = 50.0
 # Side frames: (square side in cm at the aim point, aim height above the capsule centre in cm).
 # The centre square of the video (side = video height) holds the move: 'full' fits the light combo, rolls and the backstep;
-# 'body' fits run and the backstep only (walk was not measured). Measured 2026-12-08 (G:/BossFightShared/Evidence/2026-12-08-capture-side-framing).
+# 'body' fits run and the backstep only (walk was not measured). Measured 2026-12-08 (G:/BossFightShared/Archive/Evidence/2026-12-08-capture-side-framing).
 # 'dragon' rides on the anchor actor (see ANCHOR_FRAMES) and its aim height is measured from the anchor's floor instead.
 SIDE_FRAMES = {'full': (430.0, 45.0), 'body': (310.0, 25.0), 'dragon': (6000.0, None)}
 # Frames that need an anchor actor: (side square cm, side aim height above the floor cm, top square cm, aim along the anchor's
 # forward cm). The dragon's head reaches 1450 cm in front of its root and the tail mesh 3230 cm behind it (top view; the last tail bone
 # is at 2150 cm), so the aim sits 900 cm behind the root. A 5000 cm square on the root cut the tail off in Walk and the 90-degree
 # turns; 6000 cm holds idle, Walk (the camera follows the root) and the turns. Wings spread to 6334 cm (Skill11) do not fit.
-# Measured 2026-12-09 (Saved/Evidence/2026-12-09-dragon-setup/probe-1/framing).
+# Measured 2026-12-09 (Saved/Evidence/2026-12-09-dragon-setup/probe-1/framing in the main workspace; not archived).
 ANCHOR_FRAMES = {'dragon': (6000.0, 500.0, 6000.0, -900.0)}
 SIDE_DOWN_DEGREES = 8.3
 CAMERA_ASPECT = 16.0 / 9.0
@@ -66,7 +66,7 @@ TOP_FRAMES = {'dragon': ANCHOR_FRAMES['dragon'][2]}
 ZOOM_FOV = 40.0
 # Zoom frames: square side in cm at the aim. The camera stays on the capsule, so the side must hold how far the part travels from
 # its start: feet reach 0.75 x 90 cm in run, backstep and the light combo; hands 0.95 x 90 cm in the light combo. Rolls do not fit
-# (feet 1.44, hands 1.25 x 90 cm): use the side view. Measured 2026-12-09 (G:/BossFightShared/Evidence/2026-12-09-capture-top-zoom-fov).
+# (feet 1.44, hands 1.25 x 90 cm): use the side view. Measured 2026-12-09 (G:/BossFightShared/Archive/Evidence/2026-12-09-capture-top-zoom-fov).
 ZOOM_FRAMES = {'foot': 150.0, 'hand': 200.0}
 FOOT_NEAR_FLOOR = 40.0  # a zoom bone this close to the floor at the start counts as a foot
 ZOOM_DOWN_DEGREES = 12.0
@@ -383,9 +383,9 @@ async def _measured_tan_v(pc, cam, vs):
     return 0.1 / ndc if ndc > 1e-4 else None
 
 
-async def _take(call_tool, evidence, name, attempt, view, inputs, seconds, prepare, bone, dilation, start_override, match=None, frame='full',
+async def _take(call_tool, out_dir, name, attempt, view, inputs, seconds, prepare, bone, dilation, start_override, match=None, frame='full',
                 anchor=None, setup=None, action=None):
-    raw_dir = os.path.join(evidence, 'raw')
+    raw_dir = os.path.join(out_dir, 'raw')
     os.makedirs(raw_dir, exist_ok=True)
     entries = _schedule(_flat(inputs), dilation, match)
     info = {'name': name, 'view': view, 'bone': bone, 'dilation': dilation, 'seconds': seconds, 'prepare': list(prepare),
@@ -535,7 +535,7 @@ def _conversion_error(info):
     return {'max_s': max(errs), 'end_s': errs[-1], 'span_game_s': ticks[-1][1] - g0}
 
 
-async def _finish(evidence, name, info, raw):
+async def _finish(out_dir, name, info, raw):
     rec = info['recording']
     reasons = []
     if rec['achievedFrameRate'] < MIN_ACHIEVED_FPS:
@@ -565,14 +565,14 @@ async def _finish(evidence, name, info, raw):
     return info
 
 
-def _write(evidence, info):
-    video_dir = os.path.join(evidence, 'video')
+def _write(out_dir, info):
+    video_dir = os.path.join(out_dir, 'video')
     os.makedirs(video_dir, exist_ok=True)
     json.dump(info, open(os.path.join(video_dir, info['name'] + '.json'), 'w'), indent=1)
 
 
-def _publish(evidence, info):
-    video_dir = os.path.join(evidence, 'video')
+def _publish(out_dir, info):
+    video_dir = os.path.join(out_dir, 'video')
     os.makedirs(video_dir, exist_ok=True)
     out = os.path.join(video_dir, info['name'] + '.mp4')
     if os.path.exists(out):
@@ -580,7 +580,7 @@ def _publish(evidence, info):
     if _good(info) and info.get('trimmed') and os.path.exists(info['trimmed']):
         shutil.copy(info['trimmed'], out)
         info['video'] = out
-    _write(evidence, info)
+    _write(out_dir, info)
     return info
 
 
@@ -595,9 +595,9 @@ def _summary(info):
     return s
 
 
-async def _attempt(call_tool, evidence, take_name, attempt, view, inputs, seconds, prepare, bone, dilation, start, match, frame, extra=None):
+async def _attempt(call_tool, out_dir, take_name, attempt, view, inputs, seconds, prepare, bone, dilation, start, match, frame, extra=None):
     try:
-        info, raw = await _take(call_tool, evidence, take_name, attempt, view, inputs, seconds, prepare, bone, dilation, start, match, frame,
+        info, raw = await _take(call_tool, out_dir, take_name, attempt, view, inputs, seconds, prepare, bone, dilation, start, match, frame,
                                 **(extra or {}))
     except Exception as e:
         info, raw = {'name': take_name, 'dilation': dilation, 'reasons': ['take failed: %s' % e], 'traceback': traceback.format_exc()}, None
@@ -608,7 +608,7 @@ async def _attempt(call_tool, evidence, take_name, attempt, view, inputs, second
             await call_tool(APP + 'StopPIE')
     if raw:
         try:
-            info = await _finish(evidence, take_name, info, raw)
+            info = await _finish(out_dir, take_name, info, raw)
         except Exception as e:
             info['reasons'] = ['finish failed: %s' % e]
             info['traceback'] = traceback.format_exc()
@@ -624,24 +624,24 @@ def _failed_to_run(info):
     return any(r.startswith('take failed') for r in info.get('reasons', []))
 
 
-async def _normal_take(call_tool, evidence, name, view, inputs, seconds, prepare, bone, start, frame, extra=None):
+async def _normal_take(call_tool, out_dir, name, view, inputs, seconds, prepare, bone, start, frame, extra=None):
     log = []
     for attempt in range(1, RETAKES + 2):
-        info = await _attempt(call_tool, evidence, name, attempt, view, inputs, seconds, prepare, bone, 1.0, start, None, frame, extra)
+        info = await _attempt(call_tool, out_dir, name, attempt, view, inputs, seconds, prepare, bone, 1.0, start, None, frame, extra)
         log.append(info.get('reasons'))
         if _good(info) or _failed_to_run(info):
             break
     info['attempt_log'] = log
-    return _publish(evidence, info)
+    return _publish(out_dir, info)
 
 
-async def _slow_take(call_tool, evidence, name, view, inputs, seconds, prepare, bone, start, normal, frame, extra=None):
+async def _slow_take(call_tool, out_dir, name, view, inputs, seconds, prepare, bone, start, normal, frame, extra=None):
     match = {k: normal.get(k) for k in ('move_hold_game', 'sprint_onset_game')}
     match['onset_correction'] = 0.0
     log = []
     best = None
     for attempt in range(1, RETAKES + 2):
-        info = await _attempt(call_tool, evidence, name + '_slow', attempt, view, inputs, seconds, prepare, bone, SLOW_DILATION, start, dict(match),
+        info = await _attempt(call_tool, out_dir, name + '_slow', attempt, view, inputs, seconds, prepare, bone, SLOW_DILATION, start, dict(match),
                               frame, extra)
         if info.get('sprint_onset_game') is not None and normal.get('sprint_onset_game') is not None:
             match['onset_correction'] += info['sprint_onset_game'] - normal['sprint_onset_game']
@@ -659,7 +659,7 @@ async def _slow_take(call_tool, evidence, name, view, inputs, seconds, prepare, 
     if _good(best) and not _travel_ok(best):
         best['reasons'] = ['travel differs from the normal take by %.2f cm > %.1f cm after %d attempts'
                            % (best['travel_diff_cm'], MAX_TRAVEL_DIFF_CM, len(log))]
-    return _publish(evidence, best)
+    return _publish(out_dir, best)
 
 
 def _travel_ok(info):
@@ -675,7 +675,7 @@ def _console(command):
     unreal.SystemLibrary.execute_console_command(_editor().get_editor_world(), command)
 
 
-async def capture(call_tool, evidence, name, view, inputs, seconds, prepare=(), bone=None, slow=False, start=None, frame='full',
+async def capture(call_tool, out_dir, name, view, inputs, seconds, prepare=(), bone=None, slow=False, start=None, frame='full',
                   anchor=None, setup=None, action=None):
     if view not in VIEWS:
         raise ValueError('view must be one of %s' % (VIEWS,))
@@ -699,10 +699,10 @@ async def capture(call_tool, evidence, name, view, inputs, seconds, prepare=(), 
         max_fps_before = unreal.SystemLibrary.get_console_variable_float_value('t.MaxFPS')
         _console('t.MaxFPS %g' % MAX_FPS)
         try:
-            normal = await _normal_take(call_tool, evidence, name, view, inputs, seconds, prepare, bone, start, frame, extra)
+            normal = await _normal_take(call_tool, out_dir, name, view, inputs, seconds, prepare, bone, start, frame, extra)
             results.append(normal)
             if slow and _good(normal):
-                results.append(await _slow_take(call_tool, evidence, name, view, inputs, seconds, prepare, bone, start, normal, frame, extra))
+                results.append(await _slow_take(call_tool, out_dir, name, view, inputs, seconds, prepare, bone, start, normal, frame, extra))
         finally:
             gw = _editor().get_game_world()
             if gw is not None:

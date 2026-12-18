@@ -4,8 +4,9 @@
 
 .DESCRIPTION
   For branches that will not be merged, or that were merged but left behind (docs/developing/workspaces.md,
-  "Release"): a failed spec, a premise check or a pre-approval trial that ended, a merge run with -KeepBranch,
-  a merge whose worktree had an open editor, or a merge from before Merge-Spec.ps1.
+  "Release"): a failed item, a premise check or a pre-approval trial that ended, a merge run with -KeepBranch,
+  or a merge whose worktree had an open editor.
+  -Item takes an item ID (Q-004 means item/Q-004) or a full branch name with a slash (for branches of other names).
 
   The script refuses (exit 2) when any of these holds:
   - the branch is the target branch (main) or is checked out in the main workspace;
@@ -34,16 +35,16 @@
   real run would give, except exit 4, which only the real run can meet.
 
 .EXAMPLE
-  powershell -NoProfile -ExecutionPolicy Bypass -File Tools\Release-Spec.ps1 -Branch 2026-12-10-montage-window-lifecycle -DryRun
+  powershell -NoProfile -ExecutionPolicy Bypass -File Tools\Release-Item.ps1 -Item Q-004 -DryRun
 .EXAMPLE
-  pwsh -File Tools\Release-Spec.ps1 -Branch chore/workspace-redesign -DiscardUnmerged
+  pwsh -File Tools\Release-Item.ps1 -Item chore/workspace-redesign -DiscardUnmerged
 #>
 [CmdletBinding()]
 param(
-    [Parameter(Mandatory = $true)][string]$Branch,
+    [Parameter(Mandatory = $true)][string]$Item,
     [string]$MainWorkspace,
     [string]$TargetBranch = 'main',
-    [string]$BranchPrefix = 'spec/',
+    [string]$BranchPrefix = 'item/',
     [switch]$DiscardUnmerged,
     [switch]$DryRun
 )
@@ -56,14 +57,14 @@ $MainWorkspace = ConvertTo-BFPath $MainWorkspace
 $all = Get-BFWorktrees -Repo $MainWorkspace
 if ($all[0].Path -ine $MainWorkspace) { throw "$MainWorkspace is not the main worktree (that is $($all[0].Path))." }
 
-# A spec name without a slash means spec/<name>. Any other name is taken as the full branch name.
-$name = $Branch -replace '^refs/heads/', ''
+# An item ID means item/<Q-NNN>. A name with a slash is taken as the full branch name.
+$name = $Item -replace '^refs/heads/', ''
 # The target branch and the main workspace's branch are never released. Check before the name is parsed.
 if ($name -eq $TargetBranch) { Exit-BF "$name is the target branch. The script never deletes it." 2 }
 if ($all[0].Branch -eq $name) { Exit-BF ("{0} is checked out in the main workspace {1}. The script never releases the main workspace." -f $name, $all[0].Path) 2 }
 if (-not $name.Contains('/')) {
-    try { $name = $BranchPrefix + (Get-BFSpecName $name) }
-    catch { Exit-BF ("'{0}' is neither a spec file name (yyyy-mm-dd-title) nor a branch name with a slash." -f $Branch) 2 }
+    try { $name = $BranchPrefix + (Get-BFItemId $name) }
+    catch { Exit-BF ("'{0}' is neither an item ID (Q-NNN) nor a branch name with a slash." -f $Item) 2 }
 }
 
 $guarded = @('Content', 'Config', 'Source', 'Plugins', 'BossFight.uproject')
@@ -78,7 +79,7 @@ if ($global:BFLastGitExit -ne 0) { Exit-BF "Branch $name does not exist." 2 }
 Invoke-BFGit -Repo $MainWorkspace -GitArgs @('show-ref', '--verify', '--quiet', "refs/heads/$TargetBranch") -AllowFail | Out-Null
 if ($global:BFLastGitExit -ne 0) { Exit-BF "Target branch $TargetBranch does not exist." 2 }
 
-# Lock: the same file as Merge-Spec.ps1, so a release never runs during a merge. A dry run only looks at it.
+# Lock: the same file as Merge-Item.ps1, so a release never runs during a merge. A dry run only looks at it.
 $commonDir = @(Invoke-BFGit -Repo $MainWorkspace -GitArgs @('rev-parse', '--git-common-dir'))[0]
 if (-not [System.IO.Path]::IsPathRooted($commonDir)) { $commonDir = Join-Path $MainWorkspace $commonDir }
 $lock = Join-Path $commonDir 'bossfight-merge.lock'
