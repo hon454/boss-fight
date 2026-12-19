@@ -14,6 +14,7 @@
 #include "EngineUtils.h"
 #include "GameFramework/Pawn.h"
 #include "GameFramework/PlayerController.h"
+#include "Kismet/GameplayStatics.h"
 #include "MVVMSubsystem.h"
 #include "AbilitySystem/BFGameplayTags.h"
 #include "Player/BFFightFlowSubsystem.h"
@@ -35,7 +36,6 @@ namespace BFHUDData
 {
 	constexpr int32 PlayerHUDZOrder = 0;
 	constexpr int32 ResultBannerZOrder = 10;
-	constexpr int32 MenuLayerZOrder = 20;
 }
 
 ABFHUD::ABFHUD()
@@ -54,7 +54,6 @@ void ABFHUD::BeginPlay()
 	{
 		return;
 	}
-	CreateMenuLayer(*PlayerController);
 	CreateResultScreen(*PlayerController);
 	if (!PlayerHUDWidgetClass)
 	{
@@ -210,28 +209,14 @@ void ABFHUD::BindToPawn(APawn* Pawn)
 	}
 }
 
-UBFMenuLayer* ABFHUD::FindMenuLayer(const APlayerController* PlayerController)
-{
-	const ABFHUD* HUD = PlayerController ? Cast<ABFHUD>(PlayerController->GetHUD()) : nullptr;
-	return HUD ? HUD->GetMenuLayer() : nullptr;
-}
-
-void ABFHUD::CreateMenuLayer(APlayerController& PlayerController)
-{
-	MenuLayer = CreateWidget<UBFMenuLayer>(&PlayerController, UBFMenuLayer::StaticClass());
-	if (MenuLayer)
-	{
-		MenuLayer->AddToViewport(BFHUDData::MenuLayerZOrder);
-	}
-	UE_LOG(LogBossFight, Log, TEXT("BFHUD menu layer=%s active=%d"), *GetNameSafe(MenuLayer), MenuLayer && MenuLayer->IsActivated() ? 1 : 0);
-}
-
 void ABFHUD::CreateResultScreen(APlayerController& PlayerController)
 {
 	ResultBanner = NewObject<UBFResultBannerViewModel>(this);
 	ResultMenu = NewObject<UBFResultMenuViewModel>(this);
 	ResultMenu->SetRetryLabel(ResultSettings ? ResultSettings->RetryLabel : FText::GetEmpty());
+	ResultMenu->SetTitleLabel(ResultSettings ? ResultSettings->TitleLabel : FText::GetEmpty());
 	ResultMenu->OnRetryRequested.AddUObject(this, &ThisClass::HandleRetryRequested);
+	ResultMenu->OnTitleRequested.AddUObject(this, &ThisClass::HandleTitleRequested);
 	if (ResultBannerWidgetClass)
 	{
 		ResultBannerWidget = CreateWidget<UUserWidget>(&PlayerController, ResultBannerWidgetClass);
@@ -296,9 +281,9 @@ void ABFHUD::HandleRetryStarted(int32 RetryCount)
 	{
 		ResultBanner->Stop();
 	}
-	if (MenuLayer)
+	if (UBFMenuLayer* Layer = GetMenuLayer())
 	{
-		MenuLayer->CloseAllMenus();
+		Layer->CloseAllMenus();
 	}
 	UE_LOG(LogBossFight, Log, TEXT("BFResult cleared at retry=%d phase=%d"), RetryCount, static_cast<int32>(ResultPhase));
 	ResultPhase = EBFResultPhase::None;
@@ -315,11 +300,21 @@ void ABFHUD::HandleRetryRequested()
 	}
 }
 
+void ABFHUD::HandleTitleRequested()
+{
+	const TSoftObjectPtr<UWorld> TitleMap = ResultSettings ? ResultSettings->TitleMap : TSoftObjectPtr<UWorld>();
+	UE_LOG(LogBossFight, Log, TEXT("BFResult title requested map=%s phase=%d"), *TitleMap.ToString(), static_cast<int32>(ResultPhase));
+	if (!TitleMap.IsNull())
+	{
+		UGameplayStatics::OpenLevelBySoftObjectPtr(this, TitleMap);
+	}
+}
+
 void ABFHUD::StartResult(EBFResultPhase NewPhase)
 {
-	if (MenuLayer)
+	if (UBFMenuLayer* Layer = GetMenuLayer())
 	{
-		MenuLayer->CloseAllMenus();
+		Layer->CloseAllMenus();
 	}
 	ResultPhase = NewPhase;
 	ResultPhaseSeconds = 0.f;
@@ -356,7 +351,8 @@ void ABFHUD::OpenResultMenu()
 {
 	ResultPhase = EBFResultPhase::VictoryMenu;
 	UBFResultMenuViewModel* ViewModel = ResultMenu;
-	UBFResultMenuWidget* Menu = MenuLayer ? MenuLayer->PushMenu<UBFResultMenuWidget>(ResultMenuClass, [ViewModel](UBFResultMenuWidget& Widget) { Widget.SetViewModel(ViewModel); }) : nullptr;
+	UBFMenuLayer* Layer = GetMenuLayer();
+	UBFResultMenuWidget* Menu = Layer ? Layer->PushMenu<UBFResultMenuWidget>(ResultMenuClass, [ViewModel](UBFResultMenuWidget& Widget) { Widget.SetViewModel(ViewModel); }) : nullptr;
 	UE_LOG(LogBossFight, Log, TEXT("BFResult menu opened menu=%s active=%d menus=%d time=%.4f"), *GetNameSafe(Menu), Menu && Menu->IsActivated() ? 1 : 0,
-		MenuLayer ? MenuLayer->GetMenuCount() : 0, GetWorld()->GetTimeSeconds());
+		Layer ? Layer->GetMenuCount() : 0, GetWorld()->GetTimeSeconds());
 }

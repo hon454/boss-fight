@@ -14,6 +14,10 @@ void UBFResultMenuWidget::NativeOnInitialized()
 	{
 		RetryButton->OnClicked().AddUObject(this, &ThisClass::HandleRetryClicked);
 	}
+	if (TitleButton)
+	{
+		TitleButton->OnClicked().AddUObject(this, &ThisClass::HandleTitleClicked);
+	}
 }
 
 void UBFResultMenuWidget::SetViewModel(UBFResultMenuViewModel* InViewModel)
@@ -43,5 +47,14 @@ void UBFResultMenuWidget::HandleRetryClicked()
 	if (ViewModel)
 	{
 		ViewModel->RequestRetry();
+	}
+}
+
+void UBFResultMenuWidget::HandleTitleClicked()
+{
+	UE_LOG(LogBossFight, Log, TEXT("BFResultMenu title chosen view_model=%s"), *GetNameSafe(ViewModel));
+	if (ViewModel)
+	{
+		ViewModel->RequestTitle();
 	}
 }

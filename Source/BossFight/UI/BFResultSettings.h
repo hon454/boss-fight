@@ -5,6 +5,8 @@
 #include "UI/BFResultBannerRules.h"
 #include "BFResultSettings.generated.h"
 
+class UWorld;
+
 // One result banner: a dark band across the middle of the screen with one line of text on it.
 USTRUCT(BlueprintType)
 struct BOSSFIGHT_API FBFResultBannerStyle
@@ -72,4 +74,11 @@ public:
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Menu")
 	FText RetryLabel;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Menu")
+	FText TitleLabel;
+
+	// The map the title button opens.
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Menu")
+	TSoftObjectPtr<UWorld> TitleMap;
 };

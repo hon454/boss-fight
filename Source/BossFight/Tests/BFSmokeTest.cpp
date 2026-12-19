@@ -42,16 +42,30 @@
 #include "UI/BFResultMenuWidget.h"
 #include "UI/BFResultSettings.h"
 #include "UI/BFTextButton.h"
+#include "UI/BFTitleHUD.h"
+#include "UI/BFTitleScreenViewModel.h"
+#include "UI/BFTitleScreenWidget.h"
+#include "UI/BFTitleSettings.h"
+#include "Blueprint/WidgetBlueprintLibrary.h"
 #include "UObject/Package.h"
 #include "Widgets/SWindow.h"
 
-// One run of the fight on the real Arena map in PIE: start, death with its banner, retry, victory with its banner, the result menu and the
-// retry from it. Later items add their stretch of the run (title).
+// One run of the game in PIE, from the real Title map: the title screen and its start button, then the fight on the real Arena map
+// (start, death with its banner, retry, victory with its banner, the result menu and the retry from it), a second victory, the result
+// menu's title button back to the Title map, and the title's quit button.
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFSmokeOneRunTest, "BossFight.Smoke.OneRun", EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
 
 namespace BFSmokeTestData
 {
 	const TCHAR* const ArenaMap = TEXT("/Game/_BossFight/Maps/Arena");
+	const TCHAR* const TitleMap = TEXT("/Game/_BossFight/Maps/Title/Title");
+	const TCHAR* const TitleGameModeClassName = TEXT("BP_TitleGameMode_C");
+	const TCHAR* const PlayerHUDWidgetClassName = TEXT("WBP_PlayerHUD_C");
+	const FName GameNameWidgetName(TEXT("TextBlock_GameName"));
+	const FString GameName(TEXT("BossFight"));
+	const FString StartLabel(TEXT("시작"));
+	const FString QuitLabel(TEXT("종료"));
+	const FString TitleLabel(TEXT("타이틀로"));
 	const TCHAR* const GameModeClassName = TEXT("BP_GameMode_C");
 	const FName DormantState = TEXT("Dormant");
 	const FName AwakenState = TEXT("Awaken");
@@ -64,6 +78,9 @@ namespace BFSmokeTestData
 	constexpr float DeathTimeout = 5.f;
 	constexpr float RetryTimeout = 20.f;
 	constexpr float EndPlayTimeout = 20.f;
+	constexpr float TravelTimeout = 60.f;
+	// World time the title stays up after the quit request, so a request that ends PIE fails.
+	constexpr double StillUpAfterQuitSeconds = 0.5;
 	const FString DeathText(TEXT("YOU DIED"));
 	const FString VictoryText(TEXT("VICTORY ACHIEVED"));
 	const FName BandWidgetName(TEXT("SizeBox_Band"));
@@ -86,6 +103,8 @@ namespace BFSmokeTestData
 		int32 RetriesWhenDeathBannerEnded = -1;
 		bool bDeathBannerEndedOnItsOwn = false;
 		int32 MenusWhenVictoryBannerEnded = -1;
+		int32 QuitRequests = 0;
+		double QuitRequestedAt = 0.0;
 		bool bFailed = false;
 	};
 
@@ -99,6 +118,51 @@ namespace BFSmokeTestData
 			}
 		}
 		return nullptr;
+	}
+
+	FString MapOf(const UWorld& World)
+	{
+		return UWorld::StripPIEPrefixFromPackageName(World.GetOutermost()->GetName(), World.StreamingLevelsPrefix);
+	}
+
+	// The PIE world once it is Map and its match has begun, with a player controller.
+	UWorld* FindStartedPIEWorld(const TCHAR* Map)
+	{
+		UWorld* World = FindPIEWorld();
+		return World && MapOf(*World) == Map && World->HasBegunPlay() && World->GetFirstPlayerController() ? World : nullptr;
+	}
+
+	// In the editor CommonUI applies an activatable root's input config only while the PIE viewport is in the Slate focus path, and only
+	// when the root becomes active (FActivatableTreeRoot::ApplyLeafmostNodeConfig). A player's PIE window has the focus when it opens; an
+	// unattended run leaves it on the level editor. So the test focuses the PIE viewport and activates the menu layer again, as it would
+	// have been activated in a focused window. Without the second activation the input mode stays All (2026-12-19 run). A packaged game
+	// has no such check. Each map has its own layer, so this runs after every arrival.
+	bool FocusViewportAndReactivateLayer(FAutomationTestBase& Test, UWorld& World, UBFMenuLayer* Layer)
+	{
+		UGameViewportClient* Viewport = World.GetGameViewport();
+		const TSharedPtr<SViewport> ViewportWidget = Viewport ? Viewport->GetGameViewportWidget() : nullptr;
+		if (!Test.TestNotNull(TEXT("The PIE viewport has its widget"), ViewportWidget.Get()) || !Test.TestNotNull(TEXT("The HUD made the menu layer"), Layer))
+		{
+			return false;
+		}
+		FSlateApplication::Get().SetAllUserFocus(ViewportWidget, EFocusCause::SetDirectly);
+		Layer->DeactivateWidget();
+		Layer->ActivateWidget();
+		return true;
+	}
+
+	// Presses a key the way a player does, to the widget that has the player's keyboard focus.
+	void PressKey(const APlayerController& Controller, const FKey& Key)
+	{
+		const uint32 SlateUser = Controller.GetLocalPlayer()->GetSlateUser()->GetUserIndex();
+		const FKeyEvent Event(Key, FModifierKeysState(), SlateUser, false, 0, 0);
+		FSlateApplication::Get().ProcessKeyDownEvent(Event);
+		FSlateApplication::Get().ProcessKeyUpEvent(Event);
+	}
+
+	bool HasFocus(const UWidget* Widget, APlayerController* Controller)
+	{
+		return Widget && Controller && (Widget->HasUserFocus(Controller) || Widget->HasUserFocusedDescendants(Controller));
 	}
 
 	// Asks the editor to end PIE the way the close button of the PIE window does. The editor's override on that window only requests
@@ -623,6 +687,109 @@ namespace BFSmokeTestLeftover
 	}
 }
 
+// The title screen (Q-006): the Title map with no player character and no game HUD, the title screen on the menu layer, its texts from
+// the data asset, and its buttons.
+namespace BFSmokeTestTitle
+{
+	using namespace BFSmokeTestData;
+
+	ABFTitleHUD* FindTitleHUD(const FRun& Run)
+	{
+		const APlayerController* Controller = FindController(Run);
+		return Controller ? Cast<ABFTitleHUD>(Controller->GetHUD()) : nullptr;
+	}
+
+	UBFTitleScreenWidget* FindTitleScreen(const FRun& Run)
+	{
+		const UBFMenuLayer* Layer = ABFHUD::FindMenuLayer(FindController(Run));
+		return Layer ? Cast<UBFTitleScreenWidget>(Layer->GetTopMenu()) : nullptr;
+	}
+
+	// The action router applies the title screen's input config and focus on its own tick after the layer activates.
+	bool IsTitleScreenReady(const FRun& Run)
+	{
+		const UBFTitleScreenWidget* Screen = FindTitleScreen(Run);
+		return Screen && Screen->IsActivated() && InputModeName(Run) == TEXT("Menu") && HasFocus(Screen->GetStartButton(), FindController(Run));
+	}
+
+	// AC1 of Q-006 on the started Title map. Points the run at the Title world.
+	bool CheckTitle(FAutomationTestBase& Test, FRun& Run, const TCHAR* When)
+	{
+		const auto What = [When](const FString& Text) { return FString::Printf(TEXT("%s: %s"), When, *Text); };
+		UWorld* World = FindPIEWorld();
+		if (!Test.TestNotNull(What(TEXT("a PIE world runs")), World))
+		{
+			return false;
+		}
+		Run.World = World;
+		Test.TestEqual(What(TEXT("the PIE world is the Title map")), MapOf(*World), FString(TitleMap));
+		const AGameModeBase* GameMode = World->GetAuthGameMode();
+		Test.TestEqual(What(TEXT("game mode class")), GameMode ? GameMode->GetClass()->GetName() : FString(TEXT("(none)")), FString(TitleGameModeClassName));
+		APlayerController* Controller = World->GetFirstPlayerController();
+		if (!Test.TestNotNull(What(TEXT("a player controller is there")), Controller))
+		{
+			return false;
+		}
+
+		int32 Pawns = 0;
+		int32 PlayerCharacters = 0;
+		for (TActorIterator<APawn> It(World); It; ++It)
+		{
+			++Pawns;
+			PlayerCharacters += It->IsA<ABFPlayerCharacter>() ? 1 : 0;
+		}
+		Test.TestNull(What(TEXT("the player controller has no pawn")), Controller->GetPawn());
+		Test.TestEqual(What(TEXT("player characters in the world")), PlayerCharacters, 0);
+		Test.TestEqual(What(TEXT("pawns in the world (no spectator either)")), Pawns, 0);
+
+		Test.TestNull(What(TEXT("there is no game HUD (ABFHUD)")), Cast<ABFHUD>(Controller->GetHUD()));
+		TArray<UUserWidget*> Widgets;
+		UWidgetBlueprintLibrary::GetAllWidgetsOfClass(World, Widgets, UUserWidget::StaticClass(), false);
+		const int32 PlayerHUDWidgets = Widgets.FilterByPredicate([](const UUserWidget* Widget) { return Widget->GetClass()->GetName() == PlayerHUDWidgetClassName; }).Num();
+		Test.TestEqual(What(TEXT("player HUD widgets (WBP_PlayerHUD)")), PlayerHUDWidgets, 0);
+		const ABFTitleHUD* TitleHUD = FindTitleHUD(Run);
+		UBFMenuLayer* Layer = ABFHUD::FindMenuLayer(Controller);
+		const UBFTitleScreenWidget* Screen = FindTitleScreen(Run);
+		UE_LOG(LogBossFight, Log, TEXT("BFSmoke title %s world=%s game_mode=%s hud=%s pawns=%d player_characters=%d player_hud_widgets=%d layer=%s menus=%d screen=%s"), When,
+			*World->GetName(), *GetNameSafe(GameMode ? GameMode->GetClass() : nullptr), *GetNameSafe(Controller->GetHUD()), Pawns, PlayerCharacters, PlayerHUDWidgets,
+			*GetNameSafe(Layer), Layer ? Layer->GetMenuCount() : -1, *GetNameSafe(Screen));
+		if (!Test.TestNotNull(What(TEXT("the HUD is the title's (ABFTitleHUD)")), TitleHUD)
+			|| !Test.TestNotNull(What(TEXT("ABFHUD::FindMenuLayer finds the title HUD's menu layer")), Layer)
+			|| !Test.TestNotNull(What(TEXT("the title screen is the top menu of the menu layer")), Screen))
+		{
+			return false;
+		}
+		Test.TestEqual(What(TEXT("menus on the menu layer")), Layer->GetMenuCount(), 1);
+		return FocusViewportAndReactivateLayer(Test, *World, Layer);
+	}
+
+	// The screen shows the data asset's texts through its bindings. The widget's own preview texts differ from them.
+	bool CheckTitleScreenShowsSettings(FAutomationTestBase& Test, const FRun& Run, const TCHAR* When)
+	{
+		const auto What = [When](const FString& Text) { return FString::Printf(TEXT("%s: %s"), When, *Text); };
+		const ABFTitleHUD* TitleHUD = FindTitleHUD(Run);
+		const UBFTitleSettings* Settings = TitleHUD ? TitleHUD->TitleSettings.Get() : nullptr;
+		const UBFTitleScreenWidget* Screen = FindTitleScreen(Run);
+		const UTextBlock* Name = Screen ? Cast<UTextBlock>(Screen->GetWidgetFromName(GameNameWidgetName)) : nullptr;
+		if (!Test.TestNotNull(What(TEXT("the title HUD has the title settings")), Settings) || !Test.TestNotNull(What(TEXT("the title screen has its name text")), Name)
+			|| !Test.TestNotNull(What(TEXT("the title screen has its start button")), Screen->GetStartButton())
+			|| !Test.TestNotNull(What(TEXT("the title screen has its quit button")), Screen->GetQuitButton()))
+		{
+			return false;
+		}
+		UE_LOG(LogBossFight, Log, TEXT("BFSmoke title screen %s name='%s' start='%s' quit='%s' visible=%d"), When, *Name->GetText().ToString(), *Screen->GetStartButton()->GetLabel().ToString(),
+			*Screen->GetQuitButton()->GetLabel().ToString(), Screen->IsVisible() ? 1 : 0);
+		Test.TestTrue(What(TEXT("the title screen is in the viewport")), Screen->IsVisible() && Screen->GetCachedWidget().IsValid());
+		const bool bName = Test.TestEqual(What(TEXT("the name is the data asset's")), Name->GetText().ToString(), Settings->GameName.ToString())
+			& Test.TestEqual(What(TEXT("the name")), Name->GetText().ToString(), GameName);
+		const bool bStart = Test.TestEqual(What(TEXT("the start label is the data asset's")), Screen->GetStartButton()->GetLabel().ToString(), Settings->StartLabel.ToString())
+			& Test.TestEqual(What(TEXT("the start label")), Screen->GetStartButton()->GetLabel().ToString(), StartLabel);
+		const bool bQuit = Test.TestEqual(What(TEXT("the quit label is the data asset's")), Screen->GetQuitButton()->GetLabel().ToString(), Settings->QuitLabel.ToString())
+			& Test.TestEqual(What(TEXT("the quit label")), Screen->GetQuitButton()->GetLabel().ToString(), QuitLabel);
+		return bName && bStart && bQuit;
+	}
+}
+
 bool FBFSmokeOneRunTest::RunTest(const FString& Parameters)
 {
 	using namespace BFSmokeTestData;
@@ -636,14 +803,40 @@ bool FBFSmokeOneRunTest::RunTest(const FString& Parameters)
 	}
 	const int32 SkipHeadlessDrawingBefore = SkipHeadlessDrawing->GetInt();
 	SkipHeadlessDrawing->Set(0, ECVF_SetByCode);
-	UE_LOG(LogBossFight, Log, TEXT("BFSmoke begin map=%s skip_headless_drawing=%d->0"), ArenaMap, SkipHeadlessDrawingBefore);
+	UE_LOG(LogBossFight, Log, TEXT("BFSmoke begin map=%s skip_headless_drawing=%d->0"), TitleMap, SkipHeadlessDrawingBefore);
 
 	// Loads the map in the editor and starts PIE; the queued commands wait until the match has started.
-	if (!TestTrue(TEXT("The Arena map opens"), AutomationOpenMap(ArenaMap)))
+	if (!TestTrue(TEXT("The Title map opens"), AutomationOpenMap(TitleMap)))
 	{
 		SkipHeadlessDrawing->Set(SkipHeadlessDrawingBefore, ECVF_SetByCode);
 		return false;
 	}
+
+	// Q-006 AC1: the game starts on the Title map: no player character, no game HUD, the title screen on the menu layer with the focus on
+	// its start button.
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitFor(*this, Run, TEXT("the Title map has started"), TravelTimeout, []() { return FindStartedPIEWorld(TitleMap) != nullptr; }));
+	AddStep(Run, [this, Run]() { return BFSmokeTestTitle::CheckTitle(*this, *Run, TEXT("At the start")); });
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitFor(*this, Run, TEXT("the title screen takes the input and focuses its start button"), StateTimeout, [Run]()
+	{
+		return BFSmokeTestTitle::IsTitleScreenReady(*Run);
+	}));
+	// Q-006 AC2: the start button, pressed with an Accept key (Enter), opens the Arena map.
+	AddStep(Run, [this, Run]()
+	{
+		const bool bTexts = BFSmokeTestTitle::CheckTitleScreenShowsSettings(*this, *Run, TEXT("At the start"));
+		APlayerController* Controller = FindController(*Run);
+		if (!bTexts || !TestNotNull(TEXT("The title has a player controller to press start"), Controller))
+		{
+			return false;
+		}
+		PressKey(*Controller, EKeys::Enter);
+		return true;
+	});
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitFor(*this, Run, TEXT("the start button opens the Arena map with the player character"), TravelTimeout, []()
+	{
+		const UWorld* World = FindStartedPIEWorld(ArenaMap);
+		return World && Cast<ABFPlayerCharacter>(World->GetFirstPlayerController()->GetPawn()) != nullptr;
+	}));
 
 	// AC1: the real map, its game mode, the player character under the player controller, one dragon.
 	AddStep(Run, [this, Run]()
@@ -654,8 +847,7 @@ bool FBFSmokeOneRunTest::RunTest(const FString& Parameters)
 			return false;
 		}
 		Run->World = World;
-		const FString MapPackage = UWorld::StripPIEPrefixFromPackageName(World->GetOutermost()->GetName(), World->StreamingLevelsPrefix);
-		TestEqual(TEXT("The PIE world is the Arena map"), MapPackage, FString(ArenaMap));
+		TestEqual(TEXT("The PIE world is the Arena map"), MapOf(*World), FString(ArenaMap));
 
 		AGameModeBase* GameMode = World->GetAuthGameMode();
 		TestEqual(TEXT("Game mode class"), GameMode ? GameMode->GetClass()->GetName() : FString(TEXT("(none)")), FString(GameModeClassName));
@@ -686,22 +878,11 @@ bool FBFSmokeOneRunTest::RunTest(const FString& Parameters)
 		Run->Dragon = Bosses[0];
 		Run->DragonStartLocation = Bosses[0]->GetActorLocation();
 		TestTrue(TEXT("The PIE viewport client is CommonUI's, so the menus can block game input"), World->GetGameViewport() && World->GetGameViewport()->IsA<UCommonGameViewportClient>());
-		// In the editor CommonUI applies an activatable root's input config only while the PIE viewport is in the Slate focus path, and only
-		// when the root becomes active (FActivatableTreeRoot::ApplyLeafmostNodeConfig). A player's PIE window has the focus when it opens; an
-		// unattended run leaves it on the level editor. So the test focuses the PIE viewport and activates the menu layer again, as it would
-		// have been activated in a focused window. Without the second activation the input mode stays All (2026-12-19 run). A packaged game
-		// has no such check.
-		UGameViewportClient* Viewport = World->GetGameViewport();
-		const TSharedPtr<SViewport> ViewportWidget = Viewport ? Viewport->GetGameViewportWidget() : nullptr;
-		ABFHUD* HUD = Cast<ABFHUD>(Controller->GetHUD());
-		UBFMenuLayer* Layer = HUD ? HUD->GetMenuLayer() : nullptr;
-		if (!TestNotNull(TEXT("The PIE viewport has its widget"), ViewportWidget.Get()) || !TestNotNull(TEXT("The HUD made the menu layer"), Layer))
+		const ABFHUD* HUD = Cast<ABFHUD>(Controller->GetHUD());
+		if (!TestNotNull(TEXT("The Arena map has the game HUD"), HUD) || !FocusViewportAndReactivateLayer(*this, *World, HUD->GetMenuLayer()))
 		{
 			return false;
 		}
-		FSlateApplication::Get().SetAllUserFocus(ViewportWidget, EFocusCause::SetDirectly);
-		Layer->DeactivateWidget();
-		Layer->ActivateWidget();
 		UE_LOG(LogBossFight, Log, TEXT("BFSmoke started world=%s game_mode=%s player=%s player_start=%s dragon=%s dragon_location=%s dragon_states=%s"),
 			*World->GetName(), *GetNameSafe(GameMode ? GameMode->GetClass() : nullptr), *Player->GetName(), *Run->PlayerStartLocation.ToCompactString(),
 			*Bosses[0]->GetName(), *Run->DragonStartLocation.ToCompactString(), *DragonStates(*Run));
@@ -1033,6 +1214,127 @@ bool FBFSmokeOneRunTest::RunTest(const FString& Parameters)
 			Target->Destroy();
 		}
 		return bTag && bLock;
+	});
+
+	// Q-006 AC2: the dragon dies again, and the result menu's title button, reached with the arrow key and pressed with Enter, opens the
+	// Title map.
+	AddStep(Run, [this, Run]()
+	{
+		ABFPlayerCharacter* Player = Run->Player.Get();
+		ABFBossCharacter* Dragon = Run->Dragon.Get();
+		if (!TestNotNull(TEXT("The player is there for the second victory"), Player) || !TestNotNull(TEXT("The dragon is there for the second victory"), Dragon))
+		{
+			return false;
+		}
+		TestFalse(TEXT("The banner is off screen before the second victory"), IsBannerOnScreen(*Run));
+		TestEqual(TEXT("No menu is open before the second victory"), MenuCount(*Run), 0);
+		Run->DragonKilledAt = FPlatformTime::Seconds();
+		SetHP(*Dragon->GetAbilitySystemComponent(), 0.f);
+		const UBFFightFlowSubsystem* Flow = FindFlow(*Run);
+		return TestTrue(TEXT("The fight flow knows the boss is defeated again"), Flow && Flow->IsBossDefeated());
+	});
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitFor(*this, Run, TEXT("the second victory banner is on screen"), StateTimeout, [Run]()
+	{
+		return IsBannerOnScreen(*Run) && BannerText(*Run) == VictoryText;
+	}));
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitFor(*this, Run, TEXT("the second victory banner leaves the screen"), StateTimeout, [Run]() { return !IsBannerOnScreen(*Run); }));
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitFor(*this, Run, TEXT("the result menu opens again and focuses its retry button"), StateTimeout, [Run]()
+	{
+		const UBFResultMenuWidget* Menu = FindResultMenu(*Run);
+		return Menu && Menu->IsActivated() && InputModeName(*Run) == TEXT("Menu") && HasFocus(Menu->GetRetryButton(), FindController(*Run));
+	}));
+	AddStep(Run, [this, Run]()
+	{
+		const UBFResultMenuWidget* Menu = FindResultMenu(*Run);
+		const ABFHUD* HUD = FindHUD(*Run);
+		const UBFResultSettings* Settings = HUD ? HUD->ResultSettings.Get() : nullptr;
+		UBFTextButton* TitleButton = Menu ? Menu->GetTitleButton() : nullptr;
+		APlayerController* Controller = FindController(*Run);
+		if (!TestNotNull(TEXT("The result menu has its title button"), TitleButton) || !TestNotNull(TEXT("The HUD has the result settings"), Settings)
+			|| !TestNotNull(TEXT("The fight has a player controller to choose the title"), Controller))
+		{
+			return false;
+		}
+		UE_LOG(LogBossFight, Log, TEXT("BFSmoke result menu again title_label='%s' title_map=%s"), *TitleButton->GetLabel().ToString(), *Settings->TitleMap.ToString());
+		TestEqual(TEXT("The title button's label is the data asset's"), TitleButton->GetLabel().ToString(), Settings->TitleLabel.ToString());
+		TestEqual(TEXT("The title button's label"), TitleButton->GetLabel().ToString(), TitleLabel);
+		TestEqual(TEXT("The title button opens the Title map"), Settings->TitleMap.ToSoftObjectPath().GetLongPackageName(), FString(TitleMap));
+		PressKey(*Controller, EKeys::Right);
+		return true;
+	});
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitFor(*this, Run, TEXT("the right arrow moves the focus to the title button"), StateTimeout, [Run]()
+	{
+		const UBFResultMenuWidget* Menu = FindResultMenu(*Run);
+		return Menu && HasFocus(Menu->GetTitleButton(), FindController(*Run));
+	}));
+	AddStep(Run, [this, Run]()
+	{
+		APlayerController* Controller = FindController(*Run);
+		if (!TestNotNull(TEXT("The fight has a player controller to press the title button"), Controller))
+		{
+			return false;
+		}
+		PressKey(*Controller, EKeys::Enter);
+		return true;
+	});
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitFor(*this, Run, TEXT("the title button opens the Title map"), TravelTimeout, []() { return FindStartedPIEWorld(TitleMap) != nullptr; }));
+	AddStep(Run, [this, Run]() { return BFSmokeTestTitle::CheckTitle(*this, *Run, TEXT("Back at the title")); });
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitFor(*this, Run, TEXT("the title screen takes the input and focuses its start button again"), StateTimeout, [Run]()
+	{
+		return BFSmokeTestTitle::IsTitleScreenReady(*Run);
+	}));
+
+	// Q-006 AC3: the quit button, reached with the arrow key and pressed with Enter, asks to quit. The test takes the request in place of
+	// the HUD, whose quit is the engine's quit command and would end PIE in the middle of the run, so the run checks the request and not
+	// the quit itself.
+	AddStep(Run, [this, Run]()
+	{
+		const bool bTexts = BFSmokeTestTitle::CheckTitleScreenShowsSettings(*this, *Run, TEXT("Back at the title"));
+		ABFTitleHUD* TitleHUD = BFSmokeTestTitle::FindTitleHUD(*Run);
+		UBFTitleScreenViewModel* TitleScreen = TitleHUD ? TitleHUD->GetTitleScreen() : nullptr;
+		APlayerController* Controller = FindController(*Run);
+		if (!bTexts || !TestNotNull(TEXT("The title HUD has the title screen view model"), TitleScreen) || !TestNotNull(TEXT("The title has a player controller"), Controller))
+		{
+			return false;
+		}
+		TestTrue(TEXT("The title HUD listens for the quit request"), TitleScreen->OnQuitRequested.IsBoundToObject(TitleHUD));
+		TitleScreen->OnQuitRequested.RemoveAll(TitleHUD);
+		TitleScreen->OnQuitRequested.AddLambda([Run]()
+		{
+			++Run->QuitRequests;
+			Run->QuitRequestedAt = Run->World.IsValid() ? Run->World->GetTimeSeconds() : 0.0;
+			UE_LOG(LogBossFight, Log, TEXT("BFSmoke quit requested count=%d"), Run->QuitRequests);
+		});
+		PressKey(*Controller, EKeys::Down);
+		return true;
+	});
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitFor(*this, Run, TEXT("the down arrow moves the focus to the quit button"), StateTimeout, [Run]()
+	{
+		const UBFTitleScreenWidget* Screen = BFSmokeTestTitle::FindTitleScreen(*Run);
+		return Screen && HasFocus(Screen->GetQuitButton(), FindController(*Run));
+	}));
+	AddStep(Run, [this, Run]()
+	{
+		APlayerController* Controller = FindController(*Run);
+		if (!TestNotNull(TEXT("The title has a player controller to press quit"), Controller))
+		{
+			return false;
+		}
+		TestEqual(TEXT("No quit request before the quit button is pressed"), Run->QuitRequests, 0);
+		PressKey(*Controller, EKeys::Enter);
+		return true;
+	});
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitFor(*this, Run, TEXT("the quit button asks to quit"), StateTimeout, [Run]() { return Run->QuitRequests > 0; }));
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitFor(*this, Run, TEXT("the title stays up a moment after the quit request"), StateTimeout, [Run]()
+	{
+		return Run->World.IsValid() && Run->World->GetTimeSeconds() - Run->QuitRequestedAt >= StillUpAfterQuitSeconds;
+	}));
+	AddStep(Run, [this, Run]()
+	{
+		UE_LOG(LogBossFight, Log, TEXT("BFSmoke after quit request requests=%d world=%s"), Run->QuitRequests, *GetNameSafe(FindPIEWorld()));
+		const bool bOnce = TestEqual(TEXT("The quit button asked to quit once"), Run->QuitRequests, 1);
+		const bool bStill = TestTrue(TEXT("PIE still runs the Title map after the request"), FindStartedPIEWorld(TitleMap) == Run->World.Get());
+		return bOnce && bStill;
 	});
 
 	// Ends PIE on every path, so the tests after this one do not find a PIE world.

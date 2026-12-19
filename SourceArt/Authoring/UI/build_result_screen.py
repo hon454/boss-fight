@@ -1,5 +1,5 @@
 # Builds the result screens (spec Q-005-victory-and-result-screen): DA_ResultScreen, WBP_ResultBanner, WBP_ResultButton with its button style,
-# WBP_ResultMenu, and points BP_HUD at them.
+# WBP_ResultMenu, and points BP_HUD at them. The menu's title button and its map are spec Q-006's.
 # Run in the editor with Tools\Editor.ps1 python after the editor target is built:
 #   exec(open(unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_dir())+'SourceArt/Authoring/UI/build_result_screen.py', encoding='utf-8').read())
 #   result = await build_result_screen(call_tool)
@@ -48,6 +48,9 @@ MENU_BAND_COLOR = (0.0, 0.0, 0.0, 1.0)
 DEATH_TEXT = 'YOU DIED'
 VICTORY_TEXT = 'VICTORY ACHIEVED'
 RETRY_LABEL = '다시 싸우기'
+TITLE_LABEL = '타이틀로'
+TITLE_MAP = '/Game/_BossFight/Maps/Title/Title.Title'
+MENU_BUTTON_GAP = 40.0
 # Designer preview values of the bound properties. They differ from every data asset value, so a test that reads the data asset's value
 # off a running widget knows the binding set it.
 PREVIEW_TEXT = 'RESULT TEXT'
@@ -95,6 +98,7 @@ BANNER_BINDINGS = [
 ]
 MENU_BINDINGS = [
     ('RetryLabel', 'RetryButton', 'SetLabel'),
+    ('TitleLabel', 'TitleButton', 'SetLabel'),
 ]
 
 
@@ -152,13 +156,13 @@ def _banner_values(prefix, text, values):
 async def apply_candidate(call_tool, name, save=True):
     settings = _find_or_create_settings()
     candidate = CANDIDATES[name]
-    values = {'MenuDelaySeconds': MENU_DELAY_SECONDS, 'RetryLabel': RETRY_LABEL}
+    values = {'MenuDelaySeconds': MENU_DELAY_SECONDS, 'RetryLabel': RETRY_LABEL, 'TitleLabel': TITLE_LABEL, 'TitleMap': TITLE_MAP}
     values.update(_banner_values('DeathBanner', DEATH_TEXT, candidate['DeathBanner']))
     values.update(_banner_values('VictoryBanner', VICTORY_TEXT, candidate['VictoryBanner']))
     await _set(call_tool, settings.get_path_name(), values)
     if save:
         unreal.EditorAssetLibrary.save_loaded_asset(settings, False)
-    return {'candidate': name, 'saved': save, 'values': await _get(call_tool, settings.get_path_name(), ['DeathBanner', 'VictoryBanner', 'MenuDelaySeconds', 'RetryLabel'])}
+    return {'candidate': name, 'saved': save, 'values': await _get(call_tool, settings.get_path_name(), ['DeathBanner', 'VictoryBanner', 'MenuDelaySeconds', 'RetryLabel', 'TitleLabel', 'TitleMap'])}
 
 
 async def _find_or_create_widget(call_tool, name, parent_class):
@@ -212,6 +216,15 @@ def _fill_both(slot):
 def _centre(slot):
     slot.set_editor_property('horizontal_alignment', unreal.HorizontalAlignment.H_ALIGN_CENTER)
     slot.set_editor_property('vertical_alignment', unreal.VerticalAlignment.V_ALIGN_CENTER)
+
+
+def _explicit_navigation(widget_obj, targets):
+    # Arrow keys and the gamepad's d-pad move between the named widgets. Slate's own search for the next widget reads the hit-test grid
+    # that painting fills; explicit rules name the next button and do not depend on it.
+    navigation = unreal.new_object(unreal.WidgetNavigation, widget_obj)
+    for direction, target in targets.items():
+        navigation.set_editor_property(direction, unreal.WidgetNavigationData(rule=unreal.UINavigationRule.EXPLICIT, widget_to_focus=target))
+    widget_obj.set_editor_property('navigation', navigation)
 
 
 def _band_brush(image):
@@ -332,9 +345,18 @@ async def _build_menu(call_tool, button):
     _obj(size_box).set_height_override(MENU_BAND_HEIGHT)
     for image in images.values():
         _obj(image).set_editor_property('color_and_opacity', unreal.LinearColor(*MENU_BAND_COLOR))
-    retry = await _add(call_tool, widget, '%s.%s_C' % (button.get_path_name().rsplit('.', 1)[0], BUTTON), 'RetryButton', overlay)
-    _centre(_obj(retry, 'slot'))
-    bindings = await _bind(call_tool, widget, {'RetryButton': retry}, MENU_VIEW_MODEL_CLASS, MENU_BINDINGS)
+    row = await _add(call_tool, widget, '/Script/UMG.HorizontalBox', 'HorizontalBox_Buttons', overlay)
+    _centre(_obj(row, 'slot'))
+    button_class = '%s.%s_C' % (button.get_path_name().rsplit('.', 1)[0], BUTTON)
+    buttons = {}
+    for index, name in enumerate(('RetryButton', 'TitleButton')):
+        buttons[name] = await _add(call_tool, widget, button_class, name, row)
+        slot = _obj(buttons[name], 'slot')
+        slot.set_editor_property('vertical_alignment', unreal.VerticalAlignment.V_ALIGN_CENTER)
+        slot.set_editor_property('padding', unreal.Margin(MENU_BUTTON_GAP if index else 0.0, 0.0, 0.0, 0.0))
+    _explicit_navigation(_obj(buttons['RetryButton']), {'right': 'TitleButton'})
+    _explicit_navigation(_obj(buttons['TitleButton']), {'left': 'RetryButton'})
+    bindings = await _bind(call_tool, widget, buttons, MENU_VIEW_MODEL_CLASS, MENU_BINDINGS)
     compiled = await call_tool('UMGEditor.WidgetBlueprintEditorSubsystem.CompileWidgetBlueprint', widgetBlueprint={'refPath': widget.get_path_name()})
     unreal.EditorAssetLibrary.save_loaded_asset(widget, False)
     return widget, {'bindings': bindings, 'compiled': compiled}

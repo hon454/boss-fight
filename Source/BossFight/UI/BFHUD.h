@@ -1,6 +1,6 @@
 #pragma once
 
-#include "GameFramework/HUD.h"
+#include "UI/BFMenuHUD.h"
 #include "GameplayTagContainer.h"
 #include "UI/BFResultBannerRules.h"
 #include "BFHUD.generated.h"
@@ -27,7 +27,7 @@ class UBFStaminaBarViewModel;
 class UUserWidget;
 
 UCLASS()
-class BOSSFIGHT_API ABFHUD : public AHUD
+class BOSSFIGHT_API ABFHUD : public ABFMenuHUD
 {
 	GENERATED_BODY()
 
@@ -42,13 +42,9 @@ public:
 	UBFLockOnReticleViewModel* GetLockOnReticle() const { return LockOnReticle; }
 	UBFBossHealthBarViewModel* GetBossHealthBar() const { return BossHealthBar; }
 	UUserWidget* GetPlayerHUDWidget() const { return PlayerHUDWidget; }
-	UBFMenuLayer* GetMenuLayer() const { return MenuLayer; }
 	UBFResultBannerViewModel* GetResultBanner() const { return ResultBanner; }
 	UUserWidget* GetResultBannerWidget() const { return ResultBannerWidget; }
 	UBFResultMenuViewModel* GetResultMenu() const { return ResultMenu; }
-
-	// The menu layer of the player's HUD, or null when the HUD is not an ABFHUD.
-	static UBFMenuLayer* FindMenuLayer(const APlayerController* PlayerController);
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "HUD")
 	TSubclassOf<UUserWidget> PlayerHUDWidgetClass;
@@ -82,7 +78,6 @@ protected:
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 
 private:
-	void CreateMenuLayer(APlayerController& PlayerController);
 	void CreateResultScreen(APlayerController& PlayerController);
 	void BindToPawn(APawn* Pawn);
 	void BindPlayerDeath(UAbilitySystemComponent* ASC);
@@ -90,6 +85,7 @@ private:
 	void HandleBossDefeated(ABFBossCharacter& Boss);
 	void HandleRetryStarted(int32 RetryCount);
 	void HandleRetryRequested();
+	void HandleTitleRequested();
 	void StartResult(EBFResultPhase NewPhase);
 	void UpdateResult(float DeltaSeconds);
 	void OpenResultMenu();
@@ -114,9 +110,6 @@ private:
 
 	UPROPERTY()
 	TObjectPtr<UBFBossHealthBarViewModel> BossHealthBar;
-
-	UPROPERTY()
-	TObjectPtr<UBFMenuLayer> MenuLayer;
 
 	UPROPERTY()
 	TObjectPtr<UUserWidget> ResultBannerWidget;
