@@ -1,0 +1,75 @@
+#pragma once
+
+#include "Engine/DataAsset.h"
+#include "Fonts/SlateFontInfo.h"
+#include "UI/BFResultBannerRules.h"
+#include "BFResultSettings.generated.h"
+
+// One result banner: a dark band across the middle of the screen with one line of text on it.
+USTRUCT(BlueprintType)
+struct BOSSFIGHT_API FBFResultBannerStyle
+{
+	GENERATED_BODY()
+
+	FBFResultBannerTiming GetTiming() const;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Text")
+	FText Text;
+
+	// Font face and size. The size is in points on a 1080 pixel high screen.
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Text")
+	FSlateFontInfo Font;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Text")
+	FLinearColor TextColor = FLinearColor::White;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Text", meta = (ClampMin = 0.1, ClampMax = 4.0, Units = "Multiplier"))
+	float TextStartScale = 1.f;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Text", meta = (ClampMin = 0.1, ClampMax = 4.0, Units = "Multiplier"))
+	float TextEndScale = 1.f;
+
+	// Colour of the band. The band texture (T_UI_Elements_Shadow) has an alpha of 0.5 at most and the banner draws it twice, so an alpha a
+	// gives an opacity of 1 - (1 - a / 2)^2 at full presence: 1 gives 0.75, 0.8 gives 0.64.
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Band")
+	FLinearColor BandColor = FLinearColor::Black;
+
+	// Band height as a share of the screen height.
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Band", meta = (ClampMin = 0.0, ClampMax = 1.0))
+	float BandHeight = 0.f;
+
+	// From the result (death, or the boss running out of HP) to the start of the fade-in.
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Timing", meta = (ClampMin = 0.0, Units = "s"))
+	float DelaySeconds = 0.f;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Timing", meta = (ClampMin = 0.0, Units = "s"))
+	float FadeInSeconds = 0.f;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Timing", meta = (ClampMin = 0.0, Units = "s"))
+	float HoldSeconds = 0.f;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Timing", meta = (ClampMin = 0.0, Units = "s"))
+	float FadeOutSeconds = 0.f;
+};
+
+// Every text and audiovisual value of the result screens (spec Q-005 AC4).
+UCLASS(BlueprintType, Const)
+class BOSSFIGHT_API UBFResultSettings : public UDataAsset
+{
+	GENERATED_BODY()
+
+public:
+	// Shown when the player dies. It must be gone before the retry stands the player up.
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Death")
+	FBFResultBannerStyle DeathBanner;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Victory")
+	FBFResultBannerStyle VictoryBanner;
+
+	// From the end of the victory banner to the result menu.
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Victory", meta = (ClampMin = 0.0, Units = "s"))
+	float MenuDelaySeconds = 0.f;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Menu")
+	FText RetryLabel;
+};

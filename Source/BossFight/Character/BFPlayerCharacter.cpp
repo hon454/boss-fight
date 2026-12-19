@@ -427,6 +427,8 @@ void ABFPlayerCharacter::Respawn()
 	SetSprintInputHeld(false);
 	bSprintExhausted = false;
 	DodgeTurnYaw.Reset();
+	// The death clears the lock-on, but the result menu's retry respawns a living player that may still hold one.
+	LockOn->ClearLockOn();
 	FillAllVitalsToMax();
 
 	const FTransform RespawnTransform = FindRespawnTransform();

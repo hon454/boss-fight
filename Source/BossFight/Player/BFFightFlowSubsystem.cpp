@@ -35,6 +35,18 @@ bool UBFFightFlowSubsystem::IsRetryPending() const
 	return GetWorld()->GetTimerManager().IsTimerActive(RetryTimer);
 }
 
+void UBFFightFlowSubsystem::HandleBossDefeated(ABFBossCharacter& Boss)
+{
+	if (bBossDefeated)
+	{
+		return;
+	}
+	bBossDefeated = true;
+	UWorld* World = GetWorld();
+	UE_LOG(LogBossFight, Log, TEXT("BFFlow boss defeated boss=%s time=%.4f frame=%llu"), *Boss.GetName(), World->GetTimeSeconds(), GFrameCounter);
+	OnBossDefeated.Broadcast(Boss);
+}
+
 void UBFFightFlowSubsystem::StartRetry()
 {
 	UWorld* World = GetWorld();
@@ -58,6 +70,7 @@ void UBFFightFlowSubsystem::StartRetry()
 		++BossCount;
 	}
 
+	bBossDefeated = false;
 	++RetryCount;
 	UE_LOG(LogBossFight, Log, TEXT("BFFlow retry count=%d player=%s bosses=%d time=%.4f frame=%llu"), RetryCount, *GetNameSafe(Player), BossCount, World->GetTimeSeconds(), GFrameCounter);
 	OnRetryStarted.Broadcast(RetryCount);

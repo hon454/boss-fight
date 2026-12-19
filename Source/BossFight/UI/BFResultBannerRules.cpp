@@ -1,0 +1,64 @@
+#include "UI/BFResultBannerRules.h"
+
+namespace BFResultBannerRules
+{
+	float GetTotalSeconds(const FBFResultBannerTiming& Timing)
+	{
+		return FMath::Max(Timing.DelaySeconds, 0.f) + FMath::Max(Timing.FadeInSeconds, 0.f) + FMath::Max(Timing.HoldSeconds, 0.f)
+			+ FMath::Max(Timing.FadeOutSeconds, 0.f);
+	}
+
+	float GetOpacity(const FBFResultBannerTiming& Timing, float ElapsedSeconds)
+	{
+		const float FadeInStart = FMath::Max(Timing.DelaySeconds, 0.f);
+		const float FadeIn = FMath::Max(Timing.FadeInSeconds, 0.f);
+		const float FadeOutStart = FadeInStart + FadeIn + FMath::Max(Timing.HoldSeconds, 0.f);
+		const float FadeOut = FMath::Max(Timing.FadeOutSeconds, 0.f);
+		if (ElapsedSeconds < FadeInStart || ElapsedSeconds >= FadeOutStart + FadeOut)
+		{
+			return 0.f;
+		}
+		if (ElapsedSeconds < FadeInStart + FadeIn)
+		{
+			return (ElapsedSeconds - FadeInStart) / FadeIn;
+		}
+		if (ElapsedSeconds < FadeOutStart)
+		{
+			return 1.f;
+		}
+		return 1.f - (ElapsedSeconds - FadeOutStart) / FadeOut;
+	}
+
+	float GetTextScale(const FBFResultBannerTiming& Timing, float StartScale, float EndScale, float ElapsedSeconds)
+	{
+		const float Start = FMath::Max(Timing.DelaySeconds, 0.f);
+		const float Shown = GetTotalSeconds(Timing) - Start;
+		const float Alpha = Shown > 0.f ? FMath::Clamp((ElapsedSeconds - Start) / Shown, 0.f, 1.f) : 1.f;
+		return FMath::Lerp(StartScale, EndScale, Alpha);
+	}
+
+	bool IsFinished(const FBFResultBannerTiming& Timing, float ElapsedSeconds)
+	{
+		return ElapsedSeconds >= GetTotalSeconds(Timing);
+	}
+
+	bool IsMenuDue(const FBFResultBannerTiming& Timing, float MenuDelaySeconds, float ElapsedSeconds)
+	{
+		return ElapsedSeconds >= GetTotalSeconds(Timing) + FMath::Max(MenuDelaySeconds, 0.f);
+	}
+
+	bool ShouldStartVictory(EBFResultPhase Phase, bool bPlayerDead)
+	{
+		return !bPlayerDead && Phase != EBFResultPhase::Death;
+	}
+
+	EBFResultPhase GetPhaseAfterPlayerDeath(EBFResultPhase Phase)
+	{
+		return EBFResultPhase::Death;
+	}
+
+	bool ShouldOpenMenu(EBFResultPhase Phase, const FBFResultBannerTiming& Timing, float MenuDelaySeconds, float ElapsedSeconds)
+	{
+		return Phase == EBFResultPhase::Victory && IsMenuDue(Timing, MenuDelaySeconds, ElapsedSeconds);
+	}
+}

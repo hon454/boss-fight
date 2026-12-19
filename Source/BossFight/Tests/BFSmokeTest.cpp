@@ -19,20 +19,34 @@
 #include "Engine/World.h"
 #include "EngineUtils.h"
 #include "EnhancedInputSubsystems.h"
+#include "Framework/Application/SlateApplication.h"
 #include "Framework/Docking/TabManager.h"
 #include "GameFramework/GameModeBase.h"
 #include "GameFramework/PlayerController.h"
 #include "GameplayEffect.h"
+#include "HAL/IConsoleManager.h"
+#include "Widgets/SViewport.h"
 #include "HAL/PlatformTime.h"
+#include "CommonGameViewportClient.h"
+#include "Input/CommonUIActionRouterBase.h"
+#include "Components/SizeBox.h"
+#include "Components/TextBlock.h"
 #include "Input/BFInputConfig.h"
 #include "InputAction.h"
 #include "Player/BFFightFlowSubsystem.h"
 #include "Tests/AutomationCommon.h"
 #include "Tests/BFTestLockOnTarget.h"
+#include "UI/BFHUD.h"
+#include "UI/BFMenuLayer.h"
+#include "UI/BFResultBannerViewModel.h"
+#include "UI/BFResultMenuWidget.h"
+#include "UI/BFResultSettings.h"
+#include "UI/BFTextButton.h"
 #include "UObject/Package.h"
 #include "Widgets/SWindow.h"
 
-// One run of the fight on the real Arena map in PIE: start, death, retry. Later items add their stretch of the run (victory, title).
+// One run of the fight on the real Arena map in PIE: start, death with its banner, retry, victory with its banner, the result menu and the
+// retry from it. Later items add their stretch of the run (title).
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFSmokeOneRunTest, "BossFight.Smoke.OneRun", EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
 
 namespace BFSmokeTestData
@@ -50,6 +64,13 @@ namespace BFSmokeTestData
 	constexpr float DeathTimeout = 5.f;
 	constexpr float RetryTimeout = 20.f;
 	constexpr float EndPlayTimeout = 20.f;
+	const FString DeathText(TEXT("YOU DIED"));
+	const FString VictoryText(TEXT("VICTORY ACHIEVED"));
+	const FName BandWidgetName(TEXT("SizeBox_Band"));
+	const FName BannerTextWidgetName(TEXT("TextBlock_Result"));
+	// -nullrhi skips painting and ticking widgets. The menu stack lets a closed menu go from a widget tick, so without painting the result
+	// menu never leaves the menu layer (2026-12-19, smoke run with the switch left on). The test paints widgets as a rendered game does.
+	const TCHAR* const SkipHeadlessDrawingVariable = TEXT("Slate.SkipWidgetDrawingInHeadlessMode");
 
 	struct FRun
 	{
@@ -60,6 +81,11 @@ namespace BFSmokeTestData
 		FVector DragonStartLocation = FVector::ZeroVector;
 		double StartedAt = 0.0;
 		double KilledAt = 0.0;
+		double DragonKilledAt = 0.0;
+		// What the run saw when a banner left the screen.
+		int32 RetriesWhenDeathBannerEnded = -1;
+		bool bDeathBannerEndedOnItsOwn = false;
+		int32 MenusWhenVictoryBannerEnded = -1;
 		bool bFailed = false;
 	};
 
@@ -134,6 +160,98 @@ namespace BFSmokeTestData
 		return Tree ? FString::JoinBy(Tree->GetActiveStateNames(), TEXT("/"), [](FName Name) { return Name.ToString(); }) : TEXT("(no tree)");
 	}
 
+	APlayerController* FindController(const FRun& Run)
+	{
+		UWorld* World = Run.World.Get();
+		return World ? World->GetFirstPlayerController() : nullptr;
+	}
+
+	ABFHUD* FindHUD(const FRun& Run)
+	{
+		const APlayerController* Controller = FindController(Run);
+		return Controller ? Cast<ABFHUD>(Controller->GetHUD()) : nullptr;
+	}
+
+	const UBFFightFlowSubsystem* FindFlow(const FRun& Run)
+	{
+		const UWorld* World = Run.World.Get();
+		return World ? World->GetSubsystem<UBFFightFlowSubsystem>() : nullptr;
+	}
+
+	int32 RetryCount(const FRun& Run)
+	{
+		const UBFFightFlowSubsystem* Flow = FindFlow(Run);
+		return Flow ? Flow->GetRetryCount() : -1;
+	}
+
+	// The band of the banner widget is on screen: the widget is in the viewport and its band is visible with some opacity.
+	bool IsBannerOnScreen(const FRun& Run)
+	{
+		const ABFHUD* HUD = FindHUD(Run);
+		const UUserWidget* Banner = HUD ? HUD->GetResultBannerWidget() : nullptr;
+		const UWidget* Band = Banner ? Banner->GetWidgetFromName(BandWidgetName) : nullptr;
+		return Banner && Banner->IsInViewport() && Band && Band->IsVisible() && Band->GetRenderOpacity() > 0.f;
+	}
+
+	FString BannerText(const FRun& Run)
+	{
+		const ABFHUD* HUD = FindHUD(Run);
+		const UUserWidget* Banner = HUD ? HUD->GetResultBannerWidget() : nullptr;
+		const UTextBlock* Text = Banner ? Cast<UTextBlock>(Banner->GetWidgetFromName(BannerTextWidgetName)) : nullptr;
+		return Text ? Text->GetText().ToString() : FString();
+	}
+
+	// The banner widget shows the data asset's values through its bindings. The widget's own preview values differ from them, so a value
+	// that matches came through the binding.
+	bool CheckBannerShowsSettings(FAutomationTestBase& Test, const FRun& Run, bool bVictory)
+	{
+		const ABFHUD* HUD = FindHUD(Run);
+		const UUserWidget* Banner = HUD ? HUD->GetResultBannerWidget() : nullptr;
+		const UBFResultSettings* Settings = HUD ? HUD->ResultSettings.Get() : nullptr;
+		const UTextBlock* Text = Banner ? Cast<UTextBlock>(Banner->GetWidgetFromName(BannerTextWidgetName)) : nullptr;
+		const USizeBox* Band = Banner ? Cast<USizeBox>(Banner->GetWidgetFromName(BandWidgetName)) : nullptr;
+		if (!Test.TestNotNull(TEXT("The HUD has the result settings"), Settings) || !Test.TestNotNull(TEXT("The banner has its text block"), Text)
+			|| !Test.TestNotNull(TEXT("The banner has its band size box"), Band))
+		{
+			return false;
+		}
+		const FBFResultBannerStyle& Style = bVictory ? Settings->VictoryBanner : Settings->DeathBanner;
+		const FString Name = Style.Text.ToString();
+		const float ExpectedHeight = Style.BandHeight * 1080.f;
+		UE_LOG(LogBossFight, Log, TEXT("BFSmoke banner bound text='%s' font_size=%.1f band_height=%.1f expected font_size=%.1f band_height=%.1f"), *Text->GetText().ToString(),
+			Text->GetFont().Size, Band->GetHeightOverride(), Style.Font.Size, ExpectedHeight);
+		const bool bText = Test.TestEqual(Name + TEXT(": the banner text is the data asset's"), Text->GetText().ToString(), Name);
+		const bool bFont = Test.TestEqual(Name + TEXT(": the banner font size is the data asset's"), Text->GetFont().Size, Style.Font.Size);
+		const bool bHeight = Test.TestEqual(Name + TEXT(": the band height is the data asset's"), Band->GetHeightOverride(), ExpectedHeight, 0.01f);
+		return bText && bFont && bHeight;
+	}
+
+	UBFResultMenuWidget* FindResultMenu(const FRun& Run)
+	{
+		const ABFHUD* HUD = FindHUD(Run);
+		const UBFMenuLayer* Layer = HUD ? HUD->GetMenuLayer() : nullptr;
+		return Layer ? Cast<UBFResultMenuWidget>(Layer->GetTopMenu()) : nullptr;
+	}
+
+	int32 MenuCount(const FRun& Run)
+	{
+		const ABFHUD* HUD = FindHUD(Run);
+		const UBFMenuLayer* Layer = HUD ? HUD->GetMenuLayer() : nullptr;
+		return Layer ? Layer->GetMenuCount() : -1;
+	}
+
+	UCommonUIActionRouterBase* FindRouter(const FRun& Run)
+	{
+		const APlayerController* Controller = FindController(Run);
+		return Controller ? ULocalPlayer::GetSubsystem<UCommonUIActionRouterBase>(Controller->GetLocalPlayer()) : nullptr;
+	}
+
+	FString InputModeName(const FRun& Run)
+	{
+		const UCommonUIActionRouterBase* Router = FindRouter(Run);
+		return Router ? StaticEnum<ECommonInputMode>()->GetNameStringByValue(static_cast<int64>(Router->GetActiveInputMode())) : TEXT("(no router)");
+	}
+
 	// Waits until Condition holds. On timeout the test fails and the later steps skip, but the PIE still ends.
 	class FWaitFor : public IAutomationLatentCommand
 	{
@@ -170,6 +288,52 @@ namespace BFSmokeTestData
 		float Timeout;
 		TFunction<bool()> Condition;
 	};
+
+	// The retry put the run back to its start (spec Q-004 AC; Q-005 AC3): the same world, the player at the player start with full HP and Flask, one
+	// dragon at its start with full HP, asleep in Dormant.
+	bool CheckRunReset(FAutomationTestBase& Test, const FRun& Run, int32 ExpectedRetries)
+	{
+		UWorld* World = Run.World.Get();
+		ABFPlayerCharacter* Player = Run.Player.Get();
+		ABFBossCharacter* Dragon = Run.Dragon.Get();
+		if (!Test.TestNotNull(TEXT("The PIE world is still there after the retry"), World) || !Test.TestNotNull(TEXT("The player is still there after the retry"), Player)
+			|| !Test.TestNotNull(TEXT("The dragon is still there after the retry"), Dragon))
+		{
+			return false;
+		}
+		const UBFFightFlowSubsystem* Flow = World->GetSubsystem<UBFFightFlowSubsystem>();
+		Test.TestEqual(TEXT("Retry count"), Flow ? Flow->GetRetryCount() : -1, ExpectedRetries);
+
+		const APlayerController* Controller = World->GetFirstPlayerController();
+		Test.TestTrue(TEXT("The player controller still possesses the player character"), Controller && Controller->GetPawn() == Player);
+		const UAbilitySystemComponent* PlayerASC = Player->GetAbilitySystemComponent();
+		Test.TestFalse(TEXT("The player is alive (no State.Dead)"), PlayerASC->HasMatchingGameplayTag(BFGameplayTags::State_Dead));
+		Test.TestTrue(TEXT("The player's max HP is above 0"), MaxHP(*PlayerASC) > 0.f);
+		Test.TestEqual(TEXT("The player's HP is full"), HP(*PlayerASC), MaxHP(*PlayerASC));
+		const float Flask = PlayerASC->GetNumericAttribute(UBFPlayerAttributeSet::GetFlaskChargesAttribute());
+		const float MaxFlask = PlayerASC->GetNumericAttribute(UBFPlayerAttributeSet::GetMaxFlaskChargesAttribute());
+		Test.TestTrue(TEXT("The player's max Flask charges are above 0"), MaxFlask > 0.f);
+		Test.TestEqual(TEXT("The player's Flask charges are full"), Flask, MaxFlask);
+		const float PlayerOffset = FVector::Dist(Player->GetActorLocation(), Run.PlayerStartLocation);
+		Test.TestTrue(FString::Printf(TEXT("The player stands at the player start (off by %.1f cm, limit %.0f)"), PlayerOffset, LocationTolerance), PlayerOffset <= LocationTolerance);
+
+		int32 BossCount = 0;
+		for (TActorIterator<ABFBossCharacter> It(World); It; ++It)
+		{
+			++BossCount;
+		}
+		Test.TestEqual(TEXT("Boss count after the retry"), BossCount, 1);
+		const UAbilitySystemComponent* DragonASC = Dragon->GetAbilitySystemComponent();
+		Test.TestEqual(TEXT("The dragon's HP is full"), HP(*DragonASC), MaxHP(*DragonASC));
+		Test.TestTrue(FString::Printf(TEXT("The dragon sleeps in Dormant (in %s)"), *DragonStates(Run)), IsDragonIn(Run, DormantState));
+		const float DragonOffset = FVector::Dist(Dragon->GetActorLocation(), Run.DragonStartLocation);
+		Test.TestTrue(FString::Printf(TEXT("The dragon stands at its start (off by %.1f cm, limit %.0f)"), DragonOffset, LocationTolerance), DragonOffset <= LocationTolerance);
+
+		UE_LOG(LogBossFight, Log, TEXT("BFSmoke after retry retries=%d death_to_check=%.2f player_offset=%.1f player_hp=%.2f/%.2f flask=%.0f/%.0f dragon_offset=%.1f dragon_hp=%.2f/%.2f dragon_states=%s"),
+			Flow ? Flow->GetRetryCount() : -1, FPlatformTime::Seconds() - Run.KilledAt, PlayerOffset, HP(*PlayerASC), MaxHP(*PlayerASC), Flask, MaxFlask, DragonOffset,
+			HP(*DragonASC), MaxHP(*DragonASC), *DragonStates(Run));
+		return true;
+	}
 
 	// Runs Step once unless an earlier step failed. Step returns false to fail the run.
 	void AddStep(TSharedRef<FRun> Run, TFunction<bool()> Step)
@@ -465,11 +629,19 @@ bool FBFSmokeOneRunTest::RunTest(const FString& Parameters)
 
 	TSharedRef<FRun> Run = MakeShared<FRun>();
 	Run->StartedAt = FPlatformTime::Seconds();
-	UE_LOG(LogBossFight, Log, TEXT("BFSmoke begin map=%s"), ArenaMap);
+	IConsoleVariable* SkipHeadlessDrawing = IConsoleManager::Get().FindConsoleVariable(SkipHeadlessDrawingVariable);
+	if (!TestNotNull(TEXT("Slate has the headless drawing switch"), SkipHeadlessDrawing))
+	{
+		return false;
+	}
+	const int32 SkipHeadlessDrawingBefore = SkipHeadlessDrawing->GetInt();
+	SkipHeadlessDrawing->Set(0, ECVF_SetByCode);
+	UE_LOG(LogBossFight, Log, TEXT("BFSmoke begin map=%s skip_headless_drawing=%d->0"), ArenaMap, SkipHeadlessDrawingBefore);
 
 	// Loads the map in the editor and starts PIE; the queued commands wait until the match has started.
 	if (!TestTrue(TEXT("The Arena map opens"), AutomationOpenMap(ArenaMap)))
 	{
+		SkipHeadlessDrawing->Set(SkipHeadlessDrawingBefore, ECVF_SetByCode);
 		return false;
 	}
 
@@ -513,12 +685,30 @@ bool FBFSmokeOneRunTest::RunTest(const FString& Parameters)
 		}
 		Run->Dragon = Bosses[0];
 		Run->DragonStartLocation = Bosses[0]->GetActorLocation();
+		TestTrue(TEXT("The PIE viewport client is CommonUI's, so the menus can block game input"), World->GetGameViewport() && World->GetGameViewport()->IsA<UCommonGameViewportClient>());
+		// In the editor CommonUI applies an activatable root's input config only while the PIE viewport is in the Slate focus path, and only
+		// when the root becomes active (FActivatableTreeRoot::ApplyLeafmostNodeConfig). A player's PIE window has the focus when it opens; an
+		// unattended run leaves it on the level editor. So the test focuses the PIE viewport and activates the menu layer again, as it would
+		// have been activated in a focused window. Without the second activation the input mode stays All (2026-12-19 run). A packaged game
+		// has no such check.
+		UGameViewportClient* Viewport = World->GetGameViewport();
+		const TSharedPtr<SViewport> ViewportWidget = Viewport ? Viewport->GetGameViewportWidget() : nullptr;
+		ABFHUD* HUD = Cast<ABFHUD>(Controller->GetHUD());
+		UBFMenuLayer* Layer = HUD ? HUD->GetMenuLayer() : nullptr;
+		if (!TestNotNull(TEXT("The PIE viewport has its widget"), ViewportWidget.Get()) || !TestNotNull(TEXT("The HUD made the menu layer"), Layer))
+		{
+			return false;
+		}
+		FSlateApplication::Get().SetAllUserFocus(ViewportWidget, EFocusCause::SetDirectly);
+		Layer->DeactivateWidget();
+		Layer->ActivateWidget();
 		UE_LOG(LogBossFight, Log, TEXT("BFSmoke started world=%s game_mode=%s player=%s player_start=%s dragon=%s dragon_location=%s dragon_states=%s"),
 			*World->GetName(), *GetNameSafe(GameMode ? GameMode->GetClass() : nullptr), *Player->GetName(), *Run->PlayerStartLocation.ToCompactString(),
 			*Bosses[0]->GetName(), *Run->DragonStartLocation.ToCompactString(), *DragonStates(*Run));
 		return true;
 	});
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitFor(*this, Run, TEXT("the dragon sleeps in Dormant at the start"), StateTimeout, [Run]() { return IsDragonIn(*Run, DormantState); }));
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitFor(*this, Run, TEXT("the menu layer gives the input to the game"), StateTimeout, [Run]() { return InputModeName(*Run) == TEXT("Game"); }));
 
 	// Q-012: the player dies holding the guard and dodge keys and the stick, locked on, mid-attack with a press buffered, under an
 	// effect that outlasts the death. Each is checked on before the kill.
@@ -582,6 +772,32 @@ bool FBFSmokeOneRunTest::RunTest(const FString& Parameters)
 	// The damage wakes the dragon, so the retry has to put it back to sleep.
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitFor(*this, Run, TEXT("the hurt dragon wakes into Awaken"), StateTimeout, [Run]() { return IsDragonIn(*Run, AwakenState); }));
 
+	// Q-005 AC1: the death banner comes on screen, then leaves it on its own before the retry stands the player up.
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitFor(*this, Run, TEXT("the death banner is on screen"), StateTimeout, [Run]()
+	{
+		return IsBannerOnScreen(*Run) && BannerText(*Run) == DeathText && RetryCount(*Run) == 0;
+	}));
+	AddStep(Run, [this, Run]() { return CheckBannerShowsSettings(*this, *Run, false); });
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitFor(*this, Run, TEXT("the death banner leaves the screen"), RetryTimeout, [Run]()
+	{
+		if (IsBannerOnScreen(*Run) && RetryCount(*Run) == 0)
+		{
+			return false;
+		}
+		const ABFHUD* HUD = FindHUD(*Run);
+		Run->RetriesWhenDeathBannerEnded = RetryCount(*Run);
+		Run->bDeathBannerEndedOnItsOwn = HUD && HUD->GetResultBanner() && HUD->GetResultBanner()->IsFinished();
+		return true;
+	}));
+	AddStep(Run, [this, Run]()
+	{
+		UE_LOG(LogBossFight, Log, TEXT("BFSmoke death banner ended retries=%d on_its_own=%d death_to_end=%.2f"), Run->RetriesWhenDeathBannerEnded,
+			Run->bDeathBannerEndedOnItsOwn ? 1 : 0, FPlatformTime::Seconds() - Run->KilledAt);
+		const bool bBeforeRetry = TestEqual(TEXT("The death banner leaves the screen before the retry"), Run->RetriesWhenDeathBannerEnded, 0);
+		const bool bOnItsOwn = TestTrue(TEXT("The death banner ran to its end (it was not cut off)"), Run->bDeathBannerEndedOnItsOwn);
+		return bBeforeRetry && bOnItsOwn;
+	});
+
 	// AC2: the death sequence plays out and the retry starts once.
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitFor(*this, Run, TEXT("the retry starts"), RetryTimeout, [Run]()
 	{
@@ -590,49 +806,7 @@ bool FBFSmokeOneRunTest::RunTest(const FString& Parameters)
 		return Flow && Flow->GetRetryCount() > 0;
 	}));
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitFor(*this, Run, TEXT("the dragon sleeps in Dormant after the retry"), StateTimeout, [Run]() { return IsDragonIn(*Run, DormantState); }));
-	AddStep(Run, [this, Run]()
-	{
-		UWorld* World = Run->World.Get();
-		ABFPlayerCharacter* Player = Run->Player.Get();
-		ABFBossCharacter* Dragon = Run->Dragon.Get();
-		if (!TestNotNull(TEXT("The PIE world is still there after the retry"), World) || !TestNotNull(TEXT("The player is still there after the retry"), Player)
-			|| !TestNotNull(TEXT("The dragon is still there after the retry"), Dragon))
-		{
-			return false;
-		}
-		const UBFFightFlowSubsystem* Flow = World->GetSubsystem<UBFFightFlowSubsystem>();
-		TestEqual(TEXT("Retry count"), Flow ? Flow->GetRetryCount() : -1, 1);
-
-		const APlayerController* Controller = World->GetFirstPlayerController();
-		TestTrue(TEXT("The player controller still possesses the player character"), Controller && Controller->GetPawn() == Player);
-		const UAbilitySystemComponent* PlayerASC = Player->GetAbilitySystemComponent();
-		TestFalse(TEXT("The player is alive (no State.Dead)"), PlayerASC->HasMatchingGameplayTag(BFGameplayTags::State_Dead));
-		TestTrue(TEXT("The player's max HP is above 0"), MaxHP(*PlayerASC) > 0.f);
-		TestEqual(TEXT("The player's HP is full"), HP(*PlayerASC), MaxHP(*PlayerASC));
-		const float Flask = PlayerASC->GetNumericAttribute(UBFPlayerAttributeSet::GetFlaskChargesAttribute());
-		const float MaxFlask = PlayerASC->GetNumericAttribute(UBFPlayerAttributeSet::GetMaxFlaskChargesAttribute());
-		TestTrue(TEXT("The player's max Flask charges are above 0"), MaxFlask > 0.f);
-		TestEqual(TEXT("The player's Flask charges are full"), Flask, MaxFlask);
-		const float PlayerOffset = FVector::Dist(Player->GetActorLocation(), Run->PlayerStartLocation);
-		TestTrue(FString::Printf(TEXT("The player stands at the player start (off by %.1f cm, limit %.0f)"), PlayerOffset, LocationTolerance), PlayerOffset <= LocationTolerance);
-
-		int32 BossCount = 0;
-		for (TActorIterator<ABFBossCharacter> It(World); It; ++It)
-		{
-			++BossCount;
-		}
-		TestEqual(TEXT("Boss count after the retry"), BossCount, 1);
-		const UAbilitySystemComponent* DragonASC = Dragon->GetAbilitySystemComponent();
-		TestEqual(TEXT("The dragon's HP is full"), HP(*DragonASC), MaxHP(*DragonASC));
-		TestTrue(FString::Printf(TEXT("The dragon sleeps in Dormant (in %s)"), *DragonStates(*Run)), IsDragonIn(*Run, DormantState));
-		const float DragonOffset = FVector::Dist(Dragon->GetActorLocation(), Run->DragonStartLocation);
-		TestTrue(FString::Printf(TEXT("The dragon stands at its start (off by %.1f cm, limit %.0f)"), DragonOffset, LocationTolerance), DragonOffset <= LocationTolerance);
-
-		UE_LOG(LogBossFight, Log, TEXT("BFSmoke after retry retries=%d death_to_check=%.2f player_offset=%.1f player_hp=%.2f/%.2f flask=%.0f/%.0f dragon_offset=%.1f dragon_hp=%.2f/%.2f dragon_states=%s"),
-			Flow ? Flow->GetRetryCount() : -1, FPlatformTime::Seconds() - Run->KilledAt, PlayerOffset, HP(*PlayerASC), MaxHP(*PlayerASC), Flask, MaxFlask, DragonOffset,
-			HP(*DragonASC), MaxHP(*DragonASC), *DragonStates(*Run));
-		return true;
-	});
+	AddStep(Run, [this, Run]() { return CheckRunReset(*this, *Run, 1); });
 
 	// Q-012 AC2, AC3: nothing from before the death is on the player, and the keys held through the death do nothing.
 	AddStep(Run, [this, Run, Leftover]()
@@ -680,6 +854,186 @@ bool FBFSmokeOneRunTest::RunTest(const FString& Parameters)
 		}
 		return BFSmokeTestLeftover::ReleaseAll(*this, *Run, *Leftover);
 	});
+	// The victory stretch runs with every key let go: the guard pressed again above is let go, and the lock-on target is gone.
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitFor(*this, Run, TEXT("two frames after letting go of the keys again"), BFSmokeTestLeftover::WaitTimeout, [Leftover]()
+	{
+		return GFrameCounter >= Leftover->ReleasedFrame + 2;
+	}));
+	AddStep(Run, [this, Run, Leftover]()
+	{
+		const ABFPlayerCharacter* Player = Run->Player.Get();
+		if (!TestNotNull(TEXT("The player is there before the victory stretch"), Player))
+		{
+			return false;
+		}
+		UE_LOG(LogBossFight, Log, TEXT("BFSmoke before victory %s"), *BFSmokeTestLeftover::Describe(*Player, *Leftover));
+		const bool bGuard = TestFalse(TEXT("Before the victory stretch: the guard key is let go"), BFSmokeTestLeftover::IsHeld(*Player, Leftover->GuardAction));
+		const bool bDodge = TestFalse(TEXT("Before the victory stretch: the dodge key is let go"), BFSmokeTestLeftover::IsHeld(*Player, Leftover->DodgeAction));
+		const bool bMove = TestFalse(TEXT("Before the victory stretch: the stick is let go"), BFSmokeTestLeftover::IsHeld(*Player, Leftover->MoveAction));
+		const bool bTarget = TestFalse(TEXT("Before the victory stretch: the lock-on target is gone"), IsValid(Leftover->LockOnTarget.Get()));
+		return bGuard && bDodge && bMove && bTarget;
+	});
+
+
+	// Q-005 AC2: the run moves off its start again and the dragon dies. The victory banner comes on screen and leaves it, then the result menu
+	// opens on the menu layer and takes the input. The player locks on to a test target first, so the retry from the menu, which respawns a
+	// living player, has a lock-on to clear.
+	TSharedRef<BFSmokeTestLeftover::FState> VictoryLockOn = MakeShared<BFSmokeTestLeftover::FState>();
+	AddStep(Run, [this, Run, VictoryLockOn]()
+	{
+		ABFPlayerCharacter* Player = Run->Player.Get();
+		ABFBossCharacter* Dragon = Run->Dragon.Get();
+		if (!TestNotNull(TEXT("The player is still there before the victory"), Player) || !TestNotNull(TEXT("The dragon is still there before the victory"), Dragon))
+		{
+			return false;
+		}
+		UAbilitySystemComponent* PlayerASC = Player->GetAbilitySystemComponent();
+		UAbilitySystemComponent* DragonASC = Dragon->GetAbilitySystemComponent();
+		Player->TeleportTo(Run->PlayerStartLocation + PlayerDisplacement, Player->GetActorRotation(), false, true);
+		PlayerASC->SetNumericAttributeBase(UBFPlayerAttributeSet::GetFlaskChargesAttribute(), 0.f);
+		SetHP(*PlayerASC, MaxHP(*PlayerASC) * 0.5f);
+		Dragon->SetActorLocation(Run->DragonStartLocation + DragonDisplacement, false, nullptr, ETeleportType::TeleportPhysics);
+		TestFalse(TEXT("The banner is off screen before the victory"), IsBannerOnScreen(*Run));
+		TestEqual(TEXT("No menu is open before the victory"), MenuCount(*Run), 0);
+
+		// The same spot as the Q-012 target: ahead of the player, toward the dragon, in lock-on reach.
+		const FVector Spot = Run->PlayerStartLocation + PlayerDisplacement;
+		const FVector Ahead = (Run->DragonStartLocation - Run->PlayerStartLocation).GetSafeNormal2D();
+		VictoryLockOn->LockOnTarget = ABFTestLockOnTarget::SpawnTestTarget(Run->World.Get(), nullptr,
+			FTransform(Spot + Ahead * BFSmokeTestLeftover::TargetAhead + FVector(0.f, 0.f, BFSmokeTestLeftover::TargetHeight)), { NAME_None });
+		const FRotator Facing(0.f, Ahead.Rotation().Yaw, 0.f);
+		Player->TeleportTo(Spot, Facing, false, true);
+		Player->GetController()->SetControlRotation(Facing);
+		return TestNotNull(TEXT("The victory lock-on target spawns"), VictoryLockOn->LockOnTarget.Get());
+	});
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitFor(*this, Run, TEXT("the player locks on before the victory"), BFSmokeTestLeftover::LockOnTimeout, [Run, VictoryLockOn]()
+	{
+		return BFSmokeTestLeftover::TryLockOn(*Run, *VictoryLockOn);
+	}));
+	AddStep(Run, [this, Run]()
+	{
+		ABFPlayerCharacter* Player = Run->Player.Get();
+		ABFBossCharacter* Dragon = Run->Dragon.Get();
+		if (!TestNotNull(TEXT("The player is still there for the killing blow"), Player) || !TestNotNull(TEXT("The dragon is still there for the killing blow"), Dragon))
+		{
+			return false;
+		}
+		const UAbilitySystemComponent* PlayerASC = Player->GetAbilitySystemComponent();
+		UAbilitySystemComponent* DragonASC = Dragon->GetAbilitySystemComponent();
+		TestTrue(TEXT("The player is locked on at the killing blow"), PlayerASC->HasMatchingGameplayTag(BFGameplayTags::State_LockOn));
+		Run->DragonKilledAt = FPlatformTime::Seconds();
+		SetHP(*DragonASC, 0.f);
+		const UBFFightFlowSubsystem* Flow = FindFlow(*Run);
+		UE_LOG(LogBossFight, Log, TEXT("BFSmoke dragon killed hp=%.2f defeated=%d player_moved=%.1f input=%s"), HP(*DragonASC), Flow && Flow->IsBossDefeated() ? 1 : 0,
+			FVector::Dist(Player->GetActorLocation(), Run->PlayerStartLocation), *InputModeName(*Run));
+		const bool bDead = TestEqual(TEXT("The dragon's HP after the killing blow"), HP(*DragonASC), 0.f);
+		const bool bDefeated = TestTrue(TEXT("The fight flow knows the boss is defeated"), Flow && Flow->IsBossDefeated());
+		return bDead && bDefeated;
+	});
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitFor(*this, Run, TEXT("the victory banner is on screen"), StateTimeout, [Run]()
+	{
+		return IsBannerOnScreen(*Run) && BannerText(*Run) == VictoryText;
+	}));
+	AddStep(Run, [this, Run]() { return CheckBannerShowsSettings(*this, *Run, true); });
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitFor(*this, Run, TEXT("the victory banner leaves the screen"), StateTimeout, [Run]()
+	{
+		if (IsBannerOnScreen(*Run))
+		{
+			return false;
+		}
+		Run->MenusWhenVictoryBannerEnded = MenuCount(*Run);
+		return true;
+	}));
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitFor(*this, Run, TEXT("the result menu opens"), StateTimeout, [Run]()
+	{
+		const UBFResultMenuWidget* Menu = FindResultMenu(*Run);
+		return Menu && Menu->IsActivated();
+	}));
+	// The action router applies the menu's input config and focus on its own tick after the push.
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitFor(*this, Run, TEXT("the result menu takes the input and focuses its retry button"), StateTimeout, [Run]()
+	{
+		UBFResultMenuWidget* Menu = FindResultMenu(*Run);
+		UBFTextButton* RetryButton = Menu ? Menu->GetRetryButton() : nullptr;
+		APlayerController* Controller = FindController(*Run);
+		return RetryButton && InputModeName(*Run) == TEXT("Menu") && (RetryButton->HasUserFocus(Controller) || RetryButton->HasUserFocusedDescendants(Controller));
+	}));
+	// Presses the menu's retry button the way a player does: an Accept key (Enter) to the button that has the keyboard focus.
+	AddStep(Run, [this, Run]()
+	{
+		TestEqual(TEXT("No menu is open while the victory banner is on screen"), Run->MenusWhenVictoryBannerEnded, 0);
+		UBFResultMenuWidget* Menu = FindResultMenu(*Run);
+		UBFTextButton* RetryButton = Menu ? Menu->GetRetryButton() : nullptr;
+		if (!TestNotNull(TEXT("The result menu has its retry button"), RetryButton))
+		{
+			return false;
+		}
+		TestEqual(TEXT("Menus open on the menu layer"), MenuCount(*Run), 1);
+		TestTrue(TEXT("The result menu is in the viewport"), Menu->IsVisible() && Menu->GetCachedWidget().IsValid());
+		TestEqual(TEXT("The retry button's label"), RetryButton->GetLabel().ToString(), FString(TEXT("다시 싸우기")));
+		const UCommonUIActionRouterBase* Router = FindRouter(*Run);
+		if (!TestNotNull(TEXT("The player has the CommonUI action router"), Router))
+		{
+			return false;
+		}
+		TestEqual(TEXT("The input goes to the menu"), InputModeName(*Run), FString(TEXT("Menu")));
+		TestFalse(TEXT("The game takes no input while the menu is open"), Router->CanProcessNormalGameInput());
+		APlayerController* Controller = FindController(*Run);
+		const ULocalPlayer* LocalPlayer = Controller ? Controller->GetLocalPlayer() : nullptr;
+		const TSharedPtr<SWidget> Focused = LocalPlayer ? FSlateApplication::Get().GetUserFocusedWidget(LocalPlayer->GetSlateUser()->GetUserIndex()) : nullptr;
+		const bool bButtonFocused = RetryButton->HasUserFocusedDescendants(Controller) || RetryButton->HasUserFocus(Controller);
+		UE_LOG(LogBossFight, Log, TEXT("BFSmoke result menu open menu=%s input=%s focused=%s button_focused=%d"), *Menu->GetName(), *InputModeName(*Run),
+			Focused ? *Focused->GetTypeAsString() : TEXT("(none)"), bButtonFocused ? 1 : 0);
+		if (!TestTrue(TEXT("The retry button has the keyboard focus"), bButtonFocused))
+		{
+			return false;
+		}
+		const ABFPlayerCharacter* Player = Run->Player.Get();
+		if (!TestTrue(TEXT("The player still holds the lock-on when the retry is chosen"), Player && Player->GetLockOn()->IsLockedOn()))
+		{
+			return false;
+		}
+		const uint32 SlateUser = LocalPlayer->GetSlateUser()->GetUserIndex();
+		const FKeyEvent Accept(EKeys::Enter, FModifierKeysState(), SlateUser, false, 0, 0);
+		FSlateApplication::Get().ProcessKeyDownEvent(Accept);
+		FSlateApplication::Get().ProcessKeyUpEvent(Accept);
+		return true;
+	});
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitFor(*this, Run, TEXT("the retry from the result menu starts"), RetryTimeout, [Run]() { return RetryCount(*Run) == 2; }));
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitFor(*this, Run, TEXT("the dragon sleeps in Dormant after the retry from the menu"), StateTimeout, [Run]() { return IsDragonIn(*Run, DormantState); }));
+	// The stack lets the closed menu go once its deactivation has run, a frame after the retry.
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitFor(*this, Run, TEXT("the result menu leaves the menu layer"), StateTimeout, [Run]() { return MenuCount(*Run) == 0; }));
+	// Q-005 AC3: the same reset as the retry after a death, the menu is closed, the input is back with the game, and the map was not opened again.
+	AddStep(Run, [this, Run]()
+	{
+		const bool bReset = CheckRunReset(*this, *Run, 2);
+		const UCommonUIActionRouterBase* Router = FindRouter(*Run);
+		TestEqual(TEXT("No menu is open after the retry"), MenuCount(*Run), 0);
+		TestFalse(TEXT("The banner is off screen after the retry"), IsBannerOnScreen(*Run));
+		TestEqual(TEXT("The input is back with the game"), InputModeName(*Run), FString(TEXT("Game")));
+		TestTrue(TEXT("The game takes input again"), Router && Router->CanProcessNormalGameInput());
+		const UBFFightFlowSubsystem* Flow = FindFlow(*Run);
+		TestFalse(TEXT("The fight flow no longer counts the boss as defeated"), Flow && Flow->IsBossDefeated());
+		UE_LOG(LogBossFight, Log, TEXT("BFSmoke after menu retry retries=%d menus=%d input=%s kill_to_check=%.2f"), RetryCount(*Run), MenuCount(*Run), *InputModeName(*Run),
+			FPlatformTime::Seconds() - Run->DragonKilledAt);
+		return bReset;
+	});
+	// The retry from the menu lets go of the lock-on the living player held through the victory.
+	AddStep(Run, [this, Run, VictoryLockOn]()
+	{
+		const ABFPlayerCharacter* Player = Run->Player.Get();
+		if (!TestNotNull(TEXT("The player is there after the retry from the menu"), Player))
+		{
+			return false;
+		}
+		const bool bTag = TestFalse(TEXT("After the retry from the menu: no State.LockOn"), Player->GetAbilitySystemComponent()->HasMatchingGameplayTag(BFGameplayTags::State_LockOn));
+		const bool bLock = TestFalse(TEXT("After the retry from the menu: the lock-on is released"), Player->GetLockOn()->IsLockedOn());
+		UE_LOG(LogBossFight, Log, TEXT("BFSmoke after menu retry lock_on=%s"), Player->GetLockOn()->IsLockedOn() ? *GetNameSafe(Player->GetLockOn()->GetTarget()) : TEXT("none"));
+		if (AActor* Target = VictoryLockOn->LockOnTarget.Get())
+		{
+			Target->Destroy();
+		}
+		return bTag && bLock;
+	});
 
 	// Ends PIE on every path, so the tests after this one do not find a PIE world.
 	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([this]()
@@ -696,8 +1050,12 @@ bool FBFSmokeOneRunTest::RunTest(const FString& Parameters)
 		AddError(TEXT("PIE did not end"));
 		return true;
 	}, EndPlayTimeout));
-	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([this, Run]()
+	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([this, Run, SkipHeadlessDrawingBefore]()
 	{
+		if (IConsoleVariable* Variable = IConsoleManager::Get().FindConsoleVariable(SkipHeadlessDrawingVariable))
+		{
+			Variable->Set(SkipHeadlessDrawingBefore, ECVF_SetByCode);
+		}
 		UE_LOG(LogBossFight, Log, TEXT("BFSmoke end failed=%d seconds=%.2f"), Run->bFailed || HasAnyErrors() ? 1 : 0, FPlatformTime::Seconds() - Run->StartedAt);
 		return true;
 	}));

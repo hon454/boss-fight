@@ -18,6 +18,7 @@
 #include "Components/StateTreeAIComponent.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "MotionWarpingComponent.h"
+#include "Player/BFFightFlowSubsystem.h"
 #include "StateTree.h"
 
 ABFBossCharacter::ABFBossCharacter(const FObjectInitializer& ObjectInitializer)
@@ -144,4 +145,8 @@ void ABFBossCharacter::HandleOutOfHP(const FGameplayEffectContextHandle& Context
 	SendStateTreeEvent(BFGameplayTags::Event_Death);
 	Locomotion->StopMoving();
 	UE_LOG(LogBossFight, Log, TEXT("BFBoss out of HP damage=%.2f frame=%llu"), Damage, GFrameCounter);
+	if (UBFFightFlowSubsystem* FightFlow = GetWorld()->GetSubsystem<UBFFightFlowSubsystem>())
+	{
+		FightFlow->HandleBossDefeated(*this);
+	}
 }
