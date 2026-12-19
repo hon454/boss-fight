@@ -410,6 +410,13 @@ void ABFPlayerCharacter::Respawn()
 	{
 		AnimInstance->StopAllMontages(0.f);
 	}
+	// After the abilities end, since ending one can start the Stamina regen delay. Only the startup effects stay: anything else came
+	// on during the run and would carry the dead player's state into the retry.
+	const int32 RemovedEffects = ASC->RemoveActiveEffects(FGameplayEffectQuery(FActiveGameplayEffectQueryCustomMatch::CreateLambda([this](const FActiveGameplayEffect& Effect)
+	{
+		return !Effect.Spec.Def || !StartupEffects.Contains(Effect.Spec.Def->GetClass());
+	})));
+	StaminaRegenDelayHandle.Invalidate();
 	HitSweep->StopHitWindow();
 	SwordTrail->ClearTrail();
 	DodgeButton = FBFPressDurationClassifier();
@@ -432,8 +439,8 @@ void ABFPlayerCharacter::Respawn()
 
 	FGameplayTagContainer OwnedTags;
 	ASC->GetOwnedGameplayTags(OwnedTags);
-	UE_LOG(LogBossFight, Log, TEXT("BFRespawn done player=%s location=%s hp=%.2f stamina=%.2f tags=%s time=%.4f frame=%llu"), *GetName(), *GetActorLocation().ToCompactString(),
-		CombatAttributes->GetHP(), GetStamina(), *OwnedTags.ToStringSimple(), GetWorld()->GetTimeSeconds(), GFrameCounter);
+	UE_LOG(LogBossFight, Log, TEXT("BFRespawn done player=%s location=%s hp=%.2f stamina=%.2f tags=%s removed_effects=%d time=%.4f frame=%llu"), *GetName(),
+		*GetActorLocation().ToCompactString(), CombatAttributes->GetHP(), GetStamina(), *OwnedTags.ToStringSimple(), RemovedEffects, GetWorld()->GetTimeSeconds(), GFrameCounter);
 }
 
 FTransform ABFPlayerCharacter::FindRespawnTransform() const

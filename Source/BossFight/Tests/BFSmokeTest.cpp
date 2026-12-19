@@ -3,24 +3,33 @@
 #if WITH_EDITOR && WITH_DEV_AUTOMATION_TESTS
 
 #include "AbilitySystemComponent.h"
+#include "AbilitySystem/BFAbilitySystemComponent.h"
 #include "AbilitySystem/BFCombatAttributeSet.h"
 #include "AbilitySystem/BFGameplayTags.h"
 #include "AbilitySystem/BFPlayerAttributeSet.h"
 #include "BossFight.h"
 #include "Character/BFBossCharacter.h"
 #include "Character/BFPlayerCharacter.h"
+#include "Combat/BFLockOnComponent.h"
+#include "Combat/BFLockOnSettings.h"
 #include "Components/StateTreeAIComponent.h"
 #include "Engine/Engine.h"
 #include "Engine/GameViewportClient.h"
+#include "Engine/LocalPlayer.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
+#include "EnhancedInputSubsystems.h"
 #include "Framework/Docking/TabManager.h"
 #include "GameFramework/GameModeBase.h"
 #include "GameFramework/PlayerController.h"
 #include "GameplayEffect.h"
 #include "HAL/PlatformTime.h"
+#include "Input/BFInputConfig.h"
+#include "InputAction.h"
 #include "Player/BFFightFlowSubsystem.h"
 #include "Tests/AutomationCommon.h"
+#include "Tests/BFTestLockOnTarget.h"
+#include "UObject/Package.h"
 #include "Widgets/SWindow.h"
 
 // One run of the fight on the real Arena map in PIE: start, death, retry. Later items add their stretch of the run (victory, title).
@@ -176,6 +185,280 @@ namespace BFSmokeTestData
 	}
 }
 
+// What a death can leave on the player (Q-012): put on before the kill and looked for after the retry. The keys are held through
+// Enhanced Input injection, so the presses reach the player's own bindings as a held key does.
+namespace BFSmokeTestLeftover
+{
+	using namespace BFSmokeTestData;
+
+	constexpr float HoldTimeout = 5.f;
+	constexpr float LockOnTimeout = 5.f;
+	constexpr float WaitTimeout = 10.f;
+	// World time the player stays clean after the retry with the keys still held (AC4 of Q-012).
+	constexpr double StillCleanSeconds = 1.0;
+	// Outlasts the death sequence, so only a retry that removes it clears it.
+	constexpr float LeftoverEffectSeconds = 60.f;
+	// The lock-on target stands this far ahead of where the player dies, toward the dragon. The dragon is out of lock-on reach from
+	// the player start, and a lock that the distance breaks would hide a death that leaves the lock on.
+	constexpr float TargetAhead = 800.f;
+	constexpr float TargetHeight = 100.f;
+	// Sideways, so the held stick does not walk the player toward the dragon.
+	const FVector2D MoveRight(1.f, 0.f);
+
+	struct FState
+	{
+		TWeakObjectPtr<const UInputAction> GuardAction;
+		TWeakObjectPtr<const UInputAction> DodgeAction;
+		TWeakObjectPtr<const UInputAction> MoveAction;
+		TWeakObjectPtr<AActor> LockOnTarget;
+		FGameplayTagContainer StartTags;
+		TArray<FActiveGameplayEffectHandle> StartEffects;
+		FActiveGameplayEffectHandle LeftoverEffect;
+		double CleanSince = 0.0;
+		uint64 ReleasedFrame = 0;
+	};
+
+	UEnhancedInputLocalPlayerSubsystem* FindInput(const ABFPlayerCharacter& Player)
+	{
+		const APlayerController* Controller = Cast<APlayerController>(Player.GetController());
+		const ULocalPlayer* LocalPlayer = Controller ? Controller->GetLocalPlayer() : nullptr;
+		return LocalPlayer ? LocalPlayer->GetSubsystem<UEnhancedInputLocalPlayerSubsystem>() : nullptr;
+	}
+
+	const UInputAction* FindAbilityAction(const UBFInputConfig& Config, const FGameplayTag& InputTag)
+	{
+		for (const FBFInputTagMapping& Mapping : Config.AbilityInputMappings)
+		{
+			if (Mapping.InputTag.MatchesTagExact(InputTag))
+			{
+				return Mapping.InputAction;
+			}
+		}
+		return nullptr;
+	}
+
+	void Hold(UEnhancedInputLocalPlayerSubsystem& Input, const TWeakObjectPtr<const UInputAction>& Action, FInputActionValue Value)
+	{
+		if (const UInputAction* Resolved = Action.Get())
+		{
+			Input.StartContinuousInputInjectionForAction(Resolved, Value, {}, {});
+		}
+	}
+
+	void Release(UEnhancedInputLocalPlayerSubsystem& Input, const TWeakObjectPtr<const UInputAction>& Action)
+	{
+		if (const UInputAction* Resolved = Action.Get())
+		{
+			Input.StopContinuousInputInjectionForAction(Resolved);
+		}
+	}
+
+	bool IsHeld(const ABFPlayerCharacter& Player, const TWeakObjectPtr<const UInputAction>& Action)
+	{
+		const UEnhancedInputLocalPlayerSubsystem* Input = FindInput(Player);
+		return Input && Action.IsValid() && Input->HasContinuousInputInjectionForAction(Action.Get());
+	}
+
+	TArray<FActiveGameplayEffectHandle> ActiveEffects(const UAbilitySystemComponent& ASC)
+	{
+		return ASC.GetActiveEffects(FGameplayEffectQuery());
+	}
+
+	FString DescribeEffects(const UAbilitySystemComponent& ASC, TConstArrayView<FActiveGameplayEffectHandle> Handles)
+	{
+		return FString::JoinBy(Handles, TEXT(", "), [&ASC](const FActiveGameplayEffectHandle& Handle)
+		{
+			const FActiveGameplayEffect* Effect = ASC.GetActiveGameplayEffect(Handle);
+			return Effect ? FString::Printf(TEXT("%s(%.1fs)"), *GetNameSafe(Effect->Spec.Def), Effect->GetDuration()) : FString(TEXT("(gone)"));
+		});
+	}
+
+	// The effects active now that were not active before the setup.
+	TArray<FActiveGameplayEffectHandle> EffectsSinceStart(const UAbilitySystemComponent& ASC, const FState& State)
+	{
+		return ActiveEffects(ASC).FilterByPredicate([&State](const FActiveGameplayEffectHandle& Handle) { return !State.StartEffects.Contains(Handle); });
+	}
+
+	FString Describe(const ABFPlayerCharacter& Player, const FState& State)
+	{
+		const UBFAbilitySystemComponent& ASC = *Player.GetBFAbilitySystemComponent();
+		FGameplayTagContainer Tags;
+		ASC.GetOwnedGameplayTags(Tags);
+		const TOptional<FBFBufferedInput>& Buffered = ASC.GetBufferedInput();
+		return FString::Printf(TEXT("tags=[%s] effects_since_start=[%s] buffered=%s lock_on=%s held_guard=%d held_dodge=%d held_move=%d"), *Tags.ToStringSimple(),
+			*DescribeEffects(ASC, EffectsSinceStart(ASC, State)), Buffered.IsSet() ? *Buffered->InputTag.ToString() : TEXT("none"),
+			Player.GetLockOn()->IsLockedOn() ? *GetNameSafe(Player.GetLockOn()->GetTarget()) : TEXT("none"), IsHeld(Player, State.GuardAction) ? 1 : 0,
+			IsHeld(Player, State.DodgeAction) ? 1 : 0, IsHeld(Player, State.MoveAction) ? 1 : 0);
+	}
+
+	bool Has(const FRun& Run, const FGameplayTag& Tag)
+	{
+		const ABFPlayerCharacter* Player = Run.Player.Get();
+		return Player && Player->GetAbilitySystemComponent()->HasMatchingGameplayTag(Tag);
+	}
+
+	// Stands the player where it will die, facing a lock-on target put up ahead, records what a clean player has, and starts holding
+	// the dodge key with the stick, so the long press sprints.
+	bool StartHolding(FAutomationTestBase& Test, FRun& Run, FState& State)
+	{
+		ABFPlayerCharacter* Player = Run.Player.Get();
+		UEnhancedInputLocalPlayerSubsystem* Input = Player ? FindInput(*Player) : nullptr;
+		if (!Test.TestNotNull(TEXT("The player is there for the leftover setup"), Player) || !Test.TestNotNull(TEXT("The player has an Enhanced Input subsystem"), Input)
+			|| !Test.TestNotNull(TEXT("The player has an input config"), Player->InputConfig.Get())
+			|| !Test.TestNotNull(TEXT("The player has lock-on settings"), Player->GetLockOn()->Settings.Get()))
+		{
+			return false;
+		}
+		State.GuardAction = FindAbilityAction(*Player->InputConfig, BFGameplayTags::InputTag_Guard);
+		State.DodgeAction = FindAbilityAction(*Player->InputConfig, BFGameplayTags::InputTag_Dodge);
+		State.MoveAction = Player->InputConfig->FindNativeInputAction(BFGameplayTags::InputTag_Move);
+		if (!Test.TestTrue(TEXT("The input config has the guard, dodge and move actions"), State.GuardAction.IsValid() && State.DodgeAction.IsValid() && State.MoveAction.IsValid()))
+		{
+			return false;
+		}
+
+		const FVector DeathSpot = Run.PlayerStartLocation + PlayerDisplacement;
+		const FVector Ahead = (Run.DragonStartLocation - Run.PlayerStartLocation).GetSafeNormal2D();
+		const FVector TargetLocation = DeathSpot + Ahead * TargetAhead + FVector(0.f, 0.f, TargetHeight);
+		State.LockOnTarget = ABFTestLockOnTarget::SpawnTestTarget(Run.World.Get(), nullptr, FTransform(TargetLocation), { NAME_None });
+		const UBFLockOnSettings& LockOnSettings = *Player->GetLockOn()->Settings;
+		const float FromStart = FVector::Dist(Run.PlayerStartLocation, TargetLocation);
+		if (!Test.TestNotNull(TEXT("The lock-on target spawns"), State.LockOnTarget.Get())
+			|| !Test.TestTrue(FString::Printf(TEXT("The lock-on target is in lock-on reach of the death spot (%.0f cm, reach %.0f)"), FVector::Dist(DeathSpot, TargetLocation),
+				LockOnSettings.MaxDistance), FVector::Dist(DeathSpot, TargetLocation) < LockOnSettings.MaxDistance)
+			|| !Test.TestTrue(FString::Printf(TEXT("The lock-on target is inside the break distance from the player start (%.0f cm, break %.0f)"), FromStart,
+				LockOnSettings.BreakDistance), FromStart < LockOnSettings.BreakDistance))
+		{
+			return false;
+		}
+		const FRotator Facing(0.f, Ahead.Rotation().Yaw, 0.f);
+		Player->TeleportTo(DeathSpot, Facing, false, true);
+		Player->GetController()->SetControlRotation(Facing);
+
+		UAbilitySystemComponent& ASC = *Player->GetAbilitySystemComponent();
+		ASC.GetOwnedGameplayTags(State.StartTags);
+		State.StartEffects = ActiveEffects(ASC);
+		UE_LOG(LogBossFight, Log, TEXT("BFSmoke leftover setup target=%s target_from_start=%.1f break=%.1f start_effects=[%s] start %s"), *GetNameSafe(State.LockOnTarget.Get()),
+			FromStart, LockOnSettings.BreakDistance, *DescribeEffects(ASC, State.StartEffects), *Describe(*Player, State));
+		// The retry must keep these, so a check that they stay needs some to watch.
+		if (!Test.TestFalse(TEXT("The player has startup effects running before the setup"), State.StartEffects.IsEmpty()))
+		{
+			return false;
+		}
+
+		Hold(*Input, State.MoveAction, FInputActionValue(MoveRight));
+		Hold(*Input, State.DodgeAction, FInputActionValue(true));
+		return true;
+	}
+
+	bool HoldGuard(FAutomationTestBase& Test, FRun& Run, FState& State)
+	{
+		ABFPlayerCharacter* Player = Run.Player.Get();
+		UEnhancedInputLocalPlayerSubsystem* Input = Player ? FindInput(*Player) : nullptr;
+		if (!Test.TestNotNull(TEXT("The player's input is there to hold the guard"), Input))
+		{
+			return false;
+		}
+		Hold(*Input, State.GuardAction, FInputActionValue(true));
+		return true;
+	}
+
+	// Lock-on needs the camera to look at the target, which takes a frame or more after the control rotation turns.
+	bool TryLockOn(const FRun& Run, const FState& State)
+	{
+		const ABFPlayerCharacter* Player = Run.Player.Get();
+		UBFLockOnComponent* LockOn = Player ? Player->GetLockOn() : nullptr;
+		if (LockOn && !LockOn->IsLockedOn())
+		{
+			LockOn->ToggleLockOn();
+		}
+		return LockOn && LockOn->IsLockedOn() && LockOn->GetTarget() == State.LockOnTarget.Get();
+	}
+
+	// In the kill's frame: an attack swings with the next press buffered, and an effect that outlasts the death runs. The guard and
+	// dodge keys and the stick stay held.
+	bool StartAttackAndEffect(FAutomationTestBase& Test, FRun& Run, FState& State)
+	{
+		ABFPlayerCharacter* Player = Run.Player.Get();
+		if (!Test.TestNotNull(TEXT("The player is there to attack"), Player))
+		{
+			return false;
+		}
+		UBFAbilitySystemComponent& ASC = *Player->GetBFAbilitySystemComponent();
+		UGameplayEffect* Effect = NewObject<UGameplayEffect>(GetTransientPackage(), MakeUniqueObjectName(GetTransientPackage(), UGameplayEffect::StaticClass(), TEXT("GE_Smoke_Leftover")));
+		Effect->DurationPolicy = EGameplayEffectDurationType::HasDuration;
+		Effect->DurationMagnitude = FGameplayEffectModifierMagnitude(FScalableFloat(LeftoverEffectSeconds));
+		State.LeftoverEffect = ASC.ApplyGameplayEffectToSelf(Effect, 1.f, ASC.MakeEffectContext());
+
+		ASC.AbilityInputTagPressed(BFGameplayTags::InputTag_Attack_Light);
+		ASC.AbilityInputTagReleased(BFGameplayTags::InputTag_Attack_Light);
+		const bool bAttacking = ASC.HasMatchingGameplayTag(BFGameplayTags::State_Attack);
+		ASC.AbilityInputTagPressed(BFGameplayTags::InputTag_Attack_Light);
+		ASC.AbilityInputTagReleased(BFGameplayTags::InputTag_Attack_Light);
+
+		UE_LOG(LogBossFight, Log, TEXT("BFSmoke leftover before death %s"), *Describe(*Player, State));
+		// Each of these must be on, or the checks after the retry pass for nothing.
+		return Test.TestTrue(TEXT("Before the death: the light attack swings (State.Attack)"), bAttacking)
+			& Test.TestTrue(TEXT("Before the death: the second press waits in the input buffer"), ASC.GetBufferedInput().IsSet())
+			& Test.TestTrue(TEXT("Before the death: the player is locked on"), Player->GetLockOn()->IsLockedOn())
+			& Test.TestTrue(TEXT("Before the death: the leftover effect runs"), ASC.GetActiveGameplayEffect(State.LeftoverEffect) != nullptr)
+			& Test.TestTrue(TEXT("Before the death: the guard, dodge and move inputs are held"), IsHeld(*Player, State.GuardAction) && IsHeld(*Player, State.DodgeAction)
+				&& IsHeld(*Player, State.MoveAction));
+	}
+
+	// AC2 and AC3 of Q-012. The guard, dodge and move inputs are still held from before the death.
+	bool ExpectClean(FAutomationTestBase& Test, const FRun& Run, const FState& State, const TCHAR* When)
+	{
+		const ABFPlayerCharacter* Player = Run.Player.Get();
+		if (!Test.TestNotNull(FString::Printf(TEXT("%s: the player is there"), When), Player))
+		{
+			return false;
+		}
+		const UBFAbilitySystemComponent& ASC = *Player->GetBFAbilitySystemComponent();
+		const auto What = [When](const FString& Text) { return FString::Printf(TEXT("%s: %s"), When, *Text); };
+		FGameplayTagContainer Tags;
+		ASC.GetOwnedGameplayTags(Tags);
+		UE_LOG(LogBossFight, Log, TEXT("BFSmoke leftover %s %s"), When, *Describe(*Player, State));
+
+		Test.TestFalse(What(TEXT("no State.Dead")), Tags.HasTag(BFGameplayTags::State_Dead));
+		Test.TestFalse(What(TEXT("no State.HitReact")), Tags.HasTag(BFGameplayTags::State_HitReact));
+		Test.TestFalse(What(TEXT("no attack tag (State.Attack, hit, turn, cancel or input window)")), Tags.HasTag(BFGameplayTags::State_Attack)
+			|| Tags.HasTag(BFGameplayTags::State_HitWindow) || Tags.HasTag(BFGameplayTags::State_TurnWindow) || Tags.HasTag(BFGameplayTags::State_CancelWindow)
+			|| Tags.HasTag(BFGameplayTags::State_InputWindow));
+		Test.TestTrue(What(FString::Printf(TEXT("the player owns the tags it had before the setup (owns [%s], had [%s])"), *Tags.ToStringSimple(), *State.StartTags.ToStringSimple())),
+			Tags == State.StartTags);
+		const TArray<FActiveGameplayEffectHandle> Extra = EffectsSinceStart(ASC, State);
+		Test.TestTrue(What(FString::Printf(TEXT("no effect from before the death runs (extra [%s])"), *DescribeEffects(ASC, Extra))), Extra.IsEmpty());
+		const TArray<FActiveGameplayEffectHandle> LostStartEffects = State.StartEffects.FilterByPredicate([&ASC](const FActiveGameplayEffectHandle& Handle)
+		{
+			return ASC.GetActiveGameplayEffect(Handle) == nullptr;
+		});
+		Test.TestTrue(What(FString::Printf(TEXT("every effect running before the setup still runs (%d of %d lost)"), LostStartEffects.Num(), State.StartEffects.Num())),
+			LostStartEffects.IsEmpty());
+		Test.TestTrue(What(TEXT("the input buffer is empty")), !ASC.GetBufferedInput().IsSet());
+		Test.TestFalse(What(TEXT("lock-on is off")), Player->GetLockOn()->IsLockedOn() || Tags.HasTag(BFGameplayTags::State_LockOn));
+		Test.TestFalse(What(TEXT("the guard key held through the death does not raise the guard")), Tags.HasTag(BFGameplayTags::State_Guard));
+		Test.TestFalse(What(TEXT("the dodge key held through the death does not sprint")), Tags.HasTag(BFGameplayTags::State_Sprint));
+		return Test.TestTrue(What(TEXT("the guard, dodge and move inputs are still held")), IsHeld(*Player, State.GuardAction) && IsHeld(*Player, State.DodgeAction)
+			&& IsHeld(*Player, State.MoveAction));
+	}
+
+	bool ReleaseAll(FAutomationTestBase& Test, FRun& Run, FState& State)
+	{
+		ABFPlayerCharacter* Player = Run.Player.Get();
+		UEnhancedInputLocalPlayerSubsystem* Input = Player ? FindInput(*Player) : nullptr;
+		if (!Test.TestNotNull(TEXT("The player's input is there to let go"), Input))
+		{
+			return false;
+		}
+		Release(*Input, State.GuardAction);
+		Release(*Input, State.DodgeAction);
+		Release(*Input, State.MoveAction);
+		State.ReleasedFrame = GFrameCounter;
+		return true;
+	}
+}
+
 bool FBFSmokeOneRunTest::RunTest(const FString& Parameters)
 {
 	using namespace BFSmokeTestData;
@@ -236,6 +519,25 @@ bool FBFSmokeOneRunTest::RunTest(const FString& Parameters)
 		return true;
 	});
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitFor(*this, Run, TEXT("the dragon sleeps in Dormant at the start"), StateTimeout, [Run]() { return IsDragonIn(*Run, DormantState); }));
+
+	// Q-012: the player dies holding the guard and dodge keys and the stick, locked on, mid-attack with a press buffered, under an
+	// effect that outlasts the death. Each is checked on before the kill.
+	TSharedRef<BFSmokeTestLeftover::FState> Leftover = MakeShared<BFSmokeTestLeftover::FState>();
+	AddStep(Run, [this, Run, Leftover]() { return BFSmokeTestLeftover::StartHolding(*this, *Run, *Leftover); });
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitFor(*this, Run, TEXT("the held dodge key sprints"), BFSmokeTestLeftover::HoldTimeout, [Run]()
+	{
+		return BFSmokeTestLeftover::Has(*Run, BFGameplayTags::State_Sprint);
+	}));
+	AddStep(Run, [this, Run, Leftover]() { return BFSmokeTestLeftover::HoldGuard(*this, *Run, *Leftover); });
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitFor(*this, Run, TEXT("the held guard key raises the guard"), BFSmokeTestLeftover::HoldTimeout, [Run]()
+	{
+		return BFSmokeTestLeftover::Has(*Run, BFGameplayTags::State_Guard);
+	}));
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitFor(*this, Run, TEXT("the player locks on to the target"), BFSmokeTestLeftover::LockOnTimeout, [Run, Leftover]()
+	{
+		return BFSmokeTestLeftover::TryLockOn(*Run, *Leftover);
+	}));
+	AddStep(Run, [this, Run, Leftover]() { return BFSmokeTestLeftover::StartAttackAndEffect(*this, *Run, *Leftover); });
 
 	// Moves the run off its start, so the retry has something to put back: the player stands away with no Flask, the dragon stands
 	// away and is hurt.
@@ -330,6 +632,53 @@ bool FBFSmokeOneRunTest::RunTest(const FString& Parameters)
 			Flow ? Flow->GetRetryCount() : -1, FPlatformTime::Seconds() - Run->KilledAt, PlayerOffset, HP(*PlayerASC), MaxHP(*PlayerASC), Flask, MaxFlask, DragonOffset,
 			HP(*DragonASC), MaxHP(*DragonASC), *DragonStates(*Run));
 		return true;
+	});
+
+	// Q-012 AC2, AC3: nothing from before the death is on the player, and the keys held through the death do nothing.
+	AddStep(Run, [this, Run, Leftover]()
+	{
+		Leftover->CleanSince = Run->World.IsValid() ? Run->World->GetTimeSeconds() : 0.0;
+		return BFSmokeTestLeftover::ExpectClean(*this, *Run, *Leftover, TEXT("Right after the retry"));
+	});
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitFor(*this, Run, TEXT("1 s of world time after the retry"), BFSmokeTestLeftover::WaitTimeout, [Run, Leftover]()
+	{
+		return Run->World.IsValid() && Run->World->GetTimeSeconds() - Leftover->CleanSince >= BFSmokeTestLeftover::StillCleanSeconds;
+	}));
+	// Q-012 AC4: a second later the run still stands where the retry left it, with the keys still held.
+	AddStep(Run, [this, Run, Leftover]()
+	{
+		const ABFPlayerCharacter* Player = Run->Player.Get();
+		const UWorld* World = Run->World.Get();
+		const UBFFightFlowSubsystem* Flow = World ? World->GetSubsystem<UBFFightFlowSubsystem>() : nullptr;
+		if (!TestNotNull(TEXT("1 s after the retry: the player is there"), Player))
+		{
+			return false;
+		}
+		TestFalse(TEXT("1 s after the retry: the player is alive (no State.Dead)"), Player->GetAbilitySystemComponent()->HasMatchingGameplayTag(BFGameplayTags::State_Dead));
+		TestEqual(TEXT("1 s after the retry: retry count"), Flow ? Flow->GetRetryCount() : -1, 1);
+		TestTrue(FString::Printf(TEXT("1 s after the retry: the dragon sleeps in Dormant (in %s)"), *DragonStates(*Run)), IsDragonIn(*Run, DormantState));
+		UE_LOG(LogBossFight, Log, TEXT("BFSmoke 1 s after retry world_seconds=%.3f retries=%d dragon_states=%s"), World ? World->GetTimeSeconds() - Leftover->CleanSince : -1.0,
+			Flow ? Flow->GetRetryCount() : -1, *DragonStates(*Run));
+		return BFSmokeTestLeftover::ExpectClean(*this, *Run, *Leftover, TEXT("1 s after the retry"));
+	});
+	// Letting go and pressing the guard again raises it, so the held-key checks above did not pass because the input never arrived.
+	AddStep(Run, [this, Run, Leftover]() { return BFSmokeTestLeftover::ReleaseAll(*this, *Run, *Leftover); });
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitFor(*this, Run, TEXT("two frames after letting go"), BFSmokeTestLeftover::WaitTimeout, [Leftover]()
+	{
+		return GFrameCounter >= Leftover->ReleasedFrame + 2;
+	}));
+	AddStep(Run, [this, Run, Leftover]() { return BFSmokeTestLeftover::HoldGuard(*this, *Run, *Leftover); });
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitFor(*this, Run, TEXT("the guard pressed again after the retry rises"), BFSmokeTestLeftover::HoldTimeout, [Run]()
+	{
+		return BFSmokeTestLeftover::Has(*Run, BFGameplayTags::State_Guard);
+	}));
+	AddStep(Run, [this, Run, Leftover]()
+	{
+		if (AActor* Target = Leftover->LockOnTarget.Get())
+		{
+			Target->Destroy();
+		}
+		return BFSmokeTestLeftover::ReleaseAll(*this, *Run, *Leftover);
 	});
 
 	// Ends PIE on every path, so the tests after this one do not find a PIE world.
