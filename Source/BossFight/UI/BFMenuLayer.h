@@ -24,6 +24,11 @@ public:
 
 	UCommonActivatableWidget* GetTopMenu() const;
 	int32 GetMenuCount() const;
+	// The menus on the stack that are active. A menu that closes stays on the stack, deactivated, until its transition ends.
+	int32 GetActiveMenuCount() const;
+	bool HasMenu(const UCommonActivatableWidget* Menu) const;
+	// Takes one menu off the stack. The menu on top closes through its deactivation, a menu under it goes at once.
+	void RemoveMenu(UCommonActivatableWidget& Menu);
 	void CloseAllMenus();
 
 	virtual TOptional<FUIInputConfig> GetDesiredInputConfig() const override;

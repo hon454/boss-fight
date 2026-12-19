@@ -19,25 +19,36 @@
 #include "Engine/World.h"
 #include "EngineUtils.h"
 #include "EnhancedInputSubsystems.h"
+#include "EnhancedPlayerInput.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Framework/Docking/TabManager.h"
+#include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/GameModeBase.h"
 #include "GameFramework/PlayerController.h"
 #include "GameplayEffect.h"
 #include "HAL/IConsoleManager.h"
 #include "Widgets/SViewport.h"
 #include "HAL/PlatformTime.h"
+#include "Containers/Ticker.h"
+#include "Player/BFPlayerController.h"
 #include "CommonGameViewportClient.h"
+#include "CommonInputSubsystem.h"
 #include "Input/CommonUIActionRouterBase.h"
 #include "Components/SizeBox.h"
 #include "Components/TextBlock.h"
 #include "Input/BFInputConfig.h"
 #include "InputAction.h"
+#include "InputMappingContext.h"
 #include "Player/BFFightFlowSubsystem.h"
 #include "Tests/AutomationCommon.h"
 #include "Tests/BFTestLockOnTarget.h"
 #include "UI/BFHUD.h"
+#include "UI/BFControlsGuideRowWidget.h"
+#include "UI/BFControlsGuideRules.h"
+#include "UI/BFControlsGuideWidget.h"
 #include "UI/BFMenuLayer.h"
+#include "UI/BFPauseMenuSettings.h"
+#include "UI/BFPauseMenuWidget.h"
 #include "UI/BFResultBannerViewModel.h"
 #include "UI/BFResultMenuWidget.h"
 #include "UI/BFResultSettings.h"
@@ -51,8 +62,9 @@
 #include "Widgets/SWindow.h"
 
 // One run of the game in PIE, from the real Title map: the title screen and its start button, then the fight on the real Arena map
-// (start, death with its banner, retry, victory with its banner, the result menu and the retry from it), a second victory, the result
-// menu's title button back to the Title map, and the title's quit button.
+// (start, the pause menu and its controls guide, death with its banner, retry, victory with its banner, the result menu and the retry
+// from it, the restart from the pause menu), a second victory, the result menu's title button back to the Title map, the title's quit
+// button, and once more into the fight and back to the Title map through the pause menu.
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFSmokeOneRunTest, "BossFight.Smoke.OneRun", EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
 
 namespace BFSmokeTestData
@@ -433,8 +445,28 @@ namespace BFSmokeTestLeftover
 	// Sideways, so the held stick does not walk the player toward the dragon.
 	const FVector2D MoveRight(1.f, 0.f);
 
+	// How the guard and dodge buttons are held. Through a death an injected input stands for them (Q-012). Through the pause menu's
+	// restart they are pad buttons held down with Slate key events, which repeat every frame as a held pad button does: the restart
+	// works on the keys, and an injected input never goes through them.
+	enum class EButtons : uint8
+	{
+		Injected,
+		Keys,
+	};
+
 	struct FState
 	{
+		~FState() { StopRepeats(); }
+
+		void StopRepeats()
+		{
+			if (RepeatHandle.IsValid())
+			{
+				FTSTicker::RemoveTicker(RepeatHandle);
+				RepeatHandle.Reset();
+			}
+		}
+
 		TWeakObjectPtr<const UInputAction> GuardAction;
 		TWeakObjectPtr<const UInputAction> DodgeAction;
 		TWeakObjectPtr<const UInputAction> MoveAction;
@@ -444,6 +476,13 @@ namespace BFSmokeTestLeftover
 		FActiveGameplayEffectHandle LeftoverEffect;
 		double CleanSince = 0.0;
 		uint64 ReleasedFrame = 0;
+		EButtons Buttons = EButtons::Injected;
+		FKey GuardKey;
+		FKey DodgeKey;
+		// The keys held down now, which repeat every frame, and the Slate user that holds them.
+		TSet<FKey> HeldKeys;
+		int32 SlateUser = 0;
+		FTSTicker::FDelegateHandle RepeatHandle;
 	};
 
 	UEnhancedInputLocalPlayerSubsystem* FindInput(const ABFPlayerCharacter& Player)
@@ -463,6 +502,57 @@ namespace BFSmokeTestLeftover
 			}
 		}
 		return nullptr;
+	}
+
+	// The first pad button the player's mapping context gives the action.
+	FKey FindPadKey(const ABFPlayerCharacter& Player, const TWeakObjectPtr<const UInputAction>& Action)
+	{
+		if (const UInputMappingContext* Context = Player.DefaultMappingContext.Get())
+		{
+			for (const FEnhancedActionKeyMapping& Mapping : Context->GetMappings())
+			{
+				if (Mapping.Action == Action.Get() && Mapping.Key.IsGamepadKey() && Mapping.Key.IsDigital())
+				{
+					return Mapping.Key;
+				}
+			}
+		}
+		return FKey();
+	}
+
+	void SendKeyDown(int32 SlateUser, const FKey& Key, bool bRepeat)
+	{
+		FSlateApplication::Get().ProcessKeyDownEvent(FKeyEvent(Key, FModifierKeysState(), SlateUser, bRepeat, 0, 0));
+	}
+
+	// Presses the key and keeps it down: from the next frame on it repeats every frame, under a menu and while the world is paused too.
+	void HoldKey(FState& State, const FKey& Key)
+	{
+		UE_LOG(LogBossFight, Log, TEXT("BFSmoke leftover hold key %s"), *Key.ToString());
+		SendKeyDown(State.SlateUser, Key, false);
+		State.HeldKeys.Add(Key);
+		if (!State.RepeatHandle.IsValid())
+		{
+			State.RepeatHandle = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([&State](float)
+			{
+				for (const FKey& Held : State.HeldKeys)
+				{
+					SendKeyDown(State.SlateUser, Held, true);
+				}
+				return true;
+			}));
+		}
+	}
+
+	void LetGoKey(FState& State, const FKey& Key)
+	{
+		UE_LOG(LogBossFight, Log, TEXT("BFSmoke leftover let go of key %s"), *Key.ToString());
+		State.HeldKeys.Remove(Key);
+		FSlateApplication::Get().ProcessKeyUpEvent(FKeyEvent(Key, FModifierKeysState(), State.SlateUser, false, 0, 0));
+		if (State.HeldKeys.IsEmpty())
+		{
+			State.StopRepeats();
+		}
 	}
 
 	void Hold(UEnhancedInputLocalPlayerSubsystem& Input, const TWeakObjectPtr<const UInputAction>& Action, FInputActionValue Value)
@@ -485,6 +575,16 @@ namespace BFSmokeTestLeftover
 	{
 		const UEnhancedInputLocalPlayerSubsystem* Input = FindInput(Player);
 		return Input && Action.IsValid() && Input->HasContinuousInputInjectionForAction(Action.Get());
+	}
+
+	bool IsGuardHeld(const ABFPlayerCharacter& Player, const FState& State)
+	{
+		return State.Buttons == EButtons::Keys ? State.HeldKeys.Contains(State.GuardKey) : IsHeld(Player, State.GuardAction);
+	}
+
+	bool IsDodgeHeld(const ABFPlayerCharacter& Player, const FState& State)
+	{
+		return State.Buttons == EButtons::Keys ? State.HeldKeys.Contains(State.DodgeKey) : IsHeld(Player, State.DodgeAction);
 	}
 
 	TArray<FActiveGameplayEffectHandle> ActiveEffects(const UAbilitySystemComponent& ASC)
@@ -515,8 +615,8 @@ namespace BFSmokeTestLeftover
 		const TOptional<FBFBufferedInput>& Buffered = ASC.GetBufferedInput();
 		return FString::Printf(TEXT("tags=[%s] effects_since_start=[%s] buffered=%s lock_on=%s held_guard=%d held_dodge=%d held_move=%d"), *Tags.ToStringSimple(),
 			*DescribeEffects(ASC, EffectsSinceStart(ASC, State)), Buffered.IsSet() ? *Buffered->InputTag.ToString() : TEXT("none"),
-			Player.GetLockOn()->IsLockedOn() ? *GetNameSafe(Player.GetLockOn()->GetTarget()) : TEXT("none"), IsHeld(Player, State.GuardAction) ? 1 : 0,
-			IsHeld(Player, State.DodgeAction) ? 1 : 0, IsHeld(Player, State.MoveAction) ? 1 : 0);
+			Player.GetLockOn()->IsLockedOn() ? *GetNameSafe(Player.GetLockOn()->GetTarget()) : TEXT("none"), IsGuardHeld(Player, State) ? 1 : 0,
+			IsDodgeHeld(Player, State) ? 1 : 0, IsHeld(Player, State.MoveAction) ? 1 : 0);
 	}
 
 	bool Has(const FRun& Run, const FGameplayTag& Tag)
@@ -527,7 +627,7 @@ namespace BFSmokeTestLeftover
 
 	// Stands the player where it will die, facing a lock-on target put up ahead, records what a clean player has, and starts holding
 	// the dodge key with the stick, so the long press sprints.
-	bool StartHolding(FAutomationTestBase& Test, FRun& Run, FState& State)
+	bool StartHolding(FAutomationTestBase& Test, FRun& Run, FState& State, EButtons Buttons = EButtons::Injected)
 	{
 		ABFPlayerCharacter* Player = Run.Player.Get();
 		UEnhancedInputLocalPlayerSubsystem* Input = Player ? FindInput(*Player) : nullptr;
@@ -543,6 +643,19 @@ namespace BFSmokeTestLeftover
 		if (!Test.TestTrue(TEXT("The input config has the guard, dodge and move actions"), State.GuardAction.IsValid() && State.DodgeAction.IsValid() && State.MoveAction.IsValid()))
 		{
 			return false;
+		}
+		State.Buttons = Buttons;
+		if (Buttons == EButtons::Keys)
+		{
+			State.GuardKey = FindPadKey(*Player, State.GuardAction);
+			State.DodgeKey = FindPadKey(*Player, State.DodgeAction);
+			const APlayerController* Controller = Cast<APlayerController>(Player->GetController());
+			if (!Test.TestTrue(FString::Printf(TEXT("IMC_Player has pad buttons for the guard (%s) and the dodge (%s)"), *State.GuardKey.ToString(), *State.DodgeKey.ToString()),
+				State.GuardKey.IsValid() && State.DodgeKey.IsValid()) || !Test.TestNotNull(TEXT("The player has a controller with a Slate user"), Controller))
+			{
+				return false;
+			}
+			State.SlateUser = Controller->GetLocalPlayer()->GetSlateUser()->GetUserIndex();
 		}
 
 		const FVector DeathSpot = Run.PlayerStartLocation + PlayerDisplacement;
@@ -575,7 +688,14 @@ namespace BFSmokeTestLeftover
 		}
 
 		Hold(*Input, State.MoveAction, FInputActionValue(MoveRight));
-		Hold(*Input, State.DodgeAction, FInputActionValue(true));
+		if (Buttons == EButtons::Keys)
+		{
+			HoldKey(State, State.DodgeKey);
+		}
+		else
+		{
+			Hold(*Input, State.DodgeAction, FInputActionValue(true));
+		}
 		return true;
 	}
 
@@ -587,7 +707,14 @@ namespace BFSmokeTestLeftover
 		{
 			return false;
 		}
-		Hold(*Input, State.GuardAction, FInputActionValue(true));
+		if (State.Buttons == EButtons::Keys)
+		{
+			HoldKey(State, State.GuardKey);
+		}
+		else
+		{
+			Hold(*Input, State.GuardAction, FInputActionValue(true));
+		}
 		return true;
 	}
 
@@ -630,11 +757,11 @@ namespace BFSmokeTestLeftover
 			& Test.TestTrue(TEXT("Before the death: the second press waits in the input buffer"), ASC.GetBufferedInput().IsSet())
 			& Test.TestTrue(TEXT("Before the death: the player is locked on"), Player->GetLockOn()->IsLockedOn())
 			& Test.TestTrue(TEXT("Before the death: the leftover effect runs"), ASC.GetActiveGameplayEffect(State.LeftoverEffect) != nullptr)
-			& Test.TestTrue(TEXT("Before the death: the guard, dodge and move inputs are held"), IsHeld(*Player, State.GuardAction) && IsHeld(*Player, State.DodgeAction)
+			& Test.TestTrue(TEXT("Before the death: the guard, dodge and move inputs are held"), IsGuardHeld(*Player, State) && IsDodgeHeld(*Player, State)
 				&& IsHeld(*Player, State.MoveAction));
 	}
 
-	// AC2 and AC3 of Q-012. The guard, dodge and move inputs are still held from before the death.
+	// AC2 and AC3 of Q-012. The guard, dodge and move inputs are still held from before the death or the pause menu's restart.
 	bool ExpectClean(FAutomationTestBase& Test, const FRun& Run, const FState& State, const TCHAR* When)
 	{
 		const ABFPlayerCharacter* Player = Run.Player.Get();
@@ -653,8 +780,8 @@ namespace BFSmokeTestLeftover
 		Test.TestFalse(What(TEXT("no attack tag (State.Attack, hit, turn, cancel or input window)")), Tags.HasTag(BFGameplayTags::State_Attack)
 			|| Tags.HasTag(BFGameplayTags::State_HitWindow) || Tags.HasTag(BFGameplayTags::State_TurnWindow) || Tags.HasTag(BFGameplayTags::State_CancelWindow)
 			|| Tags.HasTag(BFGameplayTags::State_InputWindow));
-		Test.TestTrue(What(FString::Printf(TEXT("the player owns the tags it had before the setup (owns [%s], had [%s])"), *Tags.ToStringSimple(), *State.StartTags.ToStringSimple())),
-			Tags == State.StartTags);
+		Test.TestTrue(What(FString::Printf(TEXT("the player owns the tags it had before the setup (owns [%s], had [%s])"), *Tags.ToStringSimple(),
+			*State.StartTags.ToStringSimple())), Tags == State.StartTags);
 		const TArray<FActiveGameplayEffectHandle> Extra = EffectsSinceStart(ASC, State);
 		Test.TestTrue(What(FString::Printf(TEXT("no effect from before the death runs (extra [%s])"), *DescribeEffects(ASC, Extra))), Extra.IsEmpty());
 		const TArray<FActiveGameplayEffectHandle> LostStartEffects = State.StartEffects.FilterByPredicate([&ASC](const FActiveGameplayEffectHandle& Handle)
@@ -665,9 +792,9 @@ namespace BFSmokeTestLeftover
 			LostStartEffects.IsEmpty());
 		Test.TestTrue(What(TEXT("the input buffer is empty")), !ASC.GetBufferedInput().IsSet());
 		Test.TestFalse(What(TEXT("lock-on is off")), Player->GetLockOn()->IsLockedOn() || Tags.HasTag(BFGameplayTags::State_LockOn));
-		Test.TestFalse(What(TEXT("the guard key held through the death does not raise the guard")), Tags.HasTag(BFGameplayTags::State_Guard));
-		Test.TestFalse(What(TEXT("the dodge key held through the death does not sprint")), Tags.HasTag(BFGameplayTags::State_Sprint));
-		return Test.TestTrue(What(TEXT("the guard, dodge and move inputs are still held")), IsHeld(*Player, State.GuardAction) && IsHeld(*Player, State.DodgeAction)
+		Test.TestFalse(What(TEXT("the guard key held through it does not raise the guard")), Tags.HasTag(BFGameplayTags::State_Guard));
+		Test.TestFalse(What(TEXT("the dodge key held through it does not sprint")), Tags.HasTag(BFGameplayTags::State_Sprint));
+		return Test.TestTrue(What(TEXT("the guard, dodge and move inputs are still held")), IsGuardHeld(*Player, State) && IsDodgeHeld(*Player, State)
 			&& IsHeld(*Player, State.MoveAction));
 	}
 
@@ -679,8 +806,18 @@ namespace BFSmokeTestLeftover
 		{
 			return false;
 		}
-		Release(*Input, State.GuardAction);
-		Release(*Input, State.DodgeAction);
+		if (State.Buttons == EButtons::Keys)
+		{
+			for (const FKey& Key : State.HeldKeys.Array())
+			{
+				LetGoKey(State, Key);
+			}
+		}
+		else
+		{
+			Release(*Input, State.GuardAction);
+			Release(*Input, State.DodgeAction);
+		}
 		Release(*Input, State.MoveAction);
 		State.ReleasedFrame = GFrameCounter;
 		return true;
@@ -790,6 +927,354 @@ namespace BFSmokeTestTitle
 	}
 }
 
+// The pause menu (Q-007): opened and closed with the gamepad's Menu button, which IA_Pause maps with Esc. The editor takes Esc as its
+// own stop key while the game has the input, so a press of Esc in PIE ends PIE (2026-12-19, PIE run); the test presses the Menu button.
+namespace BFSmokeTestPause
+{
+	using namespace BFSmokeTestData;
+
+	const FKey& PauseKey() { return EKeys::Gamepad_Special_Right; }
+	// The gamepad's B, the key of UI.Action.Back.
+	const FKey& BackKey() { return EKeys::Gamepad_FaceButton_Right; }
+	// Where an empty spot of the game viewport is, as a fraction of its size: by the left edge, half way down, beside the menu panel.
+	const FVector2D EmptySpot(0.03, 0.5);
+	// Wall-clock time the run stays paused and must not move (spec Q-007 AC1).
+	constexpr double FrozenSeconds = 0.5;
+	// World time the run must flow after the menu closes.
+	constexpr double FlowSeconds = 0.2;
+	// Frames a refused press waits, so a menu the press would open has had its push and the router its tick.
+	constexpr uint64 RefusedFrames = 5;
+	// Throws the player and the dragon up before the pause, so a world that keeps ticking under the menu moves them. The menu's input
+	// config ignores the move input, so a walking player would stop under a menu that does not pause.
+	constexpr float PlayerLaunchSpeed = 500.f;
+	constexpr float DragonLaunchSpeed = 700.f;
+	constexpr float MovingSpeed = 50.f;
+
+	// What the run looked like when the menu was ready.
+	struct FState
+	{
+		double WorldSeconds = 0.0;
+		double WallSeconds = 0.0;
+		FVector PlayerLocation = FVector::ZeroVector;
+		FVector DragonLocation = FVector::ZeroVector;
+		uint64 Frame = 0;
+		TWeakObjectPtr<const UInputAction> MoveAction;
+	};
+
+	UBFPauseMenuWidget* FindPauseMenu(const FRun& Run)
+	{
+		const ABFHUD* HUD = FindHUD(Run);
+		return HUD ? HUD->GetPauseMenuWidget() : nullptr;
+	}
+
+	UBFControlsGuideWidget* FindControlsGuide(const FRun& Run)
+	{
+		const ABFHUD* HUD = FindHUD(Run);
+		return HUD ? HUD->GetControlsGuideWidget() : nullptr;
+	}
+
+	UCommonActivatableWidget* TopMenu(const FRun& Run)
+	{
+		const ABFHUD* HUD = FindHUD(Run);
+		const UBFMenuLayer* Layer = HUD ? HUD->GetMenuLayer() : nullptr;
+		return Layer ? Layer->GetTopMenu() : nullptr;
+	}
+
+	bool IsWorldPaused(const FRun& Run)
+	{
+		const UWorld* World = Run.World.Get();
+		return World && World->IsPaused();
+	}
+
+	// The menu is the top of the menu layer, takes the input and has the focus on the given button.
+	bool IsPauseMenuReady(const FRun& Run, UBFTextButton* (UBFPauseMenuWidget::*Button)() const)
+	{
+		UBFPauseMenuWidget* Menu = FindPauseMenu(Run);
+		return Menu && Menu->IsActivated() && TopMenu(Run) == Menu && InputModeName(Run) == TEXT("Menu") && HasFocus((Menu->*Button)(), FindController(Run));
+	}
+
+	bool IsPauseMenuReady(const FRun& Run)
+	{
+		return IsPauseMenuReady(Run, &UBFPauseMenuWidget::GetContinueButton);
+	}
+
+	// The menu left the menu layer, the world runs and the game has the input again.
+	bool IsPauseClosed(const FRun& Run)
+	{
+		const ABFHUD* HUD = FindHUD(Run);
+		return HUD && !HUD->IsPauseMenuOpen() && MenuCount(Run) == 0 && !IsWorldPaused(Run) && InputModeName(Run) == TEXT("Game");
+	}
+
+	bool Press(FAutomationTestBase& Test, const FRun& Run, const FKey& Key, const TCHAR* When)
+	{
+		APlayerController* Controller = FindController(Run);
+		if (!Test.TestNotNull(FString::Printf(TEXT("%s: a player controller is there to press %s"), When, *Key.ToString()), Controller))
+		{
+			return false;
+		}
+		UE_LOG(LogBossFight, Log, TEXT("BFSmoke pause press %s key=%s input=%s menus=%d paused=%d"), When, *Key.ToString(), *InputModeName(Run), MenuCount(Run),
+			IsWorldPaused(Run) ? 1 : 0);
+		PressKey(*Controller, Key);
+		return true;
+	}
+
+	// A key held down: the press, then repeats while it stays down, then the release. A pad button and a keyboard key both repeat while
+	// held (Slate key events with the repeat flag).
+	bool KeyDown(FAutomationTestBase& Test, const FRun& Run, const FKey& Key, bool bRepeat, const TCHAR* When)
+	{
+		APlayerController* Controller = FindController(Run);
+		if (!Test.TestNotNull(FString::Printf(TEXT("%s: a player controller is there to hold %s"), When, *Key.ToString()), Controller))
+		{
+			return false;
+		}
+		UE_LOG(LogBossFight, Log, TEXT("BFSmoke pause key down %s key=%s repeat=%d input=%s menus=%d paused=%d"), When, *Key.ToString(), bRepeat ? 1 : 0, *InputModeName(Run),
+			MenuCount(Run), IsWorldPaused(Run) ? 1 : 0);
+		const FKeyEvent Event(Key, FModifierKeysState(), Controller->GetLocalPlayer()->GetSlateUser()->GetUserIndex(), bRepeat, 0, 0);
+		FSlateApplication::Get().ProcessKeyDownEvent(Event);
+		return true;
+	}
+
+	bool KeyUp(FAutomationTestBase& Test, const FRun& Run, const FKey& Key, const TCHAR* When)
+	{
+		APlayerController* Controller = FindController(Run);
+		if (!Test.TestNotNull(FString::Printf(TEXT("%s: a player controller is there to let go of %s"), When, *Key.ToString()), Controller))
+		{
+			return false;
+		}
+		UE_LOG(LogBossFight, Log, TEXT("BFSmoke pause key up %s key=%s input=%s menus=%d paused=%d"), When, *Key.ToString(), *InputModeName(Run), MenuCount(Run), IsWorldPaused(Run) ? 1 : 0);
+		const FKeyEvent Event(Key, FModifierKeysState(), Controller->GetLocalPlayer()->GetSlateUser()->GetUserIndex(), false, 0, 0);
+		FSlateApplication::Get().ProcessKeyUpEvent(Event);
+		return true;
+	}
+
+	// A click of the left mouse button on an empty spot of the game viewport, beside the menu. It logs whether the click took the focus
+	// off the menu. Beside the pause menu it puts the focus on the viewport. Beside the controls guide it leaves the focus on the guide.
+	bool ClickEmptySpot(FAutomationTestBase& Test, const FRun& Run, const UWidget* Menu, const TCHAR* When)
+	{
+		const auto What = [When](const FString& Text) { return FString::Printf(TEXT("%s: %s"), When, *Text); };
+		APlayerController* Controller = FindController(Run);
+		const UWorld* World = Run.World.Get();
+		const UGameViewportClient* Viewport = World ? World->GetGameViewport() : nullptr;
+		const TSharedPtr<SViewport> ViewportWidget = Viewport ? Viewport->GetGameViewportWidget() : nullptr;
+		if (!Test.TestNotNull(What(TEXT("a player controller is there to click")), Controller) || !Test.TestNotNull(What(TEXT("the menu is there to click beside")), Menu)
+			|| !Test.TestTrue(What(TEXT("the game viewport widget is there")), ViewportWidget.IsValid()))
+		{
+			return false;
+		}
+		const FGeometry& Geometry = ViewportWidget->GetTickSpaceGeometry();
+		const FVector2D Spot = FVector2D(Geometry.LocalToAbsolute(FVector2f(Geometry.GetLocalSize() * FVector2f(EmptySpot))));
+		const uint32 User = Controller->GetLocalPlayer()->GetSlateUser()->GetUserIndex();
+		const bool bFocusBefore = HasFocus(Menu, Controller);
+		FSlateApplication& Slate = FSlateApplication::Get();
+		const TSet<FKey> Pressed = { EKeys::LeftMouseButton };
+		Slate.ProcessMouseButtonDownEvent(nullptr, FPointerEvent(User, FSlateApplication::CursorPointerIndex, Spot, Spot, Pressed, EKeys::LeftMouseButton, 0.f, FModifierKeysState()));
+		Slate.ProcessMouseButtonUpEvent(FPointerEvent(User, FSlateApplication::CursorPointerIndex, Spot, Spot, TSet<FKey>(), EKeys::LeftMouseButton, 0.f, FModifierKeysState()));
+		const bool bClickMovedFocus = !HasFocus(Menu, Controller);
+		const TSharedPtr<SWidget> Focused = Slate.GetUserFocusedWidget(User);
+		UE_LOG(LogBossFight, Log, TEXT("BFSmoke pause click %s at %s focus_before=%d click_moved_focus=%d focused=%s"), When, *Spot.ToString(), bFocusBefore ? 1 : 0,
+			bClickMovedFocus ? 1 : 0, Focused ? *Focused->GetTypeAsString() : TEXT("none"));
+		return Test.TestTrue(What(TEXT("the menu had the focus before the click")), bFocusBefore);
+	}
+
+	// A pad button with no use in the menu. Its press switches CommonUI from the mouse to the pad.
+	const FKey& UnusedPadKey() { return EKeys::Gamepad_LeftThumbstick; }
+
+	bool IsUsingPad(const FRun& Run)
+	{
+		const APlayerController* Controller = FindController(Run);
+		const UCommonInputSubsystem* Input = Controller ? UCommonInputSubsystem::Get(Controller->GetLocalPlayer()) : nullptr;
+		return Input && Input->GetCurrentInputType() == ECommonInputType::Gamepad;
+	}
+
+	// The menu is open over a frozen run: the world is paused, the game takes no input, and the menu shows the data asset's labels.
+	bool CheckOpen(FAutomationTestBase& Test, const FRun& Run, FState& State, const TCHAR* When)
+	{
+		const auto What = [When](const FString& Text) { return FString::Printf(TEXT("%s: %s"), When, *Text); };
+		const ABFHUD* HUD = FindHUD(Run);
+		const UBFPauseMenuWidget* Menu = FindPauseMenu(Run);
+		const UBFPauseMenuSettings* Settings = HUD ? HUD->PauseSettings.Get() : nullptr;
+		const UCommonUIActionRouterBase* Router = FindRouter(Run);
+		const UWorld* World = Run.World.Get();
+		const ABFPlayerCharacter* Player = Run.Player.Get();
+		const ABFBossCharacter* Dragon = Run.Dragon.Get();
+		if (!Test.TestNotNull(What(TEXT("the pause menu is there")), Menu) || !Test.TestNotNull(What(TEXT("the HUD has the pause settings")), Settings)
+			|| !Test.TestNotNull(What(TEXT("the player has the action router")), Router) || !Test.TestNotNull(What(TEXT("the world is there")), World)
+			|| !Test.TestNotNull(What(TEXT("the player is there")), Player) || !Test.TestNotNull(What(TEXT("the dragon is there")), Dragon))
+		{
+			return false;
+		}
+		State.WorldSeconds = World->GetTimeSeconds();
+		State.WallSeconds = FPlatformTime::Seconds();
+		State.PlayerLocation = Player->GetActorLocation();
+		State.DragonLocation = Dragon->GetActorLocation();
+		State.Frame = GFrameCounter;
+		UE_LOG(LogBossFight, Log, TEXT("BFSmoke pause open %s world_seconds=%.4f paused=%d input=%s menus=%d player_speed=%.1f dragon_velocity=%s"), When, State.WorldSeconds,
+			World->IsPaused() ? 1 : 0, *InputModeName(Run), MenuCount(Run), Player->GetVelocity().Size(), *Dragon->GetVelocity().ToCompactString());
+
+		Test.TestTrue(What(TEXT("the world is paused")), World->IsPaused());
+		Test.TestEqual(What(TEXT("menus on the menu layer")), MenuCount(Run), 1);
+		Test.TestFalse(What(TEXT("the game takes no input while the pause menu is open")), Router->CanProcessNormalGameInput());
+		const UUserWidget* PlayerHUD = HUD->GetPlayerHUDWidget();
+		Test.TestTrue(What(TEXT("the player HUD is hidden under the pause menu")), PlayerHUD && !PlayerHUD->IsVisible());
+		Test.TestTrue(What(TEXT("the pause menu is in the viewport")), Menu->IsVisible() && Menu->GetCachedWidget().IsValid());
+		Test.TestTrue(What(TEXT("the pause menu bound UI.Action.Pause and UI.Action.Back on the press and on the release")), Menu->HasActionBindings());
+		const bool bContinue = Test.TestEqual(What(TEXT("the continue label is the data asset's")), Menu->GetContinueButton()->GetLabel().ToString(), Settings->ContinueLabel.ToString());
+		const bool bRestart = Test.TestEqual(What(TEXT("the restart label is the data asset's")), Menu->GetRestartButton()->GetLabel().ToString(), Settings->RestartLabel.ToString());
+		const bool bControls = Test.TestEqual(What(TEXT("the controls label is the data asset's")), Menu->GetControlsButton()->GetLabel().ToString(), Settings->ControlsLabel.ToString());
+		const bool bTitle = Test.TestEqual(What(TEXT("the title label is the data asset's")), Menu->GetTitleButton()->GetLabel().ToString(), Settings->TitleLabel.ToString());
+		return bContinue && bRestart && bControls && bTitle;
+	}
+
+	// Nothing moved while the menu was open (spec Q-007 AC1).
+	bool CheckFrozen(FAutomationTestBase& Test, const FRun& Run, const FState& State, const TCHAR* When)
+	{
+		const auto What = [When](const FString& Text) { return FString::Printf(TEXT("%s: %s"), When, *Text); };
+		const UWorld* World = Run.World.Get();
+		const ABFPlayerCharacter* Player = Run.Player.Get();
+		const ABFBossCharacter* Dragon = Run.Dragon.Get();
+		if (!Test.TestNotNull(What(TEXT("the world is there")), World) || !Test.TestNotNull(What(TEXT("the player is there")), Player)
+			|| !Test.TestNotNull(What(TEXT("the dragon is there")), Dragon))
+		{
+			return false;
+		}
+		const double Wall = FPlatformTime::Seconds() - State.WallSeconds;
+		const double WorldPassed = World->GetTimeSeconds() - State.WorldSeconds;
+		const float PlayerMoved = FVector::Dist(Player->GetActorLocation(), State.PlayerLocation);
+		const float DragonMoved = FVector::Dist(Dragon->GetActorLocation(), State.DragonLocation);
+		UE_LOG(LogBossFight, Log, TEXT("BFSmoke pause frozen %s wall=%.3f frames=%llu world_passed=%.4f player_moved=%.3f dragon_moved=%.3f paused=%d"), When, Wall,
+			GFrameCounter - State.Frame, WorldPassed, PlayerMoved, DragonMoved, World->IsPaused() ? 1 : 0);
+		Test.TestTrue(What(FString::Printf(TEXT("the menu stayed open %.0f ms of wall-clock time (%.0f ms)"), FrozenSeconds * 1000.0, Wall * 1000.0)), Wall >= FrozenSeconds);
+		Test.TestTrue(What(TEXT("the run went on rendering frames while paused")), GFrameCounter > State.Frame);
+		Test.TestTrue(What(TEXT("the world is still paused")), World->IsPaused());
+		const bool bTime = Test.TestEqual(What(TEXT("world time passed under the menu")), WorldPassed, 0.0);
+		const bool bPlayer = Test.TestTrue(What(FString::Printf(TEXT("the player did not move (%.3f cm)"), PlayerMoved)), PlayerMoved < KINDA_SMALL_NUMBER);
+		const bool bDragon = Test.TestTrue(What(FString::Printf(TEXT("the dragon did not move (%.3f cm)"), DragonMoved)), DragonMoved < KINDA_SMALL_NUMBER);
+		return bTime && bPlayer && bDragon;
+	}
+
+	// The menu is gone and the run is the game's again.
+	bool CheckClosed(FAutomationTestBase& Test, const FRun& Run, const TCHAR* When)
+	{
+		const auto What = [When](const FString& Text) { return FString::Printf(TEXT("%s: %s"), When, *Text); };
+		const ABFHUD* HUD = FindHUD(Run);
+		const UCommonUIActionRouterBase* Router = FindRouter(Run);
+		if (!Test.TestNotNull(What(TEXT("the game HUD is there")), HUD) || !Test.TestNotNull(What(TEXT("the player has the action router")), Router))
+		{
+			return false;
+		}
+		UE_LOG(LogBossFight, Log, TEXT("BFSmoke pause closed %s paused=%d input=%s menus=%d"), When, IsWorldPaused(Run) ? 1 : 0, *InputModeName(Run), MenuCount(Run));
+		const UUserWidget* PlayerHUD = HUD->GetPlayerHUDWidget();
+		Test.TestTrue(What(TEXT("the player HUD is back")), PlayerHUD && PlayerHUD->IsVisible());
+		const bool bPaused = Test.TestFalse(What(TEXT("the world is not paused")), IsWorldPaused(Run));
+		const bool bMenus = Test.TestEqual(What(TEXT("menus on the menu layer")), MenuCount(Run), 0);
+		const bool bInput = Test.TestEqual(What(TEXT("the input is back with the game")), InputModeName(Run), FString(TEXT("Game")));
+		const bool bGame = Test.TestTrue(What(TEXT("the game takes input again")), Router->CanProcessNormalGameInput());
+		return bPaused && bMenus && bInput && bGame;
+	}
+
+	// The pause key and the HUD's own open both did nothing: no pause menu, no pause, the menus that were open still open.
+	bool CheckRefused(FAutomationTestBase& Test, const FRun& Run, int32 ExpectedMenus, const TCHAR* When)
+	{
+		const auto What = [When](const FString& Text) { return FString::Printf(TEXT("%s: %s"), When, *Text); };
+		ABFHUD* HUD = FindHUD(Run);
+		if (!Test.TestNotNull(What(TEXT("the game HUD is there")), HUD))
+		{
+			return false;
+		}
+		UE_LOG(LogBossFight, Log, TEXT("BFSmoke pause refused %s open=%d paused=%d menus=%d input=%s"), When, HUD->IsPauseMenuOpen() ? 1 : 0, IsWorldPaused(Run) ? 1 : 0,
+			MenuCount(Run), *InputModeName(Run));
+		const bool bKey = Test.TestFalse(What(TEXT("the pause key opened no pause menu")), HUD->IsPauseMenuOpen());
+		const bool bPaused = Test.TestFalse(What(TEXT("the world is not paused")), IsWorldPaused(Run));
+		const bool bOpen = Test.TestFalse(What(TEXT("the HUD refuses to open the pause menu")), HUD->TryOpenPauseMenu());
+		const bool bStill = Test.TestFalse(What(TEXT("still no pause menu and no pause after the refused open")), HUD->IsPauseMenuOpen() || IsWorldPaused(Run));
+		const bool bMenus = Test.TestEqual(What(TEXT("menus on the menu layer")), MenuCount(Run), ExpectedMenus);
+		return bKey && bPaused && bOpen && bStill && bMenus;
+	}
+
+	// Spec Q-007 AC3: the guide has one row per action of the player's mapping context, in its order, each with the action's description
+	// and the action's keys, the gamepad keys drawn as the settings' Xbox buttons.
+	bool CheckControlsGuide(FAutomationTestBase& Test, const FRun& Run)
+	{
+		const ABFHUD* HUD = FindHUD(Run);
+		const UBFControlsGuideWidget* Guide = FindControlsGuide(Run);
+		const ABFPlayerCharacter* Player = Run.Player.Get();
+		const UInputMappingContext* Context = Player ? Player->DefaultMappingContext.Get() : nullptr;
+		const UBFPauseMenuSettings* Settings = HUD ? HUD->PauseSettings.Get() : nullptr;
+		if (!Test.TestNotNull(TEXT("The controls guide is there"), Guide) || !Test.TestNotNull(TEXT("The player has its mapping context"), Context)
+			|| !Test.TestNotNull(TEXT("The HUD has the pause settings"), Settings))
+		{
+			return false;
+		}
+		struct FExpectedRow
+		{
+			const UInputAction* Action = nullptr;
+			TArray<FKey> KeyboardKeys;
+			TArray<FKey> GamepadKeys;
+		};
+		TArray<FExpectedRow> Expected;
+		for (const FEnhancedActionKeyMapping& Mapping : Context->GetMappings())
+		{
+			if (!Mapping.Action)
+			{
+				continue;
+			}
+			FExpectedRow* Row = Expected.FindByPredicate([&Mapping](const FExpectedRow& Each) { return Each.Action == Mapping.Action; });
+			if (!Row)
+			{
+				Row = &Expected.AddDefaulted_GetRef();
+				Row->Action = Mapping.Action;
+			}
+			(Mapping.Key.IsGamepadKey() ? Row->GamepadKeys : Row->KeyboardKeys).AddUnique(Mapping.Key);
+		}
+		UE_LOG(LogBossFight, Log, TEXT("BFSmoke controls guide rows=%d actions=%d mappings=%d"), Guide->GetRowCount(), Expected.Num(), Context->GetMappings().Num());
+		Test.TestTrue(TEXT("The controls guide is in the viewport"), Guide->IsVisible() && Guide->GetCachedWidget().IsValid());
+		Test.TestTrue(TEXT("The world is still paused under the controls guide"), IsWorldPaused(Run));
+		if (!Test.TestEqual(TEXT("Controls guide rows (one per action of IMC_Player)"), Guide->GetRowCount(), Expected.Num()))
+		{
+			return false;
+		}
+		const auto TableLabel = [Settings](const FKey& Key)
+		{
+			const FBFKeyGlyph* Glyph = Settings->KeyGlyphs.FindByPredicate([&Key](const FBFKeyGlyph& Each) { return Each.Key == Key; });
+			return Glyph ? Glyph->Label.ToString() : FString();
+		};
+		bool bRows = true;
+		for (int32 Index = 0; Index < Expected.Num(); ++Index)
+		{
+			const FExpectedRow& Want = Expected[Index];
+			const UBFControlsGuideRowWidget* Row = Guide->GetRow(Index);
+			if (!Test.TestNotNull(FString::Printf(TEXT("Controls guide row %d is there"), Index), Row))
+			{
+				return false;
+			}
+			const FString Action = Row->GetActionName().ToString();
+			const TArray<FText> Keyboard = Row->GetKeyboardLabels();
+			const TArray<FText> Gamepad = Row->GetGamepadLabels();
+			const auto Join = [](const TArray<FText>& Labels) { return FString::JoinBy(Labels, TEXT(" "), [](const FText& Label) { return Label.ToString(); }); };
+			UE_LOG(LogBossFight, Log, TEXT("BFSmoke controls guide row %d action=%s name='%s' keyboard=[%s] gamepad=[%s]"), Index, *GetNameSafe(Want.Action), *Action, *Join(Keyboard),
+				*Join(Gamepad));
+			const FString Name = FString::Printf(TEXT("Controls guide row %d (%s)"), Index, *GetNameSafe(Want.Action));
+			bRows &= Test.TestFalse(Name + TEXT(": the action has a description"), Want.Action->ActionDescription.IsEmpty());
+			bRows &= Test.TestEqual(Name + TEXT(": the name is the action's description"), Action, Want.Action->ActionDescription.ToString());
+			bRows &= Test.TestEqual(Name + TEXT(": keyboard and mouse keys"), Keyboard.Num(), Want.KeyboardKeys.Num());
+			if (Test.TestEqual(Name + TEXT(": gamepad keys"), Gamepad.Num(), Want.GamepadKeys.Num()))
+			{
+				for (int32 Key = 0; Key < Gamepad.Num(); ++Key)
+				{
+					const FString Label = TableLabel(Want.GamepadKeys[Key]);
+					bRows &= Test.TestFalse(FString::Printf(TEXT("%s: the settings draw %s as an Xbox button"), *Name, *Want.GamepadKeys[Key].ToString()), Label.IsEmpty());
+					bRows &= Test.TestEqual(FString::Printf(TEXT("%s: the label of %s"), *Name, *Want.GamepadKeys[Key].ToString()), Gamepad[Key].ToString(), Label);
+				}
+			}
+			else
+			{
+				bRows = false;
+			}
+		}
+		return bRows;
+	}
+}
+
 bool FBFSmokeOneRunTest::RunTest(const FString& Parameters)
 {
 	using namespace BFSmokeTestData;
@@ -891,6 +1376,280 @@ bool FBFSmokeOneRunTest::RunTest(const FString& Parameters)
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitFor(*this, Run, TEXT("the dragon sleeps in Dormant at the start"), StateTimeout, [Run]() { return IsDragonIn(*Run, DormantState); }));
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitFor(*this, Run, TEXT("the menu layer gives the input to the game"), StateTimeout, [Run]() { return InputModeName(*Run) == TEXT("Game"); }));
 
+	// Q-007 AC1: the Menu button opens the pause menu over a moving run (the player walks on the held stick, the dragon flies up from a
+	// throw), and for half a second of wall-clock time the world's time stands and neither moves. The same button closes the menu and
+	// the time flows again.
+	TSharedRef<BFSmokeTestPause::FState> Pause = MakeShared<BFSmokeTestPause::FState>();
+	AddStep(Run, [this, Run, Pause]()
+	{
+		ABFPlayerCharacter* Player = Run->Player.Get();
+		ABFBossCharacter* Dragon = Run->Dragon.Get();
+		UEnhancedInputLocalPlayerSubsystem* Input = Player ? BFSmokeTestLeftover::FindInput(*Player) : nullptr;
+		if (!TestNotNull(TEXT("The player's input is there to walk before the pause"), Input) || !TestNotNull(TEXT("The dragon is there to throw before the pause"), Dragon)
+			|| !TestNotNull(TEXT("The player has an input config"), Player->InputConfig.Get()))
+		{
+			return false;
+		}
+		Pause->MoveAction = Player->InputConfig->FindNativeInputAction(BFGameplayTags::InputTag_Move);
+		BFSmokeTestLeftover::Hold(*Input, Pause->MoveAction, FInputActionValue(BFSmokeTestLeftover::MoveRight));
+		Player->LaunchCharacter(FVector(0.f, 0.f, BFSmokeTestPause::PlayerLaunchSpeed), false, true);
+		Dragon->LaunchCharacter(FVector(0.f, 0.f, BFSmokeTestPause::DragonLaunchSpeed), false, true);
+		return TestTrue(TEXT("The input config has the move action"), Pause->MoveAction.IsValid());
+	});
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitFor(*this, Run, TEXT("the player and the dragon fly up before the pause"), StateTimeout, [Run]()
+	{
+		const ABFPlayerCharacter* Player = Run->Player.Get();
+		const ABFBossCharacter* Dragon = Run->Dragon.Get();
+		return Player && Dragon && Player->GetVelocity().Z > BFSmokeTestPause::MovingSpeed && Dragon->GetVelocity().Z > BFSmokeTestPause::MovingSpeed;
+	}));
+	// The Menu button stays down until the menu is up, so its release reaches the open menu. The menu did not see that press, so the
+	// release leaves it open.
+	AddStep(Run, [this, Run]() { return BFSmokeTestPause::KeyDown(*this, *Run, BFSmokeTestPause::PauseKey(), false, TEXT("to open")); });
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitFor(*this, Run, TEXT("the pause menu opens, takes the input and focuses its continue button"), StateTimeout, [Run]()
+	{
+		return BFSmokeTestPause::IsPauseMenuReady(*Run);
+	}));
+	AddStep(Run, [this, Run, Pause]()
+	{
+		const bool bOpen = BFSmokeTestPause::CheckOpen(*this, *Run, *Pause, TEXT("Opened with the Menu button"));
+		return BFSmokeTestPause::KeyUp(*this, *Run, BFSmokeTestPause::PauseKey(), TEXT("that opened the menu")) && bOpen;
+	});
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitFor(*this, Run, TEXT("a few frames after the Menu button that opened the menu comes up"), StateTimeout, [Pause]()
+	{
+		return GFrameCounter >= Pause->Frame + BFSmokeTestPause::RefusedFrames;
+	}));
+	AddStep(Run, [this, Run]()
+	{
+		const ABFHUD* HUD = FindHUD(*Run);
+		return TestTrue(TEXT("The release of the Menu button that opened the menu leaves it open"), HUD && HUD->IsPauseMenuOpen() && BFSmokeTestPause::IsPauseMenuReady(*Run)
+			&& BFSmokeTestPause::IsWorldPaused(*Run));
+	});
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitFor(*this, Run, TEXT("half a second of wall-clock time under the pause menu"), StateTimeout, [Pause]()
+	{
+		return FPlatformTime::Seconds() - Pause->WallSeconds >= BFSmokeTestPause::FrozenSeconds;
+	}));
+	AddStep(Run, [this, Run, Pause]()
+	{
+		const bool bFrozen = BFSmokeTestPause::CheckFrozen(*this, *Run, *Pause, TEXT("Under the pause menu"));
+		Pause->Frame = GFrameCounter;
+		return BFSmokeTestPause::KeyDown(*this, *Run, BFSmokeTestPause::PauseKey(), false, TEXT("to close")) && bFrozen;
+	});
+	// The Menu button is held a moment, so it repeats, as a pad button or a key held longer than a tap does. The menu closes when the
+	// button comes up, so no press of it is left for the game, and the menu does not open again.
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitFor(*this, Run, TEXT("a few frames with the Menu button held down"), StateTimeout, [Pause]()
+	{
+		return GFrameCounter >= Pause->Frame + BFSmokeTestPause::RefusedFrames;
+	}));
+	AddStep(Run, [this, Run, Pause]()
+	{
+		Pause->Frame = GFrameCounter;
+		return BFSmokeTestPause::KeyDown(*this, *Run, BFSmokeTestPause::PauseKey(), true, TEXT("held to close"));
+	});
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitFor(*this, Run, TEXT("a few frames after the held Menu button repeats"), StateTimeout, [Pause]()
+	{
+		return GFrameCounter >= Pause->Frame + BFSmokeTestPause::RefusedFrames;
+	}));
+	AddStep(Run, [this, Run]()
+	{
+		const ABFHUD* HUD = FindHUD(*Run);
+		const bool bOpen = TestTrue(TEXT("The pause menu stays open while the Menu button is held"), HUD && HUD->IsPauseMenuOpen() && BFSmokeTestPause::IsWorldPaused(*Run));
+		return BFSmokeTestPause::KeyUp(*this, *Run, BFSmokeTestPause::PauseKey(), TEXT("to close")) && bOpen;
+	});
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitFor(*this, Run, TEXT("the released Menu button closes the pause menu"), StateTimeout, [Run]() { return BFSmokeTestPause::IsPauseClosed(*Run); }));
+	AddStep(Run, [this, Run, Pause]()
+	{
+		Pause->Frame = GFrameCounter;
+		return true;
+	});
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitFor(*this, Run, TEXT("a few frames after the Menu button closed the menu"), StateTimeout, [Pause]()
+	{
+		return GFrameCounter >= Pause->Frame + BFSmokeTestPause::RefusedFrames;
+	}));
+	AddStep(Run, [this, Run, Pause]()
+	{
+		const bool bClosed = BFSmokeTestPause::CheckClosed(*this, *Run, TEXT("Closed with the Menu button"));
+		Pause->WorldSeconds = Run->World.IsValid() ? Run->World->GetTimeSeconds() : 0.0;
+		return bClosed;
+	});
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitFor(*this, Run, TEXT("world time flows after the pause menu closes"), StateTimeout, [Run, Pause]()
+	{
+		return Run->World.IsValid() && Run->World->GetTimeSeconds() - Pause->WorldSeconds >= BFSmokeTestPause::FlowSeconds;
+	}));
+	AddStep(Run, [this, Run, Pause]()
+	{
+		const ABFBossCharacter* Dragon = Run->Dragon.Get();
+		const float DragonMoved = Dragon ? FVector::Dist(Dragon->GetActorLocation(), Pause->DragonLocation) : 0.f;
+		const float PlayerMoved = Run->Player.IsValid() ? FVector::Dist(Run->Player->GetActorLocation(), Pause->PlayerLocation) : 0.f;
+		UE_LOG(LogBossFight, Log, TEXT("BFSmoke pause after close world_passed=%.3f player_moved=%.1f dragon_moved=%.1f"), Run->World->GetTimeSeconds() - Pause->WorldSeconds,
+			PlayerMoved, DragonMoved);
+		const bool bMoved = TestTrue(FString::Printf(TEXT("The thrown dragon moves again once the menu closes (%.1f cm)"), DragonMoved), DragonMoved > 1.f)
+			& TestTrue(FString::Printf(TEXT("The thrown player moves again once the menu closes (%.1f cm)"), PlayerMoved), PlayerMoved > 1.f);
+		ABFPlayerCharacter* Player = Run->Player.Get();
+		if (UEnhancedInputLocalPlayerSubsystem* Input = Player ? BFSmokeTestLeftover::FindInput(*Player) : nullptr)
+		{
+			BFSmokeTestLeftover::Release(*Input, Pause->MoveAction);
+		}
+		return BFSmokeTestPause::Press(*this, *Run, BFSmokeTestPause::PauseKey(), TEXT("to open again")) && bMoved;
+	});
+
+	// Q-007 AC1 and AC3, and the review: the controls guide, reached with the down arrow, shows a row for each action of IMC_Player. The
+	// gamepad's B takes it back to the menu and the Menu button closes both, also with the focus off them after a click on an empty spot.
+	// The menu opens again at once after it closes, while the closed one still leaves the menu layer. The continue button, pressed with
+	// Enter, closes it.
+	const auto OpenGuide = [this, Run](const TCHAR* When)
+	{
+		AddStep(Run, [this, Run]() { return BFSmokeTestPause::Press(*this, *Run, EKeys::Down, TEXT("to the restart button")); });
+		ADD_LATENT_AUTOMATION_COMMAND(FWaitFor(*this, Run, TEXT("the down arrow moves the focus to the restart button"), StateTimeout, [Run]()
+		{
+			return BFSmokeTestPause::IsPauseMenuReady(*Run, &UBFPauseMenuWidget::GetRestartButton);
+		}));
+		AddStep(Run, [this, Run]() { return BFSmokeTestPause::Press(*this, *Run, EKeys::Down, TEXT("to the controls button")); });
+		ADD_LATENT_AUTOMATION_COMMAND(FWaitFor(*this, Run, TEXT("the down arrow moves the focus to the controls button"), StateTimeout, [Run]()
+		{
+			return BFSmokeTestPause::IsPauseMenuReady(*Run, &UBFPauseMenuWidget::GetControlsButton);
+		}));
+		AddStep(Run, [this, Run]() { return BFSmokeTestPause::Press(*this, *Run, EKeys::Enter, TEXT("on the controls button")); });
+		ADD_LATENT_AUTOMATION_COMMAND(FWaitFor(*this, Run, FString::Printf(TEXT("the controls guide opens over the pause menu and focuses its back button (%s)"), When), StateTimeout, [Run]()
+		{
+			UBFControlsGuideWidget* Guide = BFSmokeTestPause::FindControlsGuide(*Run);
+			return Guide && Guide->IsActivated() && BFSmokeTestPause::TopMenu(*Run) == Guide && InputModeName(*Run) == TEXT("Menu")
+				&& HasFocus(Guide->GetBackButton(), FindController(*Run)) && MenuCount(*Run) == 2;
+		}));
+	};
+	// The focus leaves the menu, and a pad button comes while it is off. A pad press right after a mouse click switches CommonUI from
+	// the mouse to the pad, and the switch gives the menu the focus back (seen in this test), so that press finds the menu focused. A
+	// key after a click with no switch finds it unfocused: Esc after a click does, but Esc stops PIE. So the click comes first, then a
+	// pad button with no use in the menu switches to the pad, and then the focus goes to the viewport as the click puts it.
+	const auto TakeFocusOff = [this, Run](const TCHAR* When, TFunction<const UWidget*(const FRun&)> GetMenu)
+	{
+		TSharedRef<uint64> Frame = MakeShared<uint64>(0);
+		AddStep(Run, [this, Run, When, GetMenu, Frame]()
+		{
+			*Frame = GFrameCounter;
+			return BFSmokeTestPause::ClickEmptySpot(*this, *Run, GetMenu(*Run), When);
+		});
+		ADD_LATENT_AUTOMATION_COMMAND(FWaitFor(*this, Run, FString::Printf(TEXT("two frames after the click (%s)"), When), StateTimeout, [Frame]() { return GFrameCounter >= *Frame + 2; }));
+		AddStep(Run, [this, Run, Frame]()
+		{
+			*Frame = GFrameCounter;
+			return BFSmokeTestPause::Press(*this, *Run, BFSmokeTestPause::UnusedPadKey(), TEXT("to switch to the pad"));
+		});
+		ADD_LATENT_AUTOMATION_COMMAND(FWaitFor(*this, Run, FString::Printf(TEXT("the pad takes over from the mouse (%s)"), When), StateTimeout, [Run, Frame]()
+		{
+			return GFrameCounter >= *Frame + 2 && BFSmokeTestPause::IsUsingPad(*Run);
+		}));
+		AddStep(Run, [this, Run, When, GetMenu, Frame]()
+		{
+			APlayerController* Controller = FindController(*Run);
+			if (!TestNotNull(TEXT("A player controller is there to move the focus"), Controller))
+			{
+				return false;
+			}
+			UE_LOG(LogBossFight, Log, TEXT("BFSmoke pause focus %s menu_focused_after_switch=%d"), When, HasFocus(GetMenu(*Run), Controller) ? 1 : 0);
+			FSlateApplication::Get().SetUserFocusToGameViewport(Controller->GetLocalPlayer()->GetSlateUser()->GetUserIndex(), EFocusCause::Mouse);
+			*Frame = GFrameCounter;
+			return true;
+		});
+		ADD_LATENT_AUTOMATION_COMMAND(FWaitFor(*this, Run, FString::Printf(TEXT("two frames with the focus on the viewport (%s)"), When), StateTimeout, [Frame]() { return GFrameCounter >= *Frame + 2; }));
+		AddStep(Run, [this, Run, When, GetMenu]()
+		{
+			const bool bOff = TestFalse(FString::Printf(TEXT("%s: the focus is off the menu before the pad button"), When), HasFocus(GetMenu(*Run), FindController(*Run)));
+			const bool bPad = TestTrue(FString::Printf(TEXT("%s: the pad is the input"), When), BFSmokeTestPause::IsUsingPad(*Run));
+			return bOff && bPad;
+		});
+	};
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitFor(*this, Run, TEXT("the pause menu opens again"), StateTimeout, [Run]() { return BFSmokeTestPause::IsPauseMenuReady(*Run); }));
+	OpenGuide(TEXT("first"));
+	AddStep(Run, [this, Run]()
+	{
+		TestEqual(TEXT("Menus on the menu layer under the controls guide"), MenuCount(*Run), 2);
+		return BFSmokeTestPause::CheckControlsGuide(*this, *Run);
+	});
+	TakeFocusOff(TEXT("Beside the controls guide"), [](const FRun& R) -> const UWidget* { return BFSmokeTestPause::FindControlsGuide(R); });
+	AddStep(Run, [this, Run]() { return BFSmokeTestPause::Press(*this, *Run, BFSmokeTestPause::BackKey(), TEXT("to leave the controls guide")); });
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitFor(*this, Run, TEXT("B takes the controls guide back to the pause menu"), StateTimeout, [Run]()
+	{
+		return BFSmokeTestPause::IsPauseMenuReady(*Run) && MenuCount(*Run) == 1;
+	}));
+	AddStep(Run, [this, Run]() { return TestTrue(TEXT("The world is still paused back on the pause menu"), BFSmokeTestPause::IsWorldPaused(*Run)); });
+	OpenGuide(TEXT("again"));
+	AddStep(Run, [this, Run]() { return BFSmokeTestPause::Press(*this, *Run, BFSmokeTestPause::PauseKey(), TEXT("to close the controls guide and the menu")); });
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitFor(*this, Run, TEXT("the Menu button closes the controls guide and the pause menu"), StateTimeout, [Run]()
+	{
+		return BFSmokeTestPause::IsPauseClosed(*Run);
+	}));
+	AddStep(Run, [this, Run]()
+	{
+		const bool bClosed = BFSmokeTestPause::CheckClosed(*this, *Run, TEXT("Closed from the controls guide with the Menu button"));
+		return BFSmokeTestPause::Press(*this, *Run, BFSmokeTestPause::PauseKey(), TEXT("to open before closing it at once")) && bClosed;
+	});
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitFor(*this, Run, TEXT("the pause menu opens to be closed at once"), StateTimeout, [Run]() { return BFSmokeTestPause::IsPauseMenuReady(*Run); }));
+	AddStep(Run, [this, Run]() { return BFSmokeTestPause::Press(*this, *Run, BFSmokeTestPause::PauseKey(), TEXT("to close before opening at once")); });
+	// The world runs and the game has the input, while the closed menu is still on the menu layer.
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitFor(*this, Run, TEXT("the game has the input again after the Menu button closed the menu"), StateTimeout, [Run]()
+	{
+		return !BFSmokeTestPause::IsWorldPaused(*Run) && InputModeName(*Run) == TEXT("Game");
+	}));
+	AddStep(Run, [this, Run]()
+	{
+		const ABFHUD* HUD = FindHUD(*Run);
+		const UBFMenuLayer* Layer = HUD ? HUD->GetMenuLayer() : nullptr;
+		UE_LOG(LogBossFight, Log, TEXT("BFSmoke pause reopen menus=%d active=%d"), MenuCount(*Run), Layer ? Layer->GetActiveMenuCount() : -1);
+		const bool bLeaving = TestTrue(FString::Printf(TEXT("The closed menu still leaves the menu layer when the Menu button opens it again (%d menus)"), MenuCount(*Run)),
+			MenuCount(*Run) >= 1);
+		return BFSmokeTestPause::Press(*this, *Run, BFSmokeTestPause::PauseKey(), TEXT("to open at once after closing")) && bLeaving;
+	});
+	// While the new menu waits for the closed one to leave, it is not active yet, and the HUD must not push another.
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitFor(*this, Run, TEXT("the Menu button pauses the world again right after the close"), StateTimeout, [Run]()
+	{
+		return BFSmokeTestPause::IsWorldPaused(*Run);
+	}));
+	AddStep(Run, [this, Run]()
+	{
+		ABFHUD* HUD = FindHUD(*Run);
+		const UBFMenuLayer* Layer = HUD ? HUD->GetMenuLayer() : nullptr;
+		if (!TestNotNull(TEXT("The HUD and its menu layer are there while the menu waits"), Layer))
+		{
+			return false;
+		}
+		const int32 Menus = MenuCount(*Run);
+		const int32 Active = Layer->GetActiveMenuCount();
+		UE_LOG(LogBossFight, Log, TEXT("BFSmoke pause waiting menus=%d active=%d paused=%d input=%s"), Menus, Active, BFSmokeTestPause::IsWorldPaused(*Run) ? 1 : 0, *InputModeName(*Run));
+		const bool bWaiting = TestEqual(TEXT("The menu opened at once waits, not yet active, behind the closed one"), Active, 0);
+		const bool bRefused = TestFalse(TEXT("The HUD does not open a second pause menu while the first waits"), HUD->TryOpenPauseMenu());
+		const bool bOne = TestEqual(TEXT("Menus on the menu layer after the refused second open"), MenuCount(*Run), Menus);
+		return bWaiting && bRefused && bOne;
+	});
+	// The world stands at once. The stack shows the new menu once the closed one has left, and the viewport lets go of the mouse a frame
+	// after the menu takes the input.
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitFor(*this, Run, TEXT("the pause menu opens again at once after it closed"), StateTimeout, [Run]()
+	{
+		const UCommonUIActionRouterBase* Router = FindRouter(*Run);
+		return BFSmokeTestPause::IsPauseMenuReady(*Run) && MenuCount(*Run) == 1 && Router && !Router->CanProcessNormalGameInput();
+	}));
+	AddStep(Run, [this, Run, Pause]() { return BFSmokeTestPause::CheckOpen(*this, *Run, *Pause, TEXT("Opened at once after closing")); });
+	TakeFocusOff(TEXT("Beside the pause menu"), [](const FRun& R) -> const UWidget* { return BFSmokeTestPause::FindPauseMenu(R); });
+	AddStep(Run, [this, Run]() { return BFSmokeTestPause::Press(*this, *Run, BFSmokeTestPause::PauseKey(), TEXT("to close with the focus off the menu")); });
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitFor(*this, Run, TEXT("the Menu button closes the pause menu with the focus off it"), StateTimeout, [Run]()
+	{
+		return BFSmokeTestPause::IsPauseClosed(*Run);
+	}));
+	AddStep(Run, [this, Run]()
+	{
+		const bool bClosed = BFSmokeTestPause::CheckClosed(*this, *Run, TEXT("Closed with the Menu button after a click beside the menu"));
+		return BFSmokeTestPause::Press(*this, *Run, BFSmokeTestPause::PauseKey(), TEXT("to open for the continue button")) && bClosed;
+	});
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitFor(*this, Run, TEXT("the pause menu opens for the continue button"), StateTimeout, [Run]() { return BFSmokeTestPause::IsPauseMenuReady(*Run); }));
+	AddStep(Run, [this, Run]() { return BFSmokeTestPause::Press(*this, *Run, EKeys::Enter, TEXT("on the continue button")); });
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitFor(*this, Run, TEXT("the continue button closes the pause menu"), StateTimeout, [Run]() { return BFSmokeTestPause::IsPauseClosed(*Run); }));
+	AddStep(Run, [this, Run]() { return BFSmokeTestPause::CheckClosed(*this, *Run, TEXT("Closed with the continue button")); });
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitFor(*this, Run, TEXT("the thrown player and dragon land"), StateTimeout, [Run]()
+	{
+		const ABFPlayerCharacter* Player = Run->Player.Get();
+		const ABFBossCharacter* Dragon = Run->Dragon.Get();
+		return Player && Dragon && Player->GetCharacterMovement()->IsMovingOnGround() && Dragon->GetCharacterMovement()->IsMovingOnGround();
+	}));
+
 	// Q-012: the player dies holding the guard and dodge keys and the stick, locked on, mid-attack with a press buffered, under an
 	// effect that outlasts the death. Each is checked on before the kill.
 	TSharedRef<BFSmokeTestLeftover::FState> Leftover = MakeShared<BFSmokeTestLeftover::FState>();
@@ -950,6 +1709,12 @@ bool FBFSmokeOneRunTest::RunTest(const FString& Parameters)
 		const ABFPlayerCharacter* Player = Run->Player.Get();
 		return Player && Player->GetAbilitySystemComponent()->HasMatchingGameplayTag(BFGameplayTags::State_Dead);
 	}));
+	// Q-007 AC4: the Menu button does nothing from the frame the player is dead.
+	AddStep(Run, [this, Run]()
+	{
+		const bool bRefused = BFSmokeTestPause::CheckRefused(*this, *Run, 0, TEXT("Right after the death"));
+		return BFSmokeTestPause::Press(*this, *Run, BFSmokeTestPause::PauseKey(), TEXT("right after the death")) && bRefused;
+	});
 	// The damage wakes the dragon, so the retry has to put it back to sleep.
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitFor(*this, Run, TEXT("the hurt dragon wakes into Awaken"), StateTimeout, [Run]() { return IsDragonIn(*Run, AwakenState); }));
 
@@ -959,6 +1724,17 @@ bool FBFSmokeOneRunTest::RunTest(const FString& Parameters)
 		return IsBannerOnScreen(*Run) && BannerText(*Run) == DeathText && RetryCount(*Run) == 0;
 	}));
 	AddStep(Run, [this, Run]() { return CheckBannerShowsSettings(*this, *Run, false); });
+	// Q-007 AC4: the Menu button does nothing during the death sequence.
+	AddStep(Run, [this, Run, Pause]()
+	{
+		Pause->Frame = GFrameCounter;
+		return BFSmokeTestPause::Press(*this, *Run, BFSmokeTestPause::PauseKey(), TEXT("during the death sequence"));
+	});
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitFor(*this, Run, TEXT("a few frames after the Menu button in the death sequence"), StateTimeout, [Pause]()
+	{
+		return GFrameCounter >= Pause->Frame + BFSmokeTestPause::RefusedFrames;
+	}));
+	AddStep(Run, [this, Run]() { return BFSmokeTestPause::CheckRefused(*this, *Run, 0, TEXT("During the death sequence")); });
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitFor(*this, Run, TEXT("the death banner leaves the screen"), RetryTimeout, [Run]()
 	{
 		if (IsBannerOnScreen(*Run) && RetryCount(*Run) == 0)
@@ -1138,6 +1914,24 @@ bool FBFSmokeOneRunTest::RunTest(const FString& Parameters)
 		APlayerController* Controller = FindController(*Run);
 		return RetryButton && InputModeName(*Run) == TEXT("Menu") && (RetryButton->HasUserFocus(Controller) || RetryButton->HasUserFocusedDescendants(Controller));
 	}));
+	// Q-007 AC4: the Menu button does nothing while the result menu is open.
+	AddStep(Run, [this, Run, Pause]()
+	{
+		Pause->Frame = GFrameCounter;
+		return BFSmokeTestPause::Press(*this, *Run, BFSmokeTestPause::PauseKey(), TEXT("on the result menu"));
+	});
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitFor(*this, Run, TEXT("a few frames after the Menu button on the result menu"), StateTimeout, [Pause]()
+	{
+		return GFrameCounter >= Pause->Frame + BFSmokeTestPause::RefusedFrames;
+	}));
+	AddStep(Run, [this, Run]()
+	{
+		const bool bRefused = BFSmokeTestPause::CheckRefused(*this, *Run, 1, TEXT("On the result menu"));
+		const UBFResultMenuWidget* Menu = FindResultMenu(*Run);
+		const bool bTop = TestTrue(TEXT("On the result menu: the result menu is still the top menu"), Menu && Menu->IsActivated());
+		const bool bFocus = TestTrue(TEXT("On the result menu: the retry button keeps the focus"), Menu && HasFocus(Menu->GetRetryButton(), FindController(*Run)));
+		return bRefused && bTop && bFocus;
+	});
 	// Presses the menu's retry button the way a player does: an Accept key (Enter) to the button that has the keyboard focus.
 	AddStep(Run, [this, Run]()
 	{
@@ -1216,6 +2010,315 @@ bool FBFSmokeOneRunTest::RunTest(const FString& Parameters)
 		return bTag && bLock;
 	});
 
+	// Q-007 AC2: the pause menu's restart button gives the retry's reset. The run is left as dirty as at the death (Q-012): off its start,
+	// sprinting and guarding on held pad buttons, locked on, mid-attack with a press buffered, under a long effect, the dragon moved off
+	// its start. The menu opens in that state, and the restart, reached with the down arrow and pressed with Enter, puts the run back.
+	// As after a death, the buttons held through it do nothing until pressed again (Q-007 review). The light attack button goes down
+	// with the Menu button and comes up under the menu: a button let go of under the menu works on its first press after the restart.
+	TSharedRef<BFSmokeTestLeftover::FState> PauseLeftover = MakeShared<BFSmokeTestLeftover::FState>();
+	TSharedRef<FKey> PauseAttackKey = MakeShared<FKey>();
+	// The result menu was last worked with the mouse, so the first pad button switches CommonInput to the pad. In this test that switch
+	// turned the control rotation from P=0 Y=0 to P=40 Y=128 in two frames, and the lock-on found no target. The test's mouse events
+	// leave the Slate cursor away from the OS cursor, so the switch likely reads as a mouse move. An unmapped pad button switches first,
+	// and the setup turns the player after it.
+	TSharedRef<uint64> PadFrame = MakeShared<uint64>(0);
+	AddStep(Run, [this, Run, PadFrame]()
+	{
+		const ABFPlayerCharacter* Player = Run->Player.Get();
+		const APlayerController* Controller = Player ? Cast<APlayerController>(Player->GetController()) : nullptr;
+		if (!TestNotNull(TEXT("The player has a controller to switch to the pad"), Controller))
+		{
+			return false;
+		}
+		const int32 SlateUser = Controller->GetLocalPlayer()->GetSlateUser()->GetUserIndex();
+		BFSmokeTestLeftover::SendKeyDown(SlateUser, EKeys::Gamepad_DPad_Up, false);
+		FSlateApplication::Get().ProcessKeyUpEvent(FKeyEvent(EKeys::Gamepad_DPad_Up, FModifierKeysState(), SlateUser, false, 0, 0));
+		*PadFrame = GFrameCounter;
+		return true;
+	});
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitFor(*this, Run, TEXT("two frames after the switch to the pad"), StateTimeout, [PadFrame]() { return GFrameCounter >= *PadFrame + 2; }));
+	AddStep(Run, [this, Run, PauseLeftover]()
+	{
+		return BFSmokeTestLeftover::StartHolding(*this, *Run, *PauseLeftover, BFSmokeTestLeftover::EButtons::Keys);
+	});
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitFor(*this, Run, TEXT("the held dodge key sprints before the pause"), BFSmokeTestLeftover::HoldTimeout, [Run]()
+	{
+		return BFSmokeTestLeftover::Has(*Run, BFGameplayTags::State_Sprint);
+	}));
+	AddStep(Run, [this, Run, PauseLeftover]() { return BFSmokeTestLeftover::HoldGuard(*this, *Run, *PauseLeftover); });
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitFor(*this, Run, TEXT("the held guard key raises the guard before the pause"), BFSmokeTestLeftover::HoldTimeout, [Run]()
+	{
+		return BFSmokeTestLeftover::Has(*Run, BFGameplayTags::State_Guard);
+	}));
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitFor(*this, Run, TEXT("the player locks on to the target before the pause"), BFSmokeTestLeftover::LockOnTimeout, [Run, PauseLeftover]()
+	{
+		return BFSmokeTestLeftover::TryLockOn(*Run, *PauseLeftover);
+	}));
+	AddStep(Run, [this, Run, PauseLeftover, PauseAttackKey]()
+	{
+		ABFPlayerCharacter* Player = Run->Player.Get();
+		ABFBossCharacter* Dragon = Run->Dragon.Get();
+		if (!TestNotNull(TEXT("The player is there before the pause restart"), Player) || !TestNotNull(TEXT("The dragon is there before the pause restart"), Dragon))
+		{
+			return false;
+		}
+		Player->GetAbilitySystemComponent()->SetNumericAttributeBase(UBFPlayerAttributeSet::GetFlaskChargesAttribute(), 0.f);
+		Dragon->SetActorLocation(Run->DragonStartLocation + DragonDisplacement, false, nullptr, ETeleportType::TeleportPhysics);
+		const float PlayerMoved = FVector::Dist(Player->GetActorLocation(), Run->PlayerStartLocation);
+		const float DragonMoved = FVector::Dist(Dragon->GetActorLocation(), Run->DragonStartLocation);
+		const bool bMovedOff = TestTrue(FString::Printf(TEXT("Before the pause restart: the player is off the player start (by %.1f cm)"), PlayerMoved), PlayerMoved > LocationTolerance)
+			& TestTrue(FString::Printf(TEXT("Before the pause restart: the dragon is off its start (by %.1f cm)"), DragonMoved), DragonMoved > LocationTolerance);
+		const bool bDirty = BFSmokeTestLeftover::StartAttackAndEffect(*this, *Run, *PauseLeftover);
+		const UInputAction* AttackAction = BFSmokeTestLeftover::FindAbilityAction(*Player->InputConfig, BFGameplayTags::InputTag_Attack_Light);
+		*PauseAttackKey = BFSmokeTestLeftover::FindPadKey(*Player, AttackAction);
+		if (!TestTrue(FString::Printf(TEXT("IMC_Player has a pad button for the light attack (%s)"), *PauseAttackKey->ToString()), PauseAttackKey->IsValid()))
+		{
+			return false;
+		}
+		BFSmokeTestLeftover::SendKeyDown(PauseLeftover->SlateUser, *PauseAttackKey, false);
+		return BFSmokeTestPause::Press(*this, *Run, BFSmokeTestPause::PauseKey(), TEXT("to restart")) && bMovedOff && bDirty;
+	});
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitFor(*this, Run, TEXT("the pause menu opens over the dirty run"), StateTimeout, [Run]() { return BFSmokeTestPause::IsPauseMenuReady(*Run); }));
+	AddStep(Run, [this, Run, Pause, PauseAttackKey, PauseLeftover]()
+	{
+		const bool bOpen = BFSmokeTestPause::CheckOpen(*this, *Run, *Pause, TEXT("Opened over the dirty run"));
+		FSlateApplication::Get().ProcessKeyUpEvent(FKeyEvent(*PauseAttackKey, FModifierKeysState(), PauseLeftover->SlateUser, false, 0, 0));
+		return BFSmokeTestPause::Press(*this, *Run, EKeys::Down, TEXT("to the restart button")) && bOpen;
+	});
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitFor(*this, Run, TEXT("the down arrow moves the focus to the restart button"), StateTimeout, [Run]()
+	{
+		return BFSmokeTestPause::IsPauseMenuReady(*Run, &UBFPauseMenuWidget::GetRestartButton);
+	}));
+	AddStep(Run, [this, Run]()
+	{
+		TestEqual(TEXT("Retry count before the pause restart"), RetryCount(*Run), 2);
+		return BFSmokeTestPause::Press(*this, *Run, EKeys::Enter, TEXT("on the restart button"));
+	});
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitFor(*this, Run, TEXT("the restart from the pause menu starts"), RetryTimeout, [Run]() { return RetryCount(*Run) == 3; }));
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitFor(*this, Run, TEXT("the dragon sleeps in Dormant after the pause restart"), StateTimeout, [Run]() { return IsDragonIn(*Run, DormantState); }));
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitFor(*this, Run, TEXT("the pause menu leaves the menu layer after the restart"), StateTimeout, [Run]() { return BFSmokeTestPause::IsPauseClosed(*Run); }));
+	AddStep(Run, [this, Run, PauseLeftover, PauseAttackKey]()
+	{
+		const bool bReset = CheckRunReset(*this, *Run, 3);
+		const bool bClosed = BFSmokeTestPause::CheckClosed(*this, *Run, TEXT("After the pause restart"));
+		const bool bClean = BFSmokeTestLeftover::ExpectClean(*this, *Run, *PauseLeftover, TEXT("After the pause restart"));
+		const ABFPlayerController* Controller = Cast<ABFPlayerController>(FindController(*Run));
+		const bool bKept = TestNotNull(TEXT("After the pause restart: the player controller is the game's"), Controller)
+			&& TestTrue(TEXT("After the pause restart: the guard and dodge buttons held through it are kept inert"), Controller->IsKeyKeptInert(PauseLeftover->GuardKey)
+				&& Controller->IsKeyKeptInert(PauseLeftover->DodgeKey))
+			&& TestFalse(TEXT("After the pause restart: the light attack button let go of under the menu is not kept inert"), Controller->IsKeyKeptInert(*PauseAttackKey));
+		PauseLeftover->CleanSince = Run->World.IsValid() ? Run->World->GetTimeSeconds() : 0.0;
+		return bReset && bClosed && bClean && bKept;
+	});
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitFor(*this, Run, TEXT("1 s of world time after the pause restart with the buttons repeating"), BFSmokeTestLeftover::WaitTimeout, [Run, PauseLeftover]()
+	{
+		return Run->World.IsValid() && Run->World->GetTimeSeconds() - PauseLeftover->CleanSince >= BFSmokeTestLeftover::StillCleanSeconds;
+	}));
+	AddStep(Run, [this, Run, PauseLeftover, PauseAttackKey]()
+	{
+		const bool bClean = BFSmokeTestLeftover::ExpectClean(*this, *Run, *PauseLeftover, TEXT("1 s after the pause restart"));
+		if (AActor* Target = PauseLeftover->LockOnTarget.Get())
+		{
+			Target->Destroy();
+		}
+		return BFSmokeTestPause::Press(*this, *Run, *PauseAttackKey, TEXT("the light attack after the restart")) && bClean;
+	});
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitFor(*this, Run, TEXT("the light attack button let go of under the menu attacks on its first press after the restart"),
+		BFSmokeTestLeftover::HoldTimeout, [Run]() { return BFSmokeTestLeftover::Has(*Run, BFGameplayTags::State_Attack); }));
+	// Let go of and pressed again, the guard button held through the restart raises the guard.
+	AddStep(Run, [this, Run, PauseLeftover]()
+	{
+		BFSmokeTestLeftover::LetGoKey(*PauseLeftover, PauseLeftover->GuardKey);
+		return BFSmokeTestLeftover::HoldGuard(*this, *Run, *PauseLeftover);
+	});
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitFor(*this, Run, TEXT("the guard button pressed again after the pause restart raises the guard"), BFSmokeTestLeftover::HoldTimeout, [Run]()
+	{
+		return BFSmokeTestLeftover::Has(*Run, BFGameplayTags::State_Guard);
+	}));
+	AddStep(Run, [this, Run, PauseLeftover]() { return BFSmokeTestLeftover::ReleaseAll(*this, *Run, *PauseLeftover); });
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitFor(*this, Run, TEXT("the guard is down after letting go of the buttons held through the pause restart"), BFSmokeTestLeftover::WaitTimeout, [Run, PauseLeftover]()
+	{
+		return GFrameCounter >= PauseLeftover->ReleasedFrame + 2 && !BFSmokeTestLeftover::Has(*Run, BFGameplayTags::State_Guard)
+			&& !BFSmokeTestLeftover::Has(*Run, BFGameplayTags::State_Attack);
+	}));
+
+	// Q-007 review: what keys held as the menu opens or under it do once it closes.
+	// - The left stick, pushed and sent every frame as a pad sends it, goes on moving after the continue button and after the restart.
+	// - A keyboard move key held with no repeats, as when another key was pressed after it, stops after both and must be pressed again.
+	// - A pad button goes down while the controls guide waits to take the input and comes up once it has: the game does not take that
+	//   press after the menu closes.
+	// Both come from the flushes of the pressed keys when a menu takes the input. The game viewport flushes when it loses the focus to
+	// the menu, and CommonUI flushes on the first frame the world runs (the restart flushes too). With CommonUI's flush off alone the
+	// result is the same. With both off the run fails earlier, at the held Menu button.
+	struct FKeysThrough
+	{
+		~FKeysThrough() { StopStick(); }
+		void StopStick()
+		{
+			if (StickHandle.IsValid())
+			{
+				FTSTicker::RemoveTicker(StickHandle);
+				StickHandle.Reset();
+			}
+		}
+		int32 SlateUser = 0;
+		FKey AttackKey;
+		TWeakObjectPtr<const UInputAction> MoveAction;
+		uint64 Frame = 0;
+		bool bAttackSeen = false;
+		FTSTicker::FDelegateHandle StickHandle;
+	};
+	const auto SendStick = [](int32 SlateUser, float Value)
+	{
+		FSlateApplication::Get().ProcessAnalogInputEvent(FAnalogInputEvent(EKeys::Gamepad_LeftY, FModifierKeysState(), SlateUser, false, 0, 0, Value));
+	};
+	TSharedRef<FKeysThrough> Through = MakeShared<FKeysThrough>();
+	const auto MoveValue = [](const FRun& R, const FKeysThrough& T)
+	{
+		const ABFPlayerCharacter* Player = R.Player.Get();
+		const UEnhancedInputLocalPlayerSubsystem* Input = Player ? BFSmokeTestLeftover::FindInput(*Player) : nullptr;
+		const UEnhancedPlayerInput* PlayerInput = Input ? Input->GetPlayerInput() : nullptr;
+		return PlayerInput && T.MoveAction.IsValid() ? PlayerInput->GetActionValue(T.MoveAction.Get()).Get<FVector2D>() : FVector2D::ZeroVector;
+	};
+	const auto HoldMoveThroughPause = [this, Run, Through, MoveValue, SendStick](const TCHAR* Path, bool bRestart, bool bStick)
+	{
+		AddStep(Run, [this, Run, Through, Path, bStick, SendStick]()
+		{
+			UE_LOG(LogBossFight, Log, TEXT("BFSmoke pause move %s down before %s"), bStick ? TEXT("stick") : TEXT("key"), Path);
+			if (bStick)
+			{
+				Through->StickHandle = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([Through, SendStick](float)
+				{
+					SendStick(Through->SlateUser, 1.f);
+					return true;
+				}));
+			}
+			else
+			{
+				BFSmokeTestLeftover::SendKeyDown(Through->SlateUser, EKeys::W, false);
+			}
+			return true;
+		});
+		ADD_LATENT_AUTOMATION_COMMAND(FWaitFor(*this, Run, FString::Printf(TEXT("the move input moves the player before the pause (%s)"), Path), StateTimeout, [Run, Through, MoveValue]()
+		{
+			return MoveValue(*Run, *Through).Size() > 0.5;
+		}));
+		AddStep(Run, [this, Run, Path]() { return BFSmokeTestPause::Press(*this, *Run, BFSmokeTestPause::PauseKey(), Path); });
+		ADD_LATENT_AUTOMATION_COMMAND(FWaitFor(*this, Run, FString::Printf(TEXT("the pause menu opens with the move input held (%s)"), Path), StateTimeout, [Run]() { return BFSmokeTestPause::IsPauseMenuReady(*Run); }));
+		if (bRestart)
+		{
+			AddStep(Run, [this, Run]() { return BFSmokeTestPause::Press(*this, *Run, EKeys::Down, TEXT("to the restart button with the move input held")); });
+			ADD_LATENT_AUTOMATION_COMMAND(FWaitFor(*this, Run, TEXT("the down arrow moves the focus to the restart button with the move input held"), StateTimeout, [Run]()
+			{
+				return BFSmokeTestPause::IsPauseMenuReady(*Run, &UBFPauseMenuWidget::GetRestartButton);
+			}));
+		}
+		AddStep(Run, [this, Run, Path]() { return BFSmokeTestPause::Press(*this, *Run, EKeys::Enter, Path); });
+		ADD_LATENT_AUTOMATION_COMMAND(FWaitFor(*this, Run, FString::Printf(TEXT("the pause menu closes with the move input held (%s)"), Path), RetryTimeout, [Run]()
+		{
+			return BFSmokeTestPause::IsPauseClosed(*Run) && !BFSmokeTestPause::IsWorldPaused(*Run);
+		}));
+		AddStep(Run, [Through]() { Through->Frame = GFrameCounter; return true; });
+		ADD_LATENT_AUTOMATION_COMMAND(FWaitFor(*this, Run, FString::Printf(TEXT("ten frames after the close with the move input held (%s)"), Path), StateTimeout, [Through]()
+		{
+			return GFrameCounter >= Through->Frame + 10;
+		}));
+		AddStep(Run, [this, Run, Through, MoveValue, Path, bStick, SendStick]()
+		{
+			const FVector2D Value = MoveValue(*Run, *Through);
+			UE_LOG(LogBossFight, Log, TEXT("BFSmoke pause move %s after %s value=%s retries=%d"), bStick ? TEXT("stick") : TEXT("key"), Path, *Value.ToString(), RetryCount(*Run));
+			const bool bAsRule = bStick
+				? TestTrue(FString::Printf(TEXT("The stick held through %s still moves the player (%s)"), Path, *Value.ToString()), Value.Size() > 0.5)
+				: TestTrue(FString::Printf(TEXT("The W key held with no repeats through %s no longer moves the player (%s)"), Path, *Value.ToString()), Value.IsNearlyZero());
+			if (bStick)
+			{
+				Through->StopStick();
+				SendStick(Through->SlateUser, 0.f);
+			}
+			else
+			{
+				FSlateApplication::Get().ProcessKeyUpEvent(FKeyEvent(EKeys::W, FModifierKeysState(), Through->SlateUser, false, 0, 0));
+			}
+			Through->Frame = GFrameCounter;
+			return bAsRule;
+		});
+		ADD_LATENT_AUTOMATION_COMMAND(FWaitFor(*this, Run, FString::Printf(TEXT("the move input is let go (%s)"), Path), StateTimeout, [Run, Through, MoveValue]()
+		{
+			return GFrameCounter >= Through->Frame + 2 && MoveValue(*Run, *Through).IsNearlyZero();
+		}));
+	};
+	AddStep(Run, [this, Run, Through]()
+	{
+		const ABFPlayerCharacter* Player = Run->Player.Get();
+		const APlayerController* Controller = FindController(*Run);
+		if (!TestNotNull(TEXT("The player is there for the keys held through the pause"), Player) || !TestNotNull(TEXT("The controller is there for the keys"), Controller)
+			|| !TestNotNull(TEXT("The player has an input config"), Player->InputConfig.Get()))
+		{
+			return false;
+		}
+		Through->SlateUser = Controller->GetLocalPlayer()->GetSlateUser()->GetUserIndex();
+		Through->MoveAction = Player->InputConfig->FindNativeInputAction(BFGameplayTags::InputTag_Move);
+		Through->AttackKey = BFSmokeTestLeftover::FindPadKey(*Player, BFSmokeTestLeftover::FindAbilityAction(*Player->InputConfig, BFGameplayTags::InputTag_Attack_Light));
+		return TestTrue(TEXT("The move action and the light attack pad button are there"), Through->MoveAction.IsValid() && Through->AttackKey.IsValid());
+	});
+	HoldMoveThroughPause(TEXT("the continue button"), false, false);
+	HoldMoveThroughPause(TEXT("the restart button"), true, false);
+	HoldMoveThroughPause(TEXT("the continue button with the stick"), false, true);
+	HoldMoveThroughPause(TEXT("the restart button with the stick"), true, true);
+
+	AddStep(Run, [this, Run]() { return BFSmokeTestPause::Press(*this, *Run, BFSmokeTestPause::PauseKey(), TEXT("to open the guide with a pad button going down")); });
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitFor(*this, Run, TEXT("the pause menu opens for the waiting guide"), StateTimeout, [Run]() { return BFSmokeTestPause::IsPauseMenuReady(*Run); }));
+	AddStep(Run, [this, Run]() { return BFSmokeTestPause::Press(*this, *Run, EKeys::Down, TEXT("to the restart button for the waiting guide")); });
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitFor(*this, Run, TEXT("the focus is on the restart button for the waiting guide"), StateTimeout, [Run]()
+	{
+		return BFSmokeTestPause::IsPauseMenuReady(*Run, &UBFPauseMenuWidget::GetRestartButton);
+	}));
+	AddStep(Run, [this, Run]() { return BFSmokeTestPause::Press(*this, *Run, EKeys::Down, TEXT("to the controls button for the waiting guide")); });
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitFor(*this, Run, TEXT("the focus is on the controls button for the waiting guide"), StateTimeout, [Run]()
+	{
+		return BFSmokeTestPause::IsPauseMenuReady(*Run, &UBFPauseMenuWidget::GetControlsButton);
+	}));
+	AddStep(Run, [this, Run]() { return BFSmokeTestPause::Press(*this, *Run, EKeys::Enter, TEXT("on the controls button for the waiting guide")); });
+	// The guide waits on the menu layer while the pause menu under it leaves the input: the world stands, and the input is the game's.
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitFor(*this, Run, TEXT("the controls guide waits, not yet active, with the game taking the input"), StateTimeout, [Run]()
+	{
+		const UBFControlsGuideWidget* Guide = BFSmokeTestPause::FindControlsGuide(*Run);
+		return Guide && !Guide->IsActivated() && InputModeName(*Run) == TEXT("Game") && BFSmokeTestPause::IsWorldPaused(*Run);
+	}));
+	AddStep(Run, [this, Run, Through]()
+	{
+		UE_LOG(LogBossFight, Log, TEXT("BFSmoke pause attack key down under the waiting guide key=%s input=%s menus=%d paused=%d"), *Through->AttackKey.ToString(), *InputModeName(*Run),
+			MenuCount(*Run), BFSmokeTestPause::IsWorldPaused(*Run) ? 1 : 0);
+		BFSmokeTestLeftover::SendKeyDown(Through->SlateUser, Through->AttackKey, false);
+		return true;
+	});
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitFor(*this, Run, TEXT("the controls guide takes the input"), StateTimeout, [Run]()
+	{
+		const UBFControlsGuideWidget* Guide = BFSmokeTestPause::FindControlsGuide(*Run);
+		return Guide && Guide->IsActivated() && InputModeName(*Run) == TEXT("Menu") && MenuCount(*Run) == 2;
+	}));
+	AddStep(Run, [this, Run, Through]()
+	{
+		UE_LOG(LogBossFight, Log, TEXT("BFSmoke pause attack key up under the guide key=%s input=%s"), *Through->AttackKey.ToString(), *InputModeName(*Run));
+		FSlateApplication::Get().ProcessKeyUpEvent(FKeyEvent(Through->AttackKey, FModifierKeysState(), Through->SlateUser, false, 0, 0));
+		return BFSmokeTestPause::Press(*this, *Run, BFSmokeTestPause::PauseKey(), TEXT("to close the guide after the pad button came up"));
+	});
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitFor(*this, Run, TEXT("the Menu button closes the guide after the pad button came up"), StateTimeout, [Run]()
+	{
+		return BFSmokeTestPause::IsPauseClosed(*Run) && !BFSmokeTestPause::IsWorldPaused(*Run);
+	}));
+	AddStep(Run, [Through]() { Through->Frame = GFrameCounter; Through->bAttackSeen = false; return true; });
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitFor(*this, Run, TEXT("ten frames after the close with the pad button up"), StateTimeout, [Run, Through]()
+	{
+		Through->bAttackSeen |= BFSmokeTestLeftover::Has(*Run, BFGameplayTags::State_Attack);
+		return GFrameCounter >= Through->Frame + 10;
+	}));
+	AddStep(Run, [this, Through]()
+	{
+		UE_LOG(LogBossFight, Log, TEXT("BFSmoke pause attack after the guide closed seen=%d"), Through->bAttackSeen ? 1 : 0);
+		return TestFalse(TEXT("A pad button pressed while the guide waited and let go under it does not attack after the close"), Through->bAttackSeen);
+	});
+
 	// Q-006 AC2: the dragon dies again, and the result menu's title button, reached with the arrow key and pressed with Enter, opens the
 	// Title map.
 	AddStep(Run, [this, Run]()
@@ -1284,6 +2387,34 @@ bool FBFSmokeOneRunTest::RunTest(const FString& Parameters)
 		return BFSmokeTestTitle::IsTitleScreenReady(*Run);
 	}));
 
+	// Q-007 AC4: the Menu button does nothing on the Title map, which has no game HUD to take it.
+	AddStep(Run, [this, Run, Pause]()
+	{
+		Pause->Frame = GFrameCounter;
+		return BFSmokeTestPause::Press(*this, *Run, BFSmokeTestPause::PauseKey(), TEXT("on the title screen"));
+	});
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitFor(*this, Run, TEXT("a few frames after the Menu button on the title screen"), StateTimeout, [Pause]()
+	{
+		return GFrameCounter >= Pause->Frame + BFSmokeTestPause::RefusedFrames;
+	}));
+	AddStep(Run, [this, Run]()
+	{
+		UWorld* World = Run->World.Get();
+		const UBFMenuLayer* Layer = ABFHUD::FindMenuLayer(FindController(*Run));
+		TArray<UUserWidget*> PauseMenus;
+		if (World)
+		{
+			UWidgetBlueprintLibrary::GetAllWidgetsOfClass(World, PauseMenus, UBFPauseMenuWidget::StaticClass(), false);
+		}
+		UE_LOG(LogBossFight, Log, TEXT("BFSmoke pause refused on the title screen paused=%d menus=%d pause_menus=%d input=%s"), World && World->IsPaused() ? 1 : 0,
+			Layer ? Layer->GetMenuCount() : -1, PauseMenus.Num(), *InputModeName(*Run));
+		const bool bPaused = TestFalse(TEXT("On the title screen: the world is not paused"), World && World->IsPaused());
+		const bool bNone = TestEqual(TEXT("On the title screen: pause menus in the world"), PauseMenus.Num(), 0);
+		const bool bMenus = TestEqual(TEXT("On the title screen: menus on the menu layer"), Layer ? Layer->GetMenuCount() : -1, 1);
+		const bool bReady = TestTrue(TEXT("On the title screen: the title screen keeps the input and the focus on its start button"), BFSmokeTestTitle::IsTitleScreenReady(*Run));
+		return bPaused && bNone && bMenus && bReady;
+	});
+
 	// Q-006 AC3: the quit button, reached with the arrow key and pressed with Enter, asks to quit. The test takes the request in place of
 	// the HUD, whose quit is the engine's quit command and would end PIE in the middle of the run, so the run checks the request and not
 	// the quit itself.
@@ -1336,6 +2467,74 @@ bool FBFSmokeOneRunTest::RunTest(const FString& Parameters)
 		const bool bStill = TestTrue(TEXT("PIE still runs the Title map after the request"), FindStartedPIEWorld(TitleMap) == Run->World.Get());
 		return bOnce && bStill;
 	});
+
+	// Q-007 AC2: once more into the fight, and the pause menu's title button, reached with the down arrow and pressed with Enter, opens
+	// the Title map the way the result menu's title button does.
+	AddStep(Run, [this, Run]() { return BFSmokeTestPause::Press(*this, *Run, EKeys::Up, TEXT("to the start button")); });
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitFor(*this, Run, TEXT("the up arrow moves the focus back to the start button"), StateTimeout, [Run]()
+	{
+		return BFSmokeTestTitle::IsTitleScreenReady(*Run);
+	}));
+	AddStep(Run, [this, Run]() { return BFSmokeTestPause::Press(*this, *Run, EKeys::Enter, TEXT("on the start button")); });
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitFor(*this, Run, TEXT("the start button opens the Arena map again"), TravelTimeout, []()
+	{
+		const UWorld* World = FindStartedPIEWorld(ArenaMap);
+		return World && Cast<ABFPlayerCharacter>(World->GetFirstPlayerController()->GetPawn()) != nullptr;
+	}));
+	AddStep(Run, [this, Run]()
+	{
+		UWorld* World = FindPIEWorld();
+		APlayerController* Controller = World ? World->GetFirstPlayerController() : nullptr;
+		ABFPlayerCharacter* Player = Controller ? Cast<ABFPlayerCharacter>(Controller->GetPawn()) : nullptr;
+		const ABFHUD* HUD = Controller ? Cast<ABFHUD>(Controller->GetHUD()) : nullptr;
+		TActorIterator<ABFBossCharacter> Dragon(World);
+		if (!TestNotNull(TEXT("Back in the Arena: the player character is there"), Player) || !TestNotNull(TEXT("Back in the Arena: the game HUD is there"), HUD)
+			|| !TestTrue(TEXT("Back in the Arena: the dragon is there"), static_cast<bool>(Dragon)))
+		{
+			return false;
+		}
+		Run->World = World;
+		Run->Player = Player;
+		Run->Dragon = *Dragon;
+		return FocusViewportAndReactivateLayer(*this, *World, HUD->GetMenuLayer());
+	});
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitFor(*this, Run, TEXT("the game has the input back in the Arena"), StateTimeout, [Run]() { return InputModeName(*Run) == TEXT("Game"); }));
+	AddStep(Run, [this, Run]() { return BFSmokeTestPause::Press(*this, *Run, BFSmokeTestPause::PauseKey(), TEXT("to choose the title")); });
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitFor(*this, Run, TEXT("the pause menu opens in the new fight"), StateTimeout, [Run]() { return BFSmokeTestPause::IsPauseMenuReady(*Run); }));
+	AddStep(Run, [this, Run, Pause]()
+	{
+		const bool bOpen = BFSmokeTestPause::CheckOpen(*this, *Run, *Pause, TEXT("Opened in the new fight"));
+		const ABFHUD* HUD = FindHUD(*Run);
+		const UBFResultSettings* Settings = HUD ? HUD->ResultSettings.Get() : nullptr;
+		TestTrue(TEXT("The pause menu's title button opens the result menu's Title map"), Settings && Settings->TitleMap.ToSoftObjectPath().GetLongPackageName() == TitleMap);
+		return BFSmokeTestPause::Press(*this, *Run, EKeys::Down, TEXT("to the restart button")) && bOpen;
+	});
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitFor(*this, Run, TEXT("the down arrow moves the focus to the restart button in the new fight"), StateTimeout, [Run]()
+	{
+		return BFSmokeTestPause::IsPauseMenuReady(*Run, &UBFPauseMenuWidget::GetRestartButton);
+	}));
+	AddStep(Run, [this, Run]() { return BFSmokeTestPause::Press(*this, *Run, EKeys::Down, TEXT("to the controls button")); });
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitFor(*this, Run, TEXT("the down arrow moves the focus to the controls button in the new fight"), StateTimeout, [Run]()
+	{
+		return BFSmokeTestPause::IsPauseMenuReady(*Run, &UBFPauseMenuWidget::GetControlsButton);
+	}));
+	AddStep(Run, [this, Run]() { return BFSmokeTestPause::Press(*this, *Run, EKeys::Down, TEXT("to the title button")); });
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitFor(*this, Run, TEXT("the down arrow moves the focus to the title button"), StateTimeout, [Run]()
+	{
+		return BFSmokeTestPause::IsPauseMenuReady(*Run, &UBFPauseMenuWidget::GetTitleButton);
+	}));
+	AddStep(Run, [this, Run]() { return BFSmokeTestPause::Press(*this, *Run, EKeys::Enter, TEXT("on the title button")); });
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitFor(*this, Run, TEXT("the pause menu's title button opens the Title map"), TravelTimeout, []() { return FindStartedPIEWorld(TitleMap) != nullptr; }));
+	AddStep(Run, [this, Run]()
+	{
+		const bool bTitle = BFSmokeTestTitle::CheckTitle(*this, *Run, TEXT("After the pause menu's title button"));
+		const UWorld* World = Run->World.Get();
+		return TestFalse(TEXT("After the pause menu's title button: the Title world is not paused"), World && World->IsPaused()) && bTitle;
+	});
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitFor(*this, Run, TEXT("the title screen takes the input after the pause menu's title button"), StateTimeout, [Run]()
+	{
+		return BFSmokeTestTitle::IsTitleScreenReady(*Run);
+	}));
 
 	// Ends PIE on every path, so the tests after this one do not find a PIE world.
 	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([this]()

@@ -10,20 +10,31 @@
 #include "Boss/BFBossCombatComponent.h"
 #include "Boss/BFBossCombatSettings.h"
 #include "Character/BFBossCharacter.h"
+#include "Character/BFPlayerCharacter.h"
 #include "Combat/BFLockOnComponent.h"
 #include "EngineUtils.h"
+#include "EnhancedInputComponent.h"
 #include "GameFramework/Pawn.h"
 #include "GameFramework/PlayerController.h"
+#include "Input/BFInputConfig.h"
+#include "InputMappingContext.h"
 #include "Kismet/GameplayStatics.h"
 #include "MVVMSubsystem.h"
 #include "AbilitySystem/BFGameplayTags.h"
 #include "Player/BFFightFlowSubsystem.h"
+#include "Player/BFPlayerController.h"
 #include "UI/BFBossHealthBarSettings.h"
 #include "UI/BFBossHealthBarViewModel.h"
+#include "UI/BFControlsGuideRules.h"
+#include "UI/BFControlsGuideWidget.h"
 #include "UI/BFFlaskViewModel.h"
 #include "UI/BFHealthBarViewModel.h"
 #include "UI/BFLockOnReticleViewModel.h"
 #include "UI/BFMenuLayer.h"
+#include "UI/BFPauseMenuSettings.h"
+#include "UI/BFPauseMenuViewModel.h"
+#include "UI/BFPauseMenuWidget.h"
+#include "UI/BFPauseRules.h"
 #include "UI/BFResultBannerRules.h"
 #include "UI/BFResultBannerViewModel.h"
 #include "UI/BFResultMenuViewModel.h"
@@ -55,6 +66,7 @@ void ABFHUD::BeginPlay()
 		return;
 	}
 	CreateResultScreen(*PlayerController);
+	CreatePauseMenu();
 	if (!PlayerHUDWidgetClass)
 	{
 		return;
@@ -190,6 +202,10 @@ void ABFHUD::BindToPawn(APawn* Pawn)
 	BoundLockOn = Pawn ? Pawn->FindComponentByClass<UBFLockOnComponent>() : nullptr;
 	UAbilitySystemComponent* ASC = UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(Pawn);
 	BindPlayerDeath(ASC);
+	if (APlayerController* PlayerController = GetOwningPlayerController())
+	{
+		BindPauseInput(*PlayerController, Pawn);
+	}
 	if (!PlayerHealthBar)
 	{
 		return;
@@ -281,6 +297,10 @@ void ABFHUD::HandleRetryStarted(int32 RetryCount)
 	{
 		ResultBanner->Stop();
 	}
+	if (bPausedByMenu || bHidPlayerHUDForPause)
+	{
+		ClosePauseMenu();
+	}
 	if (UBFMenuLayer* Layer = GetMenuLayer())
 	{
 		Layer->CloseAllMenus();
@@ -312,6 +332,10 @@ void ABFHUD::HandleTitleRequested()
 
 void ABFHUD::StartResult(EBFResultPhase NewPhase)
 {
+	if (bPausedByMenu || bHidPlayerHUDForPause)
+	{
+		ClosePauseMenu();
+	}
 	if (UBFMenuLayer* Layer = GetMenuLayer())
 	{
 		Layer->CloseAllMenus();
@@ -355,4 +379,179 @@ void ABFHUD::OpenResultMenu()
 	UBFResultMenuWidget* Menu = Layer ? Layer->PushMenu<UBFResultMenuWidget>(ResultMenuClass, [ViewModel](UBFResultMenuWidget& Widget) { Widget.SetViewModel(ViewModel); }) : nullptr;
 	UE_LOG(LogBossFight, Log, TEXT("BFResult menu opened menu=%s active=%d menus=%d time=%.4f"), *GetNameSafe(Menu), Menu && Menu->IsActivated() ? 1 : 0,
 		Layer ? Layer->GetMenuCount() : 0, GetWorld()->GetTimeSeconds());
+}
+
+void ABFHUD::CreatePauseMenu()
+{
+	PauseMenu = NewObject<UBFPauseMenuViewModel>(this);
+	PauseMenu->SetTexts(PauseSettings);
+	PauseMenu->OnContinueRequested.AddUObject(this, &ThisClass::HandlePauseContinue);
+	PauseMenu->OnRestartRequested.AddUObject(this, &ThisClass::HandlePauseRestart);
+	PauseMenu->OnControlsRequested.AddUObject(this, &ThisClass::HandlePauseControls);
+	PauseMenu->OnTitleRequested.AddUObject(this, &ThisClass::HandlePauseTitle);
+	PauseMenu->OnControlsBackRequested.AddUObject(this, &ThisClass::HandleControlsBack);
+	UE_LOG(LogBossFight, Log, TEXT("BFPause menu class=%s guide class=%s settings=%s"), *GetNameSafe(PauseMenuClass.Get()), *GetNameSafe(ControlsGuideClass.Get()),
+		*GetNameSafe(PauseSettings));
+}
+
+// The pause action comes from the player character's input config, and its keys from the mapping context the character adds.
+void ABFHUD::BindPauseInput(APlayerController& PlayerController, const APawn* Pawn)
+{
+	const ABFPlayerCharacter* Player = Cast<ABFPlayerCharacter>(Pawn);
+	const UInputAction* PauseAction = Player && Player->InputConfig ? Player->InputConfig->FindNativeInputAction(BFGameplayTags::InputTag_Pause) : nullptr;
+	if (!PauseAction || PauseAction == BoundPauseAction.Get())
+	{
+		return;
+	}
+	EnableInput(&PlayerController);
+	UEnhancedInputComponent* EnhancedInput = Cast<UEnhancedInputComponent>(InputComponent);
+	if (!EnhancedInput)
+	{
+		UE_LOG(LogBossFight, Warning, TEXT("BFPause the HUD has no Enhanced Input component input=%s"), *GetNameSafe(InputComponent));
+		return;
+	}
+	EnhancedInput->BindAction(PauseAction, ETriggerEvent::Started, this, &ThisClass::HandlePausePressed);
+	BoundPauseAction = PauseAction;
+	UE_LOG(LogBossFight, Log, TEXT("BFPause input bound action=%s pawn=%s"), *PauseAction->GetName(), *GetNameSafe(Pawn));
+}
+
+UBFPauseMenuWidget* ABFHUD::GetPauseMenuWidget() const
+{
+	return PauseMenuWidget.Get();
+}
+
+UBFControlsGuideWidget* ABFHUD::GetControlsGuideWidget() const
+{
+	return ControlsGuideWidget.Get();
+}
+
+bool ABFHUD::IsPauseMenuOpen() const
+{
+	const UBFMenuLayer* Layer = GetMenuLayer();
+	return Layer && Layer->HasMenu(PauseMenuWidget.Get());
+}
+
+void ABFHUD::HandlePausePressed()
+{
+	TryOpenPauseMenu();
+}
+
+bool ABFHUD::TryOpenPauseMenu()
+{
+	UBFMenuLayer* Layer = GetMenuLayer();
+	const int32 Menus = Layer ? Layer->GetActiveMenuCount() : -1;
+	const bool bAlreadyOpen = bPausedByMenu || bHidPlayerHUDForPause;
+	if (!Layer || !PauseMenuClass || !BFPauseRules::CanOpen(ResultPhase, Menus, bAlreadyOpen))
+	{
+		UE_LOG(LogBossFight, Log, TEXT("BFPause refused phase=%d menus=%d open=%d class=%s"), static_cast<int32>(ResultPhase), Menus, bAlreadyOpen ? 1 : 0,
+			*GetNameSafe(PauseMenuClass.Get()));
+		return false;
+	}
+	UBFPauseMenuViewModel* ViewModel = PauseMenu;
+	UBFPauseMenuWidget* Menu = Layer->PushMenu<UBFPauseMenuWidget>(PauseMenuClass, [ViewModel](UBFPauseMenuWidget& Widget) { Widget.SetViewModel(ViewModel); });
+	PauseMenuWidget = Menu;
+	if (Menu)
+	{
+		bPausedByMenu = UGameplayStatics::SetGamePaused(this, true);
+		// The menu takes the fight HUD's place while the game stands still.
+		if (PlayerHUDWidget)
+		{
+			PlayerHUDVisibilityBeforePause = PlayerHUDWidget->GetVisibility();
+			PlayerHUDWidget->SetVisibility(ESlateVisibility::Collapsed);
+			bHidPlayerHUDForPause = true;
+		}
+	}
+	UE_LOG(LogBossFight, Log, TEXT("BFPause opened menu=%s active=%d menus=%d paused=%d time=%.4f"), *GetNameSafe(Menu), Menu && Menu->IsActivated() ? 1 : 0, Layer->GetMenuCount(),
+		bPausedByMenu ? 1 : 0, GetWorld()->GetTimeSeconds());
+	return Menu != nullptr;
+}
+
+// The pause menu lies under the guide when the guide is open, so it goes first: a menu under the top one leaves at once, and the top
+// one closes through its deactivation without bringing the one under it back.
+void ABFHUD::ClosePauseMenu()
+{
+	if (UBFMenuLayer* Layer = GetMenuLayer())
+	{
+		if (UBFPauseMenuWidget* Menu = PauseMenuWidget.Get(); Menu && Layer->HasMenu(Menu))
+		{
+			Layer->RemoveMenu(*Menu);
+		}
+		if (UBFControlsGuideWidget* Guide = ControlsGuideWidget.Get(); Guide && Layer->HasMenu(Guide))
+		{
+			Layer->RemoveMenu(*Guide);
+		}
+	}
+	if (bPausedByMenu)
+	{
+		UGameplayStatics::SetGamePaused(this, false);
+		bPausedByMenu = false;
+	}
+	if (bHidPlayerHUDForPause)
+	{
+		bHidPlayerHUDForPause = false;
+		if (PlayerHUDWidget)
+		{
+			PlayerHUDWidget->SetVisibility(PlayerHUDVisibilityBeforePause);
+		}
+	}
+	UE_LOG(LogBossFight, Log, TEXT("BFPause closed paused=%d time=%.4f"), GetWorld()->IsPaused() ? 1 : 0, GetWorld()->GetTimeSeconds());
+}
+
+void ABFHUD::HandlePauseContinue()
+{
+	ClosePauseMenu();
+}
+
+// The restart keeps the buttons held through it inert, as the retry after a death does (Q-012). That waits for the world to stand,
+// before the menu closes: once the world runs, the held keys would start their actions anew.
+void ABFHUD::HandlePauseRestart()
+{
+	ABFPlayerController* Controller = Cast<ABFPlayerController>(GetOwningPlayerController());
+	if (Controller)
+	{
+		Controller->KeepHeldButtonsInert();
+	}
+	ClosePauseMenu();
+	UBFFightFlowSubsystem* FightFlow = GetWorld()->GetSubsystem<UBFFightFlowSubsystem>();
+	UE_LOG(LogBossFight, Log, TEXT("BFPause restart requested flow=%s controller=%s"), *GetNameSafe(FightFlow), *GetNameSafe(Controller));
+	if (FightFlow)
+	{
+		FightFlow->StartRetry();
+	}
+}
+
+void ABFHUD::HandlePauseTitle()
+{
+	ClosePauseMenu();
+	HandleTitleRequested();
+}
+
+// The rows are read from the mapping context the player character adds, each time the guide opens.
+void ABFHUD::HandlePauseControls()
+{
+	UBFMenuLayer* Layer = GetMenuLayer();
+	const ABFPlayerCharacter* Player = Cast<ABFPlayerCharacter>(BoundPawn.Get());
+	const UInputMappingContext* Context = Player ? Player->DefaultMappingContext.Get() : nullptr;
+	if (!Layer || !ControlsGuideClass || !Context || !PauseSettings)
+	{
+		UE_LOG(LogBossFight, Warning, TEXT("BFPause controls guide cannot open layer=%s class=%s context=%s settings=%s"), *GetNameSafe(Layer), *GetNameSafe(ControlsGuideClass.Get()),
+			*GetNameSafe(Context), *GetNameSafe(PauseSettings));
+		return;
+	}
+	PauseMenu->SetRows(BFControlsGuideRules::BuildRowViews(Context->GetMappings(), PauseSettings->KeyGlyphs, PauseSettings->KeyboardKeyBrush, PauseSettings->GamepadKeyBrush));
+	UBFPauseMenuViewModel* ViewModel = PauseMenu;
+	UBFControlsGuideWidget* Guide = Layer->PushMenu<UBFControlsGuideWidget>(ControlsGuideClass, [ViewModel](UBFControlsGuideWidget& Widget) { Widget.SetViewModel(ViewModel); });
+	ControlsGuideWidget = Guide;
+	UE_LOG(LogBossFight, Log, TEXT("BFPause controls guide=%s context=%s rows=%d menus=%d"), *GetNameSafe(Guide), *Context->GetName(), PauseMenu->GetRows().Num(), Layer->GetMenuCount());
+}
+
+void ABFHUD::HandleControlsBack()
+{
+	UBFMenuLayer* Layer = GetMenuLayer();
+	UBFControlsGuideWidget* Guide = ControlsGuideWidget.Get();
+	if (Layer && Guide && Layer->HasMenu(Guide))
+	{
+		Layer->RemoveMenu(*Guide);
+	}
+	UE_LOG(LogBossFight, Log, TEXT("BFPause controls guide closed menus=%d"), Layer ? Layer->GetMenuCount() : -1);
 }

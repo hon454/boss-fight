@@ -33,6 +33,24 @@ int32 UBFMenuLayer::GetMenuCount() const
 	return Stack ? Stack->GetNumWidgets() : 0;
 }
 
+int32 UBFMenuLayer::GetActiveMenuCount() const
+{
+	return Stack ? Stack->GetWidgetList().FilterByPredicate([](const UCommonActivatableWidget* Menu) { return Menu && Menu->IsActivated(); }).Num() : 0;
+}
+
+bool UBFMenuLayer::HasMenu(const UCommonActivatableWidget* Menu) const
+{
+	return Stack && Menu && Stack->GetWidgetList().Contains(Menu);
+}
+
+void UBFMenuLayer::RemoveMenu(UCommonActivatableWidget& Menu)
+{
+	if (Stack)
+	{
+		Stack->RemoveWidget(Menu);
+	}
+}
+
 void UBFMenuLayer::CloseAllMenus()
 {
 	if (Stack)

@@ -9,6 +9,8 @@ UBFTextButton::UBFTextButton(const FObjectInitializer& ObjectInitializer)
 	bShouldSelectUponReceivingFocus = true;
 	bInteractableWhenSelected = true;
 	bToggleable = false;
+	// Selects before the click is handled: a click that moves the focus away (a menu pushed over this one) then leaves it unselected.
+	bTriggerClickedAfterSelection = true;
 }
 
 void UBFTextButton::NativeOnInitialized()

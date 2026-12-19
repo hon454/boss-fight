@@ -15,6 +15,9 @@ namespace BFGameplayTags
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(InputTag_Dodge_Sprint, "InputTag.Dodge.Sprint", "Long hold of the dodge button while moving.");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(InputTag_Guard, "InputTag.Guard", "Guard button. Held, it keeps the shield raised; not buffered.");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(InputTag_Flask, "InputTag.Flask", "Flask button. Drinks a Flask charge; buffered.");
+	UE_DEFINE_GAMEPLAY_TAG_COMMENT(InputTag_Pause, "InputTag.Pause", "Pause button. Opens the pause menu in the fight; the game HUD takes it.");
+	UE_DEFINE_GAMEPLAY_TAG_COMMENT(UIAction_Pause, "UI.Action.Pause", "CommonUI action of the pause screens: the pause keys, released, close the pause menu. Its keys in DefaultInput.ini are the keys IMC_Player gives IA_Pause.");
+	UE_DEFINE_GAMEPLAY_TAG_COMMENT(UIAction_Back, "UI.Action.Back", "CommonUI action of the pause screens: the gamepad B button, released, steps back one screen.");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Ability, "Ability", "Root of ability identity and blocking tags. Ability.<Owner>.<Kind>.<Name>.");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Ability_Player_Dodge_DodgeRoll, "Ability.Player.Dodge.DodgeRoll", "Player Dodge Roll ability.");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Ability_Player_Dodge_Backstep, "Ability.Player.Dodge.Backstep", "Player Backstep ability.");
@@ -115,7 +118,8 @@ namespace BFGameplayTags
 	{
 		static const FGameplayTag All[] = {
 			InputTag, InputTag_Attack_Light, InputTag_Move, InputTag_Look_Stick, InputTag_Look_Mouse, InputTag_LockOn, InputTag_Walk,
-			InputTag_Dodge, InputTag_Dodge_DodgeRoll, InputTag_Dodge_Backstep, InputTag_Dodge_Sprint, InputTag_Guard, InputTag_Flask,
+			InputTag_Dodge, InputTag_Dodge_DodgeRoll, InputTag_Dodge_Backstep, InputTag_Dodge_Sprint, InputTag_Guard, InputTag_Flask, InputTag_Pause,
+			UIAction_Pause, UIAction_Back,
 			Ability, Ability_Player_Dodge_DodgeRoll, Ability_Player_Dodge_Backstep, Ability_Player_Movement_Sprint, Ability_Player_Attack, Ability_Player_Attack_Light,
 			Ability_Player_Reaction_HitReact, Ability_Player_Reaction_Death, Ability_Player_Guard, Ability_Player_Guard_Shield, Ability_Player_Reaction_GuardHit, Ability_Player_Reaction_GuardBreak,
 			Ability_Player_Recover, Ability_Player_Recover_Flask,

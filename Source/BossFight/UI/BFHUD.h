@@ -1,6 +1,7 @@
 #pragma once
 
 #include "UI/BFMenuHUD.h"
+#include "Components/SlateWrapperTypes.h"
 #include "GameplayTagContainer.h"
 #include "UI/BFResultBannerRules.h"
 #include "BFHUD.generated.h"
@@ -9,7 +10,11 @@ class ABFBossCharacter;
 class APawn;
 class APlayerController;
 class UAbilitySystemComponent;
+class UBFControlsGuideWidget;
 class UBFMenuLayer;
+class UBFPauseMenuSettings;
+class UBFPauseMenuViewModel;
+class UBFPauseMenuWidget;
 class UBFResultBannerViewModel;
 class UBFResultMenuViewModel;
 class UBFResultMenuWidget;
@@ -24,6 +29,7 @@ class UBFLockOnComponent;
 class UBFLockOnReticleSettings;
 class UBFLockOnReticleViewModel;
 class UBFStaminaBarViewModel;
+class UInputAction;
 class UUserWidget;
 
 UCLASS()
@@ -45,6 +51,13 @@ public:
 	UBFResultBannerViewModel* GetResultBanner() const { return ResultBanner; }
 	UUserWidget* GetResultBannerWidget() const { return ResultBannerWidget; }
 	UBFResultMenuViewModel* GetResultMenu() const { return ResultMenu; }
+	UBFPauseMenuViewModel* GetPauseMenu() const { return PauseMenu; }
+	UBFPauseMenuWidget* GetPauseMenuWidget() const;
+	UBFControlsGuideWidget* GetControlsGuideWidget() const;
+	bool IsPauseMenuOpen() const;
+
+	// What the pause key does in the fight: opens the pause menu and pauses the game, unless the menu may not open now (spec Q-007 AC4).
+	bool TryOpenPauseMenu();
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "HUD")
 	TSubclassOf<UUserWidget> PlayerHUDWidgetClass;
@@ -73,6 +86,15 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Result")
 	TObjectPtr<const UBFResultSettings> ResultSettings;
 
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Pause")
+	TSubclassOf<UBFPauseMenuWidget> PauseMenuClass;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Pause")
+	TSubclassOf<UBFControlsGuideWidget> ControlsGuideClass;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Pause")
+	TObjectPtr<const UBFPauseMenuSettings> PauseSettings;
+
 protected:
 	virtual void BeginPlay() override;
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
@@ -92,6 +114,15 @@ private:
 	void UpdateLockOnReticle(const APlayerController& PlayerController, float DeltaSeconds);
 	void UpdateBossHealthBar(float DeltaSeconds);
 	void BindToBoss(ABFBossCharacter* Boss);
+	void CreatePauseMenu();
+	void BindPauseInput(APlayerController& PlayerController, const APawn* Pawn);
+	void HandlePausePressed();
+	void ClosePauseMenu();
+	void HandlePauseContinue();
+	void HandlePauseRestart();
+	void HandlePauseControls();
+	void HandlePauseTitle();
+	void HandleControlsBack();
 
 	UPROPERTY()
 	TObjectPtr<UUserWidget> PlayerHUDWidget;
@@ -119,6 +150,17 @@ private:
 
 	UPROPERTY()
 	TObjectPtr<UBFResultMenuViewModel> ResultMenu;
+
+	UPROPERTY()
+	TObjectPtr<UBFPauseMenuViewModel> PauseMenu;
+
+	TWeakObjectPtr<UBFPauseMenuWidget> PauseMenuWidget;
+	TWeakObjectPtr<UBFControlsGuideWidget> ControlsGuideWidget;
+	TWeakObjectPtr<const UInputAction> BoundPauseAction;
+	bool bPausedByMenu = false;
+	// The pause menu hid the fight HUD, which had PlayerHUDVisibilityBeforePause, and closing the menu gives it back.
+	bool bHidPlayerHUDForPause = false;
+	ESlateVisibility PlayerHUDVisibilityBeforePause = ESlateVisibility::Visible;
 
 	EBFResultPhase ResultPhase = EBFResultPhase::None;
 	float ResultPhaseSeconds = 0.f;

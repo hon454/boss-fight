@@ -69,6 +69,27 @@ bool FBFInputConfigAssetTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("IA_AttackLight is on the left mouse button"), AttackLightKeys.Contains(EKeys::LeftMouseButton));
 	TestTrue(TEXT("IA_AttackLight is on the gamepad right shoulder"), AttackLightKeys.Contains(EKeys::Gamepad_RightShoulder));
 
+	// Q-007: the pause button is a native action on Esc and the gamepad's Menu button, and only on those.
+	const UInputAction* Pause = Config->FindNativeInputAction(BFGameplayTags::InputTag_Pause);
+	if (!TestNotNull(TEXT("InputTag.Pause has an input action"), Pause))
+	{
+		return false;
+	}
+	TestEqual(TEXT("InputTag.Pause is bound to IA_Pause"), Pause->GetFName(), FName(TEXT("IA_Pause")));
+	TestEqual(TEXT("IA_Pause is a button"), Pause->ValueType, EInputActionValueType::Boolean);
+	TestNull(TEXT("InputTag.Pause is not on the ability tag path"), FindAbilityInputAction(*Config, BFGameplayTags::InputTag_Pause));
+	TArray<FKey> PauseKeys;
+	for (const FEnhancedActionKeyMapping& Mapping : MappingContext->GetMappings())
+	{
+		if (Mapping.Action == Pause)
+		{
+			PauseKeys.AddUnique(Mapping.Key);
+		}
+	}
+	TestTrue(TEXT("IA_Pause is on Esc"), PauseKeys.Contains(EKeys::Escape));
+	TestTrue(TEXT("IA_Pause is on the gamepad Menu button"), PauseKeys.Contains(EKeys::Gamepad_Special_Right));
+	TestEqual(TEXT("IA_Pause keys"), PauseKeys.Num(), 2);
+
 	return true;
 }
 
