@@ -24,7 +24,6 @@ public:
 	TArray<FText> GetKeyboardLabels() const;
 	TArray<FText> GetGamepadLabels() const;
 	TArray<const UBFKeyGlyphWidget*> GetKeyboardGlyphs() const;
-	TArray<const UBFKeyGlyphWidget*> GetGamepadGlyphs() const;
 
 	// A key drawn as a label on its picture.
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Controls Guide")

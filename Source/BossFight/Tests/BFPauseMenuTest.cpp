@@ -3,7 +3,6 @@
 #if WITH_EDITOR && WITH_DEV_AUTOMATION_TESTS
 
 #include "AbilitySystem/BFGameplayTags.h"
-#include "Engine/Texture2D.h"
 #include "InputAction.h"
 #include "InputMappingContext.h"
 #include "Input/BFInputConfig.h"
@@ -188,14 +187,7 @@ bool FBFControlsGuideGlyphTest::RunTest(const FString& Parameters)
 	Context->MapKey(Attack, EKeys::E);
 	Context->MapKey(Attack, EKeys::Gamepad_RightShoulder);
 	Context->MapKey(Attack, EKeys::Gamepad_DPad_Up);
-	// The left mouse button has its own picture in the table, the right one is listed with none.
-	UTexture2D* MouseIcon = NewObject<UTexture2D>(GetTransientPackage());
-	FBFKeyGlyph MouseLeft = MakeGlyph(EKeys::LeftMouseButton, TEXT("Mouse L"));
-	MouseLeft.Brush.SetResourceObject(MouseIcon);
-	MouseLeft.bShowLabel = false;
-	FBFKeyGlyph Shoulder = MakeGlyph(EKeys::Gamepad_RightShoulder, TEXT("RB"));
-	Shoulder.LabelOffset = FVector2D(0.f, 2.f);
-	const TArray<FBFKeyGlyph> Table = { MouseLeft, Shoulder, MakeGlyph(EKeys::RightMouseButton, TEXT("Mouse R")) };
+	const TArray<FBFKeyGlyph> Table = { MakeGlyph(EKeys::LeftMouseButton, TEXT("Mouse L")), MakeGlyph(EKeys::Gamepad_RightShoulder, TEXT("RB")) };
 	FSlateBrush KeyboardBrush;
 	KeyboardBrush.ImageSize = FVector2D(10.f, 10.f);
 	FSlateBrush GamepadBrush;
@@ -213,19 +205,12 @@ bool FBFControlsGuideGlyphTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("A keyboard key the table lacks draws on the keyboard brush"), static_cast<double>(Views[0].KeyboardKeys[1].Brush.ImageSize.X), 10.0, 0.001);
 	TestEqual(TEXT("A gamepad button the table lacks draws on the gamepad brush"), static_cast<double>(Views[0].GamepadKeys[1].Brush.ImageSize.X), 20.0, 0.001);
 
-	// Spec Q-017 AC3: a mouse key with its own picture in the table is drawn as that picture. A mouse key without one is still written
-	// as text with no key cap (Q-015 AC2), so key caps carry keyboard keys only.
-	TestFalse(TEXT("A mouse button the table gives a picture is not text"), Views[0].KeyboardKeys[0].bTextOnly);
-	TestTrue(TEXT("A mouse button the table gives a picture is drawn as that picture"), Views[0].KeyboardKeys[0].Brush.GetResourceObject() == MouseIcon);
-	TestFalse(TEXT("The table hides the label on the mouse picture"), Views[0].KeyboardKeys[0].bShowLabel);
-	TestTrue(TEXT("A keyboard key the table lacks shows its label"), Views[0].KeyboardKeys[1].bShowLabel);
-	TestTrue(TEXT("The table's label offset reaches the glyph"), Views[0].GamepadKeys[0].LabelOffset.Equals(FVector2D(0.f, 2.f)));
-	TestTrue(TEXT("A mouse button the table lists with no picture is text"),
-		BFControlsGuideRules::GetGlyph(EKeys::RightMouseButton, Table, KeyboardBrush, GamepadBrush).bTextOnly);
+	// Spec Q-015 AC2: mouse keys are written as text with no key cap; key caps carry keyboard keys only.
+	TestTrue(TEXT("A mouse button the table lists is text"), Views[0].KeyboardKeys[0].bTextOnly);
 	TestFalse(TEXT("A keyboard key is on a key cap"), Views[0].KeyboardKeys[1].bTextOnly);
 	TestFalse(TEXT("A gamepad button the table lists is on its picture"), Views[0].GamepadKeys[0].bTextOnly);
 	TestFalse(TEXT("A gamepad button the table lacks is on its picture"), Views[0].GamepadKeys[1].bTextOnly);
-	for (const FKey& Mouse : { EKeys::MiddleMouseButton, EKeys::Mouse2D, EKeys::MouseX, EKeys::MouseWheelAxis, EKeys::MouseScrollUp })
+	for (const FKey& Mouse : { EKeys::RightMouseButton, EKeys::MiddleMouseButton, EKeys::Mouse2D, EKeys::MouseX, EKeys::MouseWheelAxis, EKeys::MouseScrollUp })
 	{
 		TestTrue(FString::Printf(TEXT("%s, which the table lacks, is text"), *Mouse.ToString()),
 			BFControlsGuideRules::GetGlyph(Mouse, Table, KeyboardBrush, GamepadBrush).bTextOnly);

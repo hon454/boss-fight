@@ -160,19 +160,14 @@ bool FBFUITextControlsGuideTest::RunTest(const FString& Parameters)
 	{
 		const FBFKeyGlyph Glyph = BFControlsGuideRules::GetGlyph(Want.Key, Pause->KeyGlyphs, Pause->KeyboardKeyBrush, Pause->GamepadKeyBrush);
 		TestEqual(FString::Printf(TEXT("The label of %s"), *Want.Key.ToString()), Glyph.Label.ToString(), FString(Want.Label));
-		// Spec Q-017 AC3: the mouse keys are their icons now, with the English label kept in the table.
-		TestFalse(FString::Printf(TEXT("%s is drawn as its icon, not as text"), *Want.Key.ToString()), Glyph.bTextOnly);
-		TestNotNull(FString::Printf(TEXT("%s has an icon"), *Want.Key.ToString()), Glyph.Brush.GetResourceObject());
+		TestTrue(FString::Printf(TEXT("%s is written as text, with no key cap"), *Want.Key.ToString()), Glyph.bTextOnly);
 	}
 	for (const FBFControlsGuideRow& Row : Rows)
 	{
 		for (const FKey& Key : Row.KeyboardKeys)
 		{
 			const FBFKeyGlyph Glyph = BFControlsGuideRules::GetGlyph(Key, Pause->KeyGlyphs, Pause->KeyboardKeyBrush, Pause->GamepadKeyBrush);
-			const FBFKeyGlyph* Listed = Pause->KeyGlyphs.FindByPredicate([&Key](const FBFKeyGlyph& Each) { return Each.Key == Key; });
-			const bool bOwnPicture = Listed && Listed->Brush.GetResourceObject();
-			TestEqual(FString::Printf(TEXT("%s of %s: text exactly when it is a mouse key with no icon"), *Key.ToString(), *Row.Action->GetName()), Glyph.bTextOnly,
-				Key.IsMouseButton() && !bOwnPicture);
+			TestEqual(FString::Printf(TEXT("%s of %s: text exactly when it is a mouse key"), *Key.ToString(), *Row.Action->GetName()), Glyph.bTextOnly, Key.IsMouseButton());
 			TestFalse(FString::Printf(TEXT("%s of %s has a label with no Hangul ('%s')"), *Key.ToString(), *Row.Action->GetName(), *Glyph.Label.ToString()),
 				Glyph.Label.IsEmpty() || HasHangul(Glyph.Label.ToString()));
 		}

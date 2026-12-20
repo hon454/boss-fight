@@ -8,7 +8,7 @@
 # The generic widget helpers come from build_result_screen.py, which defines only constants and functions when it is run.
 # BP_HUD lies outside Content/_BossFight/UI/Pause/; this script sets only its three pause properties.
 #
-# The other pictures come from the Dark Fantasy UI kit, referenced and left unchanged. The layout follows the kit's own widgets on a
+# Pictures come only from the Dark Fantasy UI kit, referenced and left unchanged. The layout follows the kit's own widgets on a
 # 1920 x 1080 canvas (context/out/pause-kit/kit-widgets.json):
 # - The pause menu is the kit's WBP_UI_Menu over the running game: T_UI_Menu_MenuBg darkens the left side, T_UI_Menu_TitleShadow and
 #   T_UI_Menu_IconMenu carry the scene title, and the entries are stacked about 70 px apart from y 176 with MI_UI_Menu_ActiveLightPulse
@@ -16,14 +16,12 @@
 #   game with a plain black fill.
 # - The controls guide is the kit's WBP_UI_System: T_UI_System_SystemBackground02 over the game, T_UI_System_WindowBase at (247, 145),
 #   the page title over T_UI_System_Line, the rows where the kit has its setting rows, and the back button in the kit's square button.
-# - Keys are drawn with the input icons cut from sheet A (spec Q-017, SourceArt/Authoring/UI/build_input_icons.py), imported here into
-#   Content/_BossFight/UI/Icons/Input/ as UI textures. Gamepad buttons stand on their icons with the Xbox letter written over the blank
-#   bases in EB Garamond (A, B, X, Y, LB, RB, LT, RT, L, R, LS, RS); Menu, View, the d-pad (one texture per direction, its arrow white)
-#   and the mouse keys are their icons with no letter.
-#   Keyboard keys stand on the blank key cap, drawn as a box that stretches with its label. A mouse key the table gives no icon is
-#   written as plain text the size of the action names (WBP_KeyText); BFControlsGuideRules::GetGlyph decides which keys those are.
-# - All gamepad icons share one scale, the face button 40 px high; the mouse icons are scaled to 40 px high so they stay in the 44 px
-#   row (the user's choice C, 2026-12-21).
+# - The kit has PlayStation symbols (circle, cross, square, triangle) and blank bases only, no Xbox buttons. The guide puts Xbox labels
+#   (A, B, X, Y, LB, RB, LT, RT, LS, RS, Menu, View) on the blank bases, as the kit's own WBP_UI_Menu puts "A" and "B" on
+#   T_UI_Menu_ButtonIconBase: A, X, Y on their round bases, B on the round face button base, the shoulders and triggers on the L1, R1,
+#   L2, R2 pill bases, stick moves on the stick bases, stick clicks on the L3 and R3 bases. Keyboard keys stand on the keyboard key cap,
+#   which stretches with its label. Mouse keys are written as plain text the size of the action names (WBP_KeyText, spec Q-015 AC2);
+#   BFControlsGuideRules::IsTextOnlyKey decides which keys those are.
 # - Text is English in the kit's EB Garamond (spec Q-015): Regular, as the kit's menu entries and setting names are, and SemiBold for the
 #   pause menu's title, as the kit's WBP_UI_Menu has its menu name.
 import json
@@ -83,6 +81,7 @@ PREVIEW_TEXT = 'TEXT'
 PREVIEW_LABEL = 'BUTTON'
 
 KIT = '/Game/Fab/DarkFantasyUI/'
+ELEMENTS = KIT + 'Textures/Elements/'
 MENU_BG = KIT + 'Textures/Menu/T_UI_Menu_MenuBg'
 MENU_TITLE_SHADOW = KIT + 'Textures/Menu/T_UI_Menu_TitleShadow'
 MENU_ICON = KIT + 'Textures/Menu/T_UI_Menu_IconMenu'
@@ -129,61 +128,70 @@ GUIDE_BACK_TOP = 760.0
 BACK_BUTTON_SIZE = (309.0, 126.0)  # the kit's square button, its glow included
 BACK_LABEL_FONT_SIZE = 22
 
-# The key glyph: a label on a picture. An icon keeps its shape; the key cap stretches with its label, which keeps
-# GLYPH_LABEL_PADDING from the cap's sides.
-GLYPH_HEIGHT = 40.0  # the face button's height, and the mouse icons' and the key cap's
+# The key glyph: a label on a picture 40 px high. Round bases keep their shape; the key cap and the pills stretch with their label.
+# The kit's bases have a soft shadow around them, about a fifth of their size, so the label keeps clear of it.
+GLYPH_HEIGHT = 40.0
 GLYPH_LABEL_FONT_SIZE = 14  # the kit's own button letters are EB Garamond Regular 14
 GLYPH_FONT = REGULAR_FONT
 GLYPH_LABEL_PADDING = 13.0
 KEY_SPACING = 6.0
 
-ICON_FOLDER = '/Game/_BossFight/UI/Icons/Input'
-ICON_SOURCE = 'SourceArt/UI/Icons/Input/'
-ICON_NAMES = ['A', 'B', 'X', 'Y', 'Menu', 'LB', 'RB', 'LT', 'RT', 'View', 'LeftStick', 'RightStick', 'LeftStickPress', 'RightStickPress',
-              'DPadUp', 'DPadDown', 'DPadLeft', 'DPadRight', 'MouseLeft', 'MouseRight', 'MouseMove', 'MouseWheel', 'KeyCap']
-FACE_ICON = 'A'
-MOUSE_ICONS = ('MouseLeft', 'MouseRight', 'MouseMove', 'MouseWheel')
-KEY_CAP_ICON = 'KeyCap'
-
-# Key name, label, icon, whether the label is written on the icon, the label's offset from the icon's middle in px. Gamepad buttons
-# carry Xbox labels. The offsets put the letters where the sheet had them: under the press arrow inside the stick's ring for LS and RS,
-# low in the triggers and the bumpers.
+ROUND = ('Image', None)
+KEY_CAP = ('Box', 0.22)
+PILL = ('Box', 0.3)
+# Texture, size in the kit, how it draws.
+BASES = {
+    'A': (ELEMENTS + 'T_UI_Elements_ButtonIconAButtonIconBase', (50.0, 50.0), ROUND),
+    'B': (ELEMENTS + 'T_UI_Elements_FaceButtonsButtonIconBase', (54.0, 54.0), ROUND),
+    'X': (ELEMENTS + 'T_UI_Elements_ButtonIconXButtonIconBase', (50.0, 50.0), ROUND),
+    'Y': (ELEMENTS + 'T_UI_Elements_ButtonIconYButtonIconBase', (50.0, 50.0), ROUND),
+    'L1': (ELEMENTS + 'T_UI_Elements_ButtonIconL1ButtonIconLRBase', (60.0, 45.0), PILL),
+    'R1': (ELEMENTS + 'T_UI_Elements_ButtonIconR1ButtonIconLRBase', (60.0, 45.0), PILL),
+    'L2': (ELEMENTS + 'T_UI_Elements_ButtonIconL2ButtonIconLRBase', (60.0, 45.0), PILL),
+    'R2': (ELEMENTS + 'T_UI_Elements_ButtonIconR2ButtonIconLRBase', (60.0, 45.0), PILL),
+    'L3': (ELEMENTS + 'T_UI_Elements_ButtonIconL3ButtonIconBase', (50.0, 50.0), ROUND),
+    'R3': (ELEMENTS + 'T_UI_Elements_ButtonIconR3ButtonIconBase', (50.0, 50.0), ROUND),
+    'LeftStick': (ELEMENTS + 'T_UI_Elements_LeftStick', (48.0, 53.0), ROUND),
+    'RightStick': (ELEMENTS + 'T_UI_Elements_StickBase', (48.0, 53.0), ROUND),
+    'Shoulder': (ELEMENTS + 'T_UI_Elements_ShoulderButtonsButtonIconLRBase', (64.0, 49.0), PILL),
+    'DPad': (ELEMENTS + 'T_UI_Elements_ButtonIconDPad', (47.0, 47.0), ROUND),
+    'Face': (ELEMENTS + 'T_UI_Elements_FaceButtonsButtonIconBase02', (54.0, 54.0), ROUND),
+    'Key': (ELEMENTS + 'T_UI_Elements_KeyboardKeyAt', (54.0, 54.0), KEY_CAP),
+}
+# Key name, label, base. Gamepad buttons carry Xbox labels. Mouse keys are text with no base.
 KEY_GLYPHS = [
-    ('Gamepad_FaceButton_Bottom', 'A', 'A', True, (0.0, 0.0)),
-    ('Gamepad_FaceButton_Right', 'B', 'B', True, (0.0, 0.0)),
-    ('Gamepad_FaceButton_Left', 'X', 'X', True, (0.0, 0.0)),
-    ('Gamepad_FaceButton_Top', 'Y', 'Y', True, (0.0, 0.0)),
-    ('Gamepad_LeftShoulder', 'LB', 'LB', True, (0.0, 2.0)),
-    ('Gamepad_RightShoulder', 'RB', 'RB', True, (0.0, 2.0)),
-    ('Gamepad_LeftTrigger', 'LT', 'LT', True, (0.0, 4.0)),
-    ('Gamepad_RightTrigger', 'RT', 'RT', True, (0.0, 4.0)),
-    ('Gamepad_LeftThumbstick', 'LS', 'LeftStickPress', True, (0.0, 3.5)),
-    ('Gamepad_RightThumbstick', 'RS', 'RightStickPress', True, (0.0, 3.5)),
-    ('Gamepad_Left2D', 'L', 'LeftStick', True, (0.0, 0.0)),
-    ('Gamepad_Right2D', 'R', 'RightStick', True, (0.0, 0.0)),
-    ('Gamepad_Special_Right', 'Menu', 'Menu', False, (0.0, 0.0)),
-    ('Gamepad_Special_Left', 'View', 'View', False, (0.0, 0.0)),
-    ('Gamepad_DPad_Up', '↑', 'DPadUp', False, (0.0, 0.0)),
-    ('Gamepad_DPad_Down', '↓', 'DPadDown', False, (0.0, 0.0)),
-    ('Gamepad_DPad_Left', '←', 'DPadLeft', False, (0.0, 0.0)),
-    ('Gamepad_DPad_Right', '→', 'DPadRight', False, (0.0, 0.0)),
-    ('LeftMouseButton', 'Left Mouse', 'MouseLeft', False, (0.0, 0.0)),
-    ('RightMouseButton', 'Right Mouse', 'MouseRight', False, (0.0, 0.0)),
-    ('MiddleMouseButton', 'Mouse Wheel', 'MouseWheel', False, (0.0, 0.0)),
-    ('Mouse2D', 'Mouse Move', 'MouseMove', False, (0.0, 0.0)),
-    ('SpaceBar', 'Space', KEY_CAP_ICON, True, (0.0, 0.0)),
-    ('LeftAlt', 'Alt', KEY_CAP_ICON, True, (0.0, 0.0)),
-    ('LeftShift', 'Shift', KEY_CAP_ICON, True, (0.0, 0.0)),
-    ('LeftControl', 'Ctrl', KEY_CAP_ICON, True, (0.0, 0.0)),
-    ('Escape', 'Esc', KEY_CAP_ICON, True, (0.0, 0.0)),
-    ('Tab', 'Tab', KEY_CAP_ICON, True, (0.0, 0.0)),
-    ('Enter', 'Enter', KEY_CAP_ICON, True, (0.0, 0.0)),
+    ('Gamepad_FaceButton_Bottom', 'A', 'A'),
+    ('Gamepad_FaceButton_Right', 'B', 'B'),
+    ('Gamepad_FaceButton_Left', 'X', 'X'),
+    ('Gamepad_FaceButton_Top', 'Y', 'Y'),
+    ('Gamepad_LeftShoulder', 'LB', 'L1'),
+    ('Gamepad_RightShoulder', 'RB', 'R1'),
+    ('Gamepad_LeftTrigger', 'LT', 'L2'),
+    ('Gamepad_RightTrigger', 'RT', 'R2'),
+    ('Gamepad_LeftThumbstick', 'LS', 'L3'),
+    ('Gamepad_RightThumbstick', 'RS', 'R3'),
+    ('Gamepad_Left2D', 'L', 'LeftStick'),
+    ('Gamepad_Right2D', 'R', 'RightStick'),
+    ('Gamepad_Special_Right', 'Menu', 'Shoulder'),
+    ('Gamepad_Special_Left', 'View', 'Shoulder'),
+    ('Gamepad_DPad_Up', '↑', 'DPad'),
+    ('Gamepad_DPad_Down', '↓', 'DPad'),
+    ('Gamepad_DPad_Left', '←', 'DPad'),
+    ('Gamepad_DPad_Right', '→', 'DPad'),
+    ('LeftMouseButton', 'Left Mouse', None),
+    ('RightMouseButton', 'Right Mouse', None),
+    ('MiddleMouseButton', 'Mouse Wheel', None),
+    ('Mouse2D', 'Mouse Move', None),
+    ('SpaceBar', 'Space', 'Key'),
+    ('LeftAlt', 'Alt', 'Key'),
+    ('LeftShift', 'Shift', 'Key'),
+    ('LeftControl', 'Ctrl', 'Key'),
+    ('Escape', 'Esc', 'Key'),
+    ('Tab', 'Tab', 'Key'),
+    ('Enter', 'Enter', 'Key'),
 ]
-# Labels with their own font size: LS and RS, whose letters fit under the press arrow, inside the inner ring, only smaller than the face
-# buttons' letters.
-LABEL_SIZES = {'Gamepad_LeftThumbstick': 9, 'Gamepad_RightThumbstick': 9}
-KEYBOARD_FALLBACK = KEY_CAP_ICON
-GAMEPAD_FALLBACK = FACE_ICON
+KEYBOARD_FALLBACK = 'Key'
+GAMEPAD_FALLBACK = 'Face'
 
 MENU_BINDINGS = [
     ('MenuTitle', 'TextBlock_Title', 'Text', ''),
@@ -217,54 +225,15 @@ def _colour(srgb):
     return unreal.MathLibrary.conv_color_to_linear_color(unreal.Color(r=srgb[0], g=srgb[1], b=srgb[2], a=255))
 
 
-def _icon_path(name):
-    return '%s/T_UI_Input_%s' % (ICON_FOLDER, name)
-
-
-def _icon_report():
-    # The cutting script's report: texture sizes, the visible icon inside each, and the key cap's box margins.
-    return json.load(open(unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_dir()) + ICON_SOURCE + 'input_icons.json',
-                          encoding='utf-8'))
-
-
-def _icon_sizes():
-    report = _icon_report()
-    sizes = {name: (info['texture_size'], info['visible_box_in_texture']) for name, info in report['icons'].items()}
-    # The key cap's corners as fractions of its texture: the padding, its rounding and a pixel more.
-    sizes['_key_cap_margin'] = report['key_cap_box']['margin']
-    return sizes
-
-
-def _brush_json(icon, sizes):
-    texture, visible = sizes[icon]
-    # One scale for every icon, the face button GLYPH_HEIGHT high; the mouse icons and the key cap are GLYPH_HEIGHT high themselves.
-    reference = visible if icon in MOUSE_ICONS or icon == KEY_CAP_ICON else sizes[FACE_ICON][1]
-    scale = GLYPH_HEIGHT / reference[3]
-    brush = {'ResourceObject': _object_ref(_icon_path(icon)), 'ImageSize': {'x': round(texture[0] * scale, 2), 'y': round(texture[1] * scale, 2)}}
-    if icon == KEY_CAP_ICON:
-        brush['DrawAs'] = 'Box'
-        margin = sizes['_key_cap_margin']
-        brush['Margin'] = {'Left': margin['left'], 'Top': margin['top'], 'Right': margin['right'], 'Bottom': margin['bottom']}
-    else:
-        brush['DrawAs'] = 'Image'
+def _brush_json(base):
+    if base is None:
+        return {'DrawAs': 'NoDrawType'}
+    texture, size, (draw_as, margin) = BASES[base]
+    scale = GLYPH_HEIGHT / size[1]
+    brush = {'ResourceObject': _object_ref(texture), 'DrawAs': draw_as, 'ImageSize': {'x': round(size[0] * scale, 2), 'y': GLYPH_HEIGHT}}
+    if margin is not None:
+        brush['Margin'] = {'Left': margin, 'Top': margin, 'Right': margin, 'Bottom': margin}
     return brush
-
-
-async def _import_icons(call_tool):
-    # UI textures: UserInterface2D compression, no mips, UI group, as the other HUD icons.
-    source = unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_dir()) + ICON_SOURCE
-    report = {}
-    for name in ICON_NAMES:
-        asset = 'T_UI_Input_' + name
-        await call_tool('EditorToolset.TextureToolset.ImportFile', folderPath=ICON_FOLDER, assetName=asset, sourceFile=source + asset + '.png',
-                        bReplaceExisting=True)
-        texture = unreal.load_asset(_icon_path(name))
-        texture.set_editor_property('compression_settings', unreal.TextureCompressionSettings.TC_EDITOR_ICON)
-        texture.set_editor_property('mip_gen_settings', unreal.TextureMipGenSettings.TMGS_NO_MIPMAPS)
-        texture.set_editor_property('lod_group', unreal.TextureGroup.TEXTUREGROUP_UI)
-        unreal.EditorAssetLibrary.save_loaded_asset(texture, False)
-        report[name] = [texture.blueprint_get_size_x(), texture.blueprint_get_size_y()]
-    return report
 
 
 def _find_or_create_settings():
@@ -282,12 +251,9 @@ def _find_or_create_settings():
 async def _build_settings(call_tool):
     settings = _find_or_create_settings()
     values = dict(TEXTS)
-    sizes = _icon_sizes()
-    values['KeyGlyphs'] = [{'Key': {'KeyName': key}, 'Label': label, 'Brush': _brush_json(icon, sizes), 'bShowLabel': show,
-                            'LabelOffset': {'x': offset[0], 'y': offset[1]}, 'LabelSize': LABEL_SIZES.get(key, 0)}
-                           for key, label, icon, show, offset in KEY_GLYPHS]
-    values['KeyboardKeyBrush'] = _brush_json(KEYBOARD_FALLBACK, sizes)
-    values['GamepadKeyBrush'] = _brush_json(GAMEPAD_FALLBACK, sizes)
+    values['KeyGlyphs'] = [{'Key': {'KeyName': key}, 'Label': label, 'Brush': _brush_json(base)} for key, label, base in KEY_GLYPHS]
+    values['KeyboardKeyBrush'] = _brush_json(KEYBOARD_FALLBACK)
+    values['GamepadKeyBrush'] = _brush_json(GAMEPAD_FALLBACK)
     await _set(call_tool, settings.get_path_name(), {'KeyGlyphs': []})
     await _set(call_tool, settings.get_path_name(), values)
     unreal.EditorAssetLibrary.save_loaded_asset(settings, False)
@@ -406,24 +372,24 @@ async def _build_button(call_tool, name, style_name, size, font_size, left_inden
 
 
 async def _build_glyph(call_tool):
-    # The overlay takes the picture's size: an icon is drawn at its own size, a key cap grows with its label. BFKeyGlyphWidget sets the
-    # picture's alignment and the label's padding from the brush.
     widget = await _find_or_create_widget(call_tool, GLYPH, GLYPH_CLASS)
     await _clear_tree(call_tool, widget)
-    overlay = await _add(call_tool, widget, '/Script/UMG.Overlay', 'Overlay_Root')
+    size_box = await _add(call_tool, widget, '/Script/UMG.SizeBox', 'SizeBox_Root')
+    _obj(size_box).set_height_override(GLYPH_HEIGHT)
+    _obj(size_box).set_min_desired_width(GLYPH_HEIGHT * 0.9)
+    overlay = await _add(call_tool, widget, '/Script/UMG.Overlay', 'Overlay_Root', size_box)
     background = await _add(call_tool, widget, '/Script/UMG.Image', 'Background', overlay)
     _fill_both(_obj(background, 'slot'))
-    _image(background, _icon_path(KEY_CAP_ICON))
+    _image(background, BASES[KEYBOARD_FALLBACK][0])
     label = await _add(call_tool, widget, '/Script/UMG.TextBlock', 'Label', overlay)
-    _centre(_obj(label, 'slot'))
+    label_slot = _obj(label, 'slot')
+    _centre(label_slot)
+    label_slot.set_editor_property('padding', unreal.Margin(GLYPH_LABEL_PADDING, 0.0, GLYPH_LABEL_PADDING, 0.0))
     _style_text(_obj(label), 'K', GLYPH_LABEL_FONT_SIZE, font_path=GLYPH_FONT)
     _obj(label).set_editor_property('justification', unreal.TextJustify.CENTER)
-    await _compile_widget(call_tool, widget)
-    cdo = '%s.Default__%s_C' % (_asset_path(GLYPH), GLYPH)
-    await _set(call_tool, cdo, {'BoxLabelPadding': {'Left': GLYPH_LABEL_PADDING, 'Top': 0.0, 'Right': GLYPH_LABEL_PADDING, 'Bottom': 0.0}})
     compiled = await _compile_widget(call_tool, widget)
     unreal.EditorAssetLibrary.save_loaded_asset(widget, False)
-    return widget, {'compiled': compiled, 'defaults': await _get(call_tool, cdo, ['BoxLabelPadding'])}
+    return widget, {'compiled': compiled}
 
 
 async def _build_text_key(call_tool):
@@ -556,7 +522,6 @@ async def _build_guide(call_tool):
 
 async def build_pause_menu(call_tool, set_hud=True):
     report = {}
-    report['icons'] = await _import_icons(call_tool)
     settings, report['settings'] = await _build_settings(call_tool)
     none = {'DrawAs': 'NoDrawType'}
     light = {'ResourceObject': _object_ref(MENU_ACTIVE_LIGHT), 'DrawAs': 'Image', 'ImageSize': {'x': MENU_BUTTON_SIZE[0], 'y': MENU_BUTTON_SIZE[1]}}

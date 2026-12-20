@@ -41,8 +41,7 @@ bool BFControlsGuideRules::IsTextOnlyKey(const FKey& Key)
 FBFKeyGlyph BFControlsGuideRules::GetGlyph(const FKey& Key, TConstArrayView<FBFKeyGlyph> Table, const FSlateBrush& KeyboardBrush, const FSlateBrush& GamepadBrush)
 {
 	FBFKeyGlyph Glyph;
-	const FBFKeyGlyph* Found = Table.FindByPredicate([&Key](const FBFKeyGlyph& Each) { return Each.Key == Key; });
-	if (Found)
+	if (const FBFKeyGlyph* Found = Table.FindByPredicate([&Key](const FBFKeyGlyph& Each) { return Each.Key == Key; }))
 	{
 		Glyph = *Found;
 	}
@@ -52,8 +51,7 @@ FBFKeyGlyph BFControlsGuideRules::GetGlyph(const FKey& Key, TConstArrayView<FBFK
 		Glyph.Label = Key.GetDisplayName(false);
 		Glyph.Brush = Key.IsGamepadKey() ? GamepadBrush : KeyboardBrush;
 	}
-	const bool bHasOwnPicture = Found && Found->Brush.GetResourceObject();
-	Glyph.bTextOnly = !bHasOwnPicture && IsTextOnlyKey(Key);
+	Glyph.bTextOnly = IsTextOnlyKey(Key);
 	return Glyph;
 }
 
