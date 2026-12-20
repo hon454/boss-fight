@@ -127,7 +127,7 @@ bool FBFUITextLabelsTest::RunTest(const FString& Parameters)
 }
 
 // AC2: the guide's action names and mouse keys are English, and come from the mapping (the input actions' descriptions and the key
-// table), not from the widgets.
+// table), not from the widgets. Spec Q-018 AC1: keyboard keys are written as text too, labelled by the table or the engine.
 bool FBFUITextControlsGuideTest::RunTest(const FString& Parameters)
 {
 	using namespace BFUITextTestData;
@@ -150,13 +150,19 @@ bool FBFUITextControlsGuideTest::RunTest(const FString& Parameters)
 		}
 	}
 
-	const FExpectedKey MouseKeys[] = {
+	const FExpectedKey TextKeys[] = {
 		{ EKeys::LeftMouseButton, TEXT("Left Mouse") },
 		{ EKeys::RightMouseButton, TEXT("Right Mouse") },
 		{ EKeys::Mouse2D, TEXT("Mouse Move") },
 		{ EKeys::MiddleMouseButton, TEXT("Mouse Wheel") },
+		{ EKeys::W, TEXT("W") },
+		{ EKeys::Q, TEXT("Q") },
+		{ EKeys::R, TEXT("R") },
+		{ EKeys::SpaceBar, TEXT("Space") },
+		{ EKeys::LeftAlt, TEXT("Alt") },
+		{ EKeys::Escape, TEXT("Esc") },
 	};
-	for (const FExpectedKey& Want : MouseKeys)
+	for (const FExpectedKey& Want : TextKeys)
 	{
 		const FBFKeyGlyph Glyph = BFControlsGuideRules::GetGlyph(Want.Key, Pause->KeyGlyphs, Pause->KeyboardKeyBrush, Pause->GamepadKeyBrush);
 		TestEqual(FString::Printf(TEXT("The label of %s"), *Want.Key.ToString()), Glyph.Label.ToString(), FString(Want.Label));
@@ -167,7 +173,7 @@ bool FBFUITextControlsGuideTest::RunTest(const FString& Parameters)
 		for (const FKey& Key : Row.KeyboardKeys)
 		{
 			const FBFKeyGlyph Glyph = BFControlsGuideRules::GetGlyph(Key, Pause->KeyGlyphs, Pause->KeyboardKeyBrush, Pause->GamepadKeyBrush);
-			TestEqual(FString::Printf(TEXT("%s of %s: text exactly when it is a mouse key"), *Key.ToString(), *Row.Action->GetName()), Glyph.bTextOnly, Key.IsMouseButton());
+			TestTrue(FString::Printf(TEXT("%s of %s is written as text, with no key cap"), *Key.ToString(), *Row.Action->GetName()), Glyph.bTextOnly);
 			TestFalse(FString::Printf(TEXT("%s of %s has a label with no Hangul ('%s')"), *Key.ToString(), *Row.Action->GetName(), *Glyph.Label.ToString()),
 				Glyph.Label.IsEmpty() || HasHangul(Glyph.Label.ToString()));
 		}

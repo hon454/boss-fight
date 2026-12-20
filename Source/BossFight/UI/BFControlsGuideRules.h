@@ -8,7 +8,8 @@
 class UInputAction;
 struct FEnhancedActionKeyMapping;
 
-// How the controls guide draws one key: a label on a picture. The picture is a brush so that a key cap can stretch with its label.
+// How the controls guide draws one key: a label on a picture, or the label alone (bTextOnly). The picture is a brush so that a pill base
+// can stretch with its label.
 USTRUCT(BlueprintType)
 struct BOSSFIGHT_API FBFKeyGlyph
 {
@@ -23,8 +24,8 @@ struct BOSSFIGHT_API FBFKeyGlyph
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Key")
 	FSlateBrush Brush;
 
-	// Written as plain text at the size of the action names, with no picture under it. GetGlyph sets it from the key, not the table:
-	// mouse keys are text, so a key cap only ever carries a keyboard key.
+	// Written as plain text in the style of the gamepad buttons' labels, with no picture under it. GetGlyph sets it from the key, not the table:
+	// keyboard and mouse keys are text, so a picture only ever carries a gamepad button.
 	UPROPERTY(BlueprintReadOnly, Category = "Key")
 	bool bTextOnly = false;
 };
@@ -61,8 +62,13 @@ namespace BFControlsGuideRules
 	// The action's description, or its asset name when it has none.
 	BOSSFIGHT_API FText GetActionName(const UInputAction& Action);
 
-	// Whether the guide writes the key as plain text rather than on a picture: every mouse button and mouse axis.
+	// Whether the guide writes the key as plain text rather than on a picture: every keyboard key, mouse button and mouse axis, that is
+	// every key but a gamepad key.
 	BOSSFIGHT_API bool IsTextOnlyKey(const FKey& Key);
+
+	// Whether a separator stands between two neighbouring keys of one column: it does between two keys written as text, so that the keys
+	// of one action (W S A D, Q and Mouse Wheel) do not run together. Pictures keep their own outline and need none.
+	BOSSFIGHT_API bool SeparatesKeys(const FBFKeyGlyph& Previous, const FBFKeyGlyph& Next);
 
 	// The table's glyph for the key. A key the table lacks shows its engine display name on the keyboard or the gamepad brush. Either way
 	// bTextOnly follows IsTextOnlyKey.

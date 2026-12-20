@@ -1,7 +1,6 @@
 #pragma once
 
 #include "Blueprint/UserWidget.h"
-#include "Fonts/SlateFontInfo.h"
 #include "BFControlsGuideRowWidget.generated.h"
 
 class UBFKeyGlyphWidget;
@@ -20,10 +19,14 @@ public:
 	void SetRow(const FBFControlsGuideRowView& Row);
 
 	FText GetActionName() const;
-	FSlateFontInfo GetActionFont() const;
 	TArray<FText> GetKeyboardLabels() const;
 	TArray<FText> GetGamepadLabels() const;
 	TArray<const UBFKeyGlyphWidget*> GetKeyboardGlyphs() const;
+	TArray<const UBFKeyGlyphWidget*> GetGamepadGlyphs() const;
+
+	// The separators between the keys of a column, left to right (BFControlsGuideRules::SeparatesKeys).
+	TArray<const UTextBlock*> GetKeyboardSeparators() const;
+	TArray<const UTextBlock*> GetGamepadSeparators() const;
 
 	// A key drawn as a label on its picture.
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Controls Guide")
@@ -33,14 +36,20 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Controls Guide")
 	TSubclassOf<UBFKeyGlyphWidget> TextKeyClass;
 
-	// Space between two keys of one column.
+	// Space between two keys of one column, and on each side of a separator.
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Controls Guide", meta = (ClampMin = 0.0))
 	float KeySpacing = 0.f;
+
+	// What stands between two keys written as text, in the font and colour of the key after it. Empty leaves only KeySpacing between them.
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Controls Guide")
+	FText KeySeparator;
 
 private:
 	void FillKeys(UPanelWidget* Panel, TConstArrayView<FBFKeyGlyph> Glyphs);
 	static TArray<FText> GetLabels(const UPanelWidget* Panel);
 	static TArray<const UBFKeyGlyphWidget*> GetGlyphs(const UPanelWidget* Panel);
+	static TArray<const UTextBlock*> GetSeparators(const UPanelWidget* Panel);
+	void AddKey(UPanelWidget* Panel, UWidget* Key, bool bFirst);
 
 	UPROPERTY(BlueprintReadOnly, Category = "Controls Guide", meta = (BindWidget, AllowPrivateAccess = true))
 	TObjectPtr<UTextBlock> ActionText;

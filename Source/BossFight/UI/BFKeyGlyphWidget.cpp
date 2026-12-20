@@ -25,3 +25,8 @@ FSlateFontInfo UBFKeyGlyphWidget::GetLabelFont() const
 {
 	return Label ? Label->GetFont() : FSlateFontInfo();
 }
+
+FSlateColor UBFKeyGlyphWidget::GetLabelColor() const
+{
+	return Label ? Label->GetColorAndOpacity() : FSlateColor();
+}

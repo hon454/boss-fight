@@ -19,9 +19,10 @@
 # - The kit has PlayStation symbols (circle, cross, square, triangle) and blank bases only, no Xbox buttons. The guide puts Xbox labels
 #   (A, B, X, Y, LB, RB, LT, RT, LS, RS, Menu, View) on the blank bases, as the kit's own WBP_UI_Menu puts "A" and "B" on
 #   T_UI_Menu_ButtonIconBase: A, X, Y on their round bases, B on the round face button base, the shoulders and triggers on the L1, R1,
-#   L2, R2 pill bases, stick moves on the stick bases, stick clicks on the L3 and R3 bases. Keyboard keys stand on the keyboard key cap,
-#   which stretches with its label. Mouse keys are written as plain text the size of the action names (WBP_KeyText, spec Q-015 AC2);
-#   BFControlsGuideRules::IsTextOnlyKey decides which keys those are.
+#   L2, R2 pill bases, stick moves on the stick bases, stick clicks on the L3 and R3 bases. Keyboard and mouse keys are written as plain
+#   text in the font, size and colour of the gamepad buttons' labels, with no key cap (WBP_KeyText, spec Q-015 AC2 and Q-018 AC1), and
+#   a '/' in that same style stands between two of them; BFControlsGuideRules::IsTextOnlyKey and SeparatesKeys decide which keys those
+#   are. _style_key_label styles both labels, so the two columns' key text cannot drift apart.
 # - Text is English in the kit's EB Garamond (spec Q-015): Regular, as the kit's menu entries and setting names are, and SemiBold for the
 #   pause menu's title, as the kit's WBP_UI_Menu has its menu name.
 import json
@@ -135,6 +136,8 @@ GLYPH_LABEL_FONT_SIZE = 14  # the kit's own button letters are EB Garamond Regul
 GLYPH_FONT = REGULAR_FONT
 GLYPH_LABEL_PADDING = 13.0
 KEY_SPACING = 6.0
+GLYPH_LABEL_COLOR = TEXT_COLOR
+KEY_SEPARATOR = '/'  # between two keys written as text, in the font and colour of the key beside it
 
 ROUND = ('Image', None)
 KEY_CAP = ('Box', 0.22)
@@ -158,7 +161,8 @@ BASES = {
     'Face': (ELEMENTS + 'T_UI_Elements_FaceButtonsButtonIconBase02', (54.0, 54.0), ROUND),
     'Key': (ELEMENTS + 'T_UI_Elements_KeyboardKeyAt', (54.0, 54.0), KEY_CAP),
 }
-# Key name, label, base. Gamepad buttons carry Xbox labels. Mouse keys are text with no base.
+# Key name, label, base. Gamepad buttons carry Xbox labels. Keyboard and mouse keys are text with no base; a keyboard key the table
+# lacks (W, S, A, D, Q, R) shows its engine display name.
 KEY_GLYPHS = [
     ('Gamepad_FaceButton_Bottom', 'A', 'A'),
     ('Gamepad_FaceButton_Right', 'B', 'B'),
@@ -182,13 +186,13 @@ KEY_GLYPHS = [
     ('RightMouseButton', 'Right Mouse', None),
     ('MiddleMouseButton', 'Mouse Wheel', None),
     ('Mouse2D', 'Mouse Move', None),
-    ('SpaceBar', 'Space', 'Key'),
-    ('LeftAlt', 'Alt', 'Key'),
-    ('LeftShift', 'Shift', 'Key'),
-    ('LeftControl', 'Ctrl', 'Key'),
-    ('Escape', 'Esc', 'Key'),
-    ('Tab', 'Tab', 'Key'),
-    ('Enter', 'Enter', 'Key'),
+    ('SpaceBar', 'Space', None),
+    ('LeftAlt', 'Alt', None),
+    ('LeftShift', 'Shift', None),
+    ('LeftControl', 'Ctrl', None),
+    ('Escape', 'Esc', None),
+    ('Tab', 'Tab', None),
+    ('Enter', 'Enter', None),
 ]
 KEYBOARD_FALLBACK = 'Key'
 GAMEPAD_FALLBACK = 'Face'
@@ -311,6 +315,11 @@ def _style_text(text_obj, text, size, colour=TEXT_COLOR, font_path=REGULAR_FONT)
     text_obj.set_editor_property('visibility', unreal.SlateVisibility.HIT_TEST_INVISIBLE)
 
 
+def _style_key_label(text_obj, text):
+    # Every key label of the guide: a gamepad button's on its picture, and a keyboard or mouse key's written alone.
+    _style_text(text_obj, text, GLYPH_LABEL_FONT_SIZE, GLYPH_LABEL_COLOR, GLYPH_FONT)
+
+
 def _place(slot, box, alignment=(0.0, 0.0), auto_size=False, centred=False):
     # Positions are on a 1920 x 1080 screen. A centred widget is anchored to the middle of the screen, so it stays together on other
     # aspect ratios; the others are anchored to the top left.
@@ -385,7 +394,7 @@ async def _build_glyph(call_tool):
     label_slot = _obj(label, 'slot')
     _centre(label_slot)
     label_slot.set_editor_property('padding', unreal.Margin(GLYPH_LABEL_PADDING, 0.0, GLYPH_LABEL_PADDING, 0.0))
-    _style_text(_obj(label), 'K', GLYPH_LABEL_FONT_SIZE, font_path=GLYPH_FONT)
+    _style_key_label(_obj(label), 'K')
     _obj(label).set_editor_property('justification', unreal.TextJustify.CENTER)
     compiled = await _compile_widget(call_tool, widget)
     unreal.EditorAssetLibrary.save_loaded_asset(widget, False)
@@ -393,7 +402,8 @@ async def _build_glyph(call_tool):
 
 
 async def _build_text_key(call_tool):
-    # A key written as plain text: the label alone, in the font, size and colour of the action names, as high as a glyph.
+    # A key written as plain text: the label alone, styled as a glyph's label, as high as a glyph and centred in that height so that its
+    # middle lines up with the action name's.
     widget = await _find_or_create_widget(call_tool, TEXT_KEY, GLYPH_CLASS)
     await _clear_tree(call_tool, widget)
     size_box = await _add(call_tool, widget, '/Script/UMG.SizeBox', 'SizeBox_Root')
@@ -402,7 +412,7 @@ async def _build_text_key(call_tool):
     label_slot = _obj(label, 'slot')
     label_slot.set_editor_property('horizontal_alignment', unreal.HorizontalAlignment.H_ALIGN_LEFT)
     label_slot.set_editor_property('vertical_alignment', unreal.VerticalAlignment.V_ALIGN_CENTER)
-    _style_text(_obj(label), 'Key', GUIDE_ACTION_FONT_SIZE)
+    _style_key_label(_obj(label), 'Key')
     compiled = await _compile_widget(call_tool, widget)
     unreal.EditorAssetLibrary.save_loaded_asset(widget, False)
     return widget, {'compiled': compiled}
@@ -426,10 +436,12 @@ async def _build_row(call_tool, glyph):
         await _add(call_tool, widget, '/Script/UMG.HorizontalBox', name, column)
     await _compile_widget(call_tool, widget)
     cdo = '%s.Default__%s_C' % (_asset_path(ROW), ROW)
-    await _set(call_tool, cdo, {'GlyphClass': _class_ref(GLYPH), 'TextKeyClass': _class_ref(TEXT_KEY), 'KeySpacing': KEY_SPACING})
+    await _set(call_tool, cdo, {'GlyphClass': _class_ref(GLYPH), 'TextKeyClass': _class_ref(TEXT_KEY), 'KeySpacing': KEY_SPACING,
+                                'KeySeparator': KEY_SEPARATOR})
     compiled = await _compile_widget(call_tool, widget)
     unreal.EditorAssetLibrary.save_loaded_asset(widget, False)
-    return widget, {'compiled': compiled, 'defaults': await _get(call_tool, cdo, ['GlyphClass', 'TextKeyClass', 'KeySpacing'])}
+    return widget, {'compiled': compiled,
+                    'defaults': await _get(call_tool, cdo, ['GlyphClass', 'TextKeyClass', 'KeySpacing', 'KeySeparator'])}
 
 
 async def _build_menu(call_tool):

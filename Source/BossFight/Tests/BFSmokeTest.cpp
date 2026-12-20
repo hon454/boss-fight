@@ -1240,6 +1240,25 @@ namespace BFSmokeTestPause
 			const FBFKeyGlyph* Glyph = Settings->KeyGlyphs.FindByPredicate([&Key](const FBFKeyGlyph& Each) { return Each.Key == Key; });
 			return Glyph ? Glyph->Label.ToString() : FString();
 		};
+		// Spec Q-018: keyboard and mouse keys are written in the style of the gamepad buttons' labels.
+		const UBFKeyGlyphWidget* GamepadGlyph = nullptr;
+		for (int32 Index = 0; Index < Guide->GetRowCount() && !GamepadGlyph; ++Index)
+		{
+			const UBFControlsGuideRowWidget* Row = Guide->GetRow(Index);
+			const TArray<const UBFKeyGlyphWidget*> Glyphs = Row ? Row->GetGamepadGlyphs() : TArray<const UBFKeyGlyphWidget*>();
+			GamepadGlyph = Glyphs.IsEmpty() ? nullptr : Glyphs[0];
+		}
+		if (!Test.TestNotNull(TEXT("The controls guide draws a gamepad button"), GamepadGlyph))
+		{
+			return false;
+		}
+		const FSlateFontInfo GamepadFont = GamepadGlyph->GetLabelFont();
+		const FLinearColor GamepadColor = GamepadGlyph->GetLabelColor().GetSpecifiedColor();
+		const auto GamepadStyle = [&GamepadFont, &GamepadColor](const FSlateFontInfo& Font, const FSlateColor& Color)
+		{
+			return Font.FontObject == GamepadFont.FontObject && Font.TypefaceFontName == GamepadFont.TypefaceFontName && Font.Size == GamepadFont.Size
+				&& Color.GetSpecifiedColor().Equals(GamepadColor);
+		};
 		bool bRows = true;
 		for (int32 Index = 0; Index < Expected.Num(); ++Index)
 		{
@@ -1260,25 +1279,31 @@ namespace BFSmokeTestPause
 			bRows &= Test.TestEqual(Name + TEXT(": the name is the action's description"), Action, Want.Action->ActionDescription.ToString());
 			if (Test.TestEqual(Name + TEXT(": keyboard and mouse keys"), Keyboard.Num(), Want.KeyboardKeys.Num()))
 			{
-				// Spec Q-015 AC2: a mouse key is written without a key cap, in the font and size of the action names; a keyboard key is on its cap.
+				// Spec Q-015 AC2 and Q-018 AC1: every keyboard and mouse key is written without a key cap, in the font, size and colour of the
+				// gamepad buttons' labels, labelled by the settings' table or else by the engine; a separator in the same style stands between
+				// two keys.
 				const TArray<const UBFKeyGlyphWidget*> Glyphs = Row->GetKeyboardGlyphs();
-				const FSlateFontInfo ActionFont = Row->GetActionFont();
 				for (int32 Key = 0; Key < Glyphs.Num(); ++Key)
 				{
 					const FKey& Mapped = Want.KeyboardKeys[Key];
 					const FString KeyName = FString::Printf(TEXT("%s: %s"), *Name, *Mapped.ToString());
-					if (Mapped.IsMouseButton())
-					{
-						const FSlateFontInfo Font = Glyphs[Key]->GetLabelFont();
-						bRows &= Test.TestFalse(KeyName + TEXT(" has no key cap"), Glyphs[Key]->HasPicture());
-						bRows &= Test.TestTrue(FString::Printf(TEXT("%s is in the action names' font (%s %g, action %s %g)"), *KeyName, *GetPathNameSafe(Font.FontObject),
-							Font.Size, *GetPathNameSafe(ActionFont.FontObject), ActionFont.Size), Font.FontObject == ActionFont.FontObject && Font.Size == ActionFont.Size);
-						bRows &= Test.TestEqual(KeyName + TEXT(": the label"), Keyboard[Key].ToString(), TableLabel(Mapped));
-					}
-					else
-					{
-						bRows &= Test.TestTrue(KeyName + TEXT(" is on a key cap"), Glyphs[Key]->HasPicture());
-					}
+					const FSlateFontInfo Font = Glyphs[Key]->GetLabelFont();
+					const FString TableText = TableLabel(Mapped);
+					bRows &= Test.TestFalse(KeyName + TEXT(" has no key cap"), Glyphs[Key]->HasPicture());
+					bRows &= Test.TestTrue(FString::Printf(TEXT("%s is in the gamepad labels' font, size and colour (%s %g %s, gamepad %s %g %s)"), *KeyName,
+						*GetPathNameSafe(Font.FontObject), Font.Size, *Glyphs[Key]->GetLabelColor().GetSpecifiedColor().ToString(), *GetPathNameSafe(GamepadFont.FontObject),
+						GamepadFont.Size, *GamepadColor.ToString()), GamepadStyle(Font, Glyphs[Key]->GetLabelColor()));
+					bRows &= Test.TestEqual(KeyName + TEXT(": the label"), Keyboard[Key].ToString(), TableText.IsEmpty() ? Mapped.GetDisplayName(false).ToString() : TableText);
+				}
+				const TArray<const UTextBlock*> Separators = Row->GetKeyboardSeparators();
+				UE_LOG(LogBossFight, Log, TEXT("BFSmoke controls guide row %d keyboard separators=%d '%s'"), Index, Separators.Num(), *Row->KeySeparator.ToString());
+				bRows &= Test.TestFalse(Name + TEXT(": the row has a key separator"), Row->KeySeparator.IsEmpty());
+				bRows &= Test.TestEqual(Name + TEXT(": a separator between each two keyboard and mouse keys"), Separators.Num(), FMath::Max(Glyphs.Num() - 1, 0));
+				for (const UTextBlock* Separator : Separators)
+				{
+					bRows &= Test.TestEqual(Name + TEXT(": the separator's text"), Separator->GetText().ToString(), Row->KeySeparator.ToString());
+					bRows &= Test.TestTrue(Name + TEXT(": the separator is in the gamepad labels' font, size and colour"),
+						GamepadStyle(Separator->GetFont(), Separator->GetColorAndOpacity()));
 				}
 			}
 			else
@@ -1287,9 +1312,14 @@ namespace BFSmokeTestPause
 			}
 			if (Test.TestEqual(Name + TEXT(": gamepad keys"), Gamepad.Num(), Want.GamepadKeys.Num()))
 			{
+				// Spec Q-018 AC2: gamepad buttons stay on their pictures, with no separator.
+				bRows &= Test.TestEqual(Name + TEXT(": no separator between gamepad buttons"), Row->GetGamepadSeparators().Num(), 0);
+				const TArray<const UBFKeyGlyphWidget*> GamepadGlyphs = Row->GetGamepadGlyphs();
 				for (int32 Key = 0; Key < Gamepad.Num(); ++Key)
 				{
 					const FString Label = TableLabel(Want.GamepadKeys[Key]);
+					bRows &= Test.TestTrue(FString::Printf(TEXT("%s: %s is on its picture"), *Name, *Want.GamepadKeys[Key].ToString()),
+						GamepadGlyphs.IsValidIndex(Key) && GamepadGlyphs[Key]->HasPicture());
 					bRows &= Test.TestFalse(FString::Printf(TEXT("%s: the settings draw %s as an Xbox button"), *Name, *Want.GamepadKeys[Key].ToString()), Label.IsEmpty());
 					bRows &= Test.TestEqual(FString::Printf(TEXT("%s: the label of %s"), *Name, *Want.GamepadKeys[Key].ToString()), Gamepad[Key].ToString(), Label);
 				}

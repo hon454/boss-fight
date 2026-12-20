@@ -205,9 +205,9 @@ bool FBFControlsGuideGlyphTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("A keyboard key the table lacks draws on the keyboard brush"), static_cast<double>(Views[0].KeyboardKeys[1].Brush.ImageSize.X), 10.0, 0.001);
 	TestEqual(TEXT("A gamepad button the table lacks draws on the gamepad brush"), static_cast<double>(Views[0].GamepadKeys[1].Brush.ImageSize.X), 20.0, 0.001);
 
-	// Spec Q-015 AC2: mouse keys are written as text with no key cap; key caps carry keyboard keys only.
+	// Spec Q-015 AC2 and Q-018 AC1: keyboard and mouse keys are written as text with no key cap; pictures carry gamepad buttons only.
 	TestTrue(TEXT("A mouse button the table lists is text"), Views[0].KeyboardKeys[0].bTextOnly);
-	TestFalse(TEXT("A keyboard key is on a key cap"), Views[0].KeyboardKeys[1].bTextOnly);
+	TestTrue(TEXT("A keyboard key the table lacks is text, with no key cap"), Views[0].KeyboardKeys[1].bTextOnly);
 	TestFalse(TEXT("A gamepad button the table lists is on its picture"), Views[0].GamepadKeys[0].bTextOnly);
 	TestFalse(TEXT("A gamepad button the table lacks is on its picture"), Views[0].GamepadKeys[1].bTextOnly);
 	for (const FKey& Mouse : { EKeys::RightMouseButton, EKeys::MiddleMouseButton, EKeys::Mouse2D, EKeys::MouseX, EKeys::MouseWheelAxis, EKeys::MouseScrollUp })
@@ -215,10 +215,20 @@ bool FBFControlsGuideGlyphTest::RunTest(const FString& Parameters)
 		TestTrue(FString::Printf(TEXT("%s, which the table lacks, is text"), *Mouse.ToString()),
 			BFControlsGuideRules::GetGlyph(Mouse, Table, KeyboardBrush, GamepadBrush).bTextOnly);
 	}
-	for (const FKey& Keyboard : { EKeys::SpaceBar, EKeys::LeftAlt, EKeys::Escape })
+	for (const FKey& Keyboard : { EKeys::W, EKeys::S, EKeys::A, EKeys::D, EKeys::Q, EKeys::R, EKeys::SpaceBar, EKeys::LeftAlt, EKeys::Escape })
 	{
-		TestFalse(FString::Printf(TEXT("%s is on a key cap"), *Keyboard.ToString()), BFControlsGuideRules::GetGlyph(Keyboard, Table, KeyboardBrush, GamepadBrush).bTextOnly);
+		TestTrue(FString::Printf(TEXT("%s is text, with no key cap"), *Keyboard.ToString()), BFControlsGuideRules::GetGlyph(Keyboard, Table, KeyboardBrush, GamepadBrush).bTextOnly);
 	}
+	for (const FKey& Gamepad : { EKeys::Gamepad_FaceButton_Bottom, EKeys::Gamepad_Left2D, EKeys::Gamepad_LeftTrigger, EKeys::Gamepad_Special_Right })
+	{
+		TestFalse(FString::Printf(TEXT("%s is on its picture"), *Gamepad.ToString()), BFControlsGuideRules::GetGlyph(Gamepad, Table, KeyboardBrush, GamepadBrush).bTextOnly);
+	}
+
+	// Spec Q-018 AC1: two keys written as text have a separator between them; pictures do not.
+	TestTrue(TEXT("A separator between the mouse button and the keyboard key"), BFControlsGuideRules::SeparatesKeys(Views[0].KeyboardKeys[0], Views[0].KeyboardKeys[1]));
+	TestFalse(TEXT("No separator between two gamepad buttons"), BFControlsGuideRules::SeparatesKeys(Views[0].GamepadKeys[0], Views[0].GamepadKeys[1]));
+	TestFalse(TEXT("No separator between text and a picture"), BFControlsGuideRules::SeparatesKeys(Views[0].KeyboardKeys[0], Views[0].GamepadKeys[0]));
+	TestFalse(TEXT("No separator between a picture and text"), BFControlsGuideRules::SeparatesKeys(Views[0].GamepadKeys[0], Views[0].KeyboardKeys[0]));
 	return true;
 }
 

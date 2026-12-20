@@ -43,11 +43,12 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Controls Guide")
 	FText BackLabel;
 
-	// Labels and pictures of the keys the guide names. Gamepad buttons carry Xbox labels.
+	// Labels and pictures of the keys the guide names. Gamepad buttons carry Xbox labels on their pictures; keyboard and mouse keys are
+	// written as text, so their pictures go unused (BFControlsGuideRules::IsTextOnlyKey).
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Controls Guide", meta = (TitleProperty = "Key"))
 	TArray<FBFKeyGlyph> KeyGlyphs;
 
-	// The picture under a keyboard or mouse key that KeyGlyphs does not list.
+	// The picture under a keyboard or mouse key that KeyGlyphs does not list. Unused while those keys are written as text.
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Controls Guide")
 	FSlateBrush KeyboardKeyBrush;
 

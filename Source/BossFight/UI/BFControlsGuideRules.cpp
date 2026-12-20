@@ -34,8 +34,13 @@ FText BFControlsGuideRules::GetActionName(const UInputAction& Action)
 
 bool BFControlsGuideRules::IsTextOnlyKey(const FKey& Key)
 {
-	// The engine flags the mouse axes (Mouse2D, MouseX, MouseWheelAxis) as mouse buttons too.
-	return Key.IsMouseButton();
+	// The same split as BuildRows: the keyboard and mouse column is all text, the gamepad column all pictures.
+	return !Key.IsGamepadKey();
+}
+
+bool BFControlsGuideRules::SeparatesKeys(const FBFKeyGlyph& Previous, const FBFKeyGlyph& Next)
+{
+	return Previous.bTextOnly && Next.bTextOnly;
 }
 
 FBFKeyGlyph BFControlsGuideRules::GetGlyph(const FKey& Key, TConstArrayView<FBFKeyGlyph> Table, const FSlateBrush& KeyboardBrush, const FSlateBrush& GamepadBrush)
