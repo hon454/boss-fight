@@ -7,13 +7,16 @@
 # The widget trees are made again on every run so a rerun gives the same trees and the same bindings. The map is made once; a rerun only
 # sets its game mode again.
 # The generic widget helpers come from build_result_screen.py, which defines only constants and functions when it is run.
-# Pictures come only from the Dark Fantasy UI kit (user 2026-12-19), referenced and left unchanged. The layout follows the kit's own
-# WBP_UI_Title, measured on its 3840 x 2160 canvas and halved for a 1920 x 1080 screen (context/out/build_title_screen/kit-wbp-ui-title.json):
-# - T_UI_Title_Background fills the screen. T_UI_Title_LightCopy lights the top, T_UI_Title_Smoke and T_UI_Title_Light lie along the bottom.
-# - The name sits above T_UI_Title_Line in EB Garamond SemiBold, as the kit's logo does. The line is lower than the kit's, under the descenders.
-# - The buttons are stacked in the middle of the lower half. The focused or hovered one shows MI_UI_Title_ActiveLightPulse, the kit's glow
-#   under the chosen title entry. The labels are English in the kit's EB Garamond Regular, the font of the kit's own title entries
-#   (spec Q-015).
+# The screen is plain black with the logo and the menu (user 2026-12-21, spec Q-016):
+# - A black image fills the screen. The Title map draws nothing behind it. The kit's background picture and its lights, smoke and line are gone.
+# - The logo T_UI_Title_Logo stands where the name was. It is a generated picture (ElevenLabs, user 2026-12-21), imported from
+#   SourceArt/Generated/TitleLogo on every run.
+# - The buttons are stacked in the middle of the lower half, as in the Dark Fantasy UI kit's WBP_UI_Title, measured on its 3840 x 2160 canvas
+#   and halved for a 1920 x 1080 screen (context/out/build_title_screen/kit-wbp-ui-title.json). The focused or hovered one shows
+#   MI_UI_Title_ActiveLightPulse, the kit's glow under the chosen title entry. The labels are English in the kit's EB Garamond Regular, the
+#   font of the kit's own title entries (spec Q-015).
+# capture_title(call_tool, out_dir, name, size) starts PIE in a floating window of that size and saves the screen with its UI to a PNG.
+import base64
 import json
 import os
 
@@ -50,32 +53,25 @@ SCREEN_CLASS = '/Script/BossFight.BFTitleScreenWidget'
 HUD_CLASS = unreal.BFTitleHUD
 GAME_MODE_CLASS = unreal.BFTitleGameMode
 
+# The game's name stays in the data asset for the title HUD's log line. The screen shows the logo instead (spec Q-016 AC1).
 GAME_NAME = 'BossFight'
 START_LABEL = 'Start'
 QUIT_LABEL = 'Quit'
-# Designer preview values of the bound texts. They differ from the data asset's, so a test that reads the data asset's value off a running
+# Designer preview value of the bound labels. It differs from the data asset's, so a test that reads the data asset's value off a running
 # widget knows the binding set it.
-PREVIEW_NAME = 'GAME NAME'
 PREVIEW_LABEL = 'BUTTON'
 
 KIT = '/Game/Fab/DarkFantasyUI/'
-BACKGROUND = KIT + 'Textures/Title/T_UI_Title_Background'
-TOP_LIGHT = KIT + 'Textures/Title/T_UI_Title_LightCopy'
-SMOKE = KIT + 'Textures/Title/T_UI_Title_Smoke'
-BOTTOM_LIGHT = KIT + 'Textures/Title/T_UI_Title_Light'
-LINE = KIT + 'Textures/Title/T_UI_Title_Line'
 ACTIVE_LIGHT = KIT + 'Materials/SelectionLights/MI_UI_Title_ActiveLightPulse'
-NAME_FONT = KIT + 'Fonts/FF_EBGaramond_SemiBold_Font'
 LABEL_FONT = KIT + 'Fonts/FF_EBGaramond_Regular_Font'
 
 # Positions and sizes on a 1920 x 1080 screen: (x offset from the anchor, y offset from the anchor, width, height). x is from the centre.
-TOP_LIGHT_BOX = (0.0, 160.0, 1730.0, 381.0)
-SMOKE_BOX = (0.0, 0.0, 1881.0, 156.0)  # anchored to the bottom edge
-BOTTOM_LIGHT_BOX = (0.0, 0.0, 1699.0, 155.0)  # anchored to the bottom edge
-NAME_CENTRE_Y = 250.0
-NAME_FONT_SIZE = 120
-NAME_SHADOW = (3.0, 3.0)
-LINE_BOX = (0.0, 395.0, 1540.0, 5.0)  # below the descenders of the name
+BACKGROUND_COLOR = (0.0, 0.0, 0.0, 1.0)  # linear, plain black
+LOGO = 'T_UI_Title_Logo'
+LOGO_SOURCE = 'SourceArt/Generated/TitleLogo/T_UI_Title_Logo.png'
+# The logo is centred where the name was, half the screen wide. Its height follows the picture's aspect.
+LOGO_CENTRE_Y = 250.0
+LOGO_WIDTH = 960.0
 MENU_TOP = 682.0
 BUTTON_SIZE = (760.0, 52.0)
 BUTTON_GAP = 8.0
@@ -83,10 +79,10 @@ LABEL_FONT_SIZE = 28
 TEXT_COLOR = (0xE8, 0xE2, 0xD0)  # sRGB, the boss name's and the result button's colour
 
 SCREEN_BINDINGS = [
-    ('GameName', 'TextBlock_GameName', 'Text', ''),
     ('StartLabel', 'StartButton', 'SetLabel'),
     ('QuitLabel', 'QuitButton', 'SetLabel'),
 ]
+CAPTURE_WARMUP_SECONDS = 3.0
 
 
 def _asset_path(folder, name):
@@ -195,47 +191,50 @@ def _place(slot, anchor, alignment, box):
     slot.set_offsets(unreal.Margin(box[0], box[1], box[2], box[3]))
 
 
-def _image(image_info, texture):
+def _image(image_info, texture, size):
     image = _obj(image_info)
     brush = image.get_editor_property('brush')
     brush.set_editor_property('resource_object', unreal.load_asset(texture))
     brush.set_editor_property('draw_as', unreal.SlateBrushDrawType.IMAGE)
+    brush.set_editor_property('image_size', unreal.Vector2D(*size))
     image.set_editor_property('brush', brush)
     image.set_editor_property('visibility', unreal.SlateVisibility.HIT_TEST_INVISIBLE)
     return image
 
 
-async def _build_screen(call_tool, button):
+async def _import_logo(call_tool):
+    # A UI texture: UserInterface2D compression, no mips, UI group, as the HUD icons.
+    source = unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_dir()) + LOGO_SOURCE
+    await call_tool('EditorToolset.TextureToolset.ImportFile', folderPath=TITLE_FOLDER, assetName=LOGO, sourceFile=source, bReplaceExisting=True)
+    texture = unreal.load_asset(_asset_path(TITLE_FOLDER, LOGO))
+    texture.set_editor_property('compression_settings', unreal.TextureCompressionSettings.TC_EDITOR_ICON)
+    texture.set_editor_property('mip_gen_settings', unreal.TextureMipGenSettings.TMGS_NO_MIPMAPS)
+    texture.set_editor_property('lod_group', unreal.TextureGroup.TEXTUREGROUP_UI)
+    unreal.EditorAssetLibrary.save_loaded_asset(texture, False)
+    return texture, {'path': texture.get_path_name(), 'size': (texture.blueprint_get_size_x(), texture.blueprint_get_size_y()),
+                     'compression': str(texture.get_editor_property('compression_settings')),
+                     'mips': str(texture.get_editor_property('mip_gen_settings')), 'group': str(texture.get_editor_property('lod_group'))}
+
+
+async def _build_screen(call_tool, button, logo):
     widget = await _find_or_create_widget(call_tool, SCREEN, SCREEN_CLASS)
     await _remove_bindings(call_tool, widget)
     await _clear_tree(call_tool, widget)
     root = await _add(call_tool, widget, '/Script/UMG.CanvasPanel', 'CanvasPanel_Root')
 
-    background = await _add(call_tool, widget, '/Script/UMG.Image', 'Image_Background', root)
-    _image(background, BACKGROUND)
+    # A plain black image without a picture fills the screen.
+    background = await _add(call_tool, widget, '/Script/UMG.Image', 'Image_Black', root)
+    background_obj = _obj(background)
+    background_obj.set_editor_property('color_and_opacity', unreal.LinearColor(*BACKGROUND_COLOR))
+    background_obj.set_editor_property('visibility', unreal.SlateVisibility.HIT_TEST_INVISIBLE)
     slot = _obj(background, 'slot')
     slot.set_anchors(unreal.Anchors(minimum=unreal.Vector2D(0.0, 0.0), maximum=unreal.Vector2D(1.0, 1.0)))
     slot.set_offsets(unreal.Margin(0.0, 0.0, 0.0, 0.0))
-    for name, texture, anchor, alignment, box in (('Image_TopLight', TOP_LIGHT, (0.5, 0.0), (0.5, 0.0), TOP_LIGHT_BOX),
-                                                  ('Image_Smoke', SMOKE, (0.5, 1.0), (0.5, 1.0), SMOKE_BOX),
-                                                  ('Image_BottomLight', BOTTOM_LIGHT, (0.5, 1.0), (0.5, 1.0), BOTTOM_LIGHT_BOX),
-                                                  ('Image_Line', LINE, (0.5, 0.0), (0.5, 0.0), LINE_BOX)):
-        info = await _add(call_tool, widget, '/Script/UMG.Image', name, root)
-        _image(info, texture)
-        _place(_obj(info, 'slot'), anchor, alignment, box)
 
-    name = await _add(call_tool, widget, '/Script/UMG.TextBlock', 'TextBlock_GameName', root)
-    name_slot = _obj(name, 'slot')
-    _place(name_slot, (0.5, 0.0), (0.5, 0.5), (0.0, NAME_CENTRE_Y, 0.0, 0.0))
-    name_slot.set_auto_size(True)
-    name_obj = _obj(name)
-    name_obj.set_editor_property('justification', unreal.TextJustify.CENTER)
-    name_obj.set_editor_property('visibility', unreal.SlateVisibility.HIT_TEST_INVISIBLE)
-    name_obj.set_editor_property('text', unreal.Text(PREVIEW_NAME))
-    _set_font(name_obj, NAME_FONT, NAME_FONT_SIZE)
-    name_obj.set_editor_property('color_and_opacity', unreal.SlateColor(specified_color=_colour(TEXT_COLOR)))
-    name_obj.set_editor_property('shadow_offset', unreal.Vector2D(*NAME_SHADOW))
-    name_obj.set_editor_property('shadow_color_and_opacity', unreal.LinearColor(0.0, 0.0, 0.0, 0.75))
+    logo_size = (LOGO_WIDTH, LOGO_WIDTH * logo.blueprint_get_size_y() / logo.blueprint_get_size_x())
+    logo_info = await _add(call_tool, widget, '/Script/UMG.Image', 'Image_Logo', root)
+    _image(logo_info, logo.get_path_name(), logo_size)
+    _place(_obj(logo_info, 'slot'), (0.5, 0.0), (0.5, 0.5), (0.0, LOGO_CENTRE_Y, logo_size[0], logo_size[1]))
 
     menu = await _add(call_tool, widget, '/Script/UMG.VerticalBox', 'VerticalBox_Menu', root)
     menu_slot = _obj(menu, 'slot')
@@ -252,10 +251,10 @@ async def _build_screen(call_tool, button):
 
     _explicit_navigation(_obj(buttons['StartButton']), {'down': 'QuitButton'})
     _explicit_navigation(_obj(buttons['QuitButton']), {'up': 'StartButton'})
-    bindings = await _bind(call_tool, widget, dict(buttons, TextBlock_GameName=name), VIEW_MODEL_CLASS, SCREEN_BINDINGS)
+    bindings = await _bind(call_tool, widget, buttons, VIEW_MODEL_CLASS, SCREEN_BINDINGS)
     compiled = await _compile_widget(call_tool, widget)
     unreal.EditorAssetLibrary.save_loaded_asset(widget, False)
-    return widget, {'bindings': bindings, 'compiled': compiled}
+    return widget, {'bindings': bindings, 'compiled': compiled, 'logo_size': logo_size}
 
 
 async def _build_hud(call_tool, settings):
@@ -298,12 +297,54 @@ def _build_map(game_mode):
             'actors': actors}
 
 
+async def _pie_world(call_tool):
+    worlds = await call_tool('SceneCaptureToolset.SceneCaptureToolset.ListWorlds')
+    for entry in worlds.get('worlds', []) if isinstance(worlds, dict) else worlds:
+        if entry.get('worldType') == 'PIE':
+            return entry['world']
+    return None
+
+
+async def capture_title(call_tool, out_dir, name, size=(1600, 900)):
+    # Starts PIE on the Title map in a floating window of the given size and saves the screen with its UI to <out_dir>/<name>.png. The
+    # floating window's viewport can differ from the window size by its frame; a shot of the wrong size is taken again once with the window
+    # corrected by the difference. The editor's play settings are put back afterwards.
+    await call_tool('EditorToolset.LevelToolset.LoadLevel', levelPath=MAP, unsavedChangesPolicy='Fail')
+    settings = unreal.get_default_object(unreal.LevelEditorPlaySettings)
+    before = {p: settings.get_editor_property(p) for p in ('new_window_width', 'new_window_height', 'center_new_window')}
+    os.makedirs(out_dir, exist_ok=True)
+    path = os.path.join(out_dir, name + '.png')
+    window = list(size)
+    try:
+        for _ in range(2):
+            settings.set_editor_property('new_window_width', window[0])
+            settings.set_editor_property('new_window_height', window[1])
+            settings.set_editor_property('center_new_window', True)
+            await call_tool('EditorToolset.EditorAppToolset.StartPIE', options={'playMode': 'PlayMode_InEditorFloating', 'warmupSeconds': CAPTURE_WARMUP_SECONDS})
+            try:
+                world = await _pie_world(call_tool)
+                if not world:
+                    raise RuntimeError('no PIE world')
+                shot = await call_tool('SceneCaptureToolset.SceneCaptureToolset.CaptureGameViewport', world=world, maxResolution=max(size) + 64)
+            finally:
+                await call_tool('EditorToolset.EditorAppToolset.StopPIE')
+            if (shot['width'], shot['height']) == tuple(size):
+                break
+            window = [window[0] + size[0] - shot['width'], window[1] + size[1] - shot['height']]
+        open(path, 'wb').write(base64.b64decode(shot['image']['data']))
+    finally:
+        for key, value in before.items():
+            settings.set_editor_property(key, value)
+    return {'path': path, 'width': shot['width'], 'height': shot['height'], 'window': window, 'warnings': shot.get('warnings')}
+
+
 async def build_title_screen(call_tool, set_map=True):
     report = {}
     settings, report['settings'] = await _build_settings(call_tool)
     style = await _build_button_style(call_tool)
     button, report['button'] = await _build_button(call_tool, style)
-    screen, report['screen'] = await _build_screen(call_tool, button)
+    logo, report['logo'] = await _import_logo(call_tool)
+    screen, report['screen'] = await _build_screen(call_tool, button, logo)
     report['screen_widgets'] = [(w['widgetName'], w['widgetClassPath']['refPath']) for w in await _widgets(call_tool, screen)]
     hud, report['hud'] = await _build_hud(call_tool, settings)
     if set_map:

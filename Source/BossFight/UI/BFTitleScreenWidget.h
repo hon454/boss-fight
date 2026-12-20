@@ -6,7 +6,8 @@
 class UBFTextButton;
 class UBFTitleScreenViewModel;
 
-// The title screen: the game's name with a start and a quit button. It takes the menu input and starts on the start button.
+// The title screen: the logo picture and a start and a quit button on plain black. Only the button labels are bound. It takes the menu input
+// and starts on the start button.
 UCLASS(Abstract)
 class BOSSFIGHT_API UBFTitleScreenWidget : public UCommonActivatableWidget
 {

@@ -34,8 +34,13 @@
 #include "CommonGameViewportClient.h"
 #include "CommonInputSubsystem.h"
 #include "Input/CommonUIActionRouterBase.h"
+#include "Blueprint/WidgetTree.h"
+#include "Components/CanvasPanel.h"
+#include "Components/CanvasPanelSlot.h"
+#include "Components/Image.h"
 #include "Components/SizeBox.h"
 #include "Components/TextBlock.h"
+#include "Engine/Texture2D.h"
 #include "Input/BFInputConfig.h"
 #include "InputAction.h"
 #include "InputMappingContext.h"
@@ -74,8 +79,21 @@ namespace BFSmokeTestData
 	const TCHAR* const TitleMap = TEXT("/Game/_BossFight/Maps/Title/Title");
 	const TCHAR* const TitleGameModeClassName = TEXT("BP_TitleGameMode_C");
 	const TCHAR* const PlayerHUDWidgetClassName = TEXT("WBP_PlayerHUD_C");
+	// The title screen shows the logo picture in place of the game's name (Q-016 AC1).
 	const FName GameNameWidgetName(TEXT("TextBlock_GameName"));
 	const FString GameName(TEXT("BossFight"));
+	const FName LogoWidgetName(TEXT("Image_Logo"));
+	const TCHAR* const LogoTexturePath = TEXT("/Game/_BossFight/UI/Title/T_UI_Title_Logo.T_UI_Title_Logo");
+	// Half of a 1920 x 1080 screen wide, the picture's aspect (1280 x 175), centred where the name was.
+	const FVector2D LogoSize(960.f, 131.25f);
+	const FVector2D LogoPosition(0.f, 250.f);
+	// Behind the logo and the menu the title screen is plain black (Q-016, user 2026-12-21): a black image without a picture fills the
+	// screen, and the Dark Fantasy UI kit's title pictures (background, lights, smoke, line) are gone.
+	const FName BackgroundWidgetName(TEXT("Image_Black"));
+	const TCHAR* const KitTitlePictureFolder = TEXT("/Game/Fab/DarkFantasyUI/Textures/Title/");
+	const FName KitDecorationWidgetNames[] = { TEXT("Image_Background"), TEXT("Image_TopLight"), TEXT("Image_Smoke"), TEXT("Image_BottomLight"), TEXT("Image_Line") };
+	// The root canvas holds only these, in drawing order: the black, the logo and the menu.
+	const FName TitleRootChildNames[] = { TEXT("Image_Black"), TEXT("Image_Logo"), TEXT("VerticalBox_Menu") };
 	const FString StartLabel(TEXT("Start"));
 	const FString QuitLabel(TEXT("Quit"));
 	const FString TitleLabel(TEXT("Return to Title"));
@@ -902,6 +920,68 @@ namespace BFSmokeTestTitle
 		return FocusViewportAndReactivateLayer(Test, *World, Layer);
 	}
 
+	// Q-016: the screen is plain black behind the logo and the menu. The black image fills the root canvas and is drawn first, the root canvas
+	// holds only the black, the logo and the menu, nothing on the screen draws one of the kit's title pictures, and the kit's background and
+	// decorations are gone.
+	bool CheckTitleScreenIsBlack(FAutomationTestBase& Test, const UBFTitleScreenWidget& Screen, const TCHAR* When)
+	{
+		const auto What = [When](const FString& Text) { return FString::Printf(TEXT("%s: %s"), When, *Text); };
+		const UImage* Background = Cast<UImage>(Screen.GetWidgetFromName(BackgroundWidgetName));
+		const UCanvasPanel* Root = Cast<UCanvasPanel>(Screen.WidgetTree->RootWidget);
+		if (!Test.TestNotNull(What(TEXT("the title screen has its black background (Image_Black)")), Background)
+			|| !Test.TestNotNull(What(TEXT("the title screen's root is a canvas")), Root))
+		{
+			return false;
+		}
+		const UCanvasPanelSlot* BackgroundSlot = Cast<UCanvasPanelSlot>(Background->Slot);
+		TArray<FString> KitPictures;
+		Screen.WidgetTree->ForEachWidget([&KitPictures](UWidget* Widget)
+		{
+			const UImage* Image = Cast<UImage>(Widget);
+			const UObject* Resource = Image ? Image->GetBrush().GetResourceObject() : nullptr;
+			if (Resource && Resource->GetPathName().StartsWith(KitTitlePictureFolder))
+			{
+				KitPictures.Add(FString::Printf(TEXT("%s=%s"), *Image->GetName(), *Resource->GetName()));
+			}
+		});
+		TArray<FString> RootChildren;
+		for (int32 Index = 0; Index < Root->GetChildrenCount(); ++Index)
+		{
+			RootChildren.Add(GetNameSafe(Root->GetChildAt(Index)));
+		}
+		TArray<FString> ExpectedRootChildren;
+		for (const FName Name : TitleRootChildNames)
+		{
+			ExpectedRootChildren.Add(Name.ToString());
+		}
+		UE_LOG(LogBossFight, Log, TEXT("BFSmoke title screen %s background=%s colour=%s index=%d root=[%s] kit_pictures=[%s]"), When, *GetPathNameSafe(Background->GetBrush().GetResourceObject()),
+			*Background->GetColorAndOpacity().ToString(), Root->GetChildIndex(Background), *FString::Join(RootChildren, TEXT(", ")), *FString::Join(KitPictures, TEXT(", ")));
+		bool bBlack = Test.TestNull(What(TEXT("the background draws no picture")), Background->GetBrush().GetResourceObject())
+			& Test.TestEqual(What(TEXT("the background is drawn as an image")), static_cast<int32>(Background->GetBrush().DrawAs), static_cast<int32>(ESlateBrushDrawType::Image))
+			& Test.TestEqual(What(TEXT("the background's colour is opaque black")), Background->GetColorAndOpacity(), FLinearColor(0.f, 0.f, 0.f, 1.f))
+			& Test.TestTrue(What(TEXT("the background is visible")), Background->IsVisible())
+			& Test.TestEqual(What(TEXT("the background is the first child of the root canvas (drawn under everything)")), Root->GetChildIndex(Background), 0)
+			& Test.TestEqual(What(TEXT("the root canvas's children (the black, the logo, the menu)")), FString::Join(RootChildren, TEXT(", ")), FString::Join(ExpectedRootChildren, TEXT(", ")))
+			& Test.TestEqual(What(TEXT("images that draw a kit title picture")), KitPictures.Num(), 0);
+		if (Test.TestNotNull(What(TEXT("the background sits on the canvas")), BackgroundSlot))
+		{
+			const FAnchors Anchors = BackgroundSlot->GetAnchors();
+			const FMargin Offsets = BackgroundSlot->GetOffsets();
+			bBlack &= Test.TestEqual(What(TEXT("the background's anchors span the screen (min)")), Anchors.Minimum, FVector2D(0.f, 0.f))
+				& Test.TestEqual(What(TEXT("the background's anchors span the screen (max)")), Anchors.Maximum, FVector2D(1.f, 1.f))
+				& Test.TestTrue(What(TEXT("the background has no margin")), Offsets.Left == 0.f && Offsets.Top == 0.f && Offsets.Right == 0.f && Offsets.Bottom == 0.f);
+		}
+		else
+		{
+			bBlack = false;
+		}
+		for (const FName Name : KitDecorationWidgetNames)
+		{
+			bBlack &= Test.TestNull(What(FString::Printf(TEXT("the kit picture %s is gone"), *Name.ToString())), Screen.GetWidgetFromName(Name));
+		}
+		return bBlack;
+	}
+
 	// The screen shows the data asset's texts through its bindings. The widget's own preview texts differ from them.
 	bool CheckTitleScreenShowsSettings(FAutomationTestBase& Test, const FRun& Run, const TCHAR* When)
 	{
@@ -909,23 +989,65 @@ namespace BFSmokeTestTitle
 		const ABFTitleHUD* TitleHUD = FindTitleHUD(Run);
 		const UBFTitleSettings* Settings = TitleHUD ? TitleHUD->TitleSettings.Get() : nullptr;
 		const UBFTitleScreenWidget* Screen = FindTitleScreen(Run);
-		const UTextBlock* Name = Screen ? Cast<UTextBlock>(Screen->GetWidgetFromName(GameNameWidgetName)) : nullptr;
-		if (!Test.TestNotNull(What(TEXT("the title HUD has the title settings")), Settings) || !Test.TestNotNull(What(TEXT("the title screen has its name text")), Name)
+		const UImage* Logo = Screen ? Cast<UImage>(Screen->GetWidgetFromName(LogoWidgetName)) : nullptr;
+		const UTexture2D* LogoTexture = LoadObject<UTexture2D>(nullptr, LogoTexturePath);
+		// Checked before the logo so a screen without the logo still reports its background.
+		const bool bBackground = Screen && CheckTitleScreenIsBlack(Test, *Screen, When);
+		if (!Test.TestNotNull(What(TEXT("the title HUD has the title settings")), Settings) || !Test.TestNotNull(What(TEXT("the title screen has its logo picture (Image_Logo)")), Logo)
+			|| !Test.TestNotNull(What(TEXT("T_UI_Title_Logo loads")), LogoTexture)
 			|| !Test.TestNotNull(What(TEXT("the title screen has its start button")), Screen->GetStartButton())
 			|| !Test.TestNotNull(What(TEXT("the title screen has its quit button")), Screen->GetQuitButton()))
 		{
 			return false;
 		}
-		UE_LOG(LogBossFight, Log, TEXT("BFSmoke title screen %s name='%s' start='%s' quit='%s' visible=%d"), When, *Name->GetText().ToString(), *Screen->GetStartButton()->GetLabel().ToString(),
-			*Screen->GetQuitButton()->GetLabel().ToString(), Screen->IsVisible() ? 1 : 0);
+		const UObject* LogoResource = Logo->GetBrush().GetResourceObject();
+		const UCanvasPanelSlot* LogoSlot = Cast<UCanvasPanelSlot>(Logo->Slot);
+		// No text on the screen spells the game's name, with or without spaces and in any case.
+		const FString NameKey = GameName.Replace(TEXT(" "), TEXT("")).ToLower();
+		TArray<FString> NameTexts;
+		Screen->WidgetTree->ForEachWidget([&NameTexts, &NameKey](UWidget* Widget)
+		{
+			const UTextBlock* Text = Cast<UTextBlock>(Widget);
+			if (Text && Text->GetText().ToString().Replace(TEXT(" "), TEXT("")).ToLower() == NameKey)
+			{
+				NameTexts.Add(Text->GetName());
+			}
+		});
+		UE_LOG(LogBossFight, Log, TEXT("BFSmoke title screen %s logo=%s logo_size=%s logo_position=%s name_texts=%d start='%s' quit='%s' visible=%d"), When, *GetPathNameSafe(LogoResource),
+			LogoSlot ? *LogoSlot->GetSize().ToString() : TEXT("(no canvas slot)"), LogoSlot ? *LogoSlot->GetPosition().ToString() : TEXT("(no canvas slot)"), NameTexts.Num(),
+			*Screen->GetStartButton()->GetLabel().ToString(), *Screen->GetQuitButton()->GetLabel().ToString(), Screen->IsVisible() ? 1 : 0);
 		Test.TestTrue(What(TEXT("the title screen is in the viewport")), Screen->IsVisible() && Screen->GetCachedWidget().IsValid());
-		const bool bName = Test.TestEqual(What(TEXT("the name is the data asset's")), Name->GetText().ToString(), Settings->GameName.ToString())
-			& Test.TestEqual(What(TEXT("the name")), Name->GetText().ToString(), GameName);
+		bool bName = Test.TestEqual(What(TEXT("the logo picture draws T_UI_Title_Logo")), GetPathNameSafe(LogoResource), GetPathNameSafe(LogoTexture))
+			& Test.TestTrue(What(TEXT("the logo picture is visible")), Logo->IsVisible())
+			& Test.TestNull(What(TEXT("the name text (TextBlock_GameName) is gone")), Screen->GetWidgetFromName(GameNameWidgetName))
+			& Test.TestEqual(What(TEXT("texts that spell the game's name")), NameTexts.Num(), 0);
+		// The name leaves the screen but stays in the view model for the title HUD's log line.
+		const UBFTitleScreenViewModel* ViewModel = Screen->GetViewModel();
+		if (Test.TestNotNull(What(TEXT("the title screen has its view model")), ViewModel))
+		{
+			bName &= Test.TestEqual(What(TEXT("the view model's name is the data asset's")), ViewModel->GetGameName().ToString(), Settings->GameName.ToString())
+				& Test.TestEqual(What(TEXT("the view model's name")), ViewModel->GetGameName().ToString(), GameName);
+		}
+		else
+		{
+			bName = false;
+		}
+		if (Test.TestNotNull(What(TEXT("the logo sits on the canvas")), LogoSlot))
+		{
+			bName &= Test.TestEqual(What(TEXT("the logo's size")), LogoSlot->GetSize(), LogoSize)
+				& Test.TestEqual(What(TEXT("the logo's position")), LogoSlot->GetPosition(), LogoPosition)
+				& Test.TestEqual(What(TEXT("the logo's anchor (top centre)")), LogoSlot->GetAnchors().Minimum, FVector2D(0.5f, 0.f))
+				& Test.TestEqual(What(TEXT("the logo's alignment (its centre)")), LogoSlot->GetAlignment(), FVector2D(0.5f, 0.5f));
+		}
+		else
+		{
+			bName = false;
+		}
 		const bool bStart = Test.TestEqual(What(TEXT("the start label is the data asset's")), Screen->GetStartButton()->GetLabel().ToString(), Settings->StartLabel.ToString())
 			& Test.TestEqual(What(TEXT("the start label")), Screen->GetStartButton()->GetLabel().ToString(), StartLabel);
 		const bool bQuit = Test.TestEqual(What(TEXT("the quit label is the data asset's")), Screen->GetQuitButton()->GetLabel().ToString(), Settings->QuitLabel.ToString())
 			& Test.TestEqual(What(TEXT("the quit label")), Screen->GetQuitButton()->GetLabel().ToString(), QuitLabel);
-		return bName && bStart && bQuit;
+		return bName && bBackground && bStart && bQuit;
 	}
 }
 
