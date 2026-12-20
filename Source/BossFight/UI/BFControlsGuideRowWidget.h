@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Blueprint/UserWidget.h"
+#include "Fonts/SlateFontInfo.h"
 #include "BFControlsGuideRowWidget.generated.h"
 
 class UBFKeyGlyphWidget;
@@ -19,11 +20,18 @@ public:
 	void SetRow(const FBFControlsGuideRowView& Row);
 
 	FText GetActionName() const;
+	FSlateFontInfo GetActionFont() const;
 	TArray<FText> GetKeyboardLabels() const;
 	TArray<FText> GetGamepadLabels() const;
+	TArray<const UBFKeyGlyphWidget*> GetKeyboardGlyphs() const;
 
+	// A key drawn as a label on its picture.
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Controls Guide")
 	TSubclassOf<UBFKeyGlyphWidget> GlyphClass;
+
+	// A key written as plain text (FBFKeyGlyph::bTextOnly).
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Controls Guide")
+	TSubclassOf<UBFKeyGlyphWidget> TextKeyClass;
 
 	// Space between two keys of one column.
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Controls Guide", meta = (ClampMin = 0.0))
@@ -32,6 +40,7 @@ public:
 private:
 	void FillKeys(UPanelWidget* Panel, TConstArrayView<FBFKeyGlyph> Glyphs);
 	static TArray<FText> GetLabels(const UPanelWidget* Panel);
+	static TArray<const UBFKeyGlyphWidget*> GetGlyphs(const UPanelWidget* Panel);
 
 	UPROPERTY(BlueprintReadOnly, Category = "Controls Guide", meta = (BindWidget, AllowPrivateAccess = true))
 	TObjectPtr<UTextBlock> ActionText;

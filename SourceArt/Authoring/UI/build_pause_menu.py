@@ -1,8 +1,9 @@
 # Builds the pause menu and its controls guide (spec Q-007-pause-menu): DA_PauseMenu, WBP_PauseButton and WBP_PauseBackButton with their
-# button styles, WBP_KeyGlyph, WBP_ControlsGuideRow, WBP_PauseMenu, WBP_ControlsGuide, and points BP_HUD at them.
+# button styles, WBP_KeyGlyph, WBP_KeyText, WBP_ControlsGuideRow, WBP_PauseMenu, WBP_ControlsGuide, and points BP_HUD at them.
 # Run in the editor with Tools\Editor.ps1 python after the editor target is built and SourceArt/Authoring/Input/add_pause_input.py has run:
 #   exec(open(unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_dir())+'SourceArt/Authoring/UI/build_pause_menu.py', encoding='utf-8').read())
 #   result = await build_pause_menu(call_tool)
+# build_pause_menu(call_tool, set_hud=False) leaves BP_HUD alone when it already points at these assets.
 # The widget trees are made again on every run so a rerun gives the same trees and the same bindings.
 # The generic widget helpers come from build_result_screen.py, which defines only constants and functions when it is run.
 # BP_HUD lies outside Content/_BossFight/UI/Pause/; this script sets only its three pause properties.
@@ -18,9 +19,11 @@
 # - The kit has PlayStation symbols (circle, cross, square, triangle) and blank bases only, no Xbox buttons. The guide puts Xbox labels
 #   (A, B, X, Y, LB, RB, LT, RT, LS, RS, Menu, View) on the blank bases, as the kit's own WBP_UI_Menu puts "A" and "B" on
 #   T_UI_Menu_ButtonIconBase: A, X, Y on their round bases, B on the round face button base, the shoulders and triggers on the L1, R1,
-#   L2, R2 pill bases, stick moves on the stick bases, stick clicks on the L3 and R3 bases. Keyboard and mouse keys stand on the keyboard
-#   key cap, which stretches with its label.
-# - Korean text uses the engine's Roboto, whose fallback font has Hangul (as the result and title menus do).
+#   L2, R2 pill bases, stick moves on the stick bases, stick clicks on the L3 and R3 bases. Keyboard keys stand on the keyboard key cap,
+#   which stretches with its label. Mouse keys are written as plain text the size of the action names (WBP_KeyText, spec Q-015 AC2);
+#   BFControlsGuideRules::IsTextOnlyKey decides which keys those are.
+# - Text is English in the kit's EB Garamond (spec Q-015): Regular, as the kit's menu entries and setting names are, and SemiBold for the
+#   pause menu's title, as the kit's WBP_UI_Menu has its menu name.
 import json
 import os
 
@@ -49,6 +52,7 @@ BUTTON_STYLE = 'BP_PauseButtonStyle'
 BACK_BUTTON = 'WBP_PauseBackButton'
 BACK_BUTTON_STYLE = 'BP_PauseBackButtonStyle'
 GLYPH = 'WBP_KeyGlyph'
+TEXT_KEY = 'WBP_KeyText'
 ROW = 'WBP_ControlsGuideRow'
 MENU = 'WBP_PauseMenu'
 GUIDE = 'WBP_ControlsGuide'
@@ -60,16 +64,16 @@ MENU_CLASS = '/Script/BossFight.BFPauseMenuWidget'
 GUIDE_CLASS = '/Script/BossFight.BFControlsGuideWidget'
 
 TEXTS = {
-    'MenuTitle': '일시 정지',
-    'ContinueLabel': '계속',
-    'RestartLabel': '다시 시작',
-    'ControlsLabel': '조작 안내',
-    'TitleLabel': '타이틀로',
-    'ControlsTitle': '조작 안내',
-    'ActionHeader': '동작',
-    'KeyboardHeader': '키보드 · 마우스',
-    'GamepadHeader': '게임패드',
-    'BackLabel': '뒤로',
+    'MenuTitle': 'Paused',
+    'ContinueLabel': 'Continue',
+    'RestartLabel': 'Restart',
+    'ControlsLabel': 'Controls',
+    'TitleLabel': 'Return to Title',
+    'ControlsTitle': 'Controls',
+    'ActionHeader': 'Action',
+    'KeyboardHeader': 'Keyboard & Mouse',
+    'GamepadHeader': 'Gamepad',
+    'BackLabel': 'Back',
 }
 # Designer preview values of the bound texts. They differ from the data asset's, so a test that reads the data asset's value off a running
 # widget knows the binding set it.
@@ -87,7 +91,8 @@ SYSTEM_WINDOW = KIT + 'Textures/System/T_UI_System_WindowBase'
 SYSTEM_LINE = KIT + 'Textures/System/T_UI_System_Line'
 SQUARE_BUTTON = KIT + 'Textures/System/T_UI_System_SquareButton'
 SQUARE_BUTTON_ACTIVE = KIT + 'Textures/System/T_UI_System_SquareButtonActive'
-LABEL_FONT = '/Engine/EngineFonts/Roboto'
+REGULAR_FONT = KIT + 'Fonts/FF_EBGaramond_Regular_Font'
+TITLE_FONT = KIT + 'Fonts/FF_EBGaramond_SemiBold_Font'
 TEXT_COLOR = (0xE8, 0xE2, 0xD0)  # sRGB, the result and title menus' colour
 HEADER_COLOR = (0xA8, 0xA2, 0x92)  # sRGB, a dimmer shade of the same colour for the column headers
 DIM_COLOR = (0.0, 0.0, 0.0, 0.45)  # linear, the black over the game behind the pause menu
@@ -116,14 +121,18 @@ GUIDE_COLUMNS = (366.0, 360.0, 253.0)  # action, keyboard and mouse, gamepad
 GUIDE_HEADER_FONT_SIZE = 18
 GUIDE_ROW_HEIGHT = 44.0
 GUIDE_ACTION_FONT_SIZE = 22
-GUIDE_BACK_TOP = 800.0
+# The back button sits inside the window's lower edge, below the last row (spec Q-015 AC3). The window picture is solid from y 65 to 725
+# of its 790 px (context/out/back-button/), so its edge is at 145 + 725 = 870; the rows end at 336 + 10 x 44 = 776. The button picture's
+# body is y 39 to 86 of its 126 px, 48 px high, so a top of 760 puts the body at 799 to 847, 23 px from the rows and from the edge.
+GUIDE_BACK_TOP = 760.0
 BACK_BUTTON_SIZE = (309.0, 126.0)  # the kit's square button, its glow included
 BACK_LABEL_FONT_SIZE = 22
 
 # The key glyph: a label on a picture 40 px high. Round bases keep their shape; the key cap and the pills stretch with their label.
 # The kit's bases have a soft shadow around them, about a fifth of their size, so the label keeps clear of it.
 GLYPH_HEIGHT = 40.0
-GLYPH_LABEL_FONT_SIZE = 13
+GLYPH_LABEL_FONT_SIZE = 14  # the kit's own button letters are EB Garamond Regular 14
+GLYPH_FONT = REGULAR_FONT
 GLYPH_LABEL_PADDING = 13.0
 KEY_SPACING = 6.0
 
@@ -149,7 +158,7 @@ BASES = {
     'Face': (ELEMENTS + 'T_UI_Elements_FaceButtonsButtonIconBase02', (54.0, 54.0), ROUND),
     'Key': (ELEMENTS + 'T_UI_Elements_KeyboardKeyAt', (54.0, 54.0), KEY_CAP),
 }
-# Key name, label, base. Gamepad buttons carry Xbox labels.
+# Key name, label, base. Gamepad buttons carry Xbox labels. Mouse keys are text with no base.
 KEY_GLYPHS = [
     ('Gamepad_FaceButton_Bottom', 'A', 'A'),
     ('Gamepad_FaceButton_Right', 'B', 'B'),
@@ -169,10 +178,10 @@ KEY_GLYPHS = [
     ('Gamepad_DPad_Down', '↓', 'DPad'),
     ('Gamepad_DPad_Left', '←', 'DPad'),
     ('Gamepad_DPad_Right', '→', 'DPad'),
-    ('LeftMouseButton', '마우스 왼쪽', 'Key'),
-    ('RightMouseButton', '마우스 오른쪽', 'Key'),
-    ('MiddleMouseButton', '마우스 휠', 'Key'),
-    ('Mouse2D', '마우스 이동', 'Key'),
+    ('LeftMouseButton', 'Left Mouse', None),
+    ('RightMouseButton', 'Right Mouse', None),
+    ('MiddleMouseButton', 'Mouse Wheel', None),
+    ('Mouse2D', 'Mouse Move', None),
     ('SpaceBar', 'Space', 'Key'),
     ('LeftAlt', 'Alt', 'Key'),
     ('LeftShift', 'Shift', 'Key'),
@@ -217,6 +226,8 @@ def _colour(srgb):
 
 
 def _brush_json(base):
+    if base is None:
+        return {'DrawAs': 'NoDrawType'}
     texture, size, (draw_as, margin) = BASES[base]
     scale = GLYPH_HEIGHT / size[1]
     brush = {'ResourceObject': _object_ref(texture), 'DrawAs': draw_as, 'ImageSize': {'x': round(size[0] * scale, 2), 'y': GLYPH_HEIGHT}}
@@ -284,18 +295,18 @@ async def _compile_widget(call_tool, widget):
     return await call_tool('UMGEditor.WidgetBlueprintEditorSubsystem.CompileWidgetBlueprint', widgetBlueprint={'refPath': widget.get_path_name()})
 
 
-def _set_font(text_obj, size, typeface=None):
+def _set_font(text_obj, size, font_path):
+    # Each EB Garamond font of the kit has one typeface, so the typeface name stays empty.
     font = text_obj.get_editor_property('font')
-    font.set_editor_property('font_object', unreal.load_asset(LABEL_FONT))
+    font.set_editor_property('font_object', unreal.load_asset(font_path))
+    font.set_editor_property('typeface_font_name', '')
     font.set_editor_property('size', size)
-    if typeface:
-        font.set_editor_property('typeface_font_name', typeface)
     text_obj.set_editor_property('font', font)
 
 
-def _style_text(text_obj, text, size, colour=TEXT_COLOR, typeface=None):
+def _style_text(text_obj, text, size, colour=TEXT_COLOR, font_path=REGULAR_FONT):
     text_obj.set_editor_property('text', unreal.Text(text))
-    _set_font(text_obj, size, typeface)
+    _set_font(text_obj, size, font_path)
     text_obj.set_editor_property('color_and_opacity', unreal.SlateColor(specified_color=_colour(colour)))
     text_obj.set_editor_property('visibility', unreal.SlateVisibility.HIT_TEST_INVISIBLE)
 
@@ -374,8 +385,24 @@ async def _build_glyph(call_tool):
     label_slot = _obj(label, 'slot')
     _centre(label_slot)
     label_slot.set_editor_property('padding', unreal.Margin(GLYPH_LABEL_PADDING, 0.0, GLYPH_LABEL_PADDING, 0.0))
-    _style_text(_obj(label), 'K', GLYPH_LABEL_FONT_SIZE, typeface='Bold')
+    _style_text(_obj(label), 'K', GLYPH_LABEL_FONT_SIZE, font_path=GLYPH_FONT)
     _obj(label).set_editor_property('justification', unreal.TextJustify.CENTER)
+    compiled = await _compile_widget(call_tool, widget)
+    unreal.EditorAssetLibrary.save_loaded_asset(widget, False)
+    return widget, {'compiled': compiled}
+
+
+async def _build_text_key(call_tool):
+    # A key written as plain text: the label alone, in the font, size and colour of the action names, as high as a glyph.
+    widget = await _find_or_create_widget(call_tool, TEXT_KEY, GLYPH_CLASS)
+    await _clear_tree(call_tool, widget)
+    size_box = await _add(call_tool, widget, '/Script/UMG.SizeBox', 'SizeBox_Root')
+    _obj(size_box).set_height_override(GLYPH_HEIGHT)
+    label = await _add(call_tool, widget, '/Script/UMG.TextBlock', 'Label', size_box)
+    label_slot = _obj(label, 'slot')
+    label_slot.set_editor_property('horizontal_alignment', unreal.HorizontalAlignment.H_ALIGN_LEFT)
+    label_slot.set_editor_property('vertical_alignment', unreal.VerticalAlignment.V_ALIGN_CENTER)
+    _style_text(_obj(label), 'Key', GUIDE_ACTION_FONT_SIZE)
     compiled = await _compile_widget(call_tool, widget)
     unreal.EditorAssetLibrary.save_loaded_asset(widget, False)
     return widget, {'compiled': compiled}
@@ -399,10 +426,10 @@ async def _build_row(call_tool, glyph):
         await _add(call_tool, widget, '/Script/UMG.HorizontalBox', name, column)
     await _compile_widget(call_tool, widget)
     cdo = '%s.Default__%s_C' % (_asset_path(ROW), ROW)
-    await _set(call_tool, cdo, {'GlyphClass': _class_ref(GLYPH), 'KeySpacing': KEY_SPACING})
+    await _set(call_tool, cdo, {'GlyphClass': _class_ref(GLYPH), 'TextKeyClass': _class_ref(TEXT_KEY), 'KeySpacing': KEY_SPACING})
     compiled = await _compile_widget(call_tool, widget)
     unreal.EditorAssetLibrary.save_loaded_asset(widget, False)
-    return widget, {'compiled': compiled, 'defaults': await _get(call_tool, cdo, ['GlyphClass', 'KeySpacing'])}
+    return widget, {'compiled': compiled, 'defaults': await _get(call_tool, cdo, ['GlyphClass', 'TextKeyClass', 'KeySpacing'])}
 
 
 async def _build_menu(call_tool):
@@ -426,7 +453,7 @@ async def _build_menu(call_tool):
 
     title = await _add(call_tool, widget, '/Script/UMG.TextBlock', 'TextBlock_Title', root)
     _place(_obj(title, 'slot'), MENU_TITLE_POSITION, alignment=(0.0, 0.5), auto_size=True)
-    _style_text(_obj(title), PREVIEW_TEXT, MENU_TITLE_FONT_SIZE)
+    _style_text(_obj(title), PREVIEW_TEXT, MENU_TITLE_FONT_SIZE, font_path=TITLE_FONT)
 
     box = await _add(call_tool, widget, '/Script/UMG.VerticalBox', 'VerticalBox_Menu', root)
     _place(_obj(box, 'slot'), MENU_TOP_LEFT, auto_size=True)
@@ -493,7 +520,7 @@ async def _build_guide(call_tool):
     return widget, {'bindings': bindings, 'compiled': compiled, 'defaults': await _get(call_tool, cdo, ['RowClass'])}
 
 
-async def build_pause_menu(call_tool):
+async def build_pause_menu(call_tool, set_hud=True):
     report = {}
     settings, report['settings'] = await _build_settings(call_tool)
     none = {'DrawAs': 'NoDrawType'}
@@ -505,18 +532,20 @@ async def build_pause_menu(call_tool):
     _, report['button'] = await _build_button(call_tool, BUTTON, BUTTON_STYLE, MENU_BUTTON_SIZE, MENU_LABEL_FONT_SIZE, MENU_LABEL_INDENT)
     _, report['back_button'] = await _build_button(call_tool, BACK_BUTTON, BACK_BUTTON_STYLE, BACK_BUTTON_SIZE, BACK_LABEL_FONT_SIZE, None)
     glyph, report['glyph'] = await _build_glyph(call_tool)
+    text_key, report['text_key'] = await _build_text_key(call_tool)
     row, report['row'] = await _build_row(call_tool, glyph)
     menu, report['menu'] = await _build_menu(call_tool)
     guide, report['guide'] = await _build_guide(call_tool)
-    for name, widget in (('menu', menu), ('guide', guide), ('row', row), ('glyph', glyph)):
+    for name, widget in (('menu', menu), ('guide', guide), ('row', row), ('glyph', glyph), ('text_key', text_key)):
         report[name + '_widgets'] = [(w['widgetName'], w['widgetClassPath']['refPath']) for w in await _widgets(call_tool, widget)]
 
     hud = unreal.load_asset(HUD_BLUEPRINT)
     hud_cdo = '%s.Default__BP_HUD_C' % HUD_BLUEPRINT
-    await _set(call_tool, hud_cdo, {'PauseMenuClass': _class_ref(MENU), 'ControlsGuideClass': _class_ref(GUIDE),
-                                    'PauseSettings': {'refPath': settings.get_path_name()}})
-    await _compile(call_tool, hud)
-    unreal.EditorAssetLibrary.save_loaded_asset(hud, False)
+    if set_hud:
+        await _set(call_tool, hud_cdo, {'PauseMenuClass': _class_ref(MENU), 'ControlsGuideClass': _class_ref(GUIDE),
+                                        'PauseSettings': {'refPath': settings.get_path_name()}})
+        await _compile(call_tool, hud)
+        unreal.EditorAssetLibrary.save_loaded_asset(hud, False)
     report['hud'] = await _get(call_tool, hud_cdo, ['PauseMenuClass', 'ControlsGuideClass', 'PauseSettings', 'ResultMenuClass', 'PlayerHUDWidgetClass'])
 
     out = unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_dir()) + 'context/out/build_pause_menu/'

@@ -204,6 +204,21 @@ bool FBFControlsGuideGlyphTest::RunTest(const FString& Parameters)
 		TArray<FString>({ TEXT("RB"), EKeys::Gamepad_DPad_Up.GetDisplayName(false).ToString() }));
 	TestEqual(TEXT("A keyboard key the table lacks draws on the keyboard brush"), static_cast<double>(Views[0].KeyboardKeys[1].Brush.ImageSize.X), 10.0, 0.001);
 	TestEqual(TEXT("A gamepad button the table lacks draws on the gamepad brush"), static_cast<double>(Views[0].GamepadKeys[1].Brush.ImageSize.X), 20.0, 0.001);
+
+	// Spec Q-015 AC2: mouse keys are written as text with no key cap; key caps carry keyboard keys only.
+	TestTrue(TEXT("A mouse button the table lists is text"), Views[0].KeyboardKeys[0].bTextOnly);
+	TestFalse(TEXT("A keyboard key is on a key cap"), Views[0].KeyboardKeys[1].bTextOnly);
+	TestFalse(TEXT("A gamepad button the table lists is on its picture"), Views[0].GamepadKeys[0].bTextOnly);
+	TestFalse(TEXT("A gamepad button the table lacks is on its picture"), Views[0].GamepadKeys[1].bTextOnly);
+	for (const FKey& Mouse : { EKeys::RightMouseButton, EKeys::MiddleMouseButton, EKeys::Mouse2D, EKeys::MouseX, EKeys::MouseWheelAxis, EKeys::MouseScrollUp })
+	{
+		TestTrue(FString::Printf(TEXT("%s, which the table lacks, is text"), *Mouse.ToString()),
+			BFControlsGuideRules::GetGlyph(Mouse, Table, KeyboardBrush, GamepadBrush).bTextOnly);
+	}
+	for (const FKey& Keyboard : { EKeys::SpaceBar, EKeys::LeftAlt, EKeys::Escape })
+	{
+		TestFalse(FString::Printf(TEXT("%s is on a key cap"), *Keyboard.ToString()), BFControlsGuideRules::GetGlyph(Keyboard, Table, KeyboardBrush, GamepadBrush).bTextOnly);
+	}
 	return true;
 }
 

@@ -23,13 +23,10 @@ void UBFControlsGuideRowWidget::FillKeys(UPanelWidget* Panel, TConstArrayView<FB
 		return;
 	}
 	Panel->ClearChildren();
-	if (!GlyphClass)
-	{
-		return;
-	}
 	for (int32 Index = 0; Index < Glyphs.Num(); ++Index)
 	{
-		UBFKeyGlyphWidget* Glyph = CreateWidget<UBFKeyGlyphWidget>(this, GlyphClass);
+		const TSubclassOf<UBFKeyGlyphWidget> Class = Glyphs[Index].bTextOnly ? TextKeyClass : GlyphClass;
+		UBFKeyGlyphWidget* Glyph = Class ? CreateWidget<UBFKeyGlyphWidget>(this, Class) : nullptr;
 		if (!Glyph)
 		{
 			continue;
@@ -48,6 +45,11 @@ FText UBFControlsGuideRowWidget::GetActionName() const
 	return ActionText ? ActionText->GetText() : FText::GetEmpty();
 }
 
+FSlateFontInfo UBFControlsGuideRowWidget::GetActionFont() const
+{
+	return ActionText ? ActionText->GetFont() : FSlateFontInfo();
+}
+
 TArray<FText> UBFControlsGuideRowWidget::GetKeyboardLabels() const
 {
 	return GetLabels(KeyboardKeys);
@@ -58,15 +60,30 @@ TArray<FText> UBFControlsGuideRowWidget::GetGamepadLabels() const
 	return GetLabels(GamepadKeys);
 }
 
+TArray<const UBFKeyGlyphWidget*> UBFControlsGuideRowWidget::GetKeyboardGlyphs() const
+{
+	return GetGlyphs(KeyboardKeys);
+}
+
 TArray<FText> UBFControlsGuideRowWidget::GetLabels(const UPanelWidget* Panel)
 {
 	TArray<FText> Labels;
+	for (const UBFKeyGlyphWidget* Glyph : GetGlyphs(Panel))
+	{
+		Labels.Add(Glyph->GetLabel());
+	}
+	return Labels;
+}
+
+TArray<const UBFKeyGlyphWidget*> UBFControlsGuideRowWidget::GetGlyphs(const UPanelWidget* Panel)
+{
+	TArray<const UBFKeyGlyphWidget*> Glyphs;
 	for (int32 Index = 0; Panel && Index < Panel->GetChildrenCount(); ++Index)
 	{
 		if (const UBFKeyGlyphWidget* Glyph = Cast<UBFKeyGlyphWidget>(Panel->GetChildAt(Index)))
 		{
-			Labels.Add(Glyph->GetLabel());
+			Glyphs.Add(Glyph);
 		}
 	}
-	return Labels;
+	return Glyphs;
 }

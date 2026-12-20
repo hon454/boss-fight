@@ -22,6 +22,11 @@ struct BOSSFIGHT_API FBFKeyGlyph
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Key")
 	FSlateBrush Brush;
+
+	// Written as plain text at the size of the action names, with no picture under it. GetGlyph sets it from the key, not the table:
+	// mouse keys are text, so a key cap only ever carries a keyboard key.
+	UPROPERTY(BlueprintReadOnly, Category = "Key")
+	bool bTextOnly = false;
 };
 
 // One line of the controls guide: an action's name with its keyboard and mouse keys and its gamepad buttons.
@@ -56,7 +61,11 @@ namespace BFControlsGuideRules
 	// The action's description, or its asset name when it has none.
 	BOSSFIGHT_API FText GetActionName(const UInputAction& Action);
 
-	// The table's glyph for the key. A key the table lacks shows its engine display name on the keyboard or the gamepad brush.
+	// Whether the guide writes the key as plain text rather than on a picture: every mouse button and mouse axis.
+	BOSSFIGHT_API bool IsTextOnlyKey(const FKey& Key);
+
+	// The table's glyph for the key. A key the table lacks shows its engine display name on the keyboard or the gamepad brush. Either way
+	// bTextOnly follows IsTextOnlyKey.
 	BOSSFIGHT_API FBFKeyGlyph GetGlyph(const FKey& Key, TConstArrayView<FBFKeyGlyph> Table, const FSlateBrush& KeyboardBrush, const FSlateBrush& GamepadBrush);
 
 	BOSSFIGHT_API TArray<FBFControlsGuideRowView> BuildRowViews(TConstArrayView<FEnhancedActionKeyMapping> Mappings, TConstArrayView<FBFKeyGlyph> Table,

@@ -177,6 +177,42 @@ bool FBFResultSettingsAssetTest::RunTest(const FString& Parameters)
 		TestTrue(Name + TEXT(": the band is visible"), Style->BandHeight > 0.f && Style->BandColor.A > 0.f);
 		TestTrue(Name + TEXT(": the text is visible"), Style->TextColor.A > 0.f);
 	}
+
+	// Spec Q-015 AC4: the banners are candidate B, which the user chose on 2026-12-21 (docs/game-rules.md "승리").
+	struct FCandidate
+	{
+		const TCHAR* Name;
+		const FBFResultBannerStyle* Style;
+		float FontSize;
+		FColor TextColor;
+		float StartScale;
+		float EndScale;
+		float Delay;
+		float FadeIn;
+		float Hold;
+		float FadeOut;
+	};
+	const FCandidate CandidateB[] = {
+		{ TEXT("Death"), &Settings->DeathBanner, 72.f, FColor(160, 20, 24), 0.95f, 1.1f, 1.f, 1.2f, 1.8f, 1.f },
+		{ TEXT("Victory"), &Settings->VictoryBanner, 72.f, FColor(230, 200, 100), 1.f, 1.08f, 1.f, 0.5f, 3.f, 0.6f },
+	};
+	for (const FCandidate& Want : CandidateB)
+	{
+		const FString Name = FString(Want.Name) + TEXT(" banner (candidate B)");
+		const FBFResultBannerStyle& Style = *Want.Style;
+		const FLinearColor TextColor(Want.TextColor);
+		TestEqual(Name + TEXT(": font size"), Style.Font.Size, Want.FontSize, Tolerance);
+		TestTrue(FString::Printf(TEXT("%s: text colour %s is sRGB %s"), *Name, *Style.TextColor.ToString(), *Want.TextColor.ToString()),
+			Style.TextColor.Equals(TextColor, 0.001f));
+		TestEqual(Name + TEXT(": text start scale"), Style.TextStartScale, Want.StartScale, Tolerance);
+		TestEqual(Name + TEXT(": text end scale"), Style.TextEndScale, Want.EndScale, Tolerance);
+		TestTrue(FString::Printf(TEXT("%s: band colour %s is opaque black"), *Name, *Style.BandColor.ToString()), Style.BandColor.Equals(FLinearColor::Black, 0.001f));
+		TestEqual(Name + TEXT(": band height"), Style.BandHeight, 0.19f, Tolerance);
+		TestEqual(Name + TEXT(": delay"), Style.DelaySeconds, Want.Delay, Tolerance);
+		TestEqual(Name + TEXT(": fade-in"), Style.FadeInSeconds, Want.FadeIn, Tolerance);
+		TestEqual(Name + TEXT(": hold"), Style.HoldSeconds, Want.Hold, Tolerance);
+		TestEqual(Name + TEXT(": fade-out"), Style.FadeOutSeconds, Want.FadeOut, Tolerance);
+	}
 	return true;
 }
 

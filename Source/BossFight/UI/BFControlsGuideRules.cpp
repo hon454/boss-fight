@@ -32,16 +32,26 @@ FText BFControlsGuideRules::GetActionName(const UInputAction& Action)
 	return Action.ActionDescription.IsEmpty() ? FText::FromName(Action.GetFName()) : Action.ActionDescription;
 }
 
+bool BFControlsGuideRules::IsTextOnlyKey(const FKey& Key)
+{
+	// The engine flags the mouse axes (Mouse2D, MouseX, MouseWheelAxis) as mouse buttons too.
+	return Key.IsMouseButton();
+}
+
 FBFKeyGlyph BFControlsGuideRules::GetGlyph(const FKey& Key, TConstArrayView<FBFKeyGlyph> Table, const FSlateBrush& KeyboardBrush, const FSlateBrush& GamepadBrush)
 {
-	if (const FBFKeyGlyph* Found = Table.FindByPredicate([&Key](const FBFKeyGlyph& Glyph) { return Glyph.Key == Key; }))
-	{
-		return *Found;
-	}
 	FBFKeyGlyph Glyph;
-	Glyph.Key = Key;
-	Glyph.Label = Key.GetDisplayName(false);
-	Glyph.Brush = Key.IsGamepadKey() ? GamepadBrush : KeyboardBrush;
+	if (const FBFKeyGlyph* Found = Table.FindByPredicate([&Key](const FBFKeyGlyph& Each) { return Each.Key == Key; }))
+	{
+		Glyph = *Found;
+	}
+	else
+	{
+		Glyph.Key = Key;
+		Glyph.Label = Key.GetDisplayName(false);
+		Glyph.Brush = Key.IsGamepadKey() ? GamepadBrush : KeyboardBrush;
+	}
+	Glyph.bTextOnly = IsTextOnlyKey(Key);
 	return Glyph;
 }
 

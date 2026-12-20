@@ -3,6 +3,7 @@
 # Run in the editor with Tools\Editor.ps1 python after the editor target is built:
 #   exec(open(unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_dir())+'SourceArt/Authoring/UI/build_title_screen.py', encoding='utf-8').read())
 #   result = await build_title_screen(call_tool)
+# build_title_screen(call_tool, set_map=False) leaves BP_TitleGameMode and the Title map alone when they already exist.
 # The widget trees are made again on every run so a rerun gives the same trees and the same bindings. The map is made once; a rerun only
 # sets its game mode again.
 # The generic widget helpers come from build_result_screen.py, which defines only constants and functions when it is run.
@@ -11,7 +12,8 @@
 # - T_UI_Title_Background fills the screen. T_UI_Title_LightCopy lights the top, T_UI_Title_Smoke and T_UI_Title_Light lie along the bottom.
 # - The name sits above T_UI_Title_Line in EB Garamond SemiBold, as the kit's logo does. The line is lower than the kit's, under the descenders.
 # - The buttons are stacked in the middle of the lower half. The focused or hovered one shows MI_UI_Title_ActiveLightPulse, the kit's glow
-#   under the chosen title entry. The Korean labels use the engine's Roboto, whose fallback font has Hangul (as the result menu does).
+#   under the chosen title entry. The labels are English in the kit's EB Garamond Regular, the font of the kit's own title entries
+#   (spec Q-015).
 import json
 import os
 
@@ -49,8 +51,8 @@ HUD_CLASS = unreal.BFTitleHUD
 GAME_MODE_CLASS = unreal.BFTitleGameMode
 
 GAME_NAME = 'BossFight'
-START_LABEL = '시작'
-QUIT_LABEL = '종료'
+START_LABEL = 'Start'
+QUIT_LABEL = 'Quit'
 # Designer preview values of the bound texts. They differ from the data asset's, so a test that reads the data asset's value off a running
 # widget knows the binding set it.
 PREVIEW_NAME = 'GAME NAME'
@@ -64,7 +66,7 @@ BOTTOM_LIGHT = KIT + 'Textures/Title/T_UI_Title_Light'
 LINE = KIT + 'Textures/Title/T_UI_Title_Line'
 ACTIVE_LIGHT = KIT + 'Materials/SelectionLights/MI_UI_Title_ActiveLightPulse'
 NAME_FONT = KIT + 'Fonts/FF_EBGaramond_SemiBold_Font'
-LABEL_FONT = '/Engine/EngineFonts/Roboto'
+LABEL_FONT = KIT + 'Fonts/FF_EBGaramond_Regular_Font'
 
 # Positions and sizes on a 1920 x 1080 screen: (x offset from the anchor, y offset from the anchor, width, height). x is from the centre.
 TOP_LIGHT_BOX = (0.0, 160.0, 1730.0, 381.0)
@@ -296,7 +298,7 @@ def _build_map(game_mode):
             'actors': actors}
 
 
-async def build_title_screen(call_tool):
+async def build_title_screen(call_tool, set_map=True):
     report = {}
     settings, report['settings'] = await _build_settings(call_tool)
     style = await _build_button_style(call_tool)
@@ -304,8 +306,9 @@ async def build_title_screen(call_tool):
     screen, report['screen'] = await _build_screen(call_tool, button)
     report['screen_widgets'] = [(w['widgetName'], w['widgetClassPath']['refPath']) for w in await _widgets(call_tool, screen)]
     hud, report['hud'] = await _build_hud(call_tool, settings)
-    game_mode, report['game_mode'] = await _build_game_mode(call_tool)
-    report['map'] = _build_map(game_mode)
+    if set_map:
+        game_mode, report['game_mode'] = await _build_game_mode(call_tool)
+        report['map'] = _build_map(game_mode)
     out = unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_dir()) + 'context/out/build_title_screen/'
     os.makedirs(out, exist_ok=True)
     open(out + 'report.json', 'w', encoding='utf-8').write(json.dumps(report, indent=1, ensure_ascii=False, default=str))

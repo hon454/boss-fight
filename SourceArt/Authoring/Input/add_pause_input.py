@@ -1,6 +1,6 @@
 # Adds the pause key and names every player action for the controls guide (spec Q-007).
 # IA_Pause gets Escape and the gamepad Menu button (Gamepad_Special_Right) in IMC_Player and the InputTag.Pause native mapping in
-# DA_InputConfig. Every action of IMC_Player gets the Korean name the pause menu's controls guide shows (ActionDescription).
+# DA_InputConfig. Every action of IMC_Player gets the English name the pause menu's controls guide shows (ActionDescription, spec Q-015).
 # Run in the editor with Tools\Editor.ps1 python:
 #   exec(open(unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_dir())+'SourceArt/Authoring/Input/add_pause_input.py', encoding='utf-8').read())
 #   result = await add_pause_input(call_tool)
@@ -16,18 +16,18 @@ CONFIG = INPUT_FOLDER + '/DA_InputConfig'
 TAG = 'InputTag.Pause'
 KEYS = ('Escape', 'Gamepad_Special_Right')
 
-# The guide's name of each action, in the words of docs/glossary.md.
+# The guide's name of each action (spec Q-015 AC2). Screen text is English (docs/game-rules.md "UI").
 DESCRIPTIONS = {
-    'IA_AttackLight': '약공격',
-    'IA_Move': '이동',
-    'IA_Look': '시점 (스틱)',
-    'IA_MouseLook': '시점 (마우스)',
-    'IA_Dodge': '구르기 (길게: 질주)',
-    'IA_LockOn': '록온',
-    'IA_Walk': '걷기',
-    'IA_Guard': '가드',
-    'IA_Flask': '물약',
-    'IA_Pause': '일시 정지',
+    'IA_AttackLight': 'Light Attack',
+    'IA_Move': 'Move',
+    'IA_Look': 'Camera (Stick)',
+    'IA_MouseLook': 'Camera (Mouse)',
+    'IA_Dodge': 'Roll (Hold: Sprint)',
+    'IA_LockOn': 'Lock On',
+    'IA_Walk': 'Walk',
+    'IA_Guard': 'Guard',
+    'IA_Flask': 'Flask',
+    'IA_Pause': 'Pause',
 }
 
 

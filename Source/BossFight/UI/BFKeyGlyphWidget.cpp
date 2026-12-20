@@ -20,3 +20,8 @@ FText UBFKeyGlyphWidget::GetLabel() const
 {
 	return Label ? Label->GetText() : FText::GetEmpty();
 }
+
+FSlateFontInfo UBFKeyGlyphWidget::GetLabelFont() const
+{
+	return Label ? Label->GetFont() : FSlateFontInfo();
+}

@@ -43,6 +43,7 @@
 #include "Tests/AutomationCommon.h"
 #include "Tests/BFTestLockOnTarget.h"
 #include "UI/BFHUD.h"
+#include "UI/BFKeyGlyphWidget.h"
 #include "UI/BFControlsGuideRowWidget.h"
 #include "UI/BFControlsGuideRules.h"
 #include "UI/BFControlsGuideWidget.h"
@@ -75,9 +76,10 @@ namespace BFSmokeTestData
 	const TCHAR* const PlayerHUDWidgetClassName = TEXT("WBP_PlayerHUD_C");
 	const FName GameNameWidgetName(TEXT("TextBlock_GameName"));
 	const FString GameName(TEXT("BossFight"));
-	const FString StartLabel(TEXT("시작"));
-	const FString QuitLabel(TEXT("종료"));
-	const FString TitleLabel(TEXT("타이틀로"));
+	const FString StartLabel(TEXT("Start"));
+	const FString QuitLabel(TEXT("Quit"));
+	const FString TitleLabel(TEXT("Return to Title"));
+	const FString RetryLabel(TEXT("Fight Again"));
 	const TCHAR* const GameModeClassName = TEXT("BP_GameMode_C");
 	const FName DormantState = TEXT("Dormant");
 	const FName AwakenState = TEXT("Awaken");
@@ -1256,7 +1258,33 @@ namespace BFSmokeTestPause
 			const FString Name = FString::Printf(TEXT("Controls guide row %d (%s)"), Index, *GetNameSafe(Want.Action));
 			bRows &= Test.TestFalse(Name + TEXT(": the action has a description"), Want.Action->ActionDescription.IsEmpty());
 			bRows &= Test.TestEqual(Name + TEXT(": the name is the action's description"), Action, Want.Action->ActionDescription.ToString());
-			bRows &= Test.TestEqual(Name + TEXT(": keyboard and mouse keys"), Keyboard.Num(), Want.KeyboardKeys.Num());
+			if (Test.TestEqual(Name + TEXT(": keyboard and mouse keys"), Keyboard.Num(), Want.KeyboardKeys.Num()))
+			{
+				// Spec Q-015 AC2: a mouse key is written without a key cap, in the font and size of the action names; a keyboard key is on its cap.
+				const TArray<const UBFKeyGlyphWidget*> Glyphs = Row->GetKeyboardGlyphs();
+				const FSlateFontInfo ActionFont = Row->GetActionFont();
+				for (int32 Key = 0; Key < Glyphs.Num(); ++Key)
+				{
+					const FKey& Mapped = Want.KeyboardKeys[Key];
+					const FString KeyName = FString::Printf(TEXT("%s: %s"), *Name, *Mapped.ToString());
+					if (Mapped.IsMouseButton())
+					{
+						const FSlateFontInfo Font = Glyphs[Key]->GetLabelFont();
+						bRows &= Test.TestFalse(KeyName + TEXT(" has no key cap"), Glyphs[Key]->HasPicture());
+						bRows &= Test.TestTrue(FString::Printf(TEXT("%s is in the action names' font (%s %g, action %s %g)"), *KeyName, *GetPathNameSafe(Font.FontObject),
+							Font.Size, *GetPathNameSafe(ActionFont.FontObject), ActionFont.Size), Font.FontObject == ActionFont.FontObject && Font.Size == ActionFont.Size);
+						bRows &= Test.TestEqual(KeyName + TEXT(": the label"), Keyboard[Key].ToString(), TableLabel(Mapped));
+					}
+					else
+					{
+						bRows &= Test.TestTrue(KeyName + TEXT(" is on a key cap"), Glyphs[Key]->HasPicture());
+					}
+				}
+			}
+			else
+			{
+				bRows = false;
+			}
 			if (Test.TestEqual(Name + TEXT(": gamepad keys"), Gamepad.Num(), Want.GamepadKeys.Num()))
 			{
 				for (int32 Key = 0; Key < Gamepad.Num(); ++Key)
@@ -1944,7 +1972,7 @@ bool FBFSmokeOneRunTest::RunTest(const FString& Parameters)
 		}
 		TestEqual(TEXT("Menus open on the menu layer"), MenuCount(*Run), 1);
 		TestTrue(TEXT("The result menu is in the viewport"), Menu->IsVisible() && Menu->GetCachedWidget().IsValid());
-		TestEqual(TEXT("The retry button's label"), RetryButton->GetLabel().ToString(), FString(TEXT("다시 싸우기")));
+		TestEqual(TEXT("The retry button's label"), RetryButton->GetLabel().ToString(), RetryLabel);
 		const UCommonUIActionRouterBase* Router = FindRouter(*Run);
 		if (!TestNotNull(TEXT("The player has the CommonUI action router"), Router))
 		{

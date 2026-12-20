@@ -3,6 +3,7 @@
 # Run in the editor with Tools\Editor.ps1 python after the editor target is built:
 #   exec(open(unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_dir())+'SourceArt/Authoring/UI/build_result_screen.py', encoding='utf-8').read())
 #   result = await build_result_screen(call_tool)
+# build_result_screen(call_tool, set_hud=False) leaves BP_HUD alone when it already points at these assets.
 # To try a candidate in PIE without saving it: result = await apply_candidate(call_tool, 'B', save=False)
 # The widget trees are made again on every run so a rerun gives the same trees and the same bindings.
 # Pictures come only from the Dark Fantasy UI kit (user 2026-12-19), referenced and left unchanged:
@@ -10,7 +11,8 @@
 #   colour alpha a gives an opacity of 1 - (1 - a / 2)^2, at most 0.75. It is a Box brush with side margins only, so the faded ends keep
 #   their width across the screen while the top and bottom fades scale with the band height.
 # - The button is T_UI_System_SquareButton, with T_UI_System_SquareButtonActive when hovered or focused.
-# - The banner text is the kit's EB Garamond Bold. The Korean menu label uses the engine's Roboto, whose fallback font has Hangul.
+# - The banner text is the kit's EB Garamond Bold. The menu labels are the kit's EB Garamond Regular, as the kit's own menus are; screen text
+#   is English (spec Q-015, docs/game-rules.md "UI").
 # BP_HUD lies outside Content/_BossFight/UI/Result/; this script sets only its three result properties.
 #
 # The death banner here has to end before the retry stands the player up, 5.99 s after the death (UBFDeathAbility).
@@ -39,7 +41,7 @@ BUTTON_TEXTURE = KIT + 'Textures/System/T_UI_System_SquareButton'
 BUTTON_ACTIVE_TEXTURE = KIT + 'Textures/System/T_UI_System_SquareButtonActive'
 BUTTON_TEXTURE_SIZE = (309.0, 126.0)
 BANNER_FONT = KIT + 'Fonts/FF_EBGaramond_Bold_Font'
-LABEL_FONT = '/Engine/EngineFonts/Roboto'
+LABEL_FONT = KIT + 'Fonts/FF_EBGaramond_Regular_Font'
 LABEL_FONT_SIZE = 26
 LABEL_COLOR = (0xE8, 0xE2, 0xD0)  # sRGB, the boss name's colour
 MENU_BAND_HEIGHT = 200.0
@@ -47,8 +49,8 @@ MENU_BAND_COLOR = (0.0, 0.0, 0.0, 1.0)
 
 DEATH_TEXT = 'YOU DIED'
 VICTORY_TEXT = 'VICTORY ACHIEVED'
-RETRY_LABEL = '다시 싸우기'
-TITLE_LABEL = '타이틀로'
+RETRY_LABEL = 'Fight Again'
+TITLE_LABEL = 'Return to Title'
 TITLE_MAP = '/Game/_BossFight/Maps/Title/Title.Title'
 MENU_BUTTON_GAP = 40.0
 # Designer preview values of the bound properties. They differ from every data asset value, so a test that reads the data asset's value
@@ -83,7 +85,8 @@ CANDIDATES = {
                           'BandHeight': 0.15, 'DelaySeconds': 2.5, 'FadeInSeconds': 0.3, 'HoldSeconds': 1.6, 'FadeOutSeconds': 0.3},
     },
 }
-RECOMMENDED = 'A'
+# The user chose B on 2026-12-21 (needs-human questionnaire, spec Q-015 AC4).
+RECOMMENDED = 'B'
 
 BANNER_BINDINGS = [
     ('Text', 'TextBlock_Result', 'Text', ''),
@@ -378,7 +381,7 @@ async def _bind(call_tool, widget, targets, view_model_class, bindings):
     return created
 
 
-async def build_result_screen(call_tool, candidate=RECOMMENDED):
+async def build_result_screen(call_tool, candidate=RECOMMENDED, set_hud=True):
     report = {'settings': await apply_candidate(call_tool, candidate)}
     banner, report['banner'] = await _build_banner(call_tool)
     style = await _build_button_style(call_tool)
@@ -387,11 +390,12 @@ async def build_result_screen(call_tool, candidate=RECOMMENDED):
 
     hud = unreal.load_asset(HUD_BLUEPRINT)
     hud_cdo = '%s.Default__BP_HUD_C' % HUD_BLUEPRINT
-    await _set(call_tool, hud_cdo, {'ResultBannerWidgetClass': {'refPath': '%s.%s_C' % (_asset_path(BANNER), BANNER)},
-                                    'ResultMenuClass': {'refPath': '%s.%s_C' % (_asset_path(MENU), MENU)},
-                                    'ResultSettings': {'refPath': '%s.%s' % (_asset_path(SETTINGS), SETTINGS)}})
-    await call_tool('BlueprintToolsets.BlueprintToolset.CompileBlueprint', blueprint={'refPath': hud.get_path_name()})
-    unreal.EditorAssetLibrary.save_loaded_asset(hud, False)
+    if set_hud:
+        await _set(call_tool, hud_cdo, {'ResultBannerWidgetClass': {'refPath': '%s.%s_C' % (_asset_path(BANNER), BANNER)},
+                                        'ResultMenuClass': {'refPath': '%s.%s_C' % (_asset_path(MENU), MENU)},
+                                        'ResultSettings': {'refPath': '%s.%s' % (_asset_path(SETTINGS), SETTINGS)}})
+        await call_tool('BlueprintToolsets.BlueprintToolset.CompileBlueprint', blueprint={'refPath': hud.get_path_name()})
+        unreal.EditorAssetLibrary.save_loaded_asset(hud, False)
     report['hud'] = await _get(call_tool, hud_cdo, ['ResultBannerWidgetClass', 'ResultMenuClass', 'ResultSettings', 'PlayerHUDWidgetClass'])
     report['menu_widgets'] = [(w['widgetName'], w['widgetClassPath']['refPath']) for w in await _widgets(call_tool, menu)]
     report['banner_widgets'] = [(w['widgetName'], w['widgetClassPath']['refPath']) for w in await _widgets(call_tool, banner)]
