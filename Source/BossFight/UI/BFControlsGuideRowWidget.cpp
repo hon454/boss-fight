@@ -65,6 +65,11 @@ TArray<const UBFKeyGlyphWidget*> UBFControlsGuideRowWidget::GetKeyboardGlyphs() 
 	return GetGlyphs(KeyboardKeys);
 }
 
+TArray<const UBFKeyGlyphWidget*> UBFControlsGuideRowWidget::GetGamepadGlyphs() const
+{
+	return GetGlyphs(GamepadKeys);
+}
+
 TArray<FText> UBFControlsGuideRowWidget::GetLabels(const UPanelWidget* Panel)
 {
 	TArray<FText> Labels;

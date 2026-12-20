@@ -1260,24 +1260,41 @@ namespace BFSmokeTestPause
 			bRows &= Test.TestEqual(Name + TEXT(": the name is the action's description"), Action, Want.Action->ActionDescription.ToString());
 			if (Test.TestEqual(Name + TEXT(": keyboard and mouse keys"), Keyboard.Num(), Want.KeyboardKeys.Num()))
 			{
-				// Spec Q-015 AC2: a mouse key is written without a key cap, in the font and size of the action names; a keyboard key is on its cap.
+				// Spec Q-017 AC3: a mouse key the table gives an icon is that icon, with no label written over it; one with no icon is text in
+				// the action names' font. AC4: a keyboard key is on the key cap with its label.
 				const TArray<const UBFKeyGlyphWidget*> Glyphs = Row->GetKeyboardGlyphs();
-				const FSlateFontInfo ActionFont = Row->GetActionFont();
 				for (int32 Key = 0; Key < Glyphs.Num(); ++Key)
 				{
 					const FKey& Mapped = Want.KeyboardKeys[Key];
 					const FString KeyName = FString::Printf(TEXT("%s: %s"), *Name, *Mapped.ToString());
-					if (Mapped.IsMouseButton())
+					const FBFKeyGlyph* Listed = Mapped.IsMouseButton()
+						? Settings->KeyGlyphs.FindByPredicate([&Mapped](const FBFKeyGlyph& Each) { return Each.Key == Mapped; })
+						: nullptr;
+					const UObject* Icon = Listed ? Listed->Brush.GetResourceObject() : nullptr;
+					if (Icon)
 					{
-						const FSlateFontInfo Font = Glyphs[Key]->GetLabelFont();
-						bRows &= Test.TestFalse(KeyName + TEXT(" has no key cap"), Glyphs[Key]->HasPicture());
-						bRows &= Test.TestTrue(FString::Printf(TEXT("%s is in the action names' font (%s %g, action %s %g)"), *KeyName, *GetPathNameSafe(Font.FontObject),
-							Font.Size, *GetPathNameSafe(ActionFont.FontObject), ActionFont.Size), Font.FontObject == ActionFont.FontObject && Font.Size == ActionFont.Size);
+						bRows &= Test.TestTrue(KeyName + TEXT(" has a picture"), Glyphs[Key]->HasPicture());
+						bRows &= Test.TestTrue(FString::Printf(TEXT("%s is drawn as its icon (%s, table %s)"), *KeyName, *GetPathNameSafe(Glyphs[Key]->GetPicture()), *GetPathNameSafe(Icon)),
+							Glyphs[Key]->GetPicture() == Icon);
+						bRows &= Test.TestFalse(KeyName + TEXT(" has no label over its icon"), Glyphs[Key]->IsLabelShown());
 						bRows &= Test.TestEqual(KeyName + TEXT(": the label"), Keyboard[Key].ToString(), TableLabel(Mapped));
+					}
+					else if (Mapped.IsMouseButton())
+					{
+						// Q-015's rule for a mouse key the table gives no picture: plain text in the action names' font.
+						const FSlateFontInfo Font = Glyphs[Key]->GetLabelFont();
+						const FSlateFontInfo ActionFont = Row->GetActionFont();
+						bRows &= Test.TestFalse(KeyName + TEXT(" with no icon in the table has no picture"), Glyphs[Key]->HasPicture());
+						bRows &= Test.TestTrue(FString::Printf(TEXT("%s with no icon is written in the action names' font (%s %.0f, action %s %.0f)"), *KeyName,
+							*GetPathNameSafe(Font.FontObject), Font.Size, *GetPathNameSafe(ActionFont.FontObject), ActionFont.Size),
+							Font.FontObject == ActionFont.FontObject && Font.Size == ActionFont.Size);
 					}
 					else
 					{
 						bRows &= Test.TestTrue(KeyName + TEXT(" is on a key cap"), Glyphs[Key]->HasPicture());
+						bRows &= Test.TestTrue(FString::Printf(TEXT("%s is on the key cap texture (%s)"), *KeyName, *GetPathNameSafe(Glyphs[Key]->GetPicture())),
+							Glyphs[Key]->GetPicture() == Settings->KeyboardKeyBrush.GetResourceObject());
+						bRows &= Test.TestTrue(KeyName + TEXT(" shows its label on the key cap"), Glyphs[Key]->IsLabelShown());
 					}
 				}
 			}
@@ -1287,8 +1304,26 @@ namespace BFSmokeTestPause
 			}
 			if (Test.TestEqual(Name + TEXT(": gamepad keys"), Gamepad.Num(), Want.GamepadKeys.Num()))
 			{
+				// Spec Q-017 AC2: each button is its icon, with the letter written on it unless the icon already shows the button.
+				const TArray<const UBFKeyGlyphWidget*> PadGlyphs = Row->GetGamepadGlyphs();
 				for (int32 Key = 0; Key < Gamepad.Num(); ++Key)
 				{
+					const FKey& Mapped = Want.GamepadKeys[Key];
+					const FBFKeyGlyph* Listed = Settings->KeyGlyphs.FindByPredicate([&Mapped](const FBFKeyGlyph& Each) { return Each.Key == Mapped; });
+					if (Listed && PadGlyphs.IsValidIndex(Key))
+					{
+						bRows &= Test.TestTrue(FString::Printf(TEXT("%s: %s is drawn as its icon (%s)"), *Name, *Mapped.ToString(), *GetPathNameSafe(PadGlyphs[Key]->GetPicture())),
+							PadGlyphs[Key]->GetPicture() == Listed->Brush.GetResourceObject());
+						bRows &= Test.TestEqual(FString::Printf(TEXT("%s: %s shows its letter as the table says"), *Name, *Mapped.ToString()), PadGlyphs[Key]->IsLabelShown(),
+							Listed->bShowLabel);
+						const FSlateFontInfo Font = PadGlyphs[Key]->GetLabelFont();
+						bRows &= Test.TestTrue(FString::Printf(TEXT("%s: the letter of %s is EB Garamond (%s)"), *Name, *Mapped.ToString(), *GetPathNameSafe(Font.FontObject)),
+							GetPathNameSafe(Font.FontObject).Contains(TEXT("EBGaramond")));
+						if (Listed->LabelSize > 0)
+						{
+							bRows &= Test.TestEqual(FString::Printf(TEXT("%s: the letter of %s has the table's size"), *Name, *Mapped.ToString()), Font.Size, float(Listed->LabelSize));
+						}
+					}
 					const FString Label = TableLabel(Want.GamepadKeys[Key]);
 					bRows &= Test.TestFalse(FString::Printf(TEXT("%s: the settings draw %s as an Xbox button"), *Name, *Want.GamepadKeys[Key].ToString()), Label.IsEmpty());
 					bRows &= Test.TestEqual(FString::Printf(TEXT("%s: the label of %s"), *Name, *Want.GamepadKeys[Key].ToString()), Gamepad[Key].ToString(), Label);
