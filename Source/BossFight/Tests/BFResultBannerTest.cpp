@@ -4,6 +4,7 @@
 
 #include "UI/BFResultBannerRules.h"
 #include "UI/BFResultBannerViewModel.h"
+#include "UI/BFResultMenuViewModel.h"
 #include "UI/BFResultSettings.h"
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFResultBannerOpacityTest, "BossFight.UI.ResultBanner.Rules.Opacity",
@@ -18,6 +19,10 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFResultBannerViewModelTest, "BossFight.UI.Res
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFResultSettingsAssetTest, "BossFight.UI.ResultBanner.SettingsAsset",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFResultMenuPresenceTest, "BossFight.UI.ResultMenu.Rules.Presence",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFResultMenuViewModelTest, "BossFight.UI.ResultMenu.ViewModel",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
 
 namespace BFResultBannerTestData
 {
@@ -31,6 +36,14 @@ namespace BFResultBannerTestData
 		Timing.FadeInSeconds = 0.5f;
 		Timing.HoldSeconds = 2.f;
 		Timing.FadeOutSeconds = 1.f;
+		return Timing;
+	}
+
+	FBFResultMenuTiming MakeMenuTiming()
+	{
+		FBFResultMenuTiming Timing;
+		Timing.BlackoutSeconds = 1.f;
+		Timing.PromptFadeInSeconds = 0.4f;
 		return Timing;
 	}
 }
@@ -178,6 +191,11 @@ bool FBFResultSettingsAssetTest::RunTest(const FString& Parameters)
 		TestTrue(Name + TEXT(": the text is visible"), Style->TextColor.A > 0.f);
 	}
 
+	// Spec Q-021 AC1 and AC2: the start values of the result menu's blackout, prompt band and prompt.
+	TestEqual(TEXT("Blackout time"), Settings->BlackoutSeconds, 1.f, Tolerance);
+	TestEqual(TEXT("Prompt band fade-in"), Settings->PromptFadeInSeconds, 0.4f, Tolerance);
+	TestEqual(TEXT("Prompt"), Settings->PromptText.ToString(), FString(TEXT("Choose where to go")));
+
 	// Spec Q-015 AC4: the banners are candidate B, which the user chose on 2026-12-21 (docs/game-rules.md "승리").
 	struct FCandidate
 	{
@@ -213,6 +231,106 @@ bool FBFResultSettingsAssetTest::RunTest(const FString& Parameters)
 		TestEqual(Name + TEXT(": hold"), Style.HoldSeconds, Want.Hold, Tolerance);
 		TestEqual(Name + TEXT(": fade-out"), Style.FadeOutSeconds, Want.FadeOut, Tolerance);
 	}
+	return true;
+}
+
+bool FBFResultMenuPresenceTest::RunTest(const FString& Parameters)
+{
+	using namespace BFResultBannerTestData;
+	using namespace BFResultBannerRules;
+	const FBFResultMenuTiming Timing = MakeMenuTiming();
+
+	TestEqual(TEXT("The screen is clear when the menu opens"), GetBlackoutOpacity(Timing, 0.f), 0.f, Tolerance);
+	TestEqual(TEXT("Half black half way through the blackout"), GetBlackoutOpacity(Timing, 0.5f), 0.5f, Tolerance);
+	TestEqual(TEXT("Black at the end of the blackout"), GetBlackoutOpacity(Timing, 1.f), 1.f, Tolerance);
+	TestEqual(TEXT("Black after the blackout"), GetBlackoutOpacity(Timing, 30.f), 1.f, Tolerance);
+	TestEqual(TEXT("No blackout time: black at once"), GetBlackoutOpacity(FBFResultMenuTiming(), 0.f), 1.f, Tolerance);
+
+	TestEqual(TEXT("No band when the menu opens"), GetPromptOpacity(Timing, 0.f), 0.f, Tolerance);
+	TestEqual(TEXT("No band through the blackout"), GetPromptOpacity(Timing, 0.99f), 0.f, Tolerance);
+	TestEqual(TEXT("Half the band half way through its fade-in"), GetPromptOpacity(Timing, 1.2f), 0.5f, Tolerance);
+	TestEqual(TEXT("The whole band at the end of its fade-in"), GetPromptOpacity(Timing, 1.4f), 1.f, Tolerance);
+	TestEqual(TEXT("The whole band after its fade-in"), GetPromptOpacity(Timing, 30.f), 1.f, Tolerance);
+	TestEqual(TEXT("No fade-in: the whole band at the end of the blackout"), GetPromptOpacity(FBFResultMenuTiming{ 1.f, 0.f }, 1.f), 1.f, Tolerance);
+
+	TestFalse(TEXT("No choice through the blackout"), CanChoose(Timing, 0.99f));
+	TestFalse(TEXT("No choice as the band starts to show"), CanChoose(Timing, 1.f));
+	TestFalse(TEXT("No choice while the band fades in"), CanChoose(Timing, 1.39f));
+	TestTrue(TEXT("A choice once the band is fully shown"), CanChoose(Timing, 1.4f));
+	TestTrue(TEXT("A choice after the band is fully shown"), CanChoose(Timing, 30.f));
+	TestTrue(TEXT("No fade-in: a choice at the end of the blackout"), CanChoose(FBFResultMenuTiming{ 1.f, 0.f }, 1.f));
+	TestTrue(TEXT("No blackout and no fade-in time: a choice at once"), CanChoose(FBFResultMenuTiming(), 0.f));
+	return true;
+}
+
+bool FBFResultMenuViewModelTest::RunTest(const FString& Parameters)
+{
+	using namespace BFResultBannerTestData;
+	UBFResultMenuViewModel* ViewModel = NewObject<UBFResultMenuViewModel>();
+	int32 Retries = 0;
+	int32 Titles = 0;
+	int32 ChoiceOpenings = 0;
+	ViewModel->OnChoiceOpened.AddLambda([&ChoiceOpenings]() { ++ChoiceOpenings; });
+	ViewModel->OnRetryRequested.AddLambda([&Retries]() { ++Retries; });
+	ViewModel->OnTitleRequested.AddLambda([&Titles]() { ++Titles; });
+
+	TestFalse(TEXT("Closed at first"), ViewModel->IsOpen());
+	ViewModel->RequestRetry();
+	TestEqual(TEXT("A closed menu takes no choice"), Retries, 0);
+
+	ViewModel->Open(MakeMenuTiming());
+	TestEqual(TEXT("No blackout at the opening"), ViewModel->GetBlackoutOpacity(), 0.f, Tolerance);
+	TestEqual(TEXT("No band at the opening"), ViewModel->GetPromptOpacity(), 0.f, Tolerance);
+	for (int32 Step = 0; Step < 10; ++Step)
+	{
+		ViewModel->Advance(0.05f);
+	}
+	TestEqual(TEXT("Half black after 0.5 s"), ViewModel->GetBlackoutOpacity(), 0.5f, 0.001f);
+	ViewModel->RequestRetry();
+	ViewModel->RequestTitle();
+	TestEqual(TEXT("The retry is dropped during the blackout"), Retries, 0);
+	TestEqual(TEXT("The title is dropped during the blackout"), Titles, 0);
+	for (int32 Step = 0; Step < 14; ++Step)
+	{
+		ViewModel->Advance(0.05f);
+	}
+	TestEqual(TEXT("Half the band after 1.2 s"), ViewModel->GetPromptOpacity(), 0.5f, 0.001f);
+	TestFalse(TEXT("No choice while the band fades in"), ViewModel->CanChoose());
+	TestEqual(TEXT("The choice is not opened while the band fades in"), ChoiceOpenings, 0);
+	ViewModel->RequestRetry();
+	ViewModel->RequestTitle();
+	TestEqual(TEXT("The retry is dropped while the band fades in"), Retries, 0);
+	TestEqual(TEXT("The title is dropped while the band fades in"), Titles, 0);
+	for (int32 Step = 0; Step < 6; ++Step)
+	{
+		ViewModel->Advance(0.05f);
+	}
+	TestEqual(TEXT("Black after 1.5 s"), ViewModel->GetBlackoutOpacity(), 1.f, 0.001f);
+	TestEqual(TEXT("The whole band after 1.5 s"), ViewModel->GetPromptOpacity(), 1.f, 0.001f);
+	TestTrue(TEXT("The menu takes a choice after 1.5 s"), ViewModel->CanChoose());
+	TestEqual(TEXT("The choice opens once when the band is fully shown"), ChoiceOpenings, 1);
+	ViewModel->Advance(0.05f);
+	TestEqual(TEXT("The choice opens only once"), ChoiceOpenings, 1);
+	ViewModel->RequestRetry();
+	ViewModel->RequestTitle();
+	TestEqual(TEXT("The retry goes through"), Retries, 1);
+	TestEqual(TEXT("The title goes through"), Titles, 1);
+
+	ViewModel->Close();
+	TestFalse(TEXT("Closed"), ViewModel->IsOpen());
+	TestEqual(TEXT("Closing clears the blackout"), ViewModel->GetBlackoutOpacity(), 0.f, Tolerance);
+	TestEqual(TEXT("Closing hides the band"), ViewModel->GetPromptOpacity(), 0.f, Tolerance);
+	ViewModel->RequestRetry();
+	TestEqual(TEXT("A closed menu takes no choice after a close"), Retries, 1);
+
+	ViewModel->Open(MakeMenuTiming());
+	TestEqual(TEXT("Opened again: the blackout starts from clear"), ViewModel->GetBlackoutOpacity(), 0.f, Tolerance);
+	TestFalse(TEXT("Opened again: no choice before the band"), ViewModel->CanChoose());
+	for (int32 Step = 0; Step < 30; ++Step)
+	{
+		ViewModel->Advance(0.05f);
+	}
+	TestEqual(TEXT("Opened again: the choice opens again"), ChoiceOpenings, 2);
 	return true;
 }
 

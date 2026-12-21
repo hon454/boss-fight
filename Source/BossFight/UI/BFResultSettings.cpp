@@ -9,3 +9,11 @@ FBFResultBannerTiming FBFResultBannerStyle::GetTiming() const
 	Timing.FadeOutSeconds = FadeOutSeconds;
 	return Timing;
 }
+
+FBFResultMenuTiming UBFResultSettings::GetMenuTiming() const
+{
+	FBFResultMenuTiming Timing;
+	Timing.BlackoutSeconds = BlackoutSeconds;
+	Timing.PromptFadeInSeconds = PromptFadeInSeconds;
+	return Timing;
+}

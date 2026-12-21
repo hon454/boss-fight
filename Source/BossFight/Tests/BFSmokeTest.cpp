@@ -22,6 +22,7 @@
 #include "EnhancedPlayerInput.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Framework/Docking/TabManager.h"
+#include "Layout/WidgetPath.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/GameModeBase.h"
 #include "GameFramework/PlayerController.h"
@@ -37,6 +38,7 @@
 #include "Blueprint/WidgetTree.h"
 #include "Components/CanvasPanel.h"
 #include "Components/CanvasPanelSlot.h"
+#include "Components/HorizontalBox.h"
 #include "CommonTextBlock.h"
 #include "Components/Image.h"
 #include "Components/SizeBox.h"
@@ -57,7 +59,9 @@
 #include "UI/BFPauseMenuSettings.h"
 #include "UI/BFPauseMenuWidget.h"
 #include "UI/BFResultBannerViewModel.h"
+#include "UI/BFResultMenuViewModel.h"
 #include "UI/BFResultMenuWidget.h"
+#include "UI/BFResultBannerRules.h"
 #include "UI/BFResultSettings.h"
 #include "UI/BFTextButton.h"
 #include "UI/BFTitleHUD.h"
@@ -103,7 +107,7 @@ namespace BFSmokeTestData
 	const FString StartLabel(TEXT("Start"));
 	const FString QuitLabel(TEXT("Quit"));
 	const FString TitleLabel(TEXT("Return to Title"));
-	const FString RetryLabel(TEXT("Fight Again"));
+	const FString RetryLabel(TEXT("Restart"));
 	const TCHAR* const GameModeClassName = TEXT("BP_GameMode_C");
 	const FName DormantState = TEXT("Dormant");
 	const FName AwakenState = TEXT("Awaken");
@@ -141,6 +145,9 @@ namespace BFSmokeTestData
 		int32 RetriesWhenDeathBannerEnded = -1;
 		bool bDeathBannerEndedOnItsOwn = false;
 		int32 MenusWhenVictoryBannerEnded = -1;
+		// The result menu's blackout when the menu was first seen active, and its black image, to see it gone after the retry.
+		float BlackoutWhenMenuOpened = -1.f;
+		TWeakObjectPtr<UImage> ResultBlackout;
 		int32 QuitRequests = 0;
 		double QuitRequestedAt = 0.0;
 		bool bFailed = false;
@@ -333,6 +340,227 @@ namespace BFSmokeTestData
 		const ABFHUD* HUD = FindHUD(Run);
 		const UBFMenuLayer* Layer = HUD ? HUD->GetMenuLayer() : nullptr;
 		return Layer ? Cast<UBFResultMenuWidget>(Layer->GetTopMenu()) : nullptr;
+	}
+
+	// Spec Q-021: the result menu takes a choice once its blackout is complete, and its band is whole once the band's fade-in ends.
+	bool IsResultPromptShown(const FRun& Run)
+	{
+		const ABFHUD* HUD = FindHUD(Run);
+		const UBFResultMenuViewModel* ViewModel = HUD ? HUD->GetResultMenu() : nullptr;
+		return ViewModel && ViewModel->CanChoose() && ViewModel->GetPromptOpacity() >= 1.f;
+	}
+
+	// The widget is in a window's widget tree, so it is drawn.
+	bool IsInSlateWindow(const UWidget* Widget)
+	{
+		const TSharedPtr<SWidget> Slate = Widget ? Widget->GetCachedWidget() : nullptr;
+		FWidgetPath Path;
+		return Slate.IsValid() && FSlateApplication::Get().FindPathToWidget(Slate.ToSharedRef(), Path);
+	}
+
+	// Spec Q-021 AC1 and AC2: once the band shows, an opaque black image covers the viewport, the fight HUD is hidden, and the band
+	// holds the data asset's prompt over the retry button, left, and the title button, right.
+	bool CheckResultMenuScreen(FAutomationTestBase& Test, FRun& Run, const TCHAR* When)
+	{
+		const auto What = [When](const FString& Text) { return FString::Printf(TEXT("%s: %s"), When, *Text); };
+		const ABFHUD* HUD = FindHUD(Run);
+		const UBFResultSettings* Settings = HUD ? HUD->ResultSettings.Get() : nullptr;
+		const UBFResultMenuWidget* Menu = FindResultMenu(Run);
+		UImage* Blackout = Menu ? Menu->GetBlackoutImage() : nullptr;
+		const UWidget* Band = Menu ? Menu->GetPromptBand() : nullptr;
+		const UTextBlock* Prompt = Menu ? Menu->GetPromptTextBlock() : nullptr;
+		const UBFTextButton* Retry = Menu ? Menu->GetRetryButton() : nullptr;
+		const UBFTextButton* Title = Menu ? Menu->GetTitleButton() : nullptr;
+		const UWorld* World = Run.World.Get();
+		const UGameViewportClient* Viewport = World ? World->GetGameViewport() : nullptr;
+		const TSharedPtr<SViewport> ViewportWidget = Viewport ? Viewport->GetGameViewportWidget() : nullptr;
+		if (!Test.TestNotNull(*What(TEXT("the HUD has the result settings")), Settings) || !Test.TestNotNull(*What(TEXT("the result menu has its black image")), Blackout)
+			|| !Test.TestNotNull(*What(TEXT("the result menu has its band")), Band) || !Test.TestNotNull(*What(TEXT("the band has its prompt")), Prompt)
+			|| !Test.TestNotNull(*What(TEXT("the band has its retry button")), Retry) || !Test.TestNotNull(*What(TEXT("the band has its title button")), Title)
+			|| !Test.TestTrue(*What(TEXT("the game viewport widget is there")), ViewportWidget.IsValid()))
+		{
+			return false;
+		}
+		Run.ResultBlackout = Blackout;
+		const FVector2f BlackoutSize = Blackout->GetCachedGeometry().GetAbsoluteSize();
+		const FVector2f ViewportSize = ViewportWidget->GetTickSpaceGeometry().GetAbsoluteSize();
+		const UUserWidget* PlayerHUD = HUD->GetPlayerHUDWidget();
+		const UPanelWidget* Row = Retry->GetParent();
+		UE_LOG(LogBossFight, Log, TEXT("BFSmoke result menu screen %s blackout_opacity=%.3f colour=%s size=%s viewport=%s hud=%s band_opacity=%.3f prompt='%s' row=%s retry=%d title=%d"),
+			When, Blackout->GetRenderOpacity(), *Blackout->GetColorAndOpacity().ToString(), *BlackoutSize.ToString(), *ViewportSize.ToString(),
+			PlayerHUD ? *UEnum::GetValueAsString(PlayerHUD->GetVisibility()) : TEXT("none"), Band->GetRenderOpacity(), *Prompt->GetText().ToString(), *GetNameSafe(Row),
+			Row ? Row->GetChildIndex(Retry) : -1, Row ? Row->GetChildIndex(Title) : -1);
+		bool bOk = Test.TestTrue(*What(TEXT("the black image is drawn")), Blackout->IsVisible() && IsInSlateWindow(Blackout));
+		bOk &= Test.TestEqual(*What(TEXT("the black image is fully opaque")), Blackout->GetRenderOpacity(), 1.f, 0.001f);
+		bOk &= Test.TestTrue(*What(FString::Printf(TEXT("the black image's colour %s is opaque black"), *Blackout->GetColorAndOpacity().ToString())),
+			Blackout->GetColorAndOpacity().Equals(FLinearColor::Black, 0.001f));
+		bOk &= Test.TestTrue(*What(FString::Printf(TEXT("the black image (%s) covers the viewport (%s)"), *BlackoutSize.ToString(), *ViewportSize.ToString())),
+			ViewportSize.X > 0.f && BlackoutSize.Equals(ViewportSize, 1.f));
+		bOk &= Test.TestTrue(*What(TEXT("the fight HUD is hidden")), PlayerHUD && !PlayerHUD->IsVisible());
+		bOk &= Test.TestTrue(*What(TEXT("the band is drawn")), Band->IsVisible() && IsInSlateWindow(Band));
+		bOk &= Test.TestEqual(*What(TEXT("the band is fully shown")), Band->GetRenderOpacity(), 1.f, 0.001f);
+		bOk &= Test.TestEqual(*What(TEXT("the prompt is the data asset's")), Prompt->GetText().ToString(), Settings->PromptText.ToString());
+		bOk &= Test.TestTrue(*What(TEXT("the two buttons sit in one horizontal row")), Row && Row->IsA<UHorizontalBox>() && Row == Title->GetParent());
+		bOk &= Test.TestTrue(*What(TEXT("the retry button comes before the title button")), Row && Row->GetChildIndex(Retry) >= 0 && Row->GetChildIndex(Retry) < Row->GetChildIndex(Title));
+		bOk &= Test.TestEqual(*What(TEXT("the retry button's label is the data asset's")), Retry->GetLabel().ToString(), Settings->RetryLabel.ToString());
+		bOk &= Test.TestEqual(*What(TEXT("the title button's label is the data asset's")), Title->GetLabel().ToString(), Settings->TitleLabel.ToString());
+		bOk &= Test.TestTrue(*What(FString::Printf(TEXT("the blackout started from clear (%.3f when the menu opened)"), Run.BlackoutWhenMenuOpened)),
+			Run.BlackoutWhenMenuOpened >= 0.f && Run.BlackoutWhenMenuOpened < 0.5f);
+		bOk &= Test.TestTrue(*What(TEXT("the fully shown band takes the pointer")), Band->GetVisibility() == ESlateVisibility::SelfHitTestInvisible);
+		bOk &= Test.TestTrue(*What(TEXT("the buttons of the fully shown band take the focus")), Retry->IsFocusable() && Title->IsFocusable());
+		return bOk;
+	}
+
+	// Q-021 review: what the result menu did with the input it got before its band was fully shown, and the pause race.
+	struct FResultMenuEarlyInput
+	{
+		~FResultMenuEarlyInput() { StopPauseRace(); }
+
+		void StopPauseRace()
+		{
+			if (PauseRace.IsValid())
+			{
+				FWorldDelegates::OnWorldPreActorTick.Remove(PauseRace);
+				PauseRace.Reset();
+			}
+		}
+
+		FDelegateHandle PauseRace;
+		uint64 PauseRaceFrame = 0;
+		bool bPauseRaceOpened = false;
+		int32 RetryClicks = 0;
+		int32 TitleClicks = 0;
+		int32 RetriesBefore = -1;
+		bool bButtonsWatched = false;
+	};
+
+	// The Q-021 review's race: the pause opens in the frame the result menu opens, after the world read its pause at the start of the
+	// frame and before the HUD ticks, as a pause key read by the player controller's tick does. The HUD still ticks in that frame and
+	// opens the result menu.
+	void StartPauseRace(const TSharedRef<FRun>& Run, const TSharedRef<FResultMenuEarlyInput>& Input)
+	{
+		const TWeakPtr<FRun> WeakRun = Run;
+		const TWeakPtr<FResultMenuEarlyInput> WeakInput = Input;
+		Input->PauseRace = FWorldDelegates::OnWorldPreActorTick.AddLambda([WeakRun, WeakInput](UWorld* World, ELevelTick, float DeltaSeconds)
+		{
+			const TSharedPtr<FRun> PinnedRun = WeakRun.Pin();
+			const TSharedPtr<FResultMenuEarlyInput> PinnedInput = WeakInput.Pin();
+			if (!PinnedRun || !PinnedInput || PinnedInput->PauseRaceFrame != 0 || World != PinnedRun->World.Get())
+			{
+				return;
+			}
+			ABFHUD* HUD = FindHUD(*PinnedRun);
+			const UBFResultBannerViewModel* Banner = HUD ? HUD->GetResultBanner() : nullptr;
+			const UBFResultSettings* Settings = HUD ? HUD->ResultSettings.Get() : nullptr;
+			if (!Banner || !Settings || HUD->GetResultPhase() != EBFResultPhase::Victory
+				|| !BFResultBannerRules::ShouldOpenMenu(EBFResultPhase::Victory, Banner->GetTiming(), Settings->MenuDelaySeconds, HUD->GetResultPhaseSeconds() + DeltaSeconds))
+			{
+				return;
+			}
+			PinnedInput->PauseRaceFrame = GFrameCounter;
+			PinnedInput->bPauseRaceOpened = HUD->TryOpenPauseMenu();
+			UE_LOG(LogBossFight, Log, TEXT("BFSmoke pause race frame=%llu opened=%d paused=%d phase_seconds=%.4f delta=%.4f"), PinnedInput->PauseRaceFrame,
+				PinnedInput->bPauseRaceOpened ? 1 : 0, World->IsPaused() ? 1 : 0, HUD->GetResultPhaseSeconds(), DeltaSeconds);
+		});
+	}
+
+	// Counts the clicks of the result menu's buttons, to see that none goes through before the band is fully shown.
+	bool WatchResultButtons(FAutomationTestBase& Test, const FRun& Run, const TSharedRef<FResultMenuEarlyInput>& Input)
+	{
+		UBFResultMenuWidget* Menu = FindResultMenu(Run);
+		UBFTextButton* Retry = Menu ? Menu->GetRetryButton() : nullptr;
+		UBFTextButton* Title = Menu ? Menu->GetTitleButton() : nullptr;
+		if (!Test.TestNotNull(TEXT("The result menu has its retry button to watch"), Retry) || !Test.TestNotNull(TEXT("The result menu has its title button to watch"), Title))
+		{
+			return false;
+		}
+		if (!Input->bButtonsWatched)
+		{
+			const TWeakPtr<FResultMenuEarlyInput> WeakInput = Input;
+			Retry->OnClicked().AddLambda([WeakInput]() { if (const TSharedPtr<FResultMenuEarlyInput> Pinned = WeakInput.Pin()) { ++Pinned->RetryClicks; } });
+			Title->OnClicked().AddLambda([WeakInput]() { if (const TSharedPtr<FResultMenuEarlyInput> Pinned = WeakInput.Pin()) { ++Pinned->TitleClicks; } });
+			Input->bButtonsWatched = true;
+		}
+		Input->RetryClicks = 0;
+		Input->TitleClicks = 0;
+		Input->RetriesBefore = RetryCount(Run);
+		return true;
+	}
+
+	// Q-021 review: until the band is fully shown, the menu takes no choice, the band takes no pointer, and neither button takes the focus.
+	bool CheckResultMenuWaits(FAutomationTestBase& Test, const FRun& Run, const TCHAR* When)
+	{
+		const auto What = [When](const FString& Text) { return FString::Printf(TEXT("%s: %s"), When, *Text); };
+		const ABFHUD* HUD = FindHUD(Run);
+		const UBFResultMenuViewModel* ViewModel = HUD ? HUD->GetResultMenu() : nullptr;
+		const UBFResultMenuWidget* Menu = FindResultMenu(Run);
+		const UWidget* Band = Menu ? Menu->GetPromptBand() : nullptr;
+		const UBFTextButton* Retry = Menu ? Menu->GetRetryButton() : nullptr;
+		const UBFTextButton* Title = Menu ? Menu->GetTitleButton() : nullptr;
+		APlayerController* Controller = FindController(Run);
+		if (!Test.TestNotNull(*What(TEXT("the result menu's view model is there")), ViewModel) || !Test.TestNotNull(*What(TEXT("the result menu has its band")), Band)
+			|| !Test.TestNotNull(*What(TEXT("the band has its retry button")), Retry) || !Test.TestNotNull(*What(TEXT("the band has its title button")), Title))
+		{
+			return false;
+		}
+		UE_LOG(LogBossFight, Log, TEXT("BFSmoke result menu waits %s elapsed=%.3f blackout=%.3f band=%.3f visibility=%s focusable=%d/%d focus=%d/%d"), When,
+			ViewModel->GetElapsedSeconds(), ViewModel->GetBlackoutOpacity(), ViewModel->GetPromptOpacity(), *UEnum::GetValueAsString(Band->GetVisibility()),
+			Retry->IsFocusable() ? 1 : 0, Title->IsFocusable() ? 1 : 0, HasFocus(Retry, Controller) ? 1 : 0, HasFocus(Title, Controller) ? 1 : 0);
+		bool bOk = Test.TestTrue(*What(TEXT("the menu takes no choice yet")), ViewModel->IsOpen() && !ViewModel->CanChoose());
+		bOk &= Test.TestTrue(*What(TEXT("the band takes no pointer")), Band->GetVisibility() == ESlateVisibility::HitTestInvisible);
+		bOk &= Test.TestFalse(*What(TEXT("the buttons take no focus")), Retry->IsFocusable() || Title->IsFocusable());
+		bOk &= Test.TestFalse(*What(TEXT("neither button has the focus")), HasFocus(Retry, Controller) || HasFocus(Title, Controller));
+		return bOk;
+	}
+
+	// Q-021 review: the presses before the band was fully shown chose nothing.
+	bool CheckResultMenuIgnoredEarlyInput(FAutomationTestBase& Test, const FRun& Run, const FResultMenuEarlyInput& Input, const TCHAR* When)
+	{
+		const auto What = [When](const FString& Text) { return FString::Printf(TEXT("%s: %s"), When, *Text); };
+		UE_LOG(LogBossFight, Log, TEXT("BFSmoke result menu early input %s retry_clicks=%d title_clicks=%d retries=%d before=%d"), When, Input.RetryClicks, Input.TitleClicks,
+			RetryCount(Run), Input.RetriesBefore);
+		bool bOk = Test.TestEqual(*What(TEXT("retry button clicks before the band was fully shown")), Input.RetryClicks, 0);
+		bOk &= Test.TestEqual(*What(TEXT("title button clicks before the band was fully shown")), Input.TitleClicks, 0);
+		bOk &= Test.TestEqual(*What(TEXT("no retry started before the band was fully shown")), RetryCount(Run), Input.RetriesBefore);
+		bOk &= Test.TestNotNull(*What(TEXT("the result menu is still open")), FindResultMenu(Run));
+		return bOk;
+	}
+
+	// Presses the left mouse button on the middle of a widget, through Slate as a player's click.
+	void ClickWidget(const APlayerController& Controller, const UWidget& Widget)
+	{
+		const FVector2D Spot = FVector2D(Widget.GetCachedGeometry().GetAbsolutePositionAtCoordinates(FVector2f(0.5f, 0.5f)));
+		const uint32 User = Controller.GetLocalPlayer()->GetSlateUser()->GetUserIndex();
+		FSlateApplication& Slate = FSlateApplication::Get();
+		const TSet<FKey> Pressed = { EKeys::LeftMouseButton };
+		Slate.ProcessMouseButtonDownEvent(nullptr, FPointerEvent(User, FSlateApplication::CursorPointerIndex, Spot, Spot, Pressed, EKeys::LeftMouseButton, 0.f, FModifierKeysState()));
+		Slate.ProcessMouseButtonUpEvent(FPointerEvent(User, FSlateApplication::CursorPointerIndex, Spot, Spot, TSet<FKey>(), EKeys::LeftMouseButton, 0.f, FModifierKeysState()));
+		UE_LOG(LogBossFight, Log, TEXT("BFSmoke clicked %s at %s"), *Widget.GetName(), *Spot.ToString());
+	}
+
+	// The band is fading in and is at least MinOpacity shown.
+	bool IsResultBandFadingIn(const FRun& Run, float MinOpacity = 0.f)
+	{
+		const ABFHUD* HUD = FindHUD(Run);
+		const UBFResultMenuViewModel* ViewModel = HUD ? HUD->GetResultMenu() : nullptr;
+		return ViewModel && ViewModel->IsOpen() && !ViewModel->CanChoose() && ViewModel->GetPromptOpacity() > MinOpacity;
+	}
+
+	// Spec Q-021 AC3: after the retry nothing of the result menu stays on screen and the fight HUD is back.
+	bool CheckResultMenuGone(FAutomationTestBase& Test, const FRun& Run, const TCHAR* When)
+	{
+		const auto What = [When](const FString& Text) { return FString::Printf(TEXT("%s: %s"), When, *Text); };
+		const ABFHUD* HUD = FindHUD(Run);
+		const UBFResultMenuViewModel* ViewModel = HUD ? HUD->GetResultMenu() : nullptr;
+		const UUserWidget* PlayerHUD = HUD ? HUD->GetPlayerHUDWidget() : nullptr;
+		const UImage* Blackout = Run.ResultBlackout.Get();
+		UE_LOG(LogBossFight, Log, TEXT("BFSmoke result menu gone %s blackout_vm=%.3f blackout_drawn=%d hud=%s"), When, ViewModel ? ViewModel->GetBlackoutOpacity() : -1.f,
+			IsInSlateWindow(Blackout) ? 1 : 0, PlayerHUD ? *UEnum::GetValueAsString(PlayerHUD->GetVisibility()) : TEXT("none"));
+		bool bOk = Test.TestTrue(*What(TEXT("the run saw the result menu's black image")), Run.ResultBlackout.IsValid() || Run.ResultBlackout.IsStale());
+		bOk &= Test.TestFalse(*What(TEXT("the black image is no longer drawn")), IsInSlateWindow(Blackout));
+		bOk &= Test.TestTrue(*What(TEXT("the result menu's blackout is cleared")), ViewModel && !ViewModel->IsOpen() && ViewModel->GetBlackoutOpacity() == 0.f);
+		bOk &= Test.TestTrue(*What(TEXT("the fight HUD is shown again")), PlayerHUD && PlayerHUD->IsVisible());
+		return bOk;
 	}
 
 	int32 MenuCount(const FRun& Run)
@@ -2137,6 +2365,14 @@ bool FBFSmokeOneRunTest::RunTest(const FString& Parameters)
 		return IsBannerOnScreen(*Run) && BannerText(*Run) == VictoryText;
 	}));
 	AddStep(Run, [this, Run]() { return CheckBannerShowsSettings(*this, *Run, true); });
+	// Q-021 review: the pause opens in the frame the result menu opens. The result menu closes it and opens as usual, and the fight HUD the
+	// pause hid comes back after the retry.
+	TSharedRef<FResultMenuEarlyInput> EarlyInput = MakeShared<FResultMenuEarlyInput>();
+	AddStep(Run, [Run, EarlyInput]()
+	{
+		StartPauseRace(Run, EarlyInput);
+		return true;
+	});
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitFor(*this, Run, TEXT("the victory banner leaves the screen"), StateTimeout, [Run]()
 	{
 		if (IsBannerOnScreen(*Run))
@@ -2146,12 +2382,74 @@ bool FBFSmokeOneRunTest::RunTest(const FString& Parameters)
 		Run->MenusWhenVictoryBannerEnded = MenuCount(*Run);
 		return true;
 	}));
+	// The blackout starts when the HUD opens the menu. The menu widget is active at once, or after the stack's transition from the pause
+	// menu the race opened.
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitFor(*this, Run, TEXT("the result menu opens"), StateTimeout, [Run]()
+	{
+		const ABFHUD* HUD = FindHUD(*Run);
+		if (!HUD || !HUD->GetResultMenu() || !HUD->GetResultMenu()->IsOpen())
+		{
+			return false;
+		}
+		Run->BlackoutWhenMenuOpened = HUD->GetResultMenu()->GetBlackoutOpacity();
+		return true;
+	}));
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitFor(*this, Run, TEXT("the result menu is active"), StateTimeout, [Run]()
 	{
 		const UBFResultMenuWidget* Menu = FindResultMenu(*Run);
 		return Menu && Menu->IsActivated();
 	}));
-	// The action router applies the menu's input config and focus on its own tick after the push.
+	AddStep(Run, [this, Run, EarlyInput]()
+	{
+		EarlyInput->StopPauseRace();
+		const ABFHUD* HUD = FindHUD(*Run);
+		const UBFResultMenuViewModel* ViewModel = HUD ? HUD->GetResultMenu() : nullptr;
+		UE_LOG(LogBossFight, Log, TEXT("BFSmoke after the pause race frame=%llu opened=%d pause_open=%d paused=%d menus=%d elapsed=%.3f"), EarlyInput->PauseRaceFrame,
+			EarlyInput->bPauseRaceOpened ? 1 : 0, HUD && HUD->IsPauseMenuOpen() ? 1 : 0, BFSmokeTestPause::IsWorldPaused(*Run) ? 1 : 0, MenuCount(*Run),
+			ViewModel ? ViewModel->GetElapsedSeconds() : -1.f);
+		bool bOk = TestTrue(TEXT("The pause race opened the pause menu in the frame the result menu opens"), EarlyInput->bPauseRaceOpened);
+		bOk &= TestFalse(TEXT("After the pause race: the result menu closed the pause menu"), HUD && HUD->IsPauseMenuOpen());
+		bOk &= TestFalse(TEXT("After the pause race: the world is not paused"), BFSmokeTestPause::IsWorldPaused(*Run));
+		return bOk;
+	});
+	// Q-021 review: in the blackout the d-pad and Enter choose nothing and move no focus.
+	AddStep(Run, [this, Run, EarlyInput]()
+	{
+		const ABFHUD* HUD = FindHUD(*Run);
+		const UBFResultMenuViewModel* ViewModel = HUD ? HUD->GetResultMenu() : nullptr;
+		const UBFResultSettings* Settings = HUD ? HUD->ResultSettings.Get() : nullptr;
+		APlayerController* Controller = FindController(*Run);
+		if (!TestNotNull(TEXT("The fight has a player controller for the presses in the blackout"), Controller) || !TestNotNull(TEXT("The HUD has the result settings"), Settings)
+			|| !WatchResultButtons(*this, *Run, EarlyInput))
+		{
+			return false;
+		}
+		bool bOk = TestTrue(TEXT("The presses fall in the blackout"), ViewModel && ViewModel->GetElapsedSeconds() < Settings->BlackoutSeconds);
+		bOk &= CheckResultMenuWaits(*this, *Run, TEXT("In the blackout"));
+		PressKey(*Controller, EKeys::Gamepad_DPad_Right);
+		PressKey(*Controller, EKeys::Enter);
+		PressKey(*Controller, EKeys::Gamepad_FaceButton_Bottom);
+		bOk &= CheckResultMenuWaits(*this, *Run, TEXT("After the presses in the blackout"));
+		return bOk;
+	});
+	// Q-021 review: while the band fades in, the d-pad and Enter choose nothing and move no focus.
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitFor(*this, Run, TEXT("the result menu's band starts to fade in"), StateTimeout, [Run]() { return IsResultBandFadingIn(*Run); }));
+	AddStep(Run, [this, Run]()
+	{
+		APlayerController* Controller = FindController(*Run);
+		if (!TestNotNull(TEXT("The fight has a player controller for the presses in the fade-in"), Controller))
+		{
+			return false;
+		}
+		bool bOk = CheckResultMenuWaits(*this, *Run, TEXT("While the band fades in"));
+		PressKey(*Controller, EKeys::Gamepad_DPad_Right);
+		PressKey(*Controller, EKeys::Enter);
+		PressKey(*Controller, EKeys::Gamepad_FaceButton_Bottom);
+		bOk &= CheckResultMenuWaits(*this, *Run, TEXT("After the presses in the fade-in"));
+		return bOk;
+	});
+	// The action router applies the menu's input config on its own tick after the push, and the menu gives its retry button the focus once
+	// the band is fully shown.
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitFor(*this, Run, TEXT("the result menu takes the input and focuses its retry button"), StateTimeout, [Run]()
 	{
 		UBFResultMenuWidget* Menu = FindResultMenu(*Run);
@@ -2159,6 +2457,17 @@ bool FBFSmokeOneRunTest::RunTest(const FString& Parameters)
 		APlayerController* Controller = FindController(*Run);
 		return RetryButton && InputModeName(*Run) == TEXT("Menu") && (RetryButton->HasUserFocus(Controller) || RetryButton->HasUserFocusedDescendants(Controller));
 	}));
+	// Spec Q-021: the screen goes black, then the band with the prompt and the two buttons shows.
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitFor(*this, Run, TEXT("the result menu's band shows after the blackout"), StateTimeout, [Run]() { return IsResultPromptShown(*Run); }));
+	AddStep(Run, [this, Run]() { return CheckResultMenuScreen(*this, *Run, TEXT("After the first victory")); });
+	AddStep(Run, [this, Run, EarlyInput]()
+	{
+		const UBFResultMenuWidget* Menu = FindResultMenu(*Run);
+		const bool bIgnored = CheckResultMenuIgnoredEarlyInput(*this, *Run, *EarlyInput, TEXT("After the first victory"));
+		const bool bRetry = TestTrue(TEXT("After the first victory: the d-pad before the band moved no focus, the retry button has it"),
+			Menu && HasFocus(Menu->GetRetryButton(), FindController(*Run)) && !HasFocus(Menu->GetTitleButton(), FindController(*Run)));
+		return bIgnored && bRetry;
+	});
 	// Q-007 AC4: the Menu button does nothing while the result menu is open.
 	AddStep(Run, [this, Run, Pause]()
 	{
@@ -2226,6 +2535,7 @@ bool FBFSmokeOneRunTest::RunTest(const FString& Parameters)
 	AddStep(Run, [this, Run]()
 	{
 		const bool bReset = CheckRunReset(*this, *Run, 2);
+		const bool bGone = CheckResultMenuGone(*this, *Run, TEXT("After the retry from the result menu"));
 		const UCommonUIActionRouterBase* Router = FindRouter(*Run);
 		TestEqual(TEXT("No menu is open after the retry"), MenuCount(*Run), 0);
 		TestFalse(TEXT("The banner is off screen after the retry"), IsBannerOnScreen(*Run));
@@ -2235,7 +2545,7 @@ bool FBFSmokeOneRunTest::RunTest(const FString& Parameters)
 		TestFalse(TEXT("The fight flow no longer counts the boss as defeated"), Flow && Flow->IsBossDefeated());
 		UE_LOG(LogBossFight, Log, TEXT("BFSmoke after menu retry retries=%d menus=%d input=%s kill_to_check=%.2f"), RetryCount(*Run), MenuCount(*Run), *InputModeName(*Run),
 			FPlatformTime::Seconds() - Run->DragonKilledAt);
-		return bReset;
+		return bReset && bGone;
 	});
 	// The retry from the menu lets go of the lock-on the living player held through the victory.
 	AddStep(Run, [this, Run, VictoryLockOn]()
@@ -2564,6 +2874,82 @@ bool FBFSmokeOneRunTest::RunTest(const FString& Parameters)
 		return TestFalse(TEXT("A pad button pressed while the guide waited and let go under it does not attack after the close"), Through->bAttackSeen);
 	});
 
+	// Q-021 review: the player dies while the result menu is open, once its band is fully shown. The death wins: the black image goes, the
+	// fight HUD is back for the death banner, and the death's retry follows.
+	TSharedRef<int32> RetriesBeforeMenuDeath = MakeShared<int32>(-1);
+	AddStep(Run, [this, Run, RetriesBeforeMenuDeath]()
+	{
+		ABFBossCharacter* Dragon = Run->Dragon.Get();
+		if (!TestNotNull(TEXT("The dragon is there for the victory before the death on the result menu"), Dragon))
+		{
+			return false;
+		}
+		TestEqual(TEXT("No menu is open before the victory before the death on the result menu"), MenuCount(*Run), 0);
+		*RetriesBeforeMenuDeath = RetryCount(*Run);
+		Run->BlackoutWhenMenuOpened = -1.f;
+		SetHP(*Dragon->GetAbilitySystemComponent(), 0.f);
+		const UBFFightFlowSubsystem* Flow = FindFlow(*Run);
+		return TestTrue(TEXT("The fight flow knows the boss is defeated before the death on the result menu"), Flow && Flow->IsBossDefeated());
+	});
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitFor(*this, Run, TEXT("the victory banner before the death on the result menu is on screen"), StateTimeout, [Run]()
+	{
+		return IsBannerOnScreen(*Run) && BannerText(*Run) == VictoryText;
+	}));
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitFor(*this, Run, TEXT("the result menu opens for the death on it"), StateTimeout, [Run]()
+	{
+		const UBFResultMenuWidget* Menu = FindResultMenu(*Run);
+		const ABFHUD* HUD = FindHUD(*Run);
+		if (!Menu || !Menu->IsActivated() || !HUD || !HUD->GetResultMenu() || !HUD->GetResultMenu()->IsOpen())
+		{
+			return false;
+		}
+		Run->BlackoutWhenMenuOpened = HUD->GetResultMenu()->GetBlackoutOpacity();
+		return true;
+	}));
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitFor(*this, Run, TEXT("the result menu's band shows for the death on it"), StateTimeout, [Run]() { return IsResultPromptShown(*Run); }));
+	AddStep(Run, [this, Run]()
+	{
+		const bool bScreen = CheckResultMenuScreen(*this, *Run, TEXT("Before the death on the result menu"));
+		ABFPlayerCharacter* Player = Run->Player.Get();
+		if (!TestNotNull(TEXT("The player is there to die on the result menu"), Player))
+		{
+			return false;
+		}
+		SetHP(*Player->GetAbilitySystemComponent(), 0.f);
+		UE_LOG(LogBossFight, Log, TEXT("BFSmoke player killed on the result menu hp=%.2f"), HP(*Player->GetAbilitySystemComponent()));
+		return TestEqual(TEXT("The player's HP after dying on the result menu"), HP(*Player->GetAbilitySystemComponent()), 0.f) && bScreen;
+	});
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitFor(*this, Run, TEXT("the death banner after the death on the result menu is on screen"), StateTimeout, [Run, RetriesBeforeMenuDeath]()
+	{
+		return IsBannerOnScreen(*Run) && BannerText(*Run) == DeathText && RetryCount(*Run) == *RetriesBeforeMenuDeath && MenuCount(*Run) == 0;
+	}));
+	AddStep(Run, [this, Run]()
+	{
+		const ABFHUD* HUD = FindHUD(*Run);
+		const UBFResultMenuViewModel* ViewModel = HUD ? HUD->GetResultMenu() : nullptr;
+		const bool bGone = CheckResultMenuGone(*this, *Run, TEXT("During the death banner after the death on the result menu"));
+		const bool bBlackout = TestEqual(TEXT("During the death banner after the death on the result menu: the blackout is 0"),
+			ViewModel ? ViewModel->GetBlackoutOpacity() : -1.f, 0.f);
+		const bool bClosed = TestFalse(TEXT("During the death banner after the death on the result menu: the result menu's view model is closed"), ViewModel && ViewModel->IsOpen());
+		const bool bBanner = TestTrue(TEXT("During the death banner after the death on the result menu: the death banner is on screen"), IsBannerOnScreen(*Run) && BannerText(*Run) == DeathText);
+		return bGone && bBlackout && bClosed && bBanner;
+	});
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitFor(*this, Run, TEXT("the retry after the death on the result menu starts"), RetryTimeout, [Run, RetriesBeforeMenuDeath]()
+	{
+		return RetryCount(*Run) == *RetriesBeforeMenuDeath + 1;
+	}));
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitFor(*this, Run, TEXT("the dragon sleeps in Dormant after the retry after the death on the result menu"), StateTimeout, [Run]()
+	{
+		return IsDragonIn(*Run, DormantState);
+	}));
+	AddStep(Run, [this, Run, RetriesBeforeMenuDeath]()
+	{
+		const bool bReset = CheckRunReset(*this, *Run, *RetriesBeforeMenuDeath + 1);
+		const bool bGone = CheckResultMenuGone(*this, *Run, TEXT("After the retry after the death on the result menu"));
+		const bool bMenus = TestEqual(TEXT("No menu is open after the retry after the death on the result menu"), MenuCount(*Run), 0);
+		return bReset && bGone && bMenus;
+	});
+
 	// Q-006 AC2: the dragon dies again, and the result menu's title button, reached with the arrow key and pressed with Enter, opens the
 	// Title map.
 	AddStep(Run, [this, Run]()
@@ -2576,6 +2962,7 @@ bool FBFSmokeOneRunTest::RunTest(const FString& Parameters)
 		}
 		TestFalse(TEXT("The banner is off screen before the second victory"), IsBannerOnScreen(*Run));
 		TestEqual(TEXT("No menu is open before the second victory"), MenuCount(*Run), 0);
+		Run->BlackoutWhenMenuOpened = -1.f;
 		Run->DragonKilledAt = FPlatformTime::Seconds();
 		SetHP(*Dragon->GetAbilitySystemComponent(), 0.f);
 		const UBFFightFlowSubsystem* Flow = FindFlow(*Run);
@@ -2586,10 +2973,79 @@ bool FBFSmokeOneRunTest::RunTest(const FString& Parameters)
 		return IsBannerOnScreen(*Run) && BannerText(*Run) == VictoryText;
 	}));
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitFor(*this, Run, TEXT("the second victory banner leaves the screen"), StateTimeout, [Run]() { return !IsBannerOnScreen(*Run); }));
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitFor(*this, Run, TEXT("the result menu opens again"), StateTimeout, [Run]()
+	{
+		const UBFResultMenuWidget* Menu = FindResultMenu(*Run);
+		const ABFHUD* HUD = FindHUD(*Run);
+		if (!Menu || !Menu->IsActivated() || !HUD || !HUD->GetResultMenu())
+		{
+			return false;
+		}
+		Run->BlackoutWhenMenuOpened = HUD->GetResultMenu()->GetBlackoutOpacity();
+		return true;
+	}));
+	// Q-021 review: while the band fades in, a click on either button goes through to nothing.
+	TSharedRef<FResultMenuEarlyInput> EarlyClicks = MakeShared<FResultMenuEarlyInput>();
+	AddStep(Run, [this, Run, EarlyClicks]() { return WatchResultButtons(*this, *Run, EarlyClicks) && CheckResultMenuWaits(*this, *Run, TEXT("In the second blackout")); });
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitFor(*this, Run, TEXT("the result menu's band is half way through its fade-in again"), StateTimeout, [Run]()
+	{
+		return IsResultBandFadingIn(*Run, 0.5f);
+	}));
+	AddStep(Run, [this, Run]()
+	{
+		const UBFResultMenuWidget* Menu = FindResultMenu(*Run);
+		const UBFTextButton* Retry = Menu ? Menu->GetRetryButton() : nullptr;
+		const UBFTextButton* Title = Menu ? Menu->GetTitleButton() : nullptr;
+		const APlayerController* Controller = FindController(*Run);
+		if (!TestNotNull(TEXT("The result menu has its retry button to click in the fade-in"), Retry) || !TestNotNull(TEXT("The result menu has its title button to click in the fade-in"), Title)
+			|| !TestNotNull(TEXT("The fight has a player controller for the clicks in the fade-in"), Controller))
+		{
+			return false;
+		}
+		bool bOk = CheckResultMenuWaits(*this, *Run, TEXT("While the band fades in again"));
+		ClickWidget(*Controller, *Retry);
+		ClickWidget(*Controller, *Title);
+		bOk &= CheckResultMenuWaits(*this, *Run, TEXT("After the clicks in the fade-in"));
+		return bOk;
+	});
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitFor(*this, Run, TEXT("the result menu opens again and focuses its retry button"), StateTimeout, [Run]()
 	{
 		const UBFResultMenuWidget* Menu = FindResultMenu(*Run);
 		return Menu && Menu->IsActivated() && InputModeName(*Run) == TEXT("Menu") && HasFocus(Menu->GetRetryButton(), FindController(*Run));
+	}));
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitFor(*this, Run, TEXT("the result menu's band shows again after the blackout"), StateTimeout, [Run]() { return IsResultPromptShown(*Run); }));
+	AddStep(Run, [this, Run]() { return CheckResultMenuScreen(*this, *Run, TEXT("After the second victory")); });
+	AddStep(Run, [this, Run, EarlyClicks]() { return CheckResultMenuIgnoredEarlyInput(*this, *Run, *EarlyClicks, TEXT("After the second victory")); });
+	// Spec Q-021 AC2: the pad's d-pad moves between the two buttons.
+	AddStep(Run, [this, Run]()
+	{
+		APlayerController* Controller = FindController(*Run);
+		if (!TestNotNull(TEXT("The fight has a player controller for the d-pad on the result menu"), Controller))
+		{
+			return false;
+		}
+		PressKey(*Controller, EKeys::Gamepad_DPad_Right);
+		return true;
+	});
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitFor(*this, Run, TEXT("the d-pad right moves the focus to the title button"), StateTimeout, [Run]()
+	{
+		const UBFResultMenuWidget* Menu = FindResultMenu(*Run);
+		return Menu && HasFocus(Menu->GetTitleButton(), FindController(*Run));
+	}));
+	AddStep(Run, [this, Run]()
+	{
+		APlayerController* Controller = FindController(*Run);
+		if (!TestNotNull(TEXT("The fight has a player controller for the d-pad left on the result menu"), Controller))
+		{
+			return false;
+		}
+		PressKey(*Controller, EKeys::Gamepad_DPad_Left);
+		return true;
+	});
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitFor(*this, Run, TEXT("the d-pad left moves the focus back to the retry button"), StateTimeout, [Run]()
+	{
+		const UBFResultMenuWidget* Menu = FindResultMenu(*Run);
+		return Menu && HasFocus(Menu->GetRetryButton(), FindController(*Run));
 	}));
 	AddStep(Run, [this, Run]()
 	{

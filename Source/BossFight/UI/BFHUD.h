@@ -51,6 +51,8 @@ public:
 	UBFResultBannerViewModel* GetResultBanner() const { return ResultBanner; }
 	UUserWidget* GetResultBannerWidget() const { return ResultBannerWidget; }
 	UBFResultMenuViewModel* GetResultMenu() const { return ResultMenu; }
+	EBFResultPhase GetResultPhase() const { return ResultPhase; }
+	float GetResultPhaseSeconds() const { return ResultPhaseSeconds; }
 	UBFPauseMenuViewModel* GetPauseMenu() const { return PauseMenu; }
 	UBFPauseMenuWidget* GetPauseMenuWidget() const;
 	UBFControlsGuideWidget* GetControlsGuideWidget() const;
@@ -111,6 +113,8 @@ private:
 	void StartResult(EBFResultPhase NewPhase);
 	void UpdateResult(float DeltaSeconds);
 	void OpenResultMenu();
+	// Clears the result menu's blackout and gives the fight HUD back. The retry, a death and the end of play all pass through it.
+	void CloseResultMenu();
 	void UpdateLockOnReticle(const APlayerController& PlayerController, float DeltaSeconds);
 	void UpdateBossHealthBar(float DeltaSeconds);
 	void BindToBoss(ABFBossCharacter* Boss);
@@ -161,6 +165,10 @@ private:
 	// The pause menu hid the fight HUD, which had PlayerHUDVisibilityBeforePause, and closing the menu gives it back.
 	bool bHidPlayerHUDForPause = false;
 	ESlateVisibility PlayerHUDVisibilityBeforePause = ESlateVisibility::Visible;
+
+	// The result menu hid the fight HUD, which had PlayerHUDVisibilityBeforeResult, and closing the menu gives it back (spec Q-021 AC1).
+	bool bHidPlayerHUDForResult = false;
+	ESlateVisibility PlayerHUDVisibilityBeforeResult = ESlateVisibility::Visible;
 
 	EBFResultPhase ResultPhase = EBFResultPhase::None;
 	float ResultPhaseSeconds = 0.f;

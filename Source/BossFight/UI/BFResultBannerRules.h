@@ -11,6 +11,13 @@ struct FBFResultBannerTiming
 	float FadeOutSeconds = 0.f;
 };
 
+// Seconds from the opening of the result menu: the screen darkens to black, then the prompt band fades in.
+struct FBFResultMenuTiming
+{
+	float BlackoutSeconds = 0.f;
+	float PromptFadeInSeconds = 0.f;
+};
+
 // Which result the screen shows: nothing, the death banner, the victory banner, or the result menu after the victory banner.
 enum class EBFResultPhase : uint8
 {
@@ -35,4 +42,9 @@ namespace BFResultBannerRules
 	BOSSFIGHT_API EBFResultPhase GetPhaseAfterPlayerDeath(EBFResultPhase Phase);
 	// The result menu opens once, from the victory banner, when the menu is due.
 	BOSSFIGHT_API bool ShouldOpenMenu(EBFResultPhase Phase, const FBFResultBannerTiming& Timing, float MenuDelaySeconds, float ElapsedSeconds);
+
+	BOSSFIGHT_API float GetBlackoutOpacity(const FBFResultMenuTiming& Timing, float ElapsedSeconds);
+	BOSSFIGHT_API float GetPromptOpacity(const FBFResultMenuTiming& Timing, float ElapsedSeconds);
+	// The menu takes input once the blackout is complete and the prompt band has fully faded in.
+	BOSSFIGHT_API bool CanChoose(const FBFResultMenuTiming& Timing, float ElapsedSeconds);
 }

@@ -96,6 +96,7 @@ void ABFHUD::BeginPlay()
 
 void ABFHUD::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
+	CloseResultMenu();
 	BindPlayerDeath(nullptr);
 	if (UBFFightFlowSubsystem* FightFlow = GetWorld()->GetSubsystem<UBFFightFlowSubsystem>())
 	{
@@ -229,6 +230,7 @@ void ABFHUD::CreateResultScreen(APlayerController& PlayerController)
 {
 	ResultBanner = NewObject<UBFResultBannerViewModel>(this);
 	ResultMenu = NewObject<UBFResultMenuViewModel>(this);
+	ResultMenu->SetPromptText(ResultSettings ? ResultSettings->PromptText : FText::GetEmpty());
 	ResultMenu->SetRetryLabel(ResultSettings ? ResultSettings->RetryLabel : FText::GetEmpty());
 	ResultMenu->SetTitleLabel(ResultSettings ? ResultSettings->TitleLabel : FText::GetEmpty());
 	ResultMenu->OnRetryRequested.AddUObject(this, &ThisClass::HandleRetryRequested);
@@ -305,6 +307,7 @@ void ABFHUD::HandleRetryStarted(int32 RetryCount)
 	{
 		Layer->CloseAllMenus();
 	}
+	CloseResultMenu();
 	UE_LOG(LogBossFight, Log, TEXT("BFResult cleared at retry=%d phase=%d"), RetryCount, static_cast<int32>(ResultPhase));
 	ResultPhase = EBFResultPhase::None;
 	ResultPhaseSeconds = 0.f;
@@ -340,6 +343,7 @@ void ABFHUD::StartResult(EBFResultPhase NewPhase)
 	{
 		Layer->CloseAllMenus();
 	}
+	CloseResultMenu();
 	ResultPhase = NewPhase;
 	ResultPhaseSeconds = 0.f;
 	const FBFResultBannerStyle* Style = !ResultSettings ? nullptr : NewPhase == EBFResultPhase::Death ? &ResultSettings->DeathBanner : &ResultSettings->VictoryBanner;
@@ -358,6 +362,16 @@ void ABFHUD::UpdateResult(float DeltaSeconds)
 		return;
 	}
 	ResultPhaseSeconds += DeltaSeconds;
+	if (ResultMenu && ResultMenu->IsOpen())
+	{
+		const bool bCouldChoose = ResultMenu->CanChoose();
+		ResultMenu->Advance(DeltaSeconds);
+		if (bCouldChoose != ResultMenu->CanChoose())
+		{
+			UE_LOG(LogBossFight, Log, TEXT("BFResult menu band shown blackout=%.3f elapsed=%.3f time=%.4f"), ResultMenu->GetBlackoutOpacity(), ResultMenu->GetElapsedSeconds(),
+				GetWorld()->GetTimeSeconds());
+		}
+	}
 	const bool bWasVisible = ResultBanner->IsVisible();
 	ResultBanner->Advance(DeltaSeconds);
 	if (bWasVisible != ResultBanner->IsVisible())
@@ -371,14 +385,53 @@ void ABFHUD::UpdateResult(float DeltaSeconds)
 	}
 }
 
+// A pause opened earlier in this frame paused the world after the world read its pause, so the HUD still ticks this frame. The result
+// menu closes that pause: once paused, the HUD would not tick again and the menu's blackout would never advance (Q-021 review). Closing
+// it first also gives the fight HUD back from the pause before the result menu keeps its visibility.
 void ABFHUD::OpenResultMenu()
 {
+	const bool bClosedPause = bPausedByMenu || bHidPlayerHUDForPause;
+	if (bClosedPause)
+	{
+		ClosePauseMenu();
+	}
 	ResultPhase = EBFResultPhase::VictoryMenu;
+	if (ResultMenu && ResultSettings)
+	{
+		ResultMenu->Open(ResultSettings->GetMenuTiming());
+	}
 	UBFResultMenuViewModel* ViewModel = ResultMenu;
 	UBFMenuLayer* Layer = GetMenuLayer();
 	UBFResultMenuWidget* Menu = Layer ? Layer->PushMenu<UBFResultMenuWidget>(ResultMenuClass, [ViewModel](UBFResultMenuWidget& Widget) { Widget.SetViewModel(ViewModel); }) : nullptr;
-	UE_LOG(LogBossFight, Log, TEXT("BFResult menu opened menu=%s active=%d menus=%d time=%.4f"), *GetNameSafe(Menu), Menu && Menu->IsActivated() ? 1 : 0,
-		Layer ? Layer->GetMenuCount() : 0, GetWorld()->GetTimeSeconds());
+	if (!Menu && ResultMenu)
+	{
+		ResultMenu->Close();
+	}
+	if (Menu && PlayerHUDWidget && !bHidPlayerHUDForResult)
+	{
+		PlayerHUDVisibilityBeforeResult = PlayerHUDWidget->GetVisibility();
+		PlayerHUDWidget->SetVisibility(ESlateVisibility::Collapsed);
+		bHidPlayerHUDForResult = true;
+	}
+	UE_LOG(LogBossFight, Log, TEXT("BFResult menu opened menu=%s active=%d menus=%d closed_pause=%d paused=%d time=%.4f"), *GetNameSafe(Menu), Menu && Menu->IsActivated() ? 1 : 0,
+		Layer ? Layer->GetMenuCount() : 0, bClosedPause ? 1 : 0, GetWorld()->IsPaused() ? 1 : 0, GetWorld()->GetTimeSeconds());
+}
+
+void ABFHUD::CloseResultMenu()
+{
+	if (ResultMenu)
+	{
+		ResultMenu->Close();
+	}
+	if (bHidPlayerHUDForResult)
+	{
+		bHidPlayerHUDForResult = false;
+		if (PlayerHUDWidget)
+		{
+			PlayerHUDWidget->SetVisibility(PlayerHUDVisibilityBeforeResult);
+		}
+		UE_LOG(LogBossFight, Log, TEXT("BFResult menu closed hud=%s"), PlayerHUDWidget ? *UEnum::GetValueAsString(PlayerHUDWidget->GetVisibility()) : TEXT("none"));
+	}
 }
 
 void ABFHUD::CreatePauseMenu()

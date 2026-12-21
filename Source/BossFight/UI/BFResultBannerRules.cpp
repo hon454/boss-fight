@@ -61,4 +61,26 @@ namespace BFResultBannerRules
 	{
 		return Phase == EBFResultPhase::Victory && IsMenuDue(Timing, MenuDelaySeconds, ElapsedSeconds);
 	}
+
+	float GetBlackoutOpacity(const FBFResultMenuTiming& Timing, float ElapsedSeconds)
+	{
+		const float Blackout = FMath::Max(Timing.BlackoutSeconds, 0.f);
+		return Blackout > 0.f ? FMath::Clamp(ElapsedSeconds / Blackout, 0.f, 1.f) : 1.f;
+	}
+
+	float GetPromptOpacity(const FBFResultMenuTiming& Timing, float ElapsedSeconds)
+	{
+		const float Start = FMath::Max(Timing.BlackoutSeconds, 0.f);
+		const float FadeIn = FMath::Max(Timing.PromptFadeInSeconds, 0.f);
+		if (ElapsedSeconds < Start)
+		{
+			return 0.f;
+		}
+		return FadeIn > 0.f ? FMath::Clamp((ElapsedSeconds - Start) / FadeIn, 0.f, 1.f) : 1.f;
+	}
+
+	bool CanChoose(const FBFResultMenuTiming& Timing, float ElapsedSeconds)
+	{
+		return ElapsedSeconds >= FMath::Max(Timing.BlackoutSeconds, 0.f) + FMath::Max(Timing.PromptFadeInSeconds, 0.f);
+	}
 }

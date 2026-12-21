@@ -35,7 +35,8 @@ namespace BFUITextTestData
 	const TCHAR* WidgetFolders[] = { TEXT("/Game/_BossFight/UI/Title/"), TEXT("/Game/_BossFight/UI/Pause/"), TEXT("/Game/_BossFight/UI/Result/") };
 	// The widgets that draw text. A widget found in the folders but missing here is checked too; one listed here but missing fails.
 	const TCHAR* TextWidgets[] = { TEXT("WBP_TitleButton"), TEXT("WBP_TitleScreen"), TEXT("WBP_PauseButton"), TEXT("WBP_PauseBackButton"), TEXT("WBP_PauseMenu"),
-		TEXT("WBP_ControlsGuide"), TEXT("WBP_ControlsGuideRow"), TEXT("WBP_KeyGlyph"), TEXT("WBP_KeyText"), TEXT("WBP_ResultButton"), TEXT("WBP_ResultBanner") };
+		TEXT("WBP_ControlsGuide"), TEXT("WBP_ControlsGuideRow"), TEXT("WBP_KeyGlyph"), TEXT("WBP_KeyText"), TEXT("WBP_ResultButton"), TEXT("WBP_ResultBanner"),
+		TEXT("WBP_ResultMenu") };
 
 	struct FExpected
 	{
@@ -110,7 +111,8 @@ bool FBFUITextLabelsTest::RunTest(const FString& Parameters)
 		{ TEXT("Keyboard & Mouse"), &Pause->KeyboardHeader },
 		{ TEXT("Gamepad"), &Pause->GamepadHeader },
 		{ TEXT("Back"), &Pause->BackLabel },
-		{ TEXT("Fight Again"), &Result->RetryLabel },
+		{ TEXT("Choose where to go"), &Result->PromptText },
+		{ TEXT("Restart"), &Result->RetryLabel },
 		{ TEXT("Return to Title"), &Result->TitleLabel },
 		{ TEXT("YOU DIED"), &Result->DeathBanner.Text },
 		{ TEXT("VICTORY ACHIEVED"), &Result->VictoryBanner.Text },
