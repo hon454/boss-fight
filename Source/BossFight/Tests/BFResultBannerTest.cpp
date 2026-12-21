@@ -2,6 +2,7 @@
 
 #if WITH_EDITOR && WITH_DEV_AUTOMATION_TESTS
 
+#include "Sound/SoundBase.h"
 #include "UI/BFResultBannerRules.h"
 #include "UI/BFResultBannerViewModel.h"
 #include "UI/BFResultMenuViewModel.h"
@@ -195,6 +196,25 @@ bool FBFResultSettingsAssetTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("Blackout time"), Settings->BlackoutSeconds, 1.f, Tolerance);
 	TestEqual(TEXT("Prompt band fade-in"), Settings->PromptFadeInSeconds, 0.4f, Tolerance);
 	TestEqual(TEXT("Prompt"), Settings->PromptText.ToString(), FString(TEXT("Choose where to go")));
+
+	// Spec Q-024 AC3: the sounds the user chose on 2026-12-21, told apart by their lengths, and the start value of the fade-out.
+	struct FChosenSound
+	{
+		const FBFResultBannerStyle* Style;
+		const TCHAR* Sound;
+		float Seconds;
+	};
+	for (const FChosenSound& Want : { FChosenSound{ &Settings->DeathBanner, TEXT("SW_UI_Result_Death"), 8.346f }, FChosenSound{ &Settings->VictoryBanner, TEXT("SW_UI_Result_Victory"), 5.902f } })
+	{
+		const FString Name = Want.Style->Text.ToString();
+		if (TestNotNull(*(Name + TEXT(": the banner has a sound")), Want.Style->Sound.Get()))
+		{
+			TestEqual(Name + TEXT(": the sound"), Want.Style->Sound->GetName(), FString(Want.Sound));
+			TestEqual(Name + TEXT(": the sound's length"), Want.Style->Sound->GetDuration(), Want.Seconds, 0.01f);
+		}
+		TestTrue(Name + TEXT(": the sound is heard"), Want.Style->SoundVolume > 0.f);
+	}
+	TestEqual(TEXT("Fade-out of a cut sound"), Settings->SoundFadeOutSeconds, 0.5f, Tolerance);
 
 	// Spec Q-015 AC4: the banners are candidate B, which the user chose on 2026-12-21 (docs/game-rules.md "승리").
 	struct FCandidate

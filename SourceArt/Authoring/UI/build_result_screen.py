@@ -5,6 +5,7 @@
 #   exec(open(unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_dir())+'SourceArt/Authoring/UI/build_result_screen.py', encoding='utf-8').read())
 #   result = await build_result_screen(call_tool)
 # build_result_screen(call_tool, set_hud=False) leaves BP_HUD alone when it already points at these assets.
+# To make only the banners' sounds and the data asset: result = await build_result_sounds(call_tool)
 # To try a candidate in PIE without saving it: result = await apply_candidate(call_tool, 'B', save=False)
 # To shoot the result menu after a victory in a floating PIE window (Arena map, bf.Cheat.KillBoss):
 #   result = await capture_result_menu(call_tool, out_dir, 'name', size=(1920, 1080), prompt='What will you do?')
@@ -21,6 +22,7 @@
 #   The blackout behind it is a plain black image.
 # - The banner text is the kit's EB Garamond Bold. The menu labels are the kit's EB Garamond Regular, as the kit's own menus are; screen text
 #   is English (spec Q-015, docs/game-rules.md "UI").
+# The banners' sounds (spec Q-024) are the files the user picked on 2026-12-21, unchanged, see SourceArt/Generated/ResultSounds/README.md.
 # BP_HUD lies outside Content/_BossFight/UI/Result/; this script sets only its three result properties.
 #
 # The death banner here has to end before the retry stands the player up, 5.99 s after the death (UBFDeathAbility).
@@ -110,6 +112,15 @@ PROMPT_FADE_IN_SECONDS = 0.4
 # Spec Q-021 AC2: the prompt's candidates for the user's choice; the first is the start value.
 PROMPT_CANDIDATES = ['Choose where to go', 'What will you do?', 'The Dragon is slain. Choose your path']
 PROMPT_TEXT = PROMPT_CANDIDATES[0]
+
+SOUND_FOLDER = '/Game/_BossFight/UI/Audio'
+SOUND_SOURCE_FOLDER = 'SourceArt/Generated/ResultSounds/'
+BANNER_SOUNDS = {'DeathBanner': 'SW_UI_Result_Death', 'VictoryBanner': 'SW_UI_Result_Victory'}
+# Starting values, to be judged in the playtest.
+SOUND_VOLUMES = {'DeathBanner': 0.5, 'VictoryBanner': 0.5}
+SOUND_FADE_OUT_SECONDS = 0.5
+# The whole wave loads with the HUD, so the first play starts as promptly as the later ones (build_menu_sounds.py has the measurement).
+SOUND_LOADING = unreal.SoundWaveLoadingBehavior.FORCE_INLINE
 
 # Colours are sRGB with an alpha. Times are seconds. The band height is a share of the screen height; the font size is in points on a 1080 high screen.
 CANDIDATES = {
@@ -209,6 +220,29 @@ def _banner_values(prefix, text, values):
     }
 
 
+async def _import_sounds(call_tool):
+    source = unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_dir()) + SOUND_SOURCE_FOLDER
+    for name in BANNER_SOUNDS.values():
+        await call_tool('EditorToolset.SoundWaveToolset.ImportFile', folderPath=SOUND_FOLDER, assetName=name, sourceFile=source + name + '.wav', bReplaceExisting=True, bSave=False)
+        wave = unreal.load_asset(SOUND_FOLDER + '/' + name)
+        wave.set_editor_property('loading_behavior', SOUND_LOADING)
+        if not unreal.EditorLoadingAndSavingUtils.save_packages([wave.get_outermost()], False):
+            raise RuntimeError('could not save ' + name)
+
+
+async def build_result_sounds(call_tool):
+    await _import_sounds(call_tool)
+    return await apply_candidate(call_tool, RECOMMENDED)
+
+
+def _sound_values():
+    values = {'SoundFadeOutSeconds': SOUND_FADE_OUT_SECONDS}
+    for banner, name in BANNER_SOUNDS.items():
+        values[banner + '.Sound'] = {'refPath': '%s/%s.%s' % (SOUND_FOLDER, name, name)}
+        values[banner + '.SoundVolume'] = SOUND_VOLUMES[banner]
+    return values
+
+
 async def apply_candidate(call_tool, name, save=True):
     settings = _find_or_create_settings()
     candidate = CANDIDATES[name]
@@ -216,11 +250,12 @@ async def apply_candidate(call_tool, name, save=True):
               'PromptText': PROMPT_TEXT, 'RetryLabel': RETRY_LABEL, 'TitleLabel': TITLE_LABEL, 'TitleMap': TITLE_MAP}
     values.update(_banner_values('DeathBanner', DEATH_TEXT, candidate['DeathBanner']))
     values.update(_banner_values('VictoryBanner', VICTORY_TEXT, candidate['VictoryBanner']))
+    values.update(_sound_values())
     await _set(call_tool, settings.get_path_name(), values)
     if save:
         unreal.EditorAssetLibrary.save_loaded_asset(settings, False)
     return {'candidate': name, 'saved': save, 'values': await _get(call_tool, settings.get_path_name(), ['DeathBanner', 'VictoryBanner', 'MenuDelaySeconds',
-            'BlackoutSeconds', 'PromptFadeInSeconds', 'PromptText', 'RetryLabel', 'TitleLabel', 'TitleMap'])}
+            'BlackoutSeconds', 'PromptFadeInSeconds', 'PromptText', 'RetryLabel', 'TitleLabel', 'TitleMap', 'SoundFadeOutSeconds'])}
 
 
 async def _find_or_create_widget(call_tool, name, parent_class):
@@ -500,6 +535,7 @@ async def _bind(call_tool, widget, targets, view_model_class, bindings):
 
 
 async def build_result_screen(call_tool, candidate=RECOMMENDED, set_hud=True):
+    await _import_sounds(call_tool)
     report = {'settings': await apply_candidate(call_tool, candidate)}
     banner, report['banner'] = await _build_banner(call_tool)
     style = await _build_button_style(call_tool)

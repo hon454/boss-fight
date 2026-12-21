@@ -10,6 +10,7 @@ class ABFBossCharacter;
 class APawn;
 class APlayerController;
 class UAbilitySystemComponent;
+class UAudioComponent;
 class UBFControlsGuideWidget;
 class UBFMenuLayer;
 class UBFPauseMenuSettings;
@@ -30,7 +31,12 @@ class UBFLockOnReticleSettings;
 class UBFLockOnReticleViewModel;
 class UBFStaminaBarViewModel;
 class UInputAction;
+class USoundBase;
 class UUserWidget;
+
+struct FBFResultBannerStyle;
+
+DECLARE_MULTICAST_DELEGATE_TwoParams(FBFOnResultSound, const USoundBase&, float);
 
 UCLASS()
 class BOSSFIGHT_API ABFHUD : public ABFMenuHUD
@@ -60,6 +66,10 @@ public:
 
 	// What the pause key does in the fight: opens the pause menu and pauses the game, unless the menu may not open now (spec Q-007 AC4).
 	bool TryOpenPauseMenu();
+
+	// For the tests: a banner's sound starts, with its volume, or starts to fade out, with the seconds it takes.
+	static FBFOnResultSound OnResultSoundPlayed;
+	static FBFOnResultSound OnResultSoundFading;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "HUD")
 	TSubclassOf<UUserWidget> PlayerHUDWidgetClass;
@@ -113,6 +123,9 @@ private:
 	void HandleTitleRequested();
 	void StartResult(EBFResultPhase NewPhase);
 	void UpdateResult(float DeltaSeconds);
+	const FBFResultBannerStyle* GetBannerStyle(EBFResultPhase Phase) const;
+	void PlayResultSound(const FBFResultBannerStyle& Style);
+	void FadeOutResultSound();
 	void OpenResultMenu();
 	// Clears the result menu's blackout and gives the fight HUD back. The retry, a death and the end of play all pass through it.
 	void CloseResultMenu();
@@ -158,6 +171,10 @@ private:
 	UPROPERTY()
 	TObjectPtr<UBFPauseMenuViewModel> PauseMenu;
 
+	// The sound of the last banner. It outlives its map, and this reference lets it fade out for as long as it plays.
+	UPROPERTY()
+	TObjectPtr<UAudioComponent> ResultSound;
+
 	TWeakObjectPtr<UBFPauseMenuWidget> PauseMenuWidget;
 	TWeakObjectPtr<UBFControlsGuideWidget> ControlsGuideWidget;
 	TWeakObjectPtr<const UInputAction> BoundPauseAction;
@@ -171,6 +188,8 @@ private:
 	ESlateVisibility PlayerHUDVisibilityBeforeResult = ESlateVisibility::Visible;
 
 	EBFResultPhase ResultPhase = EBFResultPhase::None;
+	// The banner has not come on screen yet, and its sound comes with it. A banner with no delay and no fade-in is on screen from the start.
+	bool bResultSoundDue = false;
 	float ResultPhaseSeconds = 0.f;
 	TWeakObjectPtr<UAbilitySystemComponent> DeathWatchedASC;
 	FDelegateHandle DeathWatchHandle;

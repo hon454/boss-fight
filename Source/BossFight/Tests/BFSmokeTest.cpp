@@ -7,6 +7,9 @@
 #include "AbilitySystem/BFCombatAttributeSet.h"
 #include "AbilitySystem/BFGameplayTags.h"
 #include "AbilitySystem/BFPlayerAttributeSet.h"
+#include "ActiveSound.h"
+#include "AudioDevice.h"
+#include "AudioThread.h"
 #include "BossFight.h"
 #include "Character/BFBossCharacter.h"
 #include "Character/BFPlayerCharacter.h"
@@ -49,6 +52,7 @@
 #include "InputMappingContext.h"
 #include "Player/BFFightFlowSubsystem.h"
 #include "Tests/AutomationCommon.h"
+#include "Sound/SoundBase.h"
 #include "Tests/BFTestLockOnTarget.h"
 #include "UI/BFHUD.h"
 #include "UI/BFKeyGlyphWidget.h"
@@ -77,7 +81,8 @@
 // One run of the game in PIE, from the real Title map: the title screen and its start button, then the fight on the real Arena map
 // (start, the pause menu and its controls guide, death with its banner, retry, victory with its banner, the result menu and the retry
 // from it, the restart from the pause menu), a second victory, the result menu's title button back to the Title map, the title's quit
-// button, and once more into the fight and back to the Title map through the pause menu.
+// button, and once more into the fight and back to the Title map through the pause menu, opened over a victory banner. The banners' sounds
+// are followed through all of it.
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFSmokeOneRunTest, "BossFight.Smoke.OneRun", EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
 
 namespace BFSmokeTestData
@@ -166,6 +171,14 @@ namespace BFSmokeTestData
 		FSlateApplication::Get().UsePlatformCursorForCursorUser(true);
 	}
 
+	// What the audio device plays, looked at once a frame on the audio thread (Q-024).
+	struct FHeardSounds
+	{
+		FCriticalSection Lock;
+		TSet<FName> Now;
+		TMap<FName, double> LastHeardAt;
+	};
+
 	struct FRun
 	{
 		TWeakObjectPtr<UWorld> World;
@@ -188,6 +201,10 @@ namespace BFSmokeTestData
 		double LastMenuSoundAt = 0.0;
 		// For each map the menus opened, the seconds between the last sound and the start of the load.
 		TArray<double> SoundToMapLoadSeconds;
+		// What the banners' sounds did since the last look, in order, with the map loads between them (Q-024).
+		TArray<FString> ResultSounds;
+		double ResultSoundFadingAt = 0.0;
+		TSharedRef<FHeardSounds, ESPMode::ThreadSafe> Heard = MakeShared<FHeardSounds, ESPMode::ThreadSafe>();
 		int32 QuitRequests = 0;
 		double QuitRequestedAt = 0.0;
 		bool bFailed = false;
@@ -717,6 +734,112 @@ namespace BFSmokeTestData
 			}
 			return true;
 		}));
+	}
+}
+
+// The banners' sounds (Q-024): what the HUD asks for, in order, and what the audio device then plays. -nullrhi still has a device.
+namespace BFSmokeTestResultSound
+{
+	using namespace BFSmokeTestData;
+
+	const FName DeathSound(TEXT("SW_UI_Result_Death"));
+	const FName VictorySound(TEXT("SW_UI_Result_Victory"));
+	// The sounds the death had before the banner's: the voice, the knee and the fall.
+	const FName PlayerDeathSounds[] = { TEXT("SW_Player_Death_Voice"), TEXT("SW_Player_Death_Knee"), TEXT("SW_Player_Death_Fall") };
+	const TCHAR* const PlayVictory = TEXT("Play SW_UI_Result_Victory");
+	const TCHAR* const FadeVictory = TEXT("Fade SW_UI_Result_Victory 0.50");
+	const TCHAR* const PlayDeath = TEXT("Play SW_UI_Result_Death");
+	const TCHAR* const FadeDeath = TEXT("Fade SW_UI_Result_Death 0.50");
+	const TCHAR* const MapLoad = TEXT("MapLoad");
+	// From the start of the 0.5 s fade to the last frame the device plays the sound. A sound that is cut off leaves at once.
+	constexpr double MinFadeSeconds = 0.3;
+	constexpr double MaxFadeSeconds = 1.5;
+
+	void Listen(const FRun& Run)
+	{
+		const UWorld* World = FindPIEWorld();
+		FAudioDevice* Device = World ? World->GetAudioDeviceRaw() : nullptr;
+		if (!Device)
+		{
+			return;
+		}
+		FAudioThread::RunCommandOnAudioThread([Device, Heard = Run.Heard]()
+		{
+			TSet<FName> Now;
+			for (const FActiveSound* Sound : Device->GetActiveSounds())
+			{
+				if (const USoundBase* Asset = Sound ? Sound->GetSound() : nullptr)
+				{
+					Now.Add(Asset->GetFName());
+				}
+			}
+			const double Seconds = FPlatformTime::Seconds();
+			FScopeLock Lock(&Heard->Lock);
+			for (const FName& Name : Now)
+			{
+				Heard->LastHeardAt.Add(Name, Seconds);
+			}
+			Heard->Now = MoveTemp(Now);
+		});
+	}
+
+	bool IsPlaying(const FRun& Run, FName Sound)
+	{
+		FScopeLock Lock(&Run.Heard->Lock);
+		return Run.Heard->Now.Contains(Sound);
+	}
+
+	double LastHeardAt(const FRun& Run, FName Sound)
+	{
+		FScopeLock Lock(&Run.Heard->Lock);
+		const double* Seconds = Run.Heard->LastHeardAt.Find(Sound);
+		return Seconds ? *Seconds : 0.0;
+	}
+
+	// The banners' sounds did this and nothing else since the last look, in this order. The run goes on after a failure.
+	void Check(FAutomationTestBase& Test, FRun& Run, const FString& What, const TArray<FString>& Expected)
+	{
+		const FString Got = FString::Join(Run.ResultSounds, TEXT(", "));
+		Run.ResultSounds.Reset();
+		UE_LOG(LogBossFight, Log, TEXT("BFSmoke result sounds %s: [%s]"), *What, *Got);
+		Test.TestEqual(What + TEXT(": the banner sounds"), Got, FString::Join(Expected, TEXT(", ")));
+	}
+
+	void AddCheck(FAutomationTestBase& Test, const TSharedRef<FRun>& Run, const FString& What, const TArray<FString>& Expected)
+	{
+		AddStep(Run, [&Test, Run, What, Expected]()
+		{
+			Check(Test, *Run, What, Expected);
+			return true;
+		});
+	}
+
+	// The victory sound ends about when the result menu first takes a choice, so there the fade of its last moment may or may not come.
+	void AddCheckAroundMenu(FAutomationTestBase& Test, const TSharedRef<FRun>& Run, const FString& What, const TArray<FString>& Expected)
+	{
+		AddStep(Run, [&Test, Run, What, Expected]()
+		{
+			Run->ResultSounds.Remove(FadeVictory);
+			Check(Test, *Run, What, Expected);
+			return true;
+		});
+	}
+
+	void AddWaitForSound(FAutomationTestBase& Test, const TSharedRef<FRun>& Run, const FString& What, FName Sound)
+	{
+		ADD_LATENT_AUTOMATION_COMMAND(FWaitFor(Test, Run, FString::Printf(TEXT("the audio device plays %s (%s)"), *Sound.ToString(), *What), StateTimeout, [Run, Sound]() { return IsPlaying(*Run, Sound); }));
+	}
+
+	// The device plays the sound to the end of its fade and no longer.
+	void AddFadeCheck(FAutomationTestBase& Test, const TSharedRef<FRun>& Run, const FString& What, FName Sound)
+	{
+		ADD_LATENT_AUTOMATION_COMMAND(FWaitFor(Test, Run, FString::Printf(TEXT("the faded %s leaves the audio device (%s)"), *Sound.ToString(), *What), StateTimeout, [Run, Sound]() { return !IsPlaying(*Run, Sound); }));
+		AddStep(Run, [&Test, Run, What, Sound]()
+		{
+			const double Seconds = LastHeardAt(*Run, Sound) - Run->ResultSoundFadingAt;
+			Test.TestTrue(FString::Printf(TEXT("%s: %s plays on through its fade and then ends (%.3f s)"), *What, *Sound.ToString(), Seconds), Seconds >= MinFadeSeconds && Seconds <= MaxFadeSeconds);
+			return true;
+		});
 	}
 }
 
@@ -2078,7 +2201,20 @@ bool FBFSmokeOneRunTest::RunTest(const FString& Parameters)
 	SkipHeadlessDrawing->Set(0, ECVF_SetByCode);
 	TestCursorPosition = FVector2D(-10000.0, -10000.0);
 	PinCursor();
-	const FDelegateHandle PinHandle = FSlateApplication::Get().OnPreTick().AddLambda([](float) { PinCursor(); });
+	const FDelegateHandle PinHandle = FSlateApplication::Get().OnPreTick().AddLambda([Run](float)
+	{
+		PinCursor();
+		BFSmokeTestResultSound::Listen(*Run);
+	});
+	const FDelegateHandle ResultSoundPlayedHandle = ABFHUD::OnResultSoundPlayed.AddLambda([Run](const USoundBase& Sound, float)
+	{
+		Run->ResultSounds.Add(FString::Printf(TEXT("Play %s"), *Sound.GetName()));
+	});
+	const FDelegateHandle ResultSoundFadingHandle = ABFHUD::OnResultSoundFading.AddLambda([Run](const USoundBase& Sound, float Seconds)
+	{
+		Run->ResultSounds.Add(FString::Printf(TEXT("Fade %s %.2f"), *Sound.GetName(), Seconds));
+		Run->ResultSoundFadingAt = FPlatformTime::Seconds();
+	});
 	const FDelegateHandle SoundHandle = UBFMenuScreenWidget::OnMenuSound.AddLambda([Run](const UBFMenuScreenWidget&, EBFMenuSound Which)
 	{
 		Run->MenuSounds.Add(BFSmokeTestMenu::SoundName(Which));
@@ -2086,6 +2222,7 @@ bool FBFSmokeOneRunTest::RunTest(const FString& Parameters)
 	});
 	const FDelegateHandle MapLoadHandle = FCoreUObjectDelegates::PreLoadMap.AddLambda([Run](const FString&)
 	{
+		Run->ResultSounds.Add(BFSmokeTestResultSound::MapLoad);
 		if (Run->LastMenuSoundAt > 0.0)
 		{
 			Run->SoundToMapLoadSeconds.Add(FPlatformTime::Seconds() - Run->LastMenuSoundAt);
@@ -2098,6 +2235,8 @@ bool FBFSmokeOneRunTest::RunTest(const FString& Parameters)
 	{
 		SkipHeadlessDrawing->Set(SkipHeadlessDrawingBefore, ECVF_SetByCode);
 		ReleaseCursor(PinHandle);
+		ABFHUD::OnResultSoundPlayed.Remove(ResultSoundPlayedHandle);
+		ABFHUD::OnResultSoundFading.Remove(ResultSoundFadingHandle);
 		UBFMenuScreenWidget::OnMenuSound.Remove(SoundHandle);
 		FCoreUObjectDelegates::PreLoadMap.Remove(MapLoadHandle);
 		return false;
@@ -2575,6 +2714,7 @@ bool FBFSmokeOneRunTest::RunTest(const FString& Parameters)
 		}
 
 		Run->KilledAt = FPlatformTime::Seconds();
+		Run->ResultSounds.Reset();
 		GEngine->Exec(Run->World.Get(), TEXT("bf.Cheat.KillPlayer"));
 		return TestEqual(TEXT("The player's HP after bf.Cheat.KillPlayer"), HP(*PlayerASC), 0.f);
 	});
@@ -2583,6 +2723,7 @@ bool FBFSmokeOneRunTest::RunTest(const FString& Parameters)
 		const ABFPlayerCharacter* Player = Run->Player.Get();
 		return Player && Player->GetAbilitySystemComponent()->HasMatchingGameplayTag(BFGameplayTags::State_Dead);
 	}));
+	BFSmokeTestResultSound::AddCheck(*this, Run, TEXT("The death, before its banner"), {});
 	// Q-007 AC4: the Menu button does nothing from the frame the player is dead.
 	AddStep(Run, [this, Run]()
 	{
@@ -2598,6 +2739,9 @@ bool FBFSmokeOneRunTest::RunTest(const FString& Parameters)
 		return IsBannerOnScreen(*Run) && BannerText(*Run) == DeathText && RetryCount(*Run) == 0;
 	}));
 	AddStep(Run, [this, Run]() { return CheckBannerShowsSettings(*this, *Run, false); });
+	// Q-024 AC1: the banner's sound comes with the banner, once, and not at the death.
+	BFSmokeTestResultSound::AddCheck(*this, Run, TEXT("The death banner comes on screen"), { BFSmokeTestResultSound::PlayDeath });
+	BFSmokeTestResultSound::AddWaitForSound(*this, Run, TEXT("under the death banner"), BFSmokeTestResultSound::DeathSound);
 	// Q-007 AC4: the Menu button does nothing during the death sequence.
 	AddStep(Run, [this, Run, Pause]()
 	{
@@ -2638,6 +2782,18 @@ bool FBFSmokeOneRunTest::RunTest(const FString& Parameters)
 	}));
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitFor(*this, Run, TEXT("the dragon sleeps in Dormant after the retry"), StateTimeout, [Run]() { return IsDragonIn(*Run, DormantState); }));
 	AddStep(Run, [this, Run]() { return CheckRunReset(*this, *Run, 1); });
+	// Q-024 AC1: the death still sounds as it did. AC2: the retry fades out what is left of the banner's sound, looked at below.
+	AddStep(Run, [this, Run]()
+	{
+		for (const FName Sound : BFSmokeTestResultSound::PlayerDeathSounds)
+		{
+			const double Seconds = BFSmokeTestResultSound::LastHeardAt(*Run, Sound) - Run->KilledAt;
+			UE_LOG(LogBossFight, Log, TEXT("BFSmoke %s last heard %.3f s after the death"), *Sound.ToString(), Seconds);
+			TestTrue(FString::Printf(TEXT("%s still plays at the death"), *Sound.ToString()), Seconds > 0.0);
+		}
+		return true;
+	});
+	BFSmokeTestResultSound::AddCheck(*this, Run, TEXT("The retry after the death"), { BFSmokeTestResultSound::FadeDeath });
 
 	// Q-012 AC2, AC3: nothing from before the death is on the player, and the keys held through the death do nothing.
 	AddStep(Run, [this, Run, Leftover]()
@@ -2666,6 +2822,7 @@ bool FBFSmokeOneRunTest::RunTest(const FString& Parameters)
 			Flow ? Flow->GetRetryCount() : -1, *DragonStates(*Run));
 		return BFSmokeTestLeftover::ExpectClean(*this, *Run, *Leftover, TEXT("1 s after the retry"));
 	});
+	BFSmokeTestResultSound::AddFadeCheck(*this, Run, TEXT("The retry after the death"), BFSmokeTestResultSound::DeathSound);
 	// Letting go and pressing the guard again raises it, so the held-key checks above did not pass because the input never arrived.
 	AddStep(Run, [this, Run, Leftover]() { return BFSmokeTestLeftover::ReleaseAll(*this, *Run, *Leftover); });
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitFor(*this, Run, TEXT("two frames after letting go"), BFSmokeTestLeftover::WaitTimeout, [Leftover]()
@@ -2761,11 +2918,14 @@ bool FBFSmokeOneRunTest::RunTest(const FString& Parameters)
 		const bool bDefeated = TestTrue(TEXT("The fight flow knows the boss is defeated"), Flow && Flow->IsBossDefeated());
 		return bDead && bDefeated;
 	});
+	BFSmokeTestResultSound::AddCheck(*this, Run, TEXT("The killing blow, before the victory banner"), {});
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitFor(*this, Run, TEXT("the victory banner is on screen"), StateTimeout, [Run]()
 	{
 		return IsBannerOnScreen(*Run) && BannerText(*Run) == VictoryText;
 	}));
 	AddStep(Run, [this, Run]() { return CheckBannerShowsSettings(*this, *Run, true); });
+	BFSmokeTestResultSound::AddCheck(*this, Run, TEXT("The victory banner comes on screen"), { BFSmokeTestResultSound::PlayVictory });
+	BFSmokeTestResultSound::AddWaitForSound(*this, Run, TEXT("under the victory banner"), BFSmokeTestResultSound::VictorySound);
 	BFSmokeTestMenu::AddSoundCheck(*this, Run, TEXT("The death and the victory, with the Menu button refused"), TEXT(""));
 	// Q-021 review: the pause opens in the frame the result menu opens. The result menu closes it and opens as usual, and the fight HUD the
 	// pause hid comes back after the retry.
@@ -2938,6 +3098,7 @@ bool FBFSmokeOneRunTest::RunTest(const FString& Parameters)
 	// The stack lets the closed menu go once its deactivation has run, a frame after the retry.
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitFor(*this, Run, TEXT("the result menu leaves the menu layer"), StateTimeout, [Run]() { return MenuCount(*Run) == 0; }));
 	BFSmokeTestMenu::AddSoundCheck(*this, Run, TEXT("The restart button of the result menu chosen"), TEXT("Confirm"));
+	BFSmokeTestResultSound::AddCheckAroundMenu(*this, Run, TEXT("The restart from the result menu"), {});
 	// Q-005 AC3: the same reset as the retry after a death, the menu is closed, the input is back with the game, and the map was not opened again.
 	AddStep(Run, [this, Run]()
 	{
@@ -3362,6 +3523,118 @@ bool FBFSmokeOneRunTest::RunTest(const FString& Parameters)
 	});
 
 	BFSmokeTestMenu::AddSoundCheck(*this, Run, TEXT("The death on the result menu and its retry"), TEXT(""));
+	BFSmokeTestResultSound::AddCheckAroundMenu(*this, Run, TEXT("The victory, the death on the result menu and its retry"),
+		{ BFSmokeTestResultSound::PlayVictory, BFSmokeTestResultSound::PlayDeath, BFSmokeTestResultSound::FadeDeath });
+	BFSmokeTestResultSound::AddFadeCheck(*this, Run, TEXT("The retry after the death on the result menu"), BFSmokeTestResultSound::DeathSound);
+
+	// Q-024 AC2: the player dies under the victory banner. The victory sound fades out and is gone when the death banner and its sound come.
+	TSharedRef<int32> RetriesBeforeBannerDeath = MakeShared<int32>(-1);
+	AddStep(Run, [this, Run, RetriesBeforeBannerDeath]()
+	{
+		ABFBossCharacter* Dragon = Run->Dragon.Get();
+		if (!TestNotNull(TEXT("The dragon is there for the victory before the death under its banner"), Dragon))
+		{
+			return false;
+		}
+		*RetriesBeforeBannerDeath = RetryCount(*Run);
+		SetHP(*Dragon->GetAbilitySystemComponent(), 0.f);
+		return true;
+	});
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitFor(*this, Run, TEXT("the victory banner before the death under it is on screen"), StateTimeout, [Run]()
+	{
+		return IsBannerOnScreen(*Run) && BannerText(*Run) == VictoryText;
+	}));
+	BFSmokeTestResultSound::AddWaitForSound(*this, Run, TEXT("before the death under the victory banner"), BFSmokeTestResultSound::VictorySound);
+	AddStep(Run, [this, Run]()
+	{
+		ABFPlayerCharacter* Player = Run->Player.Get();
+		if (!TestNotNull(TEXT("The player is there to die under the victory banner"), Player))
+		{
+			return false;
+		}
+		TestTrue(TEXT("The victory banner is on screen when the player dies under it"), IsBannerOnScreen(*Run) && BannerText(*Run) == VictoryText);
+		SetHP(*Player->GetAbilitySystemComponent(), 0.f);
+		return true;
+	});
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitFor(*this, Run, TEXT("the death banner after the death under the victory banner is on screen"), StateTimeout, [Run]()
+	{
+		return IsBannerOnScreen(*Run) && BannerText(*Run) == DeathText;
+	}));
+	AddStep(Run, [this, Run]()
+	{
+		TestFalse(TEXT("The victory sound is gone when the death banner comes on screen"), BFSmokeTestResultSound::IsPlaying(*Run, BFSmokeTestResultSound::VictorySound));
+		return true;
+	});
+	BFSmokeTestResultSound::AddCheck(*this, Run, TEXT("The death under the victory banner"),
+		{ BFSmokeTestResultSound::PlayVictory, BFSmokeTestResultSound::FadeVictory, BFSmokeTestResultSound::PlayDeath });
+	BFSmokeTestResultSound::AddFadeCheck(*this, Run, TEXT("The death under the victory banner"), BFSmokeTestResultSound::VictorySound);
+	BFSmokeTestResultSound::AddWaitForSound(*this, Run, TEXT("after the death under the victory banner"), BFSmokeTestResultSound::DeathSound);
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitFor(*this, Run, TEXT("the retry after the death under the victory banner starts"), RetryTimeout, [Run, RetriesBeforeBannerDeath]()
+	{
+		return RetryCount(*Run) == *RetriesBeforeBannerDeath + 1;
+	}));
+	BFSmokeTestResultSound::AddCheck(*this, Run, TEXT("The retry after the death under the victory banner"), { BFSmokeTestResultSound::FadeDeath });
+	BFSmokeTestResultSound::AddFadeCheck(*this, Run, TEXT("The retry after the death under the victory banner"), BFSmokeTestResultSound::DeathSound);
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitFor(*this, Run, TEXT("the dragon sleeps in Dormant after the retry after the death under the victory banner"), StateTimeout, [Run]()
+	{
+		return IsDragonIn(*Run, DormantState);
+	}));
+
+	// Q-024 AC2: a button chosen on the result menu fades out what is left of the victory sound. The sound is about as long as the time to
+	// the first choice, so this HUD gets a copy of the settings with a short banner and a short blackout.
+	// The banner has no delay and no fade-in, and its sound still comes.
+	TSharedRef<TWeakObjectPtr<const UBFResultSettings>> FullSettings = MakeShared<TWeakObjectPtr<const UBFResultSettings>>();
+	AddStep(Run, [this, Run, FullSettings, RetriesBeforeBannerDeath]()
+	{
+		ABFHUD* HUD = FindHUD(*Run);
+		ABFBossCharacter* Dragon = Run->Dragon.Get();
+		if (!TestNotNull(TEXT("The HUD has its result settings"), HUD ? HUD->ResultSettings.Get() : nullptr) || !TestNotNull(TEXT("The dragon is there for the short victory"), Dragon))
+		{
+			return false;
+		}
+		*FullSettings = HUD->ResultSettings.Get();
+		UBFResultSettings* Short = DuplicateObject<UBFResultSettings>(HUD->ResultSettings.Get(), GetTransientPackage());
+		Short->VictoryBanner.DelaySeconds = Short->VictoryBanner.FadeInSeconds = 0.f;
+		Short->VictoryBanner.HoldSeconds = Short->VictoryBanner.FadeOutSeconds = 0.1f;
+		Short->MenuDelaySeconds = Short->BlackoutSeconds = Short->PromptFadeInSeconds = 0.1f;
+		HUD->ResultSettings = Short;
+		*RetriesBeforeBannerDeath = RetryCount(*Run);
+		SetHP(*Dragon->GetAbilitySystemComponent(), 0.f);
+		return true;
+	});
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitFor(*this, Run, TEXT("the result menu after the short victory focuses its retry button"), StateTimeout, [Run]()
+	{
+		const UBFResultMenuWidget* Menu = FindResultMenu(*Run);
+		return Menu && IsResultPromptShown(*Run) && InputModeName(*Run) == TEXT("Menu") && HasFocus(Menu->GetRetryButton(), FindController(*Run));
+	}));
+	AddStep(Run, [this, Run]()
+	{
+		TestTrue(TEXT("The victory sound still plays when the restart is chosen"), BFSmokeTestResultSound::IsPlaying(*Run, BFSmokeTestResultSound::VictorySound));
+		PressKey(*FindController(*Run), EKeys::Enter);
+		return true;
+	});
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitFor(*this, Run, TEXT("the retry after the short victory starts"), RetryTimeout, [Run, RetriesBeforeBannerDeath]()
+	{
+		return RetryCount(*Run) == *RetriesBeforeBannerDeath + 1;
+	}));
+	BFSmokeTestResultSound::AddCheck(*this, Run, TEXT("The restart chosen while the victory sound plays"), { BFSmokeTestResultSound::PlayVictory, BFSmokeTestResultSound::FadeVictory });
+	BFSmokeTestResultSound::AddFadeCheck(*this, Run, TEXT("The restart chosen while the victory sound plays"), BFSmokeTestResultSound::VictorySound);
+	AddStep(Run, [this, Run, FullSettings]()
+	{
+		ABFHUD* HUD = FindHUD(*Run);
+		if (!TestNotNull(TEXT("The HUD is there to get its settings back"), HUD))
+		{
+			return false;
+		}
+		HUD->ResultSettings = FullSettings->Get();
+		return TestNotNull(TEXT("The HUD has its own result settings again"), HUD->ResultSettings.Get());
+	});
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitFor(*this, Run, TEXT("the dragon sleeps in Dormant after the short victory"), StateTimeout, [Run]()
+	{
+		return IsDragonIn(*Run, DormantState) && MenuCount(*Run) == 0;
+	}));
+	BFSmokeTestMenu::AddSoundCheck(*this, Run, TEXT("The restart after the short victory"), TEXT("Open Confirm"));
+
 	// Q-006 AC2: the dragon dies again, and the result menu's title button, reached with the arrow key and pressed with Enter, opens the
 	// Title map.
 	AddStep(Run, [this, Run]()
@@ -3517,6 +3790,7 @@ bool FBFSmokeOneRunTest::RunTest(const FString& Parameters)
 	BFSmokeTestPause::AddPressesBeforeMapLoad(*this, Run, ArenaMap, false, TEXT("After the result menu's title button"));
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitFor(*this, Run, TEXT("the title button opens the Title map"), TravelTimeout, []() { return FindStartedPIEWorld(TitleMap) != nullptr; }));
 	BFSmokeTestMenu::AddSoundCheck(*this, Run, TEXT("The result menu's title button chosen"), TEXT("Move Confirm"));
+	BFSmokeTestResultSound::AddCheckAroundMenu(*this, Run, TEXT("The second victory and the result menu's title button"), { BFSmokeTestResultSound::PlayVictory, BFSmokeTestResultSound::MapLoad });
 	AddStep(Run, [this, Run]() { return BFSmokeTestTitle::CheckTitle(*this, *Run, TEXT("Back at the title")); });
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitFor(*this, Run, TEXT("the title screen takes the input and focuses its start button again"), StateTimeout, [Run]()
 	{
@@ -3643,6 +3917,23 @@ bool FBFSmokeOneRunTest::RunTest(const FString& Parameters)
 		return FocusViewportAndReactivateLayer(*this, *World, HUD->GetMenuLayer());
 	});
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitFor(*this, Run, TEXT("the game has the input back in the Arena"), StateTimeout, [Run]() { return InputModeName(*Run) == TEXT("Game"); }));
+	// Q-024 AC2: the pause opens under the victory banner, so the title button below is chosen while the victory sound plays.
+	AddStep(Run, [this, Run]()
+	{
+		ABFBossCharacter* Dragon = Run->Dragon.Get();
+		if (!TestNotNull(TEXT("The dragon is there for the victory before the pause menu's title button"), Dragon))
+		{
+			return false;
+		}
+		Run->ResultSounds.Reset();
+		SetHP(*Dragon->GetAbilitySystemComponent(), 0.f);
+		return true;
+	});
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitFor(*this, Run, TEXT("the victory banner before the pause menu's title button is on screen"), StateTimeout, [Run]()
+	{
+		return IsBannerOnScreen(*Run) && BannerText(*Run) == VictoryText;
+	}));
+	BFSmokeTestResultSound::AddWaitForSound(*this, Run, TEXT("before the pause menu's title button"), BFSmokeTestResultSound::VictorySound);
 	AddStep(Run, [this, Run]() { return BFSmokeTestPause::Press(*this, *Run, BFSmokeTestPause::PauseKey(), TEXT("to choose the title")); });
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitFor(*this, Run, TEXT("the pause menu opens in the new fight"), StateTimeout, [Run]() { return BFSmokeTestPause::IsPauseMenuReady(*Run); }));
 	AddStep(Run, [this, Run, Pause]()
@@ -3692,6 +3983,10 @@ bool FBFSmokeOneRunTest::RunTest(const FString& Parameters)
 	BFSmokeTestPause::AddPressesBeforeMapLoad(*this, Run, ArenaMap, true, TEXT("After the pause menu's title button"));
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitFor(*this, Run, TEXT("the pause menu's title button opens the Title map"), TravelTimeout, []() { return FindStartedPIEWorld(TitleMap) != nullptr; }));
 	BFSmokeTestMenu::AddSoundCheck(*this, Run, TEXT("The pause menu's title button chosen"), TEXT("Open Move Move Move Confirm"));
+	// The sound fades out over the map load: it starts to before the load, plays on in the new map and ends there.
+	BFSmokeTestResultSound::AddCheck(*this, Run, TEXT("The pause menu's title button under the victory banner"),
+		{ BFSmokeTestResultSound::PlayVictory, BFSmokeTestResultSound::FadeVictory, BFSmokeTestResultSound::MapLoad });
+	BFSmokeTestResultSound::AddFadeCheck(*this, Run, TEXT("The pause menu's title button under the victory banner"), BFSmokeTestResultSound::VictorySound);
 	AddStep(Run, [this, Run]()
 	{
 		const bool bTitle = BFSmokeTestTitle::CheckTitle(*this, *Run, TEXT("After the pause menu's title button"));
@@ -3731,9 +4026,11 @@ bool FBFSmokeOneRunTest::RunTest(const FString& Parameters)
 		AddError(TEXT("PIE did not end"));
 		return true;
 	}, EndPlayTimeout));
-	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([this, Run, SkipHeadlessDrawingBefore, PinHandle, SoundHandle, MapLoadHandle]()
+	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([this, Run, SkipHeadlessDrawingBefore, PinHandle, ResultSoundPlayedHandle, ResultSoundFadingHandle, SoundHandle, MapLoadHandle]()
 	{
 		ReleaseCursor(PinHandle);
+		ABFHUD::OnResultSoundPlayed.Remove(ResultSoundPlayedHandle);
+		ABFHUD::OnResultSoundFading.Remove(ResultSoundFadingHandle);
 		UBFMenuScreenWidget::OnMenuSound.Remove(SoundHandle);
 		FCoreUObjectDelegates::PreLoadMap.Remove(MapLoadHandle);
 		if (IConsoleVariable* Variable = IConsoleManager::Get().FindConsoleVariable(SkipHeadlessDrawingVariable))

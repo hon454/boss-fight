@@ -12,6 +12,7 @@
 #include "Character/BFBossCharacter.h"
 #include "Character/BFPlayerCharacter.h"
 #include "Combat/BFLockOnComponent.h"
+#include "Components/AudioComponent.h"
 #include "EngineUtils.h"
 #include "EnhancedInputComponent.h"
 #include "GameFramework/Pawn.h"
@@ -23,6 +24,7 @@
 #include "AbilitySystem/BFGameplayTags.h"
 #include "Player/BFFightFlowSubsystem.h"
 #include "Player/BFPlayerController.h"
+#include "Sound/SoundBase.h"
 #include "UI/BFBossHealthBarSettings.h"
 #include "UI/BFBossHealthBarViewModel.h"
 #include "UI/BFControlsGuideRules.h"
@@ -49,6 +51,9 @@ namespace BFHUDData
 	constexpr int32 PlayerHUDZOrder = 0;
 	constexpr int32 ResultBannerZOrder = 10;
 }
+
+FBFOnResultSound ABFHUD::OnResultSoundPlayed;
+FBFOnResultSound ABFHUD::OnResultSoundFading;
 
 ABFHUD::ABFHUD()
 {
@@ -97,6 +102,17 @@ void ABFHUD::BeginPlay()
 
 void ABFHUD::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
+	// The sound outlives its map, so it fades out over a map change, where the engine destroys the HUD first (the reason is Destroyed, not
+	// LevelTransition). The end of the game cuts it.
+	const bool bGameEnds = EndPlayReason == EEndPlayReason::EndPlayInEditor || EndPlayReason == EEndPlayReason::Quit;
+	if (!bGameEnds)
+	{
+		FadeOutResultSound();
+	}
+	else if (IsValid(ResultSound))
+	{
+		ResultSound->Stop();
+	}
 	CloseResultMenu();
 	BindPlayerDeath(nullptr);
 	if (UBFFightFlowSubsystem* FightFlow = GetWorld()->GetSubsystem<UBFFightFlowSubsystem>())
@@ -300,6 +316,7 @@ void ABFHUD::HandleRetryStarted(int32 RetryCount)
 	{
 		ResultBanner->Stop();
 	}
+	FadeOutResultSound();
 	if (bPausedByMenu || bHidPlayerHUDForPause)
 	{
 		ClosePauseMenu();
@@ -330,6 +347,7 @@ void ABFHUD::HandleTitleRequested()
 	UE_LOG(LogBossFight, Log, TEXT("BFResult title requested map=%s phase=%d"), *TitleMap.ToString(), static_cast<int32>(ResultPhase));
 	if (!TitleMap.IsNull())
 	{
+		FadeOutResultSound();
 		OpenMapAfterSound(TitleMap);
 	}
 }
@@ -345,12 +363,14 @@ void ABFHUD::StartResult(EBFResultPhase NewPhase)
 		Layer->CloseAllMenus();
 	}
 	CloseResultMenu();
+	FadeOutResultSound();
 	ResultPhase = NewPhase;
 	ResultPhaseSeconds = 0.f;
-	const FBFResultBannerStyle* Style = !ResultSettings ? nullptr : NewPhase == EBFResultPhase::Death ? &ResultSettings->DeathBanner : &ResultSettings->VictoryBanner;
+	const FBFResultBannerStyle* Style = GetBannerStyle(NewPhase);
 	if (ResultBanner && Style)
 	{
 		ResultBanner->Play(*Style);
+		bResultSoundDue = true;
 	}
 	UE_LOG(LogBossFight, Log, TEXT("BFResult start phase=%d text='%s' total=%.3f time=%.4f frame=%llu"), static_cast<int32>(NewPhase), Style ? *Style->Text.ToString() : TEXT(""),
 		Style ? BFResultBannerRules::GetTotalSeconds(Style->GetTiming()) : 0.f, GetWorld()->GetTimeSeconds(), GFrameCounter);
@@ -380,10 +400,56 @@ void ABFHUD::UpdateResult(float DeltaSeconds)
 		UE_LOG(LogBossFight, Log, TEXT("BFResult banner visible=%d phase=%d elapsed=%.3f time=%.4f"), ResultBanner->IsVisible() ? 1 : 0, static_cast<int32>(ResultPhase),
 			ResultPhaseSeconds, GetWorld()->GetTimeSeconds());
 	}
+	if (bResultSoundDue && ResultBanner->IsVisible())
+	{
+		bResultSoundDue = false;
+		if (const FBFResultBannerStyle* Style = GetBannerStyle(ResultPhase))
+		{
+			PlayResultSound(*Style);
+		}
+	}
 	if (ResultSettings && BFResultBannerRules::ShouldOpenMenu(ResultPhase, ResultBanner->GetTiming(), ResultSettings->MenuDelaySeconds, ResultPhaseSeconds))
 	{
 		OpenResultMenu();
 	}
+}
+
+const FBFResultBannerStyle* ABFHUD::GetBannerStyle(EBFResultPhase Phase) const
+{
+	if (!ResultSettings || Phase == EBFResultPhase::None)
+	{
+		return nullptr;
+	}
+	return Phase == EBFResultPhase::Death ? &ResultSettings->DeathBanner : &ResultSettings->VictoryBanner;
+}
+
+// A UI sound that outlives its map, like the menu sounds. The pause menu's title button opens a map from a paused game while the sound
+// fades out, and the fade has to go on through both.
+void ABFHUD::PlayResultSound(const FBFResultBannerStyle& Style)
+{
+	if (!Style.Sound)
+	{
+		UE_LOG(LogBossFight, Warning, TEXT("BFResultSound phase=%d has no sound settings=%s"), static_cast<int32>(ResultPhase), *GetNameSafe(ResultSettings));
+		return;
+	}
+	constexpr bool bPersistAcrossLevelTransition = true;
+	ResultSound = UGameplayStatics::SpawnSound2D(this, Style.Sound, Style.SoundVolume, 1.f, 0.f, nullptr, bPersistAcrossLevelTransition);
+	UE_LOG(LogBossFight, Log, TEXT("BFResultSound plays %s volume=%.2f seconds=%.3f playing=%d time=%.4f"), *Style.Sound->GetName(), Style.SoundVolume, Style.Sound->GetDuration(),
+		ResultSound && ResultSound->IsPlaying() ? 1 : 0, GetWorld()->GetTimeSeconds());
+	OnResultSoundPlayed.Broadcast(*Style.Sound, Style.SoundVolume);
+}
+
+void ABFHUD::FadeOutResultSound()
+{
+	if (!IsValid(ResultSound) || !ResultSound->IsPlaying() || ResultSound->GetPlayState() == EAudioComponentPlayState::FadingOut)
+	{
+		return;
+	}
+	const float Seconds = ResultSettings ? ResultSettings->SoundFadeOutSeconds : 0.f;
+	UE_LOG(LogBossFight, Log, TEXT("BFResultSound fades out %s seconds=%.3f phase=%d time=%.4f"), *GetNameSafe(ResultSound->Sound), Seconds, static_cast<int32>(ResultPhase),
+		GetWorld()->GetTimeSeconds());
+	OnResultSoundFading.Broadcast(*ResultSound->Sound, Seconds);
+	ResultSound->FadeOut(Seconds, 0.f);
 }
 
 // A pause opened earlier in this frame paused the world after the world read its pause, so the HUD still ticks this frame. The result

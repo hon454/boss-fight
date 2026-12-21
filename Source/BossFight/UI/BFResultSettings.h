@@ -5,6 +5,7 @@
 #include "UI/BFResultBannerRules.h"
 #include "BFResultSettings.generated.h"
 
+class USoundBase;
 class UWorld;
 
 // One result banner: a dark band across the middle of the screen with one line of text on it.
@@ -52,6 +53,13 @@ struct BOSSFIGHT_API FBFResultBannerStyle
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Timing", meta = (ClampMin = 0.0, Units = "s"))
 	float FadeOutSeconds = 0.f;
+
+	// Played once when the banner starts to fade in (spec Q-024 AC1).
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Sound")
+	TObjectPtr<USoundBase> Sound;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Sound", meta = (ClampMin = 0.0, ClampMax = 4.0, Units = "Multiplier"))
+	float SoundVolume = 1.f;
 };
 
 // Every text and audiovisual value of the result screens (spec Q-005 AC4).
@@ -69,6 +77,10 @@ public:
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Victory")
 	FBFResultBannerStyle VictoryBanner;
+
+	// What is left of a banner's sound fades out over this time when a new result, a retry or a chosen button cuts it (spec Q-024 AC2).
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Sound", meta = (ClampMin = 0.0, Units = "s"))
+	float SoundFadeOutSeconds = 0.f;
 
 	// From the end of the victory banner to the result menu, which opens on the blackout.
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Victory", meta = (ClampMin = 0.0, Units = "s"))
