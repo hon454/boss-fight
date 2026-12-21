@@ -100,6 +100,7 @@ public:
 protected:
 	virtual void BeginPlay() override;
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
+	virtual void HandleMapOpening() override;
 
 private:
 	void CreateResultScreen(APlayerController& PlayerController);
@@ -125,7 +126,6 @@ private:
 	void HandlePauseContinue();
 	void HandlePauseRestart();
 	void HandlePauseControls();
-	void HandlePauseTitle();
 	void HandleControlsBack();
 
 	UPROPERTY()

@@ -7,8 +7,13 @@
 #include "Framework/Application/SlateApplication.h"
 #include "Input/CommonUIActionRouterBase.h"
 #include "Input/UIActionBindingHandle.h"
+#include "Kismet/GameplayStatics.h"
+#include "Sound/SoundBase.h"
 #include "UI/BFMenuSelectionRules.h"
+#include "UI/BFMenuSoundSettings.h"
 #include "UI/BFTextButton.h"
+
+FBFOnMenuSound UBFMenuScreenWidget::OnMenuSound;
 
 void UBFMenuScreenWidget::NativeOnInitialized()
 {
@@ -21,6 +26,8 @@ void UBFMenuScreenWidget::NativeOnInitialized()
 		{
 			Buttons.Add(Button);
 			Button->OnFocusReceived().AddUObject(this, &ThisClass::HandleButtonFocused, MakeWeakObjectPtr(Button));
+			Button->OnReleased().AddUObject(this, &ThisClass::HandleButtonReleased, MakeWeakObjectPtr(Button));
+			Button->OnClicked().AddUObject(this, &ThisClass::HandleButtonClicked, MakeWeakObjectPtr(Button));
 		}
 	});
 }
@@ -29,6 +36,7 @@ void UBFMenuScreenWidget::NativeOnActivated()
 {
 	LastSelectedButton.Reset();
 	CursorPosition.Reset();
+	bMoveSoundWaits = false;
 	StopWatching();
 	FSlateApplication::Get().OnFocusChanging().AddUObject(this, &ThisClass::HandleFocusChanging);
 	const ULocalPlayer* LocalPlayer = GetOwningLocalPlayer();
@@ -99,7 +107,48 @@ bool UBFMenuScreenWidget::HasButtonFocus(const UBFTextButton& Button) const
 
 void UBFMenuScreenWidget::HandleButtonFocused(TWeakObjectPtr<UBFTextButton> Button)
 {
+	const bool bMoved = IsActivated() && BFMenuSelectionRules::IsSelectionMove(LastSelectedButton.Get(), Button.Get());
 	LastSelectedButton = Button;
+	if (bMoved)
+	{
+		bMoveSoundWaits = Button->IsPressed();
+		if (!bMoveSoundWaits)
+		{
+			PlayMenuSound(EBFMenuSound::Move);
+		}
+	}
+}
+
+// Slate lets the button go before it handles the click, and a click is a release over the button.
+void UBFMenuScreenWidget::HandleButtonReleased(TWeakObjectPtr<UBFTextButton> Button)
+{
+	if (bMoveSoundWaits && IsActivated() && !Button->IsHovered())
+	{
+		PlayMenuSound(EBFMenuSound::Move);
+	}
+	bMoveSoundWaits = false;
+}
+
+// The derived menus bind their own handlers after this one and a delegate calls the last bound first, so the menu may already be closing.
+void UBFMenuScreenWidget::HandleButtonClicked(TWeakObjectPtr<UBFTextButton> Button)
+{
+	PlayMenuSound(Button == GetCancelButton() ? EBFMenuSound::Cancel : EBFMenuSound::Confirm);
+}
+
+void UBFMenuScreenWidget::PlayMenuSound(EBFMenuSound Which) const
+{
+	const FBFMenuSoundStyle* Style = MenuSounds ? &MenuSounds->GetStyle(Which) : nullptr;
+	if (!Style || !Style->Sound)
+	{
+		UE_LOG(LogBossFight, Warning, TEXT("BFMenuSound %s has no sound %d settings=%s"), *GetName(), static_cast<int32>(Which), *GetNameSafe(MenuSounds));
+		return;
+	}
+	UE_LOG(LogBossFight, Log, TEXT("BFMenuSound %s plays %s volume=%.2f seconds=%.3f paused=%d"), *GetName(), *Style->Sound->GetName(), Style->Volume, Style->Sound->GetDuration(),
+		UGameplayStatics::IsGamePaused(this) ? 1 : 0);
+	OnMenuSound.Broadcast(*this, Which);
+	// A UI sound also plays in a paused game. One that persists plays on through the map change that Start and Return to Title begin.
+	constexpr bool bPersistAcrossLevelTransition = true;
+	UGameplayStatics::SpawnSound2D(this, Style->Sound, Style->Volume, 1.f, 0.f, nullptr, bPersistAcrossLevelTransition);
 }
 
 FReply UBFMenuScreenWidget::NativeOnMouseMove(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent)

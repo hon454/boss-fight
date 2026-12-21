@@ -22,6 +22,7 @@ void UBFResultMenuViewModel::Open(const FBFResultMenuTiming& InTiming)
 	Timing = InTiming;
 	ElapsedSeconds = 0.f;
 	bOpen = true;
+	bPromptStarted = false;
 	Apply();
 }
 
@@ -34,6 +35,11 @@ void UBFResultMenuViewModel::Advance(float DeltaSeconds)
 	const bool bCouldChoose = CanChoose();
 	ElapsedSeconds += DeltaSeconds;
 	Apply();
+	if (!bPromptStarted && BFResultBannerRules::HasPromptStarted(Timing, ElapsedSeconds))
+	{
+		bPromptStarted = true;
+		OnPromptStarted.Broadcast();
+	}
 	if (!bCouldChoose && CanChoose())
 	{
 		OnChoiceOpened.Broadcast();

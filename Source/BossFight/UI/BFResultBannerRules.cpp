@@ -79,6 +79,11 @@ namespace BFResultBannerRules
 		return FadeIn > 0.f ? FMath::Clamp((ElapsedSeconds - Start) / FadeIn, 0.f, 1.f) : 1.f;
 	}
 
+	bool HasPromptStarted(const FBFResultMenuTiming& Timing, float ElapsedSeconds)
+	{
+		return ElapsedSeconds >= FMath::Max(Timing.BlackoutSeconds, 0.f);
+	}
+
 	bool CanChoose(const FBFResultMenuTiming& Timing, float ElapsedSeconds)
 	{
 		return ElapsedSeconds >= FMath::Max(Timing.BlackoutSeconds, 0.f) + FMath::Max(Timing.PromptFadeInSeconds, 0.f);

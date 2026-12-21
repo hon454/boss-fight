@@ -67,6 +67,8 @@ void UBFPauseMenuWidget::HandleTitleClicked()
 	UE_LOG(LogBossFight, Log, TEXT("BFPauseMenu title chosen view_model=%s"), *GetNameSafe(GetViewModel()));
 	if (UBFPauseMenuViewModel* ViewModel = GetViewModel())
 	{
+		// The menu stands until the map opens, and the releases still reach it.
+		DisarmActions();
 		ViewModel->RequestTitle();
 	}
 }

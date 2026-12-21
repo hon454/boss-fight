@@ -2,7 +2,6 @@
 
 #include "BossFight.h"
 #include "GameFramework/PlayerController.h"
-#include "Kismet/GameplayStatics.h"
 #include "Kismet/KismetSystemLibrary.h"
 #include "UI/BFMenuLayer.h"
 #include "UI/BFTitleScreenViewModel.h"
@@ -30,7 +29,7 @@ void ABFTitleHUD::HandleStartRequested()
 	UE_LOG(LogBossFight, Log, TEXT("BFTitleHUD start requested map=%s"), *FightMap.ToString());
 	if (!FightMap.IsNull())
 	{
-		UGameplayStatics::OpenLevelBySoftObjectPtr(this, FightMap);
+		OpenMapAfterSound(FightMap);
 	}
 }
 

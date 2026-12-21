@@ -253,6 +253,10 @@ bool FBFResultMenuPresenceTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("The whole band after its fade-in"), GetPromptOpacity(Timing, 30.f), 1.f, Tolerance);
 	TestEqual(TEXT("No fade-in: the whole band at the end of the blackout"), GetPromptOpacity(FBFResultMenuTiming{ 1.f, 0.f }, 1.f), 1.f, Tolerance);
 
+	TestFalse(TEXT("The band has not started before the end of the blackout"), HasPromptStarted(Timing, 0.99f));
+	TestTrue(TEXT("The band starts at the end of the blackout"), HasPromptStarted(Timing, 1.f));
+	TestTrue(TEXT("No blackout time: the band starts at once"), HasPromptStarted(FBFResultMenuTiming(), 0.f));
+
 	TestFalse(TEXT("No choice through the blackout"), CanChoose(Timing, 0.99f));
 	TestFalse(TEXT("No choice as the band starts to show"), CanChoose(Timing, 1.f));
 	TestFalse(TEXT("No choice while the band fades in"), CanChoose(Timing, 1.39f));
@@ -269,7 +273,9 @@ bool FBFResultMenuViewModelTest::RunTest(const FString& Parameters)
 	UBFResultMenuViewModel* ViewModel = NewObject<UBFResultMenuViewModel>();
 	int32 Retries = 0;
 	int32 Titles = 0;
+	int32 PromptStarts = 0;
 	int32 ChoiceOpenings = 0;
+	ViewModel->OnPromptStarted.AddLambda([&PromptStarts]() { ++PromptStarts; });
 	ViewModel->OnChoiceOpened.AddLambda([&ChoiceOpenings]() { ++ChoiceOpenings; });
 	ViewModel->OnRetryRequested.AddLambda([&Retries]() { ++Retries; });
 	ViewModel->OnTitleRequested.AddLambda([&Titles]() { ++Titles; });
@@ -290,11 +296,13 @@ bool FBFResultMenuViewModelTest::RunTest(const FString& Parameters)
 	ViewModel->RequestTitle();
 	TestEqual(TEXT("The retry is dropped during the blackout"), Retries, 0);
 	TestEqual(TEXT("The title is dropped during the blackout"), Titles, 0);
+	TestEqual(TEXT("The band has not started in the blackout"), PromptStarts, 0);
 	for (int32 Step = 0; Step < 14; ++Step)
 	{
 		ViewModel->Advance(0.05f);
 	}
 	TestEqual(TEXT("Half the band after 1.2 s"), ViewModel->GetPromptOpacity(), 0.5f, 0.001f);
+	TestEqual(TEXT("The band starts once, while it fades in"), PromptStarts, 1);
 	TestFalse(TEXT("No choice while the band fades in"), ViewModel->CanChoose());
 	TestEqual(TEXT("The choice is not opened while the band fades in"), ChoiceOpenings, 0);
 	ViewModel->RequestRetry();
@@ -311,6 +319,7 @@ bool FBFResultMenuViewModelTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("The choice opens once when the band is fully shown"), ChoiceOpenings, 1);
 	ViewModel->Advance(0.05f);
 	TestEqual(TEXT("The choice opens only once"), ChoiceOpenings, 1);
+	TestEqual(TEXT("The band starts only once"), PromptStarts, 1);
 	ViewModel->RequestRetry();
 	ViewModel->RequestTitle();
 	TestEqual(TEXT("The retry goes through"), Retries, 1);
@@ -331,6 +340,16 @@ bool FBFResultMenuViewModelTest::RunTest(const FString& Parameters)
 		ViewModel->Advance(0.05f);
 	}
 	TestEqual(TEXT("Opened again: the choice opens again"), ChoiceOpenings, 2);
+	TestEqual(TEXT("Opened again: the band starts again"), PromptStarts, 2);
+
+	ViewModel->Open(MakeMenuTiming());
+	ViewModel->Advance(0.05f);
+	ViewModel->Close();
+	ViewModel->Advance(30.f);
+	TestEqual(TEXT("Closed in the blackout: the band never starts"), PromptStarts, 2);
+	ViewModel->Open(FBFResultMenuTiming());
+	ViewModel->Advance(0.05f);
+	TestEqual(TEXT("No blackout and no fade-in time: the band starts on the first advance"), PromptStarts, 3);
 	return true;
 }
 

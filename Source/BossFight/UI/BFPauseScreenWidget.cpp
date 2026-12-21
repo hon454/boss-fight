@@ -5,6 +5,7 @@
 #include "Input/CommonUIInputTypes.h"
 #include "Input/UIActionBindingHandle.h"
 #include "MVVMSubsystem.h"
+#include "UI/BFMenuSoundSettings.h"
 #include "UI/BFPauseMenuViewModel.h"
 #include "View/MVVMView.h"
 
@@ -48,9 +49,14 @@ bool UBFPauseScreenWidget::HasActionBindings() const
 
 void UBFPauseScreenWidget::NativeOnDeactivated()
 {
+	DisarmActions();
+	Super::NativeOnDeactivated();
+}
+
+void UBFPauseScreenWidget::DisarmActions()
+{
 	bPauseArmed = false;
 	bBackArmed = false;
-	Super::NativeOnDeactivated();
 }
 
 void UBFPauseScreenWidget::HandlePausePressed()
@@ -66,6 +72,7 @@ void UBFPauseScreenWidget::HandlePauseReleased()
 	}
 	bPauseArmed = false;
 	UE_LOG(LogBossFight, Log, TEXT("BFPauseScreen %s pause key resumes"), *GetName());
+	PlayMenuSound(EBFMenuSound::Cancel);
 	PauseViewModel->RequestContinue();
 }
 
@@ -82,5 +89,6 @@ void UBFPauseScreenWidget::HandleBackActionReleased()
 	}
 	bBackArmed = false;
 	UE_LOG(LogBossFight, Log, TEXT("BFPauseScreen %s back key"), *GetName());
+	PlayMenuSound(EBFMenuSound::Cancel);
 	HandleBackPressed();
 }

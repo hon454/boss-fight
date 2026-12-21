@@ -31,6 +31,7 @@
 #include "UI/BFHealthBarViewModel.h"
 #include "UI/BFLockOnReticleViewModel.h"
 #include "UI/BFMenuLayer.h"
+#include "UI/BFMenuSoundSettings.h"
 #include "UI/BFPauseMenuSettings.h"
 #include "UI/BFPauseMenuViewModel.h"
 #include "UI/BFPauseMenuWidget.h"
@@ -329,7 +330,7 @@ void ABFHUD::HandleTitleRequested()
 	UE_LOG(LogBossFight, Log, TEXT("BFResult title requested map=%s phase=%d"), *TitleMap.ToString(), static_cast<int32>(ResultPhase));
 	if (!TitleMap.IsNull())
 	{
-		UGameplayStatics::OpenLevelBySoftObjectPtr(this, TitleMap);
+		OpenMapAfterSound(TitleMap);
 	}
 }
 
@@ -441,7 +442,7 @@ void ABFHUD::CreatePauseMenu()
 	PauseMenu->OnContinueRequested.AddUObject(this, &ThisClass::HandlePauseContinue);
 	PauseMenu->OnRestartRequested.AddUObject(this, &ThisClass::HandlePauseRestart);
 	PauseMenu->OnControlsRequested.AddUObject(this, &ThisClass::HandlePauseControls);
-	PauseMenu->OnTitleRequested.AddUObject(this, &ThisClass::HandlePauseTitle);
+	PauseMenu->OnTitleRequested.AddUObject(this, &ThisClass::HandleTitleRequested);
 	PauseMenu->OnControlsBackRequested.AddUObject(this, &ThisClass::HandleControlsBack);
 	UE_LOG(LogBossFight, Log, TEXT("BFPause menu class=%s guide class=%s settings=%s"), *GetNameSafe(PauseMenuClass.Get()), *GetNameSafe(ControlsGuideClass.Get()),
 		*GetNameSafe(PauseSettings));
@@ -505,6 +506,7 @@ bool ABFHUD::TryOpenPauseMenu()
 	PauseMenuWidget = Menu;
 	if (Menu)
 	{
+		Menu->PlayMenuSound(EBFMenuSound::Open);
 		bPausedByMenu = UGameplayStatics::SetGamePaused(this, true);
 		// The menu takes the fight HUD's place while the game stands still.
 		if (PlayerHUDWidget)
@@ -573,10 +575,12 @@ void ABFHUD::HandlePauseRestart()
 	}
 }
 
-void ABFHUD::HandlePauseTitle()
+void ABFHUD::HandleMapOpening()
 {
-	ClosePauseMenu();
-	HandleTitleRequested();
+	if (bPausedByMenu || bHidPlayerHUDForPause)
+	{
+		ClosePauseMenu();
+	}
 }
 
 // The rows are read from the mapping context the player character adds, each time the guide opens.

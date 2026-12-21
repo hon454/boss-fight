@@ -4,6 +4,7 @@
 #include "UI/BFResultBannerRules.h"
 #include "BFResultMenuViewModel.generated.h"
 
+DECLARE_MULTICAST_DELEGATE(FBFOnResultMenuPrompt);
 DECLARE_MULTICAST_DELEGATE(FBFOnResultMenuChoice);
 
 UCLASS(BlueprintType)
@@ -32,6 +33,9 @@ public:
 	float GetElapsedSeconds() const { return ElapsedSeconds; }
 	float GetBlackoutOpacity() const { return BlackoutOpacity; }
 	float GetPromptOpacity() const { return PromptOpacity; }
+
+	// Broadcast once per opening, on the advance that starts the prompt band's fade-in.
+	FBFOnResultMenuPrompt OnPromptStarted;
 
 	// Broadcast once per opening, on the advance that makes CanChoose true.
 	FBFOnResultMenuChoice OnChoiceOpened;
@@ -64,4 +68,5 @@ private:
 	FBFResultMenuTiming Timing;
 	float ElapsedSeconds = 0.f;
 	bool bOpen = false;
+	bool bPromptStarted = false;
 };

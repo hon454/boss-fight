@@ -3,6 +3,7 @@
 #include "BossFight.h"
 #include "Input/UIActionBindingHandle.h"
 #include "MVVMSubsystem.h"
+#include "UI/BFMenuSoundSettings.h"
 #include "UI/BFResultMenuViewModel.h"
 #include "UI/BFTextButton.h"
 #include "View/MVVMView.h"
@@ -22,22 +23,26 @@ void UBFResultMenuWidget::NativeOnInitialized()
 
 void UBFResultMenuWidget::NativeDestruct()
 {
+	StopListening();
+	Super::NativeDestruct();
+}
+
+void UBFResultMenuWidget::StopListening()
+{
 	if (ViewModel)
 	{
+		ViewModel->OnPromptStarted.RemoveAll(this);
 		ViewModel->OnChoiceOpened.RemoveAll(this);
 	}
-	Super::NativeDestruct();
 }
 
 void UBFResultMenuWidget::SetViewModel(UBFResultMenuViewModel* InViewModel)
 {
-	if (ViewModel)
-	{
-		ViewModel->OnChoiceOpened.RemoveAll(this);
-	}
+	StopListening();
 	ViewModel = InViewModel;
 	if (ViewModel)
 	{
+		ViewModel->OnPromptStarted.AddUObject(this, &ThisClass::HandlePromptStarted);
 		ViewModel->OnChoiceOpened.AddUObject(this, &ThisClass::HandleChoiceOpened);
 	}
 	ApplyChoiceState();
@@ -75,6 +80,11 @@ void UBFResultMenuWidget::ApplyChoiceState()
 			Button->SetIsFocusable(bCanChoose);
 		}
 	}
+}
+
+void UBFResultMenuWidget::HandlePromptStarted()
+{
+	PlayMenuSound(EBFMenuSound::Open);
 }
 
 void UBFResultMenuWidget::HandleChoiceOpened()

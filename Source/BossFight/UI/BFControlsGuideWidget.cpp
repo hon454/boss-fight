@@ -26,6 +26,11 @@ UBFTextButton* UBFControlsGuideWidget::GetFirstButton() const
 	return BackButton;
 }
 
+UBFTextButton* UBFControlsGuideWidget::GetCancelButton() const
+{
+	return BackButton;
+}
+
 int32 UBFControlsGuideWidget::GetRowCount() const
 {
 	return RowsBox ? RowsBox->GetChildrenCount() : 0;

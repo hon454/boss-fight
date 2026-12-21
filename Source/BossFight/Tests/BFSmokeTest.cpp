@@ -56,6 +56,8 @@
 #include "UI/BFControlsGuideRules.h"
 #include "UI/BFControlsGuideWidget.h"
 #include "UI/BFMenuLayer.h"
+#include "UI/BFMenuScreenWidget.h"
+#include "UI/BFMenuSoundSettings.h"
 #include "UI/BFPauseMenuSettings.h"
 #include "UI/BFPauseMenuWidget.h"
 #include "UI/BFResultBannerViewModel.h"
@@ -121,6 +123,8 @@ namespace BFSmokeTestData
 	constexpr float RetryTimeout = 20.f;
 	constexpr float EndPlayTimeout = 20.f;
 	constexpr float TravelTimeout = 60.f;
+	// The longest start of a sound measured without a load is 0.035 s.
+	constexpr double MinSoundToMapLoadSeconds = 0.05;
 	// World time the title stays up after the quit request, so a request that ends PIE fails.
 	constexpr double StillUpAfterQuitSeconds = 0.5;
 	const FString DeathText(TEXT("YOU DIED"));
@@ -179,6 +183,11 @@ namespace BFSmokeTestData
 		// The result menu's blackout when the menu was first seen active, and its black image, to see it gone after the retry.
 		float BlackoutWhenMenuOpened = -1.f;
 		TWeakObjectPtr<UImage> ResultBlackout;
+		// The sounds the menus played since the last look, in order (Q-023).
+		TArray<FString> MenuSounds;
+		double LastMenuSoundAt = 0.0;
+		// For each map the menus opened, the seconds between the last sound and the start of the load.
+		TArray<double> SoundToMapLoadSeconds;
 		int32 QuitRequests = 0;
 		double QuitRequestedAt = 0.0;
 		bool bFailed = false;
@@ -1467,6 +1476,25 @@ namespace BFSmokeTestPause
 		return true;
 	}
 
+	// Presses keys between the choice that opens a map and the load. None may act: the sound check after the travel sees each one that did.
+	void AddPressesBeforeMapLoad(FAutomationTestBase& Test, const TSharedRef<FRun>& Run, const TCHAR* Map, bool bPaused, const TCHAR* When)
+	{
+		AddStep(Run, [&Test, Run, Map, bPaused, When]()
+		{
+			const UWorld* World = FindStartedPIEWorld(Map);
+			if (!Test.TestNotNull(FString::Printf(TEXT("%s: the map load has not started yet"), When), World))
+			{
+				return false;
+			}
+			APlayerController* Controller = World->GetFirstPlayerController();
+			for (const FKey& Key : { EKeys::Down, EKeys::Left, EKeys::Enter, PauseKey() })
+			{
+				PressKey(*Controller, Key);
+			}
+			return Test.TestEqual(FString::Printf(TEXT("%s: the world is paused until the map opens"), When), World->IsPaused(), bPaused);
+		});
+	}
+
 	// A key held down: the press, then repeats while it stays down, then the release. A pad button and a keyboard key both repeat while
 	// held (Slate key events with the repeat flag).
 	bool KeyDown(FAutomationTestBase& Test, const FRun& Run, const FKey& Key, bool bRepeat, const TCHAR* When)
@@ -1884,11 +1912,47 @@ namespace BFSmokeTestMenu
 		ADD_LATENT_AUTOMATION_COMMAND(FWaitFor(Test, Run, FString::Printf(TEXT("a few frames after %s"), *What), StateTimeout, [Frame]() { return GFrameCounter >= *Frame + SettleFrames; }));
 	}
 
-	// An input and the button that is the only selected one after it. Null while the focus is meant to be away.
+	const TCHAR* SoundName(EBFMenuSound Which)
+	{
+		switch (Which)
+		{
+		case EBFMenuSound::Open:
+			return TEXT("Open");
+		case EBFMenuSound::Move:
+			return TEXT("Move");
+		case EBFMenuSound::Confirm:
+			return TEXT("Confirm");
+		case EBFMenuSound::Cancel:
+			return TEXT("Cancel");
+		}
+		return TEXT("unknown");
+	}
+
+	// The menus played these sounds and no other since the last look, in this order (Q-023). The run goes on after a failure.
+	void CheckSounds(FAutomationTestBase& Test, FRun& Run, const FString& What, const TCHAR* Expected)
+	{
+		const FString Played = FString::Join(Run.MenuSounds, TEXT(" "));
+		Run.MenuSounds.Reset();
+		UE_LOG(LogBossFight, Log, TEXT("BFSmoke menu sounds %s: [%s]"), *What, *Played);
+		Test.TestEqual(What + TEXT(": the menu sounds"), Played, FString(Expected));
+	}
+
+	void AddSoundCheck(FAutomationTestBase& Test, const TSharedRef<FRun>& Run, const FString& What, const TCHAR* Expected)
+	{
+		AddStep(Run, [&Test, Run, What, Expected]()
+		{
+			CheckSounds(Test, *Run, What, Expected);
+			return true;
+		});
+	}
+
+	// An input, the button that is the only selected one after it, and the menu sounds it plays. The button is null while the focus is meant
+	// to be away.
 	struct FInput
 	{
 		TFunction<void()> Do;
 		TFunction<UBFTextButton*()> Expected;
+		const TCHAR* Sounds = TEXT("");
 	};
 
 	// One rule: put the cursor beside the buttons and the focus on Start, do the inputs, and look at the selection after each.
@@ -1910,12 +1974,17 @@ namespace BFSmokeTestMenu
 			return true;
 		});
 		Settle(Test, Run, What + TEXT(": the start"));
-		AddStep(Run, [&Test, Run, Menu, What, Start]() { return CheckSelected(Test, *Run, Menu.Find(), Start(), What + TEXT(", the start")); });
+		AddStep(Run, [&Test, Run, Menu, What, Start]()
+		{
+			Run->MenuSounds.Reset();
+			return CheckSelected(Test, *Run, Menu.Find(), Start(), What + TEXT(", the start"));
+		});
 		for (int32 Index = 0; Index < Inputs.Num(); ++Index)
 		{
 			const FString Input = FString::Printf(TEXT("%s, input %d of %d"), *What, Index + 1, Inputs.Num());
 			AddStep(Run, [Do = Inputs[Index].Do]() { Do(); return true; });
 			Settle(Test, Run, Input);
+			AddSoundCheck(Test, Run, Input, Inputs[Index].Sounds);
 			if (Inputs[Index].Expected)
 			{
 				AddStep(Run, [&Test, Run, Menu, Input, Expected = Inputs[Index].Expected]() { return CheckSelected(Test, *Run, Menu.Find(), Expected(), Input); });
@@ -1931,6 +2000,7 @@ namespace BFSmokeTestMenu
 		{
 			return [Run, Button, At]() { MoveMouse(*Run, SpotOn(*Button(), At)); };
 		};
+		const auto Press = [Run](bool bDown) -> TFunction<void()> { return [Run, bDown]() { PressMouse(*Run, EKeys::LeftMouseButton, bDown); }; };
 		const TFunction<void()> MoveOff = [Run]() { MoveMouse(*Run, EmptySpotOf(*Run)); };
 		const TFunction<void()> LoseToViewport = [Run]() { FocusViewport(*Run); };
 		const TFunction<void()> LoseToNothing = [Run]() { FSlateApplication::Get().ClearUserFocus(FindController(*Run)->GetLocalPlayer()->GetSlateUser()->GetUserIndex(), EFocusCause::Cleared); };
@@ -1960,17 +2030,21 @@ namespace BFSmokeTestMenu
 		AddRule(Test, Run, Menu, TEXT("the focus leaves the window and comes back"), Last, { { LoseToNothing, nullptr }, { LoseToViewport, Last } });
 		AddRule(Test, Run, Menu, TEXT("the mouse leaves the button"), Last, { { MoveTo(Last), Last }, { MoveOff, Last } });
 		AddRule(Test, Run, Menu, TEXT("a right click on the selected button"), Last, { { MoveTo(Last), Last }, { Click(EKeys::RightMouseButton), Last } });
+		AddRule(Test, Run, Menu, TEXT("the arrow and the d-pad with nowhere to go"), First, { { Key(Menu.Previous), First }, { Key(Menu.PadPrevious), First } });
 		AddRule(Test, Run, Menu, TEXT("the input switches to the pad"), Last, { { Key(BFSmokeTestPause::UnusedPadKey()), Last } });
 		if (Menu.Second)
 		{
 			const TFunction<UBFTextButton*()> Second = Menu.Second;
 			// The cursor rests on the second button, and the arrow goes on from it. A click on it there does not select it. A move inside it does.
-			AddRule(Test, Run, Menu, TEXT("the mouse and the arrow in turn"), First, { { MoveTo(Second), Second }, { Key(Menu.Previous), First },
-				{ Click(EKeys::RightMouseButton), First }, { Click(EKeys::MiddleMouseButton), First }, { MoveTo(Second, FVector2f(0.45f, 0.5f)), Second } });
-			AddRule(Test, Run, Menu, TEXT("the arrow after a click beside the buttons"), Second, { { Click(EKeys::LeftMouseButton), Second }, { Key(Menu.Previous), First } });
-			AddRule(Test, Run, Menu, TEXT("the arrow after the focus came back"), Second, { { LoseToViewport, Second }, { Key(Menu.Previous), First } });
+			AddRule(Test, Run, Menu, TEXT("the mouse and the arrow in turn"), First, { { MoveTo(Second), Second, TEXT("Move") }, { Key(Menu.Previous), First, TEXT("Move") },
+				{ Click(EKeys::RightMouseButton), First }, { Click(EKeys::MiddleMouseButton), First }, { MoveTo(Second, FVector2f(0.45f, 0.5f)), Second, TEXT("Move") } });
+			// A left press selects the button under the cursor. Let go beside it, it chooses nothing, and only then does the move sound.
+			AddRule(Test, Run, Menu, TEXT("a left press that leaves the button"), First, { { MoveTo(Second), Second, TEXT("Move") }, { Key(Menu.Previous), First, TEXT("Move") },
+				{ Press(true), Second }, { MoveOff, Second }, { Press(false), Second, TEXT("Move") } });
+			AddRule(Test, Run, Menu, TEXT("the arrow after a click beside the buttons"), Second, { { Click(EKeys::LeftMouseButton), Second }, { Key(Menu.Previous), First, TEXT("Move") } });
+			AddRule(Test, Run, Menu, TEXT("the arrow after the focus came back"), Second, { { LoseToViewport, Second }, { Key(Menu.Previous), First, TEXT("Move") } });
 			AddRule(Test, Run, Menu, TEXT("the d-pad after the switch to the pad"), Second,
-				{ { Key(BFSmokeTestPause::UnusedPadKey()), Second }, { Key(Menu.PadPrevious), First }, { Key(Menu.Next), Second } });
+				{ { Key(BFSmokeTestPause::UnusedPadKey()), Second }, { Key(Menu.PadPrevious), First, TEXT("Move") }, { Key(Menu.Next), Second, TEXT("Move") } });
 			// The switch back to the keyboard puts the PC's cursor back where the mouse was left, which is no move of the mouse.
 			AddRule(Test, Run, Menu, TEXT("the cursor jumps to the other button with the switch from the pad to the keyboard"), First,
 				{ { Key(BFSmokeTestPause::UnusedPadKey()), First }, { [Second, SwitchToKeyboard = Key(EKeys::F9)]()
@@ -2005,6 +2079,18 @@ bool FBFSmokeOneRunTest::RunTest(const FString& Parameters)
 	TestCursorPosition = FVector2D(-10000.0, -10000.0);
 	PinCursor();
 	const FDelegateHandle PinHandle = FSlateApplication::Get().OnPreTick().AddLambda([](float) { PinCursor(); });
+	const FDelegateHandle SoundHandle = UBFMenuScreenWidget::OnMenuSound.AddLambda([Run](const UBFMenuScreenWidget&, EBFMenuSound Which)
+	{
+		Run->MenuSounds.Add(BFSmokeTestMenu::SoundName(Which));
+		Run->LastMenuSoundAt = FPlatformTime::Seconds();
+	});
+	const FDelegateHandle MapLoadHandle = FCoreUObjectDelegates::PreLoadMap.AddLambda([Run](const FString&)
+	{
+		if (Run->LastMenuSoundAt > 0.0)
+		{
+			Run->SoundToMapLoadSeconds.Add(FPlatformTime::Seconds() - Run->LastMenuSoundAt);
+		}
+	});
 	UE_LOG(LogBossFight, Log, TEXT("BFSmoke begin map=%s skip_headless_drawing=%d->0"), TitleMap, SkipHeadlessDrawingBefore);
 
 	// Loads the map in the editor and starts PIE; the queued commands wait until the match has started.
@@ -2012,6 +2098,8 @@ bool FBFSmokeOneRunTest::RunTest(const FString& Parameters)
 	{
 		SkipHeadlessDrawing->Set(SkipHeadlessDrawingBefore, ECVF_SetByCode);
 		ReleaseCursor(PinHandle);
+		UBFMenuScreenWidget::OnMenuSound.Remove(SoundHandle);
+		FCoreUObjectDelegates::PreLoadMap.Remove(MapLoadHandle);
 		return false;
 	}
 
@@ -2023,6 +2111,7 @@ bool FBFSmokeOneRunTest::RunTest(const FString& Parameters)
 	{
 		return BFSmokeTestTitle::IsTitleScreenReady(*Run);
 	}));
+	BFSmokeTestMenu::AddSoundCheck(*this, Run, TEXT("The title screen shows"), TEXT(""));
 	// Q-006 AC2: the start button, pressed with an Accept key (Enter), opens the Arena map.
 	AddStep(Run, [this, Run]()
 	{
@@ -2035,12 +2124,14 @@ bool FBFSmokeOneRunTest::RunTest(const FString& Parameters)
 		PressKey(*Controller, EKeys::Enter);
 		return true;
 	});
+	BFSmokeTestPause::AddPressesBeforeMapLoad(*this, Run, TitleMap, false, TEXT("After the start button"));
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitFor(*this, Run, TEXT("the start button opens the Arena map with the player character"), TravelTimeout, []()
 	{
 		const UWorld* World = FindStartedPIEWorld(ArenaMap);
 		return World && Cast<ABFPlayerCharacter>(World->GetFirstPlayerController()->GetPawn()) != nullptr;
 	}));
 
+	BFSmokeTestMenu::AddSoundCheck(*this, Run, TEXT("The start button chosen with Enter"), TEXT("Confirm"));
 	// AC1: the real map, its game mode, the player character under the player controller, one dragon.
 	AddStep(Run, [this, Run]()
 	{
@@ -2142,6 +2233,7 @@ bool FBFSmokeOneRunTest::RunTest(const FString& Parameters)
 		return TestTrue(TEXT("The release of the Menu button that opened the menu leaves it open"), HUD && HUD->IsPauseMenuOpen() && BFSmokeTestPause::IsPauseMenuReady(*Run)
 			&& BFSmokeTestPause::IsWorldPaused(*Run));
 	});
+	BFSmokeTestMenu::AddSoundCheck(*this, Run, TEXT("The Menu button opens the pause menu, its release included"), TEXT("Open"));
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitFor(*this, Run, TEXT("half a second of wall-clock time under the pause menu"), StateTimeout, [Pause]()
 	{
 		return FPlatformTime::Seconds() - Pause->WallSeconds >= BFSmokeTestPause::FrozenSeconds;
@@ -2183,6 +2275,7 @@ bool FBFSmokeOneRunTest::RunTest(const FString& Parameters)
 	{
 		return GFrameCounter >= Pause->Frame + BFSmokeTestPause::RefusedFrames;
 	}));
+	BFSmokeTestMenu::AddSoundCheck(*this, Run, TEXT("The Menu button closes the pause menu"), TEXT("Cancel"));
 	AddStep(Run, [this, Run, Pause]()
 	{
 		const bool bClosed = BFSmokeTestPause::CheckClosed(*this, *Run, TEXT("Closed with the Menu button"));
@@ -2226,6 +2319,7 @@ bool FBFSmokeOneRunTest::RunTest(const FString& Parameters)
 		{
 			return BFSmokeTestPause::IsPauseMenuReady(*Run, &UBFPauseMenuWidget::GetControlsButton);
 		}));
+		BFSmokeTestMenu::AddSoundCheck(*this, Run, FString::Printf(TEXT("The arrows go to the controls button (%s)"), When), TEXT("Move Move"));
 		AddStep(Run, [this, Run]() { return BFSmokeTestPause::Press(*this, *Run, EKeys::Enter, TEXT("on the controls button")); });
 		ADD_LATENT_AUTOMATION_COMMAND(FWaitFor(*this, Run, FString::Printf(TEXT("the controls guide opens over the pause menu and focuses its back button (%s)"), When), StateTimeout, [Run]()
 		{
@@ -2233,6 +2327,7 @@ bool FBFSmokeOneRunTest::RunTest(const FString& Parameters)
 			return Guide && Guide->IsActivated() && BFSmokeTestPause::TopMenu(*Run) == Guide && InputModeName(*Run) == TEXT("Menu")
 				&& HasFocus(Guide->GetBackButton(), FindController(*Run)) && MenuCount(*Run) == 2;
 		}));
+		BFSmokeTestMenu::AddSoundCheck(*this, Run, FString::Printf(TEXT("The controls guide opens (%s)"), When), TEXT("Confirm"));
 	};
 	// The pad's buttons work while the focus is off the menu. The menu takes a lost focus back on the next frame (Q-022), so the button comes
 	// in the frame the focus leaves. A pad press after the mouse switches CommonUI to the pad, and the switch gives the menu the focus, so a
@@ -2251,6 +2346,7 @@ bool FBFSmokeOneRunTest::RunTest(const FString& Parameters)
 		});
 	};
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitFor(*this, Run, TEXT("the pause menu opens again"), StateTimeout, [Run]() { return BFSmokeTestPause::IsPauseMenuReady(*Run); }));
+	BFSmokeTestMenu::AddSoundCheck(*this, Run, TEXT("The pause menu opens again"), TEXT("Open"));
 	BFSmokeTestMenu::AddRules(*this, Run, { TEXT("On the pause menu"), [Run]() -> UUserWidget* { return BFSmokeTestPause::FindPauseMenu(*Run); },
 		[Run]() { return BFSmokeTestPause::FindPauseMenu(*Run)->GetContinueButton(); }, [Run]() { return BFSmokeTestPause::FindPauseMenu(*Run)->GetRestartButton(); },
 		EKeys::Down, EKeys::Up, EKeys::Gamepad_DPad_Up });
@@ -2267,25 +2363,36 @@ bool FBFSmokeOneRunTest::RunTest(const FString& Parameters)
 	{
 		return BFSmokeTestPause::IsPauseMenuReady(*Run) && MenuCount(*Run) == 1;
 	}));
+	BFSmokeTestMenu::AddSoundCheck(*this, Run, TEXT("B steps back from the controls guide"), TEXT("Cancel"));
 	AddStep(Run, [this, Run]() { return TestTrue(TEXT("The world is still paused back on the pause menu"), BFSmokeTestPause::IsWorldPaused(*Run)); });
+	OpenGuide(TEXT("for its back button"));
+	AddStep(Run, [this, Run]() { return BFSmokeTestPause::Press(*this, *Run, EKeys::Enter, TEXT("on the back button")); });
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitFor(*this, Run, TEXT("the back button takes the controls guide back to the pause menu"), StateTimeout, [Run]()
+	{
+		return BFSmokeTestPause::IsPauseMenuReady(*Run) && MenuCount(*Run) == 1;
+	}));
+	BFSmokeTestMenu::AddSoundCheck(*this, Run, TEXT("The back button chosen with Enter"), TEXT("Cancel"));
 	OpenGuide(TEXT("again"));
 	AddStep(Run, [this, Run]() { return BFSmokeTestPause::Press(*this, *Run, BFSmokeTestPause::PauseKey(), TEXT("to close the controls guide and the menu")); });
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitFor(*this, Run, TEXT("the Menu button closes the controls guide and the pause menu"), StateTimeout, [Run]()
 	{
 		return BFSmokeTestPause::IsPauseClosed(*Run);
 	}));
+	BFSmokeTestMenu::AddSoundCheck(*this, Run, TEXT("The Menu button closes the controls guide and the pause menu"), TEXT("Cancel"));
 	AddStep(Run, [this, Run]()
 	{
 		const bool bClosed = BFSmokeTestPause::CheckClosed(*this, *Run, TEXT("Closed from the controls guide with the Menu button"));
 		return BFSmokeTestPause::Press(*this, *Run, BFSmokeTestPause::PauseKey(), TEXT("to open before closing it at once")) && bClosed;
 	});
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitFor(*this, Run, TEXT("the pause menu opens to be closed at once"), StateTimeout, [Run]() { return BFSmokeTestPause::IsPauseMenuReady(*Run); }));
+	BFSmokeTestMenu::AddSoundCheck(*this, Run, TEXT("The pause menu opens to be closed at once"), TEXT("Open"));
 	AddStep(Run, [this, Run]() { return BFSmokeTestPause::Press(*this, *Run, BFSmokeTestPause::PauseKey(), TEXT("to close before opening at once")); });
 	// The world runs and the game has the input, while the closed menu is still on the menu layer.
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitFor(*this, Run, TEXT("the game has the input again after the Menu button closed the menu"), StateTimeout, [Run]()
 	{
 		return !BFSmokeTestPause::IsWorldPaused(*Run) && InputModeName(*Run) == TEXT("Game");
 	}));
+	BFSmokeTestMenu::AddSoundCheck(*this, Run, TEXT("The Menu button closes the pause menu at once"), TEXT("Cancel"));
 	AddStep(Run, [this, Run]()
 	{
 		const ABFHUD* HUD = FindHUD(*Run);
@@ -2324,23 +2431,27 @@ bool FBFSmokeOneRunTest::RunTest(const FString& Parameters)
 		return BFSmokeTestPause::IsPauseMenuReady(*Run) && MenuCount(*Run) == 1 && Router && !Router->CanProcessNormalGameInput();
 	}));
 	AddStep(Run, [this, Run, Pause]() { return BFSmokeTestPause::CheckOpen(*this, *Run, *Pause, TEXT("Opened at once after closing")); });
+	BFSmokeTestMenu::AddSoundCheck(*this, Run, TEXT("The pause menu opens at once after it closed"), TEXT("Open"));
 	PressWithFocusOff(TEXT("To close with the focus off the menu"), BFSmokeTestPause::PauseKey(), [](const FRun& R) -> const UWidget* { return BFSmokeTestPause::FindPauseMenu(R); });
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitFor(*this, Run, TEXT("the Menu button closes the pause menu with the focus off it"), StateTimeout, [Run]()
 	{
 		return BFSmokeTestPause::IsPauseClosed(*Run);
 	}));
+	BFSmokeTestMenu::AddSoundCheck(*this, Run, TEXT("The Menu button closes the pause menu with the focus off it"), TEXT("Cancel"));
 	AddStep(Run, [this, Run]()
 	{
 		const bool bClosed = BFSmokeTestPause::CheckClosed(*this, *Run, TEXT("Closed with the Menu button with the focus off the menu"));
 		return BFSmokeTestPause::Press(*this, *Run, BFSmokeTestPause::PauseKey(), TEXT("to open for the continue button")) && bClosed;
 	});
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitFor(*this, Run, TEXT("the pause menu opens for the continue button"), StateTimeout, [Run]() { return BFSmokeTestPause::IsPauseMenuReady(*Run); }));
+	BFSmokeTestMenu::AddSoundCheck(*this, Run, TEXT("The pause menu opens for the continue button"), TEXT("Open"));
 	AddStep(Run, [this, Run]() { return BFSmokeTestPause::Press(*this, *Run, EKeys::Enter, TEXT("on the continue button")); });
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitFor(*this, Run, TEXT("the continue button closes the pause menu"), StateTimeout, [Run]() { return BFSmokeTestPause::IsPauseClosed(*Run); }));
+	BFSmokeTestMenu::AddSoundCheck(*this, Run, TEXT("The continue button chosen with Enter"), TEXT("Confirm"));
 	AddStep(Run, [this, Run]() { return BFSmokeTestPause::CheckClosed(*this, *Run, TEXT("Closed with the continue button")); });
 	// Q-022 AC4: space, the pad's A and a left click choose the button as Enter does, and the closed menu takes no focus back.
 	// A press and its release come a few frames apart, as a player's do: the pad's A needs the button hovered at the release.
-	const auto ChooseContinue = [this, Run](const TCHAR* What, TFunction<void(bool bDown)> Choose)
+	const auto ChooseContinue = [this, Run](const TCHAR* What, TFunction<void(bool bDown)> Choose, const TCHAR* DownSounds = TEXT(""))
 	{
 		AddStep(Run, [this, Run]() { return BFSmokeTestPause::Press(*this, *Run, BFSmokeTestPause::PauseKey(), TEXT("to open for another way to choose")); });
 		ADD_LATENT_AUTOMATION_COMMAND(FWaitFor(*this, Run, FString::Printf(TEXT("the pause menu opens for %s"), What), StateTimeout, [Run]() { return BFSmokeTestPause::IsPauseMenuReady(*Run); }));
@@ -2350,8 +2461,10 @@ bool FBFSmokeOneRunTest::RunTest(const FString& Parameters)
 			const UBFPauseMenuWidget* Menu = BFSmokeTestPause::FindPauseMenu(*Run);
 			return Menu && BFSmokeTestMenu::IsClickable(*Menu->GetContinueButton());
 		}));
+		BFSmokeTestMenu::AddSoundCheck(*this, Run, FString::Printf(TEXT("The pause menu opens for %s"), What), TEXT("Open"));
 		AddStep(Run, [Choose]() { Choose(true); return true; });
 		BFSmokeTestMenu::Settle(*this, Run, FString::Printf(TEXT("%s went down"), What));
+		BFSmokeTestMenu::AddSoundCheck(*this, Run, FString::Printf(TEXT("%s went down"), What), DownSounds);
 		AddStep(Run, [Choose]() { Choose(false); return true; });
 		// The closed menu fades out on the menu layer for a while. The focus moves in that time, and the menu has to leave it alone.
 		ADD_LATENT_AUTOMATION_COMMAND(FWaitFor(*this, Run, FString::Printf(TEXT("%s on the continue button gives the input back to the game"), What), StateTimeout, [Run]()
@@ -2373,6 +2486,7 @@ bool FBFSmokeOneRunTest::RunTest(const FString& Parameters)
 		AddStep(Run, [CheckViewportFocus]() { return CheckViewportFocus(TEXT("fades out")); });
 		ADD_LATENT_AUTOMATION_COMMAND(FWaitFor(*this, Run, FString::Printf(TEXT("%s on the continue button closes the pause menu"), What), StateTimeout, [Run]() { return BFSmokeTestPause::IsPauseClosed(*Run); }));
 		AddStep(Run, [this, Run, What, CheckViewportFocus]() { return BFSmokeTestPause::CheckClosed(*this, *Run, What) && CheckViewportFocus(TEXT("is gone")); });
+		BFSmokeTestMenu::AddSoundCheck(*this, Run, FString::Printf(TEXT("%s chose continue"), What), TEXT("Confirm"));
 	};
 	const auto HoldKey = [this, Run](const FKey& Key) -> TFunction<void(bool)>
 	{
@@ -2391,6 +2505,18 @@ bool FBFSmokeOneRunTest::RunTest(const FString& Parameters)
 		}
 		BFSmokeTestMenu::PressMouse(*Run, EKeys::LeftMouseButton, bDown);
 	});
+	// The cursor rests on the continue button while the arrow leaves it. The click selects and chooses it, and sounds once.
+	ChooseContinue(TEXT("A left click on the button that is not selected"), [this, Run](bool bDown)
+	{
+		if (bDown)
+		{
+			const UBFPauseMenuWidget* Menu = BFSmokeTestPause::FindPauseMenu(*Run);
+			BFSmokeTestMenu::MoveMouse(*Run, BFSmokeTestMenu::SpotOn(*Menu->GetContinueButton()));
+			PressKey(*FindController(*Run), EKeys::Down);
+			TestTrue(TEXT("The arrow leaves the continue button under the cursor"), HasFocus(Menu->GetRestartButton(), FindController(*Run)));
+		}
+		BFSmokeTestMenu::PressMouse(*Run, EKeys::LeftMouseButton, bDown);
+	}, TEXT("Move"));
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitFor(*this, Run, TEXT("the thrown player and dragon land"), StateTimeout, [Run]()
 	{
 		const ABFPlayerCharacter* Player = Run->Player.Get();
@@ -2640,6 +2766,7 @@ bool FBFSmokeOneRunTest::RunTest(const FString& Parameters)
 		return IsBannerOnScreen(*Run) && BannerText(*Run) == VictoryText;
 	}));
 	AddStep(Run, [this, Run]() { return CheckBannerShowsSettings(*this, *Run, true); });
+	BFSmokeTestMenu::AddSoundCheck(*this, Run, TEXT("The death and the victory, with the Menu button refused"), TEXT(""));
 	// Q-021 review: the pause opens in the frame the result menu opens. The result menu closes it and opens as usual, and the fight HUD the
 	// pause hid comes back after the retry.
 	TSharedRef<FResultMenuEarlyInput> EarlyInput = MakeShared<FResultMenuEarlyInput>();
@@ -2687,6 +2814,7 @@ bool FBFSmokeOneRunTest::RunTest(const FString& Parameters)
 		bOk &= TestFalse(TEXT("After the pause race: the world is not paused"), BFSmokeTestPause::IsWorldPaused(*Run));
 		return bOk;
 	});
+	BFSmokeTestMenu::AddSoundCheck(*this, Run, TEXT("The pause menu that opens in the frame the result menu opens"), TEXT("Open"));
 	// Q-021 review: in the blackout the d-pad and Enter choose nothing and move no focus.
 	AddStep(Run, [this, Run, EarlyInput]()
 	{
@@ -2707,8 +2835,10 @@ bool FBFSmokeOneRunTest::RunTest(const FString& Parameters)
 		bOk &= CheckResultMenuWaits(*this, *Run, TEXT("After the presses in the blackout"));
 		return bOk;
 	});
+	BFSmokeTestMenu::AddSoundCheck(*this, Run, TEXT("In the blackout, with its presses"), TEXT(""));
 	// Q-021 review: while the band fades in, the d-pad and Enter choose nothing and move no focus.
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitFor(*this, Run, TEXT("the result menu's band starts to fade in"), StateTimeout, [Run]() { return IsResultBandFadingIn(*Run); }));
+	BFSmokeTestMenu::AddSoundCheck(*this, Run, TEXT("The result menu's band starts to fade in"), TEXT("Open"));
 	AddStep(Run, [this, Run]()
 	{
 		APlayerController* Controller = FindController(*Run);
@@ -2762,6 +2892,7 @@ bool FBFSmokeOneRunTest::RunTest(const FString& Parameters)
 		return bRefused && bTop && bFocus;
 	});
 	// Presses the menu's retry button the way a player does: an Accept key (Enter) to the button that has the keyboard focus.
+	BFSmokeTestMenu::AddSoundCheck(*this, Run, TEXT("The presses in the fade-in, the first selection and the Menu button on the result menu"), TEXT(""));
 	AddStep(Run, [this, Run]()
 	{
 		TestEqual(TEXT("No menu is open while the victory banner is on screen"), Run->MenusWhenVictoryBannerEnded, 0);
@@ -2806,6 +2937,7 @@ bool FBFSmokeOneRunTest::RunTest(const FString& Parameters)
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitFor(*this, Run, TEXT("the dragon sleeps in Dormant after the retry from the menu"), StateTimeout, [Run]() { return IsDragonIn(*Run, DormantState); }));
 	// The stack lets the closed menu go once its deactivation has run, a frame after the retry.
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitFor(*this, Run, TEXT("the result menu leaves the menu layer"), StateTimeout, [Run]() { return MenuCount(*Run) == 0; }));
+	BFSmokeTestMenu::AddSoundCheck(*this, Run, TEXT("The restart button of the result menu chosen"), TEXT("Confirm"));
 	// Q-005 AC3: the same reset as the retry after a death, the menu is closed, the input is back with the game, and the map was not opened again.
 	AddStep(Run, [this, Run]()
 	{
@@ -2927,6 +3059,7 @@ bool FBFSmokeOneRunTest::RunTest(const FString& Parameters)
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitFor(*this, Run, TEXT("the restart from the pause menu starts"), RetryTimeout, [Run]() { return RetryCount(*Run) == 3; }));
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitFor(*this, Run, TEXT("the dragon sleeps in Dormant after the pause restart"), StateTimeout, [Run]() { return IsDragonIn(*Run, DormantState); }));
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitFor(*this, Run, TEXT("the pause menu leaves the menu layer after the restart"), StateTimeout, [Run]() { return BFSmokeTestPause::IsPauseClosed(*Run); }));
+	BFSmokeTestMenu::AddSoundCheck(*this, Run, TEXT("The restart from the pause menu"), TEXT("Open Move Confirm"));
 	AddStep(Run, [this, Run, PauseLeftover, PauseAttackKey]()
 	{
 		const bool bReset = CheckRunReset(*this, *Run, 3);
@@ -3049,6 +3182,7 @@ bool FBFSmokeOneRunTest::RunTest(const FString& Parameters)
 			return BFSmokeTestPause::IsPauseClosed(*Run) && !BFSmokeTestPause::IsWorldPaused(*Run);
 		}));
 		AddStep(Run, [Through]() { Through->Frame = GFrameCounter; return true; });
+		BFSmokeTestMenu::AddSoundCheck(*this, Run, FString::Printf(TEXT("The pause menu with the move input held (%s)"), Path), bRestart ? TEXT("Open Move Confirm") : TEXT("Open Confirm"));
 		ADD_LATENT_AUTOMATION_COMMAND(FWaitFor(*this, Run, FString::Printf(TEXT("ten frames after the close with the move input held (%s)"), Path), StateTimeout, [Through]()
 		{
 			return GFrameCounter >= Through->Frame + 10;
@@ -3137,6 +3271,7 @@ bool FBFSmokeOneRunTest::RunTest(const FString& Parameters)
 	{
 		return BFSmokeTestPause::IsPauseClosed(*Run) && !BFSmokeTestPause::IsWorldPaused(*Run);
 	}));
+	BFSmokeTestMenu::AddSoundCheck(*this, Run, TEXT("The guide opened and closed around a pad button"), TEXT("Open Move Move Confirm Cancel"));
 	AddStep(Run, [Through]() { Through->Frame = GFrameCounter; Through->bAttackSeen = false; return true; });
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitFor(*this, Run, TEXT("ten frames after the close with the pad button up"), StateTimeout, [Run, Through]()
 	{
@@ -3182,6 +3317,7 @@ bool FBFSmokeOneRunTest::RunTest(const FString& Parameters)
 		return true;
 	}));
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitFor(*this, Run, TEXT("the result menu's band shows for the death on it"), StateTimeout, [Run]() { return IsResultPromptShown(*Run); }));
+	BFSmokeTestMenu::AddSoundCheck(*this, Run, TEXT("The result menu opens for the death on it"), TEXT("Open"));
 	AddStep(Run, [this, Run]()
 	{
 		const bool bScreen = CheckResultMenuScreen(*this, *Run, TEXT("Before the death on the result menu"));
@@ -3225,6 +3361,7 @@ bool FBFSmokeOneRunTest::RunTest(const FString& Parameters)
 		return bReset && bGone && bMenus;
 	});
 
+	BFSmokeTestMenu::AddSoundCheck(*this, Run, TEXT("The death on the result menu and its retry"), TEXT(""));
 	// Q-006 AC2: the dragon dies again, and the result menu's title button, reached with the arrow key and pressed with Enter, opens the
 	// Title map.
 	AddStep(Run, [this, Run]()
@@ -3307,6 +3444,7 @@ bool FBFSmokeOneRunTest::RunTest(const FString& Parameters)
 		return BFSmokeTestMenu::CheckSelected(*this, *Run, Menu, Menu ? Menu->GetRetryButton() : nullptr, TEXT("On the result menu opened under the cursor")) && bUnderCursor;
 	});
 	AddStep(Run, [this, Run, EarlyClicks]() { return CheckResultMenuIgnoredEarlyInput(*this, *Run, *EarlyClicks, TEXT("After the second victory")); });
+	BFSmokeTestMenu::AddSoundCheck(*this, Run, TEXT("The result menu opens again, with the inputs in its fade-in"), TEXT("Open"));
 	BFSmokeTestMenu::AddRules(*this, Run, { TEXT("On the result menu"), [Run]() -> UUserWidget* { return FindResultMenu(*Run); },
 		[Run]() { return FindResultMenu(*Run)->GetRetryButton(); }, [Run]() { return FindResultMenu(*Run)->GetTitleButton(); },
 		EKeys::Right, EKeys::Left, EKeys::Gamepad_DPad_Left });
@@ -3341,6 +3479,7 @@ bool FBFSmokeOneRunTest::RunTest(const FString& Parameters)
 		const UBFResultMenuWidget* Menu = FindResultMenu(*Run);
 		return Menu && HasFocus(Menu->GetRetryButton(), FindController(*Run));
 	}));
+	BFSmokeTestMenu::AddSoundCheck(*this, Run, TEXT("The d-pad goes to the result menu's title button and back"), TEXT("Move Move"));
 	AddStep(Run, [this, Run]()
 	{
 		const UBFResultMenuWidget* Menu = FindResultMenu(*Run);
@@ -3375,13 +3514,16 @@ bool FBFSmokeOneRunTest::RunTest(const FString& Parameters)
 		PressKey(*Controller, EKeys::Enter);
 		return true;
 	});
+	BFSmokeTestPause::AddPressesBeforeMapLoad(*this, Run, ArenaMap, false, TEXT("After the result menu's title button"));
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitFor(*this, Run, TEXT("the title button opens the Title map"), TravelTimeout, []() { return FindStartedPIEWorld(TitleMap) != nullptr; }));
+	BFSmokeTestMenu::AddSoundCheck(*this, Run, TEXT("The result menu's title button chosen"), TEXT("Move Confirm"));
 	AddStep(Run, [this, Run]() { return BFSmokeTestTitle::CheckTitle(*this, *Run, TEXT("Back at the title")); });
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitFor(*this, Run, TEXT("the title screen takes the input and focuses its start button again"), StateTimeout, [Run]()
 	{
 		return BFSmokeTestTitle::IsTitleScreenReady(*Run);
 	}));
 
+	BFSmokeTestMenu::AddSoundCheck(*this, Run, TEXT("The title screen shows again"), TEXT(""));
 	BFSmokeTestMenu::AddRules(*this, Run, { TEXT("On the title screen"), [Run]() -> UUserWidget* { return BFSmokeTestTitle::FindTitleScreen(*Run); },
 		[Run]() { return BFSmokeTestTitle::FindTitleScreen(*Run)->GetStartButton(); }, [Run]() { return BFSmokeTestTitle::FindTitleScreen(*Run)->GetQuitButton(); },
 		EKeys::Down, EKeys::Up, EKeys::Gamepad_DPad_Up });
@@ -3414,6 +3556,7 @@ bool FBFSmokeOneRunTest::RunTest(const FString& Parameters)
 		return bPaused && bNone && bMenus && bReady;
 	});
 
+	BFSmokeTestMenu::AddSoundCheck(*this, Run, TEXT("The Menu button on the title screen"), TEXT(""));
 	// Q-006 AC3: the quit button, reached with the arrow key and pressed with Enter, asks to quit. The test takes the request in place of
 	// the HUD, whose quit is the engine's quit command and would end PIE in the middle of the run, so the run checks the request and not
 	// the quit itself.
@@ -3455,6 +3598,7 @@ bool FBFSmokeOneRunTest::RunTest(const FString& Parameters)
 		return true;
 	});
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitFor(*this, Run, TEXT("the quit button asks to quit"), StateTimeout, [Run]() { return Run->QuitRequests > 0; }));
+	BFSmokeTestMenu::AddSoundCheck(*this, Run, TEXT("The quit button chosen"), TEXT("Move Confirm"));
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitFor(*this, Run, TEXT("the title stays up a moment after the quit request"), StateTimeout, [Run]()
 	{
 		return Run->World.IsValid() && Run->World->GetTimeSeconds() - Run->QuitRequestedAt >= StillUpAfterQuitSeconds;
@@ -3480,6 +3624,7 @@ bool FBFSmokeOneRunTest::RunTest(const FString& Parameters)
 		const UWorld* World = FindStartedPIEWorld(ArenaMap);
 		return World && Cast<ABFPlayerCharacter>(World->GetFirstPlayerController()->GetPawn()) != nullptr;
 	}));
+	BFSmokeTestMenu::AddSoundCheck(*this, Run, TEXT("The start button chosen again"), TEXT("Move Confirm"));
 	AddStep(Run, [this, Run]()
 	{
 		UWorld* World = FindPIEWorld();
@@ -3522,8 +3667,31 @@ bool FBFSmokeOneRunTest::RunTest(const FString& Parameters)
 	{
 		return BFSmokeTestPause::IsPauseMenuReady(*Run, &UBFPauseMenuWidget::GetTitleButton);
 	}));
+	// The pause key and B go down before the choice and come up while the map waits for the confirm sound.
+	AddStep(Run, [this, Run]()
+	{
+		return BFSmokeTestPause::KeyDown(*this, *Run, BFSmokeTestPause::PauseKey(), false, TEXT("before the title button is chosen"))
+			&& BFSmokeTestPause::KeyDown(*this, *Run, BFSmokeTestPause::BackKey(), false, TEXT("before the title button is chosen"));
+	});
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitFor(*this, Run, TEXT("the title button keeps the focus with the pause key and B held"), StateTimeout, [Run]()
+	{
+		return BFSmokeTestPause::IsPauseMenuReady(*Run, &UBFPauseMenuWidget::GetTitleButton);
+	}));
 	AddStep(Run, [this, Run]() { return BFSmokeTestPause::Press(*this, *Run, EKeys::Enter, TEXT("on the title button")); });
+	AddStep(Run, [this, Run]()
+	{
+		bool bPassed = TestNotNull(TEXT("The held keys come up before the map load starts"), FindStartedPIEWorld(ArenaMap));
+		for (const FKey& Key : { BFSmokeTestPause::PauseKey(), BFSmokeTestPause::BackKey() })
+		{
+			bPassed = bPassed && BFSmokeTestPause::KeyUp(*this, *Run, Key, TEXT("while the map waits"))
+				&& TestTrue(FString::Printf(TEXT("%s let go while the map waits: the pause menu stands and the world is paused"), *Key.ToString()),
+					BFSmokeTestPause::IsPauseMenuReady(*Run, &UBFPauseMenuWidget::GetTitleButton) && BFSmokeTestPause::IsWorldPaused(*Run));
+		}
+		return bPassed;
+	});
+	BFSmokeTestPause::AddPressesBeforeMapLoad(*this, Run, ArenaMap, true, TEXT("After the pause menu's title button"));
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitFor(*this, Run, TEXT("the pause menu's title button opens the Title map"), TravelTimeout, []() { return FindStartedPIEWorld(TitleMap) != nullptr; }));
+	BFSmokeTestMenu::AddSoundCheck(*this, Run, TEXT("The pause menu's title button chosen"), TEXT("Open Move Move Move Confirm"));
 	AddStep(Run, [this, Run]()
 	{
 		const bool bTitle = BFSmokeTestTitle::CheckTitle(*this, *Run, TEXT("After the pause menu's title button"));
@@ -3534,6 +3702,19 @@ bool FBFSmokeOneRunTest::RunTest(const FString& Parameters)
 	{
 		return BFSmokeTestTitle::IsTitleScreenReady(*Run);
 	}));
+	BFSmokeTestMenu::AddSoundCheck(*this, Run, TEXT("The title screen shows after the pause menu's title button"), TEXT(""));
+
+	// Q-023 AC3: a map load holds the audio updates back, so a load that starts in the frame of the choice delays its sound until it ends.
+	AddStep(Run, [this, Run]()
+	{
+		bool bPassed = TestEqual(TEXT("The menus opened a map for each start button and each title button"), Run->SoundToMapLoadSeconds.Num(), 4);
+		for (const double Seconds : Run->SoundToMapLoadSeconds)
+		{
+			UE_LOG(LogBossFight, Log, TEXT("BFSmoke map load %.3f s after the confirm sound"), Seconds);
+			bPassed &= TestTrue(FString::Printf(TEXT("The map load leaves the confirm sound time to start (%.3f s)"), Seconds), Seconds >= MinSoundToMapLoadSeconds);
+		}
+		return bPassed;
+	});
 
 	// Ends PIE on every path, so the tests after this one do not find a PIE world.
 	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([this]()
@@ -3550,9 +3731,11 @@ bool FBFSmokeOneRunTest::RunTest(const FString& Parameters)
 		AddError(TEXT("PIE did not end"));
 		return true;
 	}, EndPlayTimeout));
-	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([this, Run, SkipHeadlessDrawingBefore, PinHandle]()
+	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([this, Run, SkipHeadlessDrawingBefore, PinHandle, SoundHandle, MapLoadHandle]()
 	{
 		ReleaseCursor(PinHandle);
+		UBFMenuScreenWidget::OnMenuSound.Remove(SoundHandle);
+		FCoreUObjectDelegates::PreLoadMap.Remove(MapLoadHandle);
 		if (IConsoleVariable* Variable = IConsoleManager::Get().FindConsoleVariable(SkipHeadlessDrawingVariable))
 		{
 			Variable->Set(SkipHeadlessDrawingBefore, ECVF_SetByCode);

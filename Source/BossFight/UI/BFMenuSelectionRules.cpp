@@ -6,3 +6,8 @@ bool BFMenuSelectionRules::IsMouseMove(const TOptional<FVector2D>& PreviousPosit
 {
 	return InputType == ECommonInputType::MouseAndKeyboard && PreviousPosition && !PreviousPosition->Equals(Position);
 }
+
+bool BFMenuSelectionRules::IsSelectionMove(const UObject* Previous, const UObject* Selected)
+{
+	return Previous && Selected && Previous != Selected;
+}

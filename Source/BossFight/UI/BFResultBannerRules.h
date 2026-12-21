@@ -45,6 +45,7 @@ namespace BFResultBannerRules
 
 	BOSSFIGHT_API float GetBlackoutOpacity(const FBFResultMenuTiming& Timing, float ElapsedSeconds);
 	BOSSFIGHT_API float GetPromptOpacity(const FBFResultMenuTiming& Timing, float ElapsedSeconds);
+	BOSSFIGHT_API bool HasPromptStarted(const FBFResultMenuTiming& Timing, float ElapsedSeconds);
 	// The menu takes input once the blackout is complete and the prompt band has fully faded in.
 	BOSSFIGHT_API bool CanChoose(const FBFResultMenuTiming& Timing, float ElapsedSeconds);
 }

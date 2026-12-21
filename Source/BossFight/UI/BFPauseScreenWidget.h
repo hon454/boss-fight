@@ -29,6 +29,8 @@ public:
 protected:
 	virtual void NativeOnInitialized() override;
 	virtual void NativeOnDeactivated() override;
+	// A key already held down does nothing when it comes back up.
+	void DisarmActions();
 	virtual void HandleBackPressed() PURE_VIRTUAL(UBFPauseScreenWidget::HandleBackPressed, );
 
 private:

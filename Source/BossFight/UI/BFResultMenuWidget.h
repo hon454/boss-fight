@@ -33,6 +33,8 @@ protected:
 
 private:
 	void ApplyChoiceState();
+	void StopListening();
+	void HandlePromptStarted();
 	void HandleChoiceOpened();
 	void HandleRetryClicked();
 	void HandleTitleClicked();

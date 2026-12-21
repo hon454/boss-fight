@@ -25,6 +25,7 @@ protected:
 	virtual void NativeOnInitialized() override;
 	virtual void NativeOnActivated() override;
 	virtual UBFTextButton* GetFirstButton() const override;
+	virtual UBFTextButton* GetCancelButton() const override;
 	virtual void HandleBackPressed() override;
 
 private:
