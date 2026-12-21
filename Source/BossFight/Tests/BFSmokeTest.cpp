@@ -8,9 +8,13 @@
 #include "AbilitySystem/BFGameplayTags.h"
 #include "AbilitySystem/BFPlayerAttributeSet.h"
 #include "ActiveSound.h"
+#include "Animation/AnimInstance.h"
+#include "Animation/AnimMontage.h"
 #include "AudioDevice.h"
 #include "AudioThread.h"
 #include "BossFight.h"
+#include "Boss/BFBossCombatComponent.h"
+#include "Boss/BFBossCombatSettings.h"
 #include "Character/BFBossCharacter.h"
 #include "Character/BFPlayerCharacter.h"
 #include "Character/BFPlayerMovementSettings.h"
@@ -2195,6 +2199,248 @@ namespace BFSmokeTestMenu
 	}
 }
 
+// Q-027: the look through the switches between the mouse, the keyboard and the pad, in a menu and out of one, free and locked on, and the
+// mouse and the stick around them.
+namespace BFSmokeTestPadSwitch
+{
+	using namespace BFSmokeTestData;
+
+	// Spec Q-027 AC2.
+	constexpr double LookTolerance = 0.1;
+	// The mouse turns the look by a few degrees, the same after the pause as before it.
+	constexpr double MouseStep = 40.0;
+	constexpr double MinMouseTurn = 1.0;
+	constexpr double SameTurnTolerance = 0.01;
+	constexpr double MinStickTurn = 0.5;
+	// Locked on, a mouse step this small switches no point.
+	constexpr double LockedMouseStep = 1.0;
+	constexpr double LockOnSettleSeconds = 1.0;
+	// The frames an input takes to reach the look: the viewport adds the mouse moves to the player input once a frame.
+	constexpr uint64 SettleFrames = 5;
+
+	struct FState
+	{
+		FRotator Rotation = FRotator::ZeroRotator;
+		double FirstMouseTurn = -1.0;
+		uint64 Frame = 0;
+		uint64 SettleFrom = 0;
+		double WorldSeconds = 0.0;
+		TWeakObjectPtr<AActor> LockOnTarget;
+		FName LockOnPoint;
+	};
+
+	double TurnBetween(const FRotator& A, const FRotator& B)
+	{
+		return FMath::Max(FMath::Abs(FRotator::NormalizeAxis(A.Yaw - B.Yaw)), FMath::Abs(FRotator::NormalizeAxis(A.Pitch - B.Pitch)));
+	}
+
+	void Remember(const FRun& Run, FState& State)
+	{
+		const APlayerController* Controller = FindController(Run);
+		State.Rotation = Controller ? Controller->GetControlRotation() : FRotator::ZeroRotator;
+		State.Frame = GFrameCounter;
+	}
+
+	double TurnSince(const FRun& Run, const FState& State)
+	{
+		const APlayerController* Controller = FindController(Run);
+		return Controller ? TurnBetween(Controller->GetControlRotation(), State.Rotation) : -1.0;
+	}
+
+	// In a game the PC's cursor is the cursor user's while the mouse is in use, so the switch to the pad gives the user a new stand-in cursor.
+	// The test's cursor (PinCursor) is a stand-in already, which the switch would keep.
+	void HandCursorToCommonUI()
+	{
+		FSlateApplication::Get().UsePlatformCursorForCursorUser(true);
+	}
+
+	void AddSettle(FAutomationTestBase& Test, const TSharedRef<FRun>& Run, const TSharedRef<FState>& State, const TCHAR* After)
+	{
+		AddStep(Run, [State]()
+		{
+			State->SettleFrom = GFrameCounter;
+			return true;
+		});
+		ADD_LATENT_AUTOMATION_COMMAND(FWaitFor(Test, Run, FString::Printf(TEXT("a few frames after %s"), After), StateTimeout, [State]()
+		{
+			return GFrameCounter >= State->SettleFrom + SettleFrames;
+		}));
+	}
+
+	// An unmapped pad button, pressed while the mouse is in use.
+	bool SwitchToPad(FAutomationTestBase& Test, const FRun& Run, FState& State, const TCHAR* When)
+	{
+		const APlayerController* Controller = FindController(Run);
+		if (!Test.TestNotNull(FString::Printf(TEXT("A player controller is there to switch to the pad %s"), When), Controller)
+			|| !Test.TestFalse(FString::Printf(TEXT("The mouse is in use before the switch to the pad %s"), When), BFSmokeTestPause::IsUsingPad(Run)))
+		{
+			return false;
+		}
+		Remember(Run, State);
+		HandCursorToCommonUI();
+		const int32 SlateUser = Controller->GetLocalPlayer()->GetSlateUser()->GetUserIndex();
+		BFSmokeTestLeftover::SendKeyDown(SlateUser, EKeys::Gamepad_DPad_Up, false);
+		FSlateApplication::Get().ProcessKeyUpEvent(FKeyEvent(EKeys::Gamepad_DPad_Up, FModifierKeysState(), SlateUser, false, 0, 0));
+		PinCursor();
+		return true;
+	}
+
+	// With bPad, the pad is in use (true) or not (false) as well.
+	bool CheckLookStays(FAutomationTestBase& Test, const FRun& Run, const FState& State, const TCHAR* When, TOptional<bool> bPad = {})
+	{
+		const double Turn = TurnSince(Run, State);
+		const APlayerController* Controller = FindController(Run);
+		UE_LOG(LogBossFight, Log, TEXT("BFSmoke pad switch %s turn=%.4f from=%s to=%s pad=%d frames=%llu"), When, Turn, *State.Rotation.ToCompactString(),
+			Controller ? *Controller->GetControlRotation().ToCompactString() : TEXT("none"), BFSmokeTestPause::IsUsingPad(Run) ? 1 : 0, GFrameCounter - State.Frame);
+		const bool bPadInUse = !bPad || Test.TestEqual(FString::Printf(TEXT("%s: the pad is in use"), When), BFSmokeTestPause::IsUsingPad(Run), *bPad);
+		return Test.TestTrue(FString::Printf(TEXT("%s: the look stays within %.1f degrees (turned %.3f)"), When, LookTolerance, Turn), Turn >= 0.0 && Turn <= LookTolerance)
+			&& bPadInUse;
+	}
+
+	bool MoveMouse(FAutomationTestBase& Test, const FRun& Run, FState& State, const TCHAR* When, double Step = MouseStep)
+	{
+		if (!Test.TestNotNull(FString::Printf(TEXT("A player controller is there to move the mouse %s"), When), FindController(Run)))
+		{
+			return false;
+		}
+		Remember(Run, State);
+		PinCursor();
+		BFSmokeTestMenu::MoveMouse(Run, *TestCursorPosition + FVector2D(Step, 0.0));
+		return true;
+	}
+
+	// The mouse turned the look, by as much as the first time.
+	bool CheckMouseTurns(FAutomationTestBase& Test, const FRun& Run, FState& State, const TCHAR* When)
+	{
+		const double Turn = TurnSince(Run, State);
+		UE_LOG(LogBossFight, Log, TEXT("BFSmoke pad switch %s mouse turn=%.4f first=%.4f pad=%d"), When, Turn, State.FirstMouseTurn, BFSmokeTestPause::IsUsingPad(Run) ? 1 : 0);
+		const bool bMouse = Test.TestFalse(FString::Printf(TEXT("%s: the mouse is in use after it moved"), When), BFSmokeTestPause::IsUsingPad(Run));
+		if (State.FirstMouseTurn < 0.0)
+		{
+			State.FirstMouseTurn = Turn;
+			return Test.TestTrue(FString::Printf(TEXT("%s: the mouse turns the look (%.3f degrees)"), When, Turn), Turn >= MinMouseTurn) && bMouse;
+		}
+		return Test.TestEqual(FString::Printf(TEXT("%s: the mouse turns the look as the first time"), When), Turn, State.FirstMouseTurn, SameTurnTolerance) && bMouse;
+	}
+
+	bool HoldStick(FAutomationTestBase& Test, const FRun& Run, FState& State, float Value)
+	{
+		const APlayerController* Controller = FindController(Run);
+		if (!Test.TestNotNull(TEXT("A player controller is there to hold the look stick"), Controller))
+		{
+			return false;
+		}
+		Remember(Run, State);
+		const int32 SlateUser = Controller->GetLocalPlayer()->GetSlateUser()->GetUserIndex();
+		FSlateApplication::Get().ProcessAnalogInputEvent(FAnalogInputEvent(EKeys::Gamepad_RightX, FModifierKeysState(), SlateUser, false, 0, 0, Value));
+		return true;
+	}
+
+	bool CheckStickTurns(FAutomationTestBase& Test, const FRun& Run, const FState& State, const TCHAR* When)
+	{
+		const double Turn = TurnSince(Run, State);
+		UE_LOG(LogBossFight, Log, TEXT("BFSmoke pad switch %s stick turn=%.4f frames=%llu"), When, Turn, GFrameCounter - State.Frame);
+		return Test.TestTrue(FString::Printf(TEXT("%s: the stick turns the look (%.3f degrees)"), When, Turn), Turn >= MinStickTurn);
+	}
+
+	// Stands the player in reach of the lock-on in front of the dragon and looks at it. Where the reach goes no farther than the dragon's
+	// awakening distance (2500 both, Q-027), the dragon wakes: its awakening plays in place for longer than the checks here and the setup
+	// after them, and the pause restart puts it back to sleep.
+	bool BringToDragon(FAutomationTestBase& Test, const FRun& Run)
+	{
+		ABFPlayerCharacter* Player = Run.Player.Get();
+		const ABFBossCharacter* Dragon = Run.Dragon.Get();
+		APlayerController* Controller = FindController(Run);
+		if (!Test.TestNotNull(TEXT("The player is there to lock on to the dragon"), Player) || !Test.TestNotNull(TEXT("The dragon is there to lock on to"), Dragon)
+			|| !Test.TestNotNull(TEXT("A player controller is there to lock on"), Controller) || !Test.TestNotNull(TEXT("The player has lock-on settings"), Player->GetLockOn()->Settings.Get()))
+		{
+			return false;
+		}
+		const float Reach = Player->GetLockOn()->Settings->MaxDistance;
+		const float Awaken = Dragon->GetCombat()->GetSettings()->AwakenDistance;
+		const float Distance = Reach > Awaken + 200.f ? 0.5f * (Reach + Awaken) : 0.8f * Reach;
+		const FVector FromDragon = (Run.PlayerStartLocation - Dragon->GetActorLocation()).GetSafeNormal2D();
+		FVector Spot = Dragon->GetActorLocation() + FromDragon * Distance;
+		Spot.Z = Player->GetActorLocation().Z;
+		const FRotator Facing(0.f, (-FromDragon).Rotation().Yaw, 0.f);
+		Player->TeleportTo(Spot, Facing, false, true);
+		Controller->SetControlRotation(Facing);
+		UE_LOG(LogBossFight, Log, TEXT("BFSmoke pad switch brought to the dragon distance=%.0f reach=%.0f awaken=%.0f"), Distance, Reach, Awaken);
+		return true;
+	}
+
+	// Locks on to the dragon. The dragon has more than one point, so a mouse delta that reached the lock-on could switch the point.
+	bool LockOnToDragon(FAutomationTestBase& Test, const FRun& Run)
+	{
+		ABFPlayerCharacter* Player = Run.Player.Get();
+		const ABFBossCharacter* Dragon = Run.Dragon.Get();
+		if (!Test.TestNotNull(TEXT("The player is there to lock on to the dragon"), Player) || !Test.TestNotNull(TEXT("The dragon is there to lock on to"), Dragon))
+		{
+			return false;
+		}
+		UBFLockOnComponent* LockOn = Player->GetLockOn();
+		if (LockOn->IsLockedOn())
+		{
+			LockOn->ClearLockOn();
+		}
+		LockOn->ToggleLockOn();
+		UE_LOG(LogBossFight, Log, TEXT("BFSmoke pad switch lock on target=%s point=%s"), *GetNameSafe(LockOn->GetTarget()), *LockOn->GetPointName().ToString());
+		return Test.TestTrue(TEXT("The player locks on to the dragon"), LockOn->IsLockedOn() && LockOn->GetTarget() == Dragon);
+	}
+
+	void RememberLockOn(const FRun& Run, FState& State)
+	{
+		const ABFPlayerCharacter* Player = Run.Player.Get();
+		const UBFLockOnComponent* LockOn = Player ? Player->GetLockOn() : nullptr;
+		State.LockOnTarget = LockOn ? LockOn->GetTarget() : nullptr;
+		State.LockOnPoint = LockOn ? LockOn->GetPointName() : NAME_None;
+	}
+
+	bool CheckLockOnStays(FAutomationTestBase& Test, const FRun& Run, const FState& State, const TCHAR* When)
+	{
+		const ABFPlayerCharacter* Player = Run.Player.Get();
+		const UBFLockOnComponent* LockOn = Player ? Player->GetLockOn() : nullptr;
+		const FName Point = LockOn ? LockOn->GetPointName() : NAME_None;
+		const ABFBossCharacter* Dragon = Run.Dragon.Get();
+		const UAnimInstance* DragonAnim = Dragon ? Dragon->GetMesh()->GetAnimInstance() : nullptr;
+		UE_LOG(LogBossFight, Log, TEXT("BFSmoke pad switch %s lock on target=%s point=%s was=%s/%s dragon=%s montage=%s"), When,
+			LockOn ? *GetNameSafe(LockOn->GetTarget()) : TEXT("none"), *Point.ToString(), *GetNameSafe(State.LockOnTarget.Get()), *State.LockOnPoint.ToString(),
+			Dragon ? *Dragon->GetActorLocation().ToString() : TEXT("none"), *GetNameSafe(DragonAnim ? DragonAnim->GetCurrentActiveMontage() : nullptr));
+		const bool bTarget = Test.TestTrue(FString::Printf(TEXT("%s: the player stays locked on to the same target"), When),
+			LockOn && LockOn->IsLockedOn() && State.LockOnTarget.IsValid() && LockOn->GetTarget() == State.LockOnTarget.Get());
+		return Test.TestEqual(FString::Printf(TEXT("%s: the lock-on point stays"), When), Point, State.LockOnPoint) && bTarget;
+	}
+
+	// A keyboard key with no use in the game or the menus. Its press switches CommonInput to the mouse and the keyboard.
+	bool PressUnusedKey(FAutomationTestBase& Test, const FRun& Run)
+	{
+		const APlayerController* Controller = FindController(Run);
+		if (!Test.TestNotNull(TEXT("A player controller is there to use the keyboard"), Controller))
+		{
+			return false;
+		}
+		const int32 SlateUser = Controller->GetLocalPlayer()->GetSlateUser()->GetUserIndex();
+		FSlateApplication::Get().ProcessKeyDownEvent(FKeyEvent(EKeys::ScrollLock, FModifierKeysState(), SlateUser, false, 0, 0));
+		FSlateApplication::Get().ProcessKeyUpEvent(FKeyEvent(EKeys::ScrollLock, FModifierKeysState(), SlateUser, false, 0, 0));
+		PinCursor();
+		return true;
+	}
+
+	// Esc to the player input. In PIE the editor takes an Esc that goes through Slate as its stop key and ends PIE (BFSmokeTestPause). The
+	// keyboard is in use already, so the Slate preprocessors would change nothing for the look; the viewport hands the key on the same way.
+	bool SendEscToPlayerInput(FAutomationTestBase& Test, const FRun& Run, bool bDown)
+	{
+		APlayerController* Controller = FindController(Run);
+		if (!Test.TestNotNull(TEXT("A player controller is there to take Esc"), Controller))
+		{
+			return false;
+		}
+		UE_LOG(LogBossFight, Log, TEXT("BFSmoke pad switch Esc %s to the player input pad=%d"), bDown ? TEXT("down") : TEXT("up"), BFSmokeTestPause::IsUsingPad(Run) ? 1 : 0);
+		Controller->InputKey(FInputKeyEventArgs::CreateSimulated(EKeys::Escape, bDown ? IE_Pressed : IE_Released, bDown ? 1.f : 0.f));
+		return true;
+	}
+}
+
 // The result menu after a death (spec Q-025): it opens as after a victory, and only its buttons end it.
 namespace BFSmokeTestDeathMenu
 {
@@ -2809,15 +3055,37 @@ bool FBFSmokeOneRunTest::RunTest(const FString& Parameters)
 	});
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitFor(*this, Run, TEXT("the pause menu opens for the continue button"), StateTimeout, [Run]() { return BFSmokeTestPause::IsPauseMenuReady(*Run); }));
 	BFSmokeTestMenu::AddSoundCheck(*this, Run, TEXT("The pause menu opens for the continue button"), TEXT("Open"));
-	AddStep(Run, [this, Run]() { return BFSmokeTestPause::Press(*this, *Run, EKeys::Enter, TEXT("on the continue button")); });
+	// Q-027: the look stays through the pause menu closed with a key, opened with the pad. Enter switches the input from the pad to the
+	// keyboard.
+	TSharedRef<BFSmokeTestPadSwitch::FState> EnterLook = MakeShared<BFSmokeTestPadSwitch::FState>();
+	AddStep(Run, [this, Run, EnterLook]()
+	{
+		BFSmokeTestPadSwitch::Remember(*Run, *EnterLook);
+		return BFSmokeTestPause::Press(*this, *Run, EKeys::Enter, TEXT("on the continue button"));
+	});
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitFor(*this, Run, TEXT("the continue button closes the pause menu"), StateTimeout, [Run]() { return BFSmokeTestPause::IsPauseClosed(*Run); }));
 	BFSmokeTestMenu::AddSoundCheck(*this, Run, TEXT("The continue button chosen with Enter"), TEXT("Confirm"));
-	AddStep(Run, [this, Run]() { return BFSmokeTestPause::CheckClosed(*this, *Run, TEXT("Closed with the continue button")); });
+	BFSmokeTestPadSwitch::AddSettle(*this, Run, EnterLook, TEXT("Enter closed the pause menu"));
+	AddStep(Run, [this, Run, EnterLook]()
+	{
+		const bool bLook = BFSmokeTestPadSwitch::CheckLookStays(*this, *Run, *EnterLook, TEXT("The pause menu closed with Enter"), false);
+		return BFSmokeTestPause::CheckClosed(*this, *Run, TEXT("Closed with the continue button")) && bLook;
+	});
 	// Q-022 AC4: space, the pad's A and a left click choose the button as Enter does, and the closed menu takes no focus back.
 	// A press and its release come a few frames apart, as a player's do: the pad's A needs the button hovered at the release.
 	const auto ChooseContinue = [this, Run](const TCHAR* What, TFunction<void(bool bDown)> Choose, const TCHAR* DownSounds = TEXT(""))
 	{
-		AddStep(Run, [this, Run]() { return BFSmokeTestPause::Press(*this, *Run, BFSmokeTestPause::PauseKey(), TEXT("to open for another way to choose")); });
+		TSharedRef<BFSmokeTestPadSwitch::FState> Look = MakeShared<BFSmokeTestPadSwitch::FState>();
+		AddStep(Run, [this, Run, Look]()
+		{
+			BFSmokeTestPadSwitch::Remember(*Run, *Look);
+			// After the keyboard or the mouse the Menu button switches CommonInput to the pad from the platform cursor, as in the game.
+			if (!BFSmokeTestPause::IsUsingPad(*Run))
+			{
+				BFSmokeTestPadSwitch::HandCursorToCommonUI();
+			}
+			return BFSmokeTestPause::Press(*this, *Run, BFSmokeTestPause::PauseKey(), TEXT("to open for another way to choose"));
+		});
 		ADD_LATENT_AUTOMATION_COMMAND(FWaitFor(*this, Run, FString::Printf(TEXT("the pause menu opens for %s"), What), StateTimeout, [Run]() { return BFSmokeTestPause::IsPauseMenuReady(*Run); }));
 		// The pad's A is a click where the cursor is, on the focused button. The menu layer lets no click through while the menu fades in.
 		ADD_LATENT_AUTOMATION_COMMAND(FWaitFor(*this, Run, FString::Printf(TEXT("the pause menu takes a click for %s"), What), StateTimeout, [Run]()
@@ -2849,7 +3117,11 @@ bool FBFSmokeOneRunTest::RunTest(const FString& Parameters)
 		BFSmokeTestMenu::Settle(*this, Run, FString::Printf(TEXT("%s chose continue"), What));
 		AddStep(Run, [CheckViewportFocus]() { return CheckViewportFocus(TEXT("fades out")); });
 		ADD_LATENT_AUTOMATION_COMMAND(FWaitFor(*this, Run, FString::Printf(TEXT("%s on the continue button closes the pause menu"), What), StateTimeout, [Run]() { return BFSmokeTestPause::IsPauseClosed(*Run); }));
-		AddStep(Run, [this, Run, What, CheckViewportFocus]() { return BFSmokeTestPause::CheckClosed(*this, *Run, What) && CheckViewportFocus(TEXT("is gone")); });
+		AddStep(Run, [this, Run, What, CheckViewportFocus, Look]()
+		{
+			const bool bLook = BFSmokeTestPadSwitch::CheckLookStays(*this, *Run, *Look, *FString::Printf(TEXT("The pause menu closed with %s"), What));
+			return BFSmokeTestPause::CheckClosed(*this, *Run, What) && CheckViewportFocus(TEXT("is gone")) && bLook;
+		});
 		BFSmokeTestMenu::AddSoundCheck(*this, Run, FString::Printf(TEXT("%s chose continue"), What), TEXT("Confirm"));
 	};
 	const auto HoldKey = [this, Run](const FKey& Key) -> TFunction<void(bool)>
@@ -3278,6 +3550,30 @@ bool FBFSmokeOneRunTest::RunTest(const FString& Parameters)
 		const bool bFocus = TestTrue(TEXT("On the result menu: the retry button keeps the focus"), Menu && HasFocus(Menu->GetRetryButton(), FindController(*Run)));
 		return bRefused && bTop && bFocus;
 	});
+	// Q-027: the switch from the keyboard to the pad on the result menu. The menu does not capture the cursor, so the move of the new
+	// stand-in cursor reaches no captor.
+	TSharedRef<BFSmokeTestPadSwitch::FState> ResultSwitch = MakeShared<BFSmokeTestPadSwitch::FState>();
+	AddStep(Run, [this, Run]()
+	{
+		const APlayerController* Controller = FindController(*Run);
+		if (!TestNotNull(TEXT("A player controller is there to use the keyboard on the result menu"), Controller))
+		{
+			return false;
+		}
+		const int32 SlateUser = Controller->GetLocalPlayer()->GetSlateUser()->GetUserIndex();
+		FSlateApplication::Get().ProcessKeyDownEvent(FKeyEvent(EKeys::ScrollLock, FModifierKeysState(), SlateUser, false, 0, 0));
+		FSlateApplication::Get().ProcessKeyUpEvent(FKeyEvent(EKeys::ScrollLock, FModifierKeysState(), SlateUser, false, 0, 0));
+		PinCursor();
+		return true;
+	});
+	AddStep(Run, [this, Run, ResultSwitch]() { return BFSmokeTestPadSwitch::SwitchToPad(*this, *Run, *ResultSwitch, TEXT("on the result menu")); });
+	BFSmokeTestPadSwitch::AddSettle(*this, Run, ResultSwitch, TEXT("the switch to the pad on the result menu"));
+	AddStep(Run, [this, Run, ResultSwitch]()
+	{
+		const ABFPlayerCharacter* Player = Run->Player.Get();
+		const bool bLock = TestTrue(TEXT("The switch to the pad on the result menu: the player is still locked on"), Player && Player->GetLockOn()->IsLockedOn());
+		return BFSmokeTestPadSwitch::CheckLookStays(*this, *Run, *ResultSwitch, TEXT("The switch to the pad on the result menu"), true) && bLock;
+	});
 	// Presses the menu's retry button the way a player does: an Accept key (Enter) to the button that has the keyboard focus.
 	BFSmokeTestMenu::AddSoundCheck(*this, Run, TEXT("The presses in the fade-in, the first selection and the Menu button on the result menu"), TEXT(""));
 	AddStep(Run, [this, Run]()
@@ -3367,26 +3663,163 @@ bool FBFSmokeOneRunTest::RunTest(const FString& Parameters)
 	// with the Menu button and comes up under the menu: a button let go of under the menu works on its first press after the restart.
 	TSharedRef<BFSmokeTestLeftover::FState> PauseLeftover = MakeShared<BFSmokeTestLeftover::FState>();
 	TSharedRef<FKey> PauseAttackKey = MakeShared<FKey>();
-	// The result menu was last worked with the mouse, so the first pad button switches CommonInput to the pad. In this test that switch
-	// turned the control rotation from P=0 Y=0 to P=40 Y=128 in two frames, and the lock-on found no target. The test's mouse events
-	// leave the Slate cursor away from the OS cursor, so the switch likely reads as a mouse move. An unmapped pad button switches first,
-	// and the setup turns the player after it.
 	TSharedRef<uint64> PadFrame = MakeShared<uint64>(0);
-	AddStep(Run, [this, Run, PadFrame]()
+	// Q-027: the result menu was last worked with the mouse, so the first pad button switches CommonInput to the pad. Before the fix that
+	// switch turned the control rotation from P=0 Y=0 to P=40 Y=128, in this test and in the packaged game. The switch gives the cursor
+	// user a new stand-in cursor at the lowest int32 and moves it to the focused widget, a move beyond any mouse, while the game viewport
+	// has the capture (BFCursorMoveRules). The look stays through the switch, through the pause menu opened and closed with the pad after
+	// the mouse, free and locked on, and through the keyboard's pause; the mouse and the stick turn the look after it as before. The setup
+	// below turns the player after the last switch.
+	TSharedRef<BFSmokeTestPadSwitch::FState> PadSwitch = MakeShared<BFSmokeTestPadSwitch::FState>();
+	AddStep(Run, [this, Run, PadSwitch]() { return BFSmokeTestPadSwitch::SwitchToPad(*this, *Run, *PadSwitch, TEXT("after the result menu")); });
+	BFSmokeTestPadSwitch::AddSettle(*this, Run, PadSwitch, TEXT("the switch to the pad after the result menu"));
+	AddStep(Run, [this, Run, PadSwitch]()
 	{
-		const ABFPlayerCharacter* Player = Run->Player.Get();
-		const APlayerController* Controller = Player ? Cast<APlayerController>(Player->GetController()) : nullptr;
-		if (!TestNotNull(TEXT("The player has a controller to switch to the pad"), Controller))
-		{
-			return false;
-		}
-		const int32 SlateUser = Controller->GetLocalPlayer()->GetSlateUser()->GetUserIndex();
-		BFSmokeTestLeftover::SendKeyDown(SlateUser, EKeys::Gamepad_DPad_Up, false);
-		FSlateApplication::Get().ProcessKeyUpEvent(FKeyEvent(EKeys::Gamepad_DPad_Up, FModifierKeysState(), SlateUser, false, 0, 0));
-		*PadFrame = GFrameCounter;
+		const bool bLook = BFSmokeTestPadSwitch::CheckLookStays(*this, *Run, *PadSwitch, TEXT("The switch to the pad after the result menu"), true);
+		return BFSmokeTestPadSwitch::MoveMouse(*this, *Run, *PadSwitch, TEXT("before the pause")) && bLook;
+	});
+	BFSmokeTestPadSwitch::AddSettle(*this, Run, PadSwitch, TEXT("the mouse move before the pause"));
+	AddStep(Run, [this, Run, PadSwitch]()
+	{
+		const bool bMouse = BFSmokeTestPadSwitch::CheckMouseTurns(*this, *Run, *PadSwitch, TEXT("Before the pause"));
+		BFSmokeTestPadSwitch::Remember(*Run, *PadSwitch);
+		BFSmokeTestPadSwitch::HandCursorToCommonUI();
+		return BFSmokeTestPause::KeyDown(*this, *Run, BFSmokeTestPause::PauseKey(), false, TEXT("to open after the mouse")) && bMouse;
+	});
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitFor(*this, Run, TEXT("the Menu button opens the pause menu after the mouse"), StateTimeout, [Run]() { return BFSmokeTestPause::IsPauseMenuReady(*Run); }));
+	AddStep(Run, [this, Run, PadSwitch]()
+	{
+		const bool bLook = BFSmokeTestPadSwitch::CheckLookStays(*this, *Run, *PadSwitch, TEXT("The pause menu opened with the pad after the mouse"), true);
+		return BFSmokeTestPause::KeyUp(*this, *Run, BFSmokeTestPause::PauseKey(), TEXT("that opened the menu after the mouse")) && bLook;
+	});
+	BFSmokeTestPadSwitch::AddSettle(*this, Run, PadSwitch, TEXT("the Menu button that opened the menu after the mouse comes up"));
+	BFSmokeTestMenu::AddSoundCheck(*this, Run, TEXT("The Menu button opens the pause menu after the mouse"), TEXT("Open"));
+	AddStep(Run, [this, Run]() { return BFSmokeTestPause::KeyDown(*this, *Run, BFSmokeTestPause::PauseKey(), false, TEXT("to close after the mouse")); });
+	AddStep(Run, [this, Run]() { return BFSmokeTestPause::KeyUp(*this, *Run, BFSmokeTestPause::PauseKey(), TEXT("to close after the mouse")); });
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitFor(*this, Run, TEXT("the Menu button closes the pause menu opened after the mouse"), StateTimeout, [Run]() { return BFSmokeTestPause::IsPauseClosed(*Run); }));
+	BFSmokeTestPadSwitch::AddSettle(*this, Run, PadSwitch, TEXT("the Menu button closed the menu opened after the mouse"));
+	BFSmokeTestMenu::AddSoundCheck(*this, Run, TEXT("The Menu button closes the pause menu opened after the mouse"), TEXT("Cancel"));
+	AddStep(Run, [this, Run, PadSwitch]()
+	{
+		const bool bLook = BFSmokeTestPadSwitch::CheckLookStays(*this, *Run, *PadSwitch, TEXT("The pause menu closed with the pad after the mouse"), true);
+		return BFSmokeTestPadSwitch::MoveMouse(*this, *Run, *PadSwitch, TEXT("after the pause")) && bLook;
+	});
+	BFSmokeTestPadSwitch::AddSettle(*this, Run, PadSwitch, TEXT("the mouse move after the pause"));
+	AddStep(Run, [this, Run, PadSwitch]()
+	{
+		const bool bMouse = BFSmokeTestPadSwitch::CheckMouseTurns(*this, *Run, *PadSwitch, TEXT("After the pause"));
+		return BFSmokeTestPadSwitch::HoldStick(*this, *Run, *PadSwitch, 1.f) && bMouse;
+	});
+	BFSmokeTestPadSwitch::AddSettle(*this, Run, PadSwitch, TEXT("the stick held after the pause"));
+	AddStep(Run, [this, Run, PadSwitch]()
+	{
+		const bool bStick = BFSmokeTestPadSwitch::CheckStickTurns(*this, *Run, *PadSwitch, TEXT("After the pause"));
+		const bool bLetGo = BFSmokeTestPadSwitch::HoldStick(*this, *Run, *PadSwitch, 0.f);
+		return BFSmokeTestPadSwitch::MoveMouse(*this, *Run, *PadSwitch, TEXT("before the last switch")) && bStick && bLetGo;
+	});
+	BFSmokeTestPadSwitch::AddSettle(*this, Run, PadSwitch, TEXT("the mouse move before the last switch"));
+	AddStep(Run, [this, Run, PadSwitch]()
+	{
+		const bool bMouse = BFSmokeTestPadSwitch::CheckMouseTurns(*this, *Run, *PadSwitch, TEXT("Before the last switch"));
+		return BFSmokeTestPadSwitch::SwitchToPad(*this, *Run, *PadSwitch, TEXT("after the stick")) && bMouse;
+	});
+	BFSmokeTestPadSwitch::AddSettle(*this, Run, PadSwitch, TEXT("the switch to the pad after the stick"));
+	AddStep(Run, [this, Run, PadSwitch]() { return BFSmokeTestPadSwitch::CheckLookStays(*this, *Run, *PadSwitch, TEXT("The switch to the pad after the stick"), true); });
+	// Locked on to the dragon, the mouse delta goes to the lock-on's point switch (ABFPlayerCharacter::LookMouse). The same switches, and
+	// the pause menu opened and closed with the pad after the mouse, leave the target, the point and the look alone.
+	AddStep(Run, [this, Run, PadSwitch]()
+	{
+		BFSmokeTestPadSwitch::Remember(*Run, *PadSwitch);
+		return BFSmokeTestPadSwitch::BringToDragon(*this, *Run);
+	});
+	BFSmokeTestPadSwitch::AddSettle(*this, Run, PadSwitch, TEXT("the player came to the dragon"));
+	AddStep(Run, [this, Run]() { return BFSmokeTestPadSwitch::LockOnToDragon(*this, *Run); });
+	AddStep(Run, [Run, PadSwitch]()
+	{
+		PadSwitch->WorldSeconds = Run->World->GetTimeSeconds();
 		return true;
 	});
-	ADD_LATENT_AUTOMATION_COMMAND(FWaitFor(*this, Run, TEXT("two frames after the switch to the pad"), StateTimeout, [PadFrame]() { return GFrameCounter >= *PadFrame + 2; }));
+	// The lock-on camera turns the look to the dragon first.
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitFor(*this, Run, TEXT("1 s of world time locked on to the dragon"), StateTimeout, [Run, PadSwitch]()
+	{
+		return Run->World.IsValid() && Run->World->GetTimeSeconds() - PadSwitch->WorldSeconds >= BFSmokeTestPadSwitch::LockOnSettleSeconds;
+	}));
+	AddStep(Run, [this, Run, PadSwitch]() { return BFSmokeTestPadSwitch::MoveMouse(*this, *Run, *PadSwitch, TEXT("locked on"), BFSmokeTestPadSwitch::LockedMouseStep); });
+	BFSmokeTestPadSwitch::AddSettle(*this, Run, PadSwitch, TEXT("the mouse move locked on"));
+	AddStep(Run, [this, Run, PadSwitch]()
+	{
+		BFSmokeTestPadSwitch::RememberLockOn(*Run, *PadSwitch);
+		return BFSmokeTestPadSwitch::SwitchToPad(*this, *Run, *PadSwitch, TEXT("locked on"));
+	});
+	BFSmokeTestPadSwitch::AddSettle(*this, Run, PadSwitch, TEXT("the switch to the pad locked on"));
+	AddStep(Run, [this, Run, PadSwitch]()
+	{
+		const bool bLock = BFSmokeTestPadSwitch::CheckLockOnStays(*this, *Run, *PadSwitch, TEXT("The switch to the pad locked on"));
+		const bool bLook = BFSmokeTestPadSwitch::CheckLookStays(*this, *Run, *PadSwitch, TEXT("The switch to the pad locked on"), true);
+		return BFSmokeTestPadSwitch::MoveMouse(*this, *Run, *PadSwitch, TEXT("locked on before the pause"), BFSmokeTestPadSwitch::LockedMouseStep) && bLock && bLook;
+	});
+	BFSmokeTestPadSwitch::AddSettle(*this, Run, PadSwitch, TEXT("the mouse move locked on before the pause"));
+	AddStep(Run, [this, Run, PadSwitch]()
+	{
+		const bool bMouse = TestFalse(TEXT("Locked on before the pause: the mouse is in use"), BFSmokeTestPause::IsUsingPad(*Run));
+		BFSmokeTestPadSwitch::RememberLockOn(*Run, *PadSwitch);
+		BFSmokeTestPadSwitch::Remember(*Run, *PadSwitch);
+		BFSmokeTestPadSwitch::HandCursorToCommonUI();
+		return BFSmokeTestPause::KeyDown(*this, *Run, BFSmokeTestPause::PauseKey(), false, TEXT("to open locked on after the mouse")) && bMouse;
+	});
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitFor(*this, Run, TEXT("the Menu button opens the pause menu locked on after the mouse"), StateTimeout, [Run]() { return BFSmokeTestPause::IsPauseMenuReady(*Run); }));
+	AddStep(Run, [this, Run, PadSwitch]()
+	{
+		const bool bLock = BFSmokeTestPadSwitch::CheckLockOnStays(*this, *Run, *PadSwitch, TEXT("The pause menu opened with the pad locked on after the mouse"));
+		const bool bLook = BFSmokeTestPadSwitch::CheckLookStays(*this, *Run, *PadSwitch, TEXT("The pause menu opened with the pad locked on after the mouse"), true);
+		return BFSmokeTestPause::KeyUp(*this, *Run, BFSmokeTestPause::PauseKey(), TEXT("that opened the menu locked on")) && bLock && bLook;
+	});
+	BFSmokeTestPadSwitch::AddSettle(*this, Run, PadSwitch, TEXT("the Menu button that opened the menu locked on comes up"));
+	BFSmokeTestMenu::AddSoundCheck(*this, Run, TEXT("The Menu button opens the pause menu locked on"), TEXT("Open"));
+	AddStep(Run, [this, Run]() { return BFSmokeTestPause::KeyDown(*this, *Run, BFSmokeTestPause::PauseKey(), false, TEXT("to close locked on")); });
+	AddStep(Run, [this, Run]() { return BFSmokeTestPause::KeyUp(*this, *Run, BFSmokeTestPause::PauseKey(), TEXT("to close locked on")); });
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitFor(*this, Run, TEXT("the Menu button closes the pause menu opened locked on"), StateTimeout, [Run]() { return BFSmokeTestPause::IsPauseClosed(*Run); }));
+	BFSmokeTestPadSwitch::AddSettle(*this, Run, PadSwitch, TEXT("the Menu button closed the menu opened locked on"));
+	BFSmokeTestMenu::AddSoundCheck(*this, Run, TEXT("The Menu button closes the pause menu opened locked on"), TEXT("Cancel"));
+	AddStep(Run, [this, Run, PadSwitch]()
+	{
+		const bool bLock = BFSmokeTestPadSwitch::CheckLockOnStays(*this, *Run, *PadSwitch, TEXT("The pause menu closed with the pad locked on after the mouse"));
+		const bool bLook = BFSmokeTestPadSwitch::CheckLookStays(*this, *Run, *PadSwitch, TEXT("The pause menu closed with the pad locked on after the mouse"), true);
+		Run->Player->GetLockOn()->ClearLockOn();
+		return bLock && bLook;
+	});
+	// The keyboard: the switch from the pad to it, and the pause menu opened with Esc and closed with Enter on the continue button.
+	AddStep(Run, [this, Run, PadSwitch]()
+	{
+		BFSmokeTestPadSwitch::Remember(*Run, *PadSwitch);
+		return BFSmokeTestPadSwitch::PressUnusedKey(*this, *Run);
+	});
+	BFSmokeTestPadSwitch::AddSettle(*this, Run, PadSwitch, TEXT("the switch from the pad to the keyboard"));
+	AddStep(Run, [this, Run, PadSwitch]()
+	{
+		const bool bLook = BFSmokeTestPadSwitch::CheckLookStays(*this, *Run, *PadSwitch, TEXT("The switch from the pad to the keyboard"), false);
+		BFSmokeTestPadSwitch::Remember(*Run, *PadSwitch);
+		return BFSmokeTestPadSwitch::SendEscToPlayerInput(*this, *Run, true) && bLook;
+	});
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitFor(*this, Run, TEXT("Esc opens the pause menu"), StateTimeout, [Run]() { return BFSmokeTestPause::IsPauseMenuReady(*Run); }));
+	AddStep(Run, [this, Run, PadSwitch]()
+	{
+		const bool bLook = BFSmokeTestPadSwitch::CheckLookStays(*this, *Run, *PadSwitch, TEXT("The pause menu opened with Esc"), false);
+		return BFSmokeTestPadSwitch::SendEscToPlayerInput(*this, *Run, false) && bLook;
+	});
+	BFSmokeTestPadSwitch::AddSettle(*this, Run, PadSwitch, TEXT("Esc that opened the menu comes up"));
+	BFSmokeTestMenu::AddSoundCheck(*this, Run, TEXT("Esc opens the pause menu"), TEXT("Open"));
+	AddStep(Run, [this, Run]() { return BFSmokeTestPause::Press(*this, *Run, EKeys::Enter, TEXT("on the continue button opened with Esc")); });
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitFor(*this, Run, TEXT("Enter on the continue button closes the pause menu opened with Esc"), StateTimeout, [Run]() { return BFSmokeTestPause::IsPauseClosed(*Run); }));
+	BFSmokeTestPadSwitch::AddSettle(*this, Run, PadSwitch, TEXT("Enter closed the menu opened with Esc"));
+	BFSmokeTestMenu::AddSoundCheck(*this, Run, TEXT("Enter on the continue button opened with Esc"), TEXT("Confirm"));
+	AddStep(Run, [this, Run, PadSwitch]()
+	{
+		const bool bLook = BFSmokeTestPadSwitch::CheckLookStays(*this, *Run, *PadSwitch, TEXT("The pause menu opened with Esc, closed with Enter"), false);
+		return BFSmokeTestPadSwitch::SwitchToPad(*this, *Run, *PadSwitch, TEXT("before the setup")) && bLook;
+	});
+	BFSmokeTestPadSwitch::AddSettle(*this, Run, PadSwitch, TEXT("the switch to the pad before the setup"));
+	AddStep(Run, [this, Run, PadSwitch]() { return BFSmokeTestPadSwitch::CheckLookStays(*this, *Run, *PadSwitch, TEXT("The switch to the pad before the setup"), true); });
 	AddStep(Run, [this, Run, PauseLeftover]()
 	{
 		return BFSmokeTestLeftover::StartHolding(*this, *Run, *PauseLeftover, BFSmokeTestLeftover::EButtons::Keys);

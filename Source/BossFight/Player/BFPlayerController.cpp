@@ -6,6 +6,7 @@
 #include "EnhancedPlayerInput.h"
 #include "Engine/LocalPlayer.h"
 #include "Framework/Application/SlateApplication.h"
+#include "Input/BFCursorMoveFilter.h"
 #include "Input/BFHeldKeyInputProcessor.h"
 #include "Input/BFHeldKeyRules.h"
 #include "Input/BFInputConfig.h"
@@ -24,6 +25,8 @@ void ABFPlayerController::BeginPlay()
 		HeldKeys = MakeShared<FBFHeldKeyInputProcessor>(LocalPlayer->GetSlateUser()->GetUserIndex());
 		FSlateApplication::Get().RegisterInputPreProcessor(HeldKeys, 0);
 		ActivationHandle = FSlateApplication::Get().OnApplicationActivationStateChanged().AddSP(HeldKeys.ToSharedRef(), &FBFHeldKeyInputProcessor::HandleApplicationActivationChanged);
+		CursorMoves = MakeShared<FBFCursorMoveFilter>();
+		FSlateApplication::Get().RegisterInputPreProcessor(CursorMoves);
 	}
 }
 
@@ -34,7 +37,12 @@ void ABFPlayerController::EndPlay(const EEndPlayReason::Type EndPlayReason)
 		FSlateApplication::Get().UnregisterInputPreProcessor(HeldKeys);
 		FSlateApplication::Get().OnApplicationActivationStateChanged().Remove(ActivationHandle);
 	}
+	if (CursorMoves && FSlateApplication::IsInitialized())
+	{
+		FSlateApplication::Get().UnregisterInputPreProcessor(CursorMoves);
+	}
 	HeldKeys.Reset();
+	CursorMoves.Reset();
 	Super::EndPlay(EndPlayReason);
 }
 

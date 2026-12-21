@@ -3,6 +3,7 @@
 #include "GameFramework/PlayerController.h"
 #include "BFPlayerController.generated.h"
 
+class FBFCursorMoveFilter;
 class FBFHeldKeyInputProcessor;
 class UInputAction;
 
@@ -35,5 +36,6 @@ protected:
 
 private:
 	TSharedPtr<FBFHeldKeyInputProcessor> HeldKeys;
+	TSharedPtr<FBFCursorMoveFilter> CursorMoves;
 	FDelegateHandle ActivationHandle;
 };
