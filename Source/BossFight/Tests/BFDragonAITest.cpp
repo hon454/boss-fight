@@ -36,6 +36,8 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFDragonPatternCooldownTest, "BossFight.Dragon
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFDragonDeathFromAnyStateTest, "BossFight.Dragon.AI.DeathFromAnyState",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFDragonDeathFallTest, "BossFight.Dragon.AI.DeathFallsSoonWithoutASnap",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFDragonNoTargetTest, "BossFight.Dragon.AI.NoTargetWaits",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFDragonDeadPlayerTest, "BossFight.Dragon.AI.DeadPlayerIsNotAttacked",
@@ -580,6 +582,97 @@ bool FBFDragonDeathFromAnyStateTest::RunTest(const FString& Parameters)
 		TestTrue(TEXT("The death montage stays on after its end"), AnimInstance->Montage_IsActive(Death));
 		TestEqual(TEXT("The dragon holds the last pose of the death montage"), AnimInstance->Montage_GetPosition(Death), Death->GetPlayLength(), 0.01f);
 		TestFalse(TEXT("The dead dragon does not attack"), Scene.DragonASC->HasMatchingGameplayTag(BFGameplayTags::State_Attack));
+		Scene.Tree->StopLogic(TEXT("Test end"));
+	}
+	return true;
+}
+
+// The body is down when the pelvis and the chest are at the height they lie at, and stay there. The idle clip stands under the montage slot,
+// so a death that lets it through while it blends out of an attack throws the bones: the mean bone speed shows that.
+bool FBFDragonDeathFallTest::RunTest(const FString& Parameters)
+{
+	using namespace BFDragonAITestData;
+
+	struct FCase
+	{
+		FName State;
+		FVector PlayerLocation;
+		TArray<FGameplayTag> BlockedPatterns;
+		// How long the dragon has been in State when it dies.
+		float SecondsInState;
+	};
+	const FCase Cases[] = {
+		{ TEXT("Wait"), FVector(500.f, 0.f, 0.f), { BFGameplayTags::Cooldown_Dragon_RearingFireballs }, 0.5f },
+		// The rear on the hind legs is the pose farthest from the fall.
+		{ TEXT("RearingFireballs"), FVector(2500.f, 0.f, 0.f), { BFGameplayTags::Cooldown_Dragon_LineBreath }, 3.f },
+		{ TEXT("RightClawAndBiteCombo"), FVector(1100.f, 0.f, 0.f), { BFGameplayTags::Cooldown_Dragon_RightClawSwipe, BFGameplayTags::Cooldown_Dragon_LeftClawSwipe }, 1.f }
+	};
+	constexpr float MaxFallSeconds = 2.5f;
+	constexpr double LyingTolerance = 25.;
+	constexpr double MaxLyingHeight = 200.;
+	constexpr double MaxMeanSpeed = 2500.;
+	const FName BodyBones[] = { TEXT("Pelvis"), TEXT("Spine_03") };
+	for (const FCase& Case : Cases)
+	{
+		const FString Name = Case.State.ToString();
+		FBFTestWorld World;
+		FDragonAIScene Scene;
+		if (!SpawnPlayer(*this, World, Case.PlayerLocation, Scene) || !SpawnDragon(*this, World, Scene))
+		{
+			return false;
+		}
+		for (const FGameplayTag& BlockedPattern : Case.BlockedPatterns)
+		{
+			constexpr float BlockSeconds = 60.f;
+			UBFTagCooldownEffect::Apply(*Scene.DragonASC, BlockedPattern, BlockSeconds);
+		}
+		if (!StartAwake(*this, World, Scene))
+		{
+			return false;
+		}
+		constexpr float ReachStateSeconds = 15.f;
+		for (float Seconds = 0.f; !Scene.IsIn(Case.State) && Seconds < ReachStateSeconds; Seconds += TickSeconds)
+		{
+			Tick(World);
+		}
+		TickWhileIn(World, Scene, Case.State, Case.SecondsInState);
+		TestTrue(FString::Printf(TEXT("The dragon is in %s before it dies (in %s)"), *Name, *Scene.States()), Scene.IsIn(Case.State));
+
+		const USkeletalMeshComponent* Mesh = Scene.Dragon->GetMesh();
+		const auto GetBodyHeights = [&Scene, Mesh, &BodyBones]()
+		{
+			const double Floor = Scene.Dragon->GetActorLocation().Z - Scene.Dragon->GetSimpleCollisionHalfHeight();
+			return FVector2D(Mesh->GetBoneLocation(BodyBones[0]).Z - Floor, Mesh->GetBoneLocation(BodyBones[1]).Z - Floor);
+		};
+		KillDragon(Scene);
+		TArray<FVector2D> Heights;
+		TArray<FTransform> Pose = Mesh->GetComponentSpaceTransforms();
+		double FastestMeanSpeed = 0.;
+		const UAnimMontage* Death = LoadObject<UAnimMontage>(nullptr, DeathMontagePath);
+		constexpr float AfterDeathSeconds = 1.f;
+		const float WatchSeconds = FMath::Max(Death->GetPlayLength(), MaxFallSeconds) + AfterDeathSeconds;
+		for (float Seconds = 0.f; Seconds < WatchSeconds; Seconds += TickSeconds)
+		{
+			Tick(World);
+			const TArray<FTransform>& NewPose = Mesh->GetComponentSpaceTransforms();
+			double Distance = 0.;
+			for (int32 Bone = 0; Bone < Pose.Num(); ++Bone)
+			{
+				Distance += FVector::Dist(Pose[Bone].GetLocation(), NewPose[Bone].GetLocation());
+			}
+			FastestMeanSpeed = FMath::Max(FastestMeanSpeed, Distance / FMath::Max(Pose.Num(), 1) / TickSeconds);
+			Pose = NewPose;
+			Heights.Add(GetBodyHeights());
+		}
+		const FVector2D Lying = Heights.Last();
+		const int32 LastUp = Heights.FindLastByPredicate([&Lying](const FVector2D& Height) { return Height.X > Lying.X + LyingTolerance || Height.Y > Lying.Y + LyingTolerance; });
+		// The index of a sample is the ticks before it, so the first sample down is one tick after the last one up.
+		const float FallSeconds = (LastUp + 2) * TickSeconds;
+		AddInfo(FString::Printf(TEXT("Killed in %s: down after %.2f s, lying at pelvis %.0f chest %.0f cm, fastest mean bone speed %.0f cm/s"), *Name, FallSeconds, Lying.X, Lying.Y, FastestMeanSpeed));
+		TestTrue(FString::Printf(TEXT("Killed in %s: the dragon stood and fell"), *Name), LastUp != INDEX_NONE);
+		TestTrue(FString::Printf(TEXT("Killed in %s: the body is down within %.1f s (%.2f)"), *Name, MaxFallSeconds, FallSeconds), FallSeconds <= MaxFallSeconds);
+		TestTrue(FString::Printf(TEXT("Killed in %s: the dragon lies on the floor (pelvis %.0f, chest %.0f)"), *Name, Lying.X, Lying.Y), Lying.X < MaxLyingHeight && Lying.Y < MaxLyingHeight);
+		TestTrue(FString::Printf(TEXT("Killed in %s: the bones move at most %.0f cm/s on average (%.0f)"), *Name, MaxMeanSpeed, FastestMeanSpeed), FastestMeanSpeed < MaxMeanSpeed);
 		Scene.Tree->StopLogic(TEXT("Test end"));
 	}
 	return true;

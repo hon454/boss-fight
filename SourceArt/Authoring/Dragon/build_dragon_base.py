@@ -4,6 +4,9 @@
 #   result = await build_dragon_anim_blueprint(call_tool)
 #   result = await build_dragon_blueprint(call_tool)
 # Saves only the assets it builds, by path. Re-running rebuilds the anim graph and rewrites the blueprint values.
+# Rebuilding the anim graph drops the nodes other scripts put after the montage slot. Run these after build_dragon_anim_blueprint, in order:
+#   1. insert_lookat_node of build_dragon_lookat.py       the look-at Control Rig node
+#   2. insert_dead_blending of build_dragon_encounter.py  the Dead Blending node the blend of AM_Dragon_Death needs
 import json
 
 import unreal

@@ -8,12 +8,19 @@
 #include "Blueprint/WidgetTree.h"
 #include "Boss/BFBossCombatSettings.h"
 #include "Character/BFTrainingDummy.h"
+#include "Combat/BFAttackDefinition.h"
+#include "Combat/BFDamageRules.h"
+#include "Combat/BFWeaponDefinition.h"
 #include "Components/SizeBox.h"
 #include "Components/TextBlock.h"
+#include "GameplayEffect.h"
+#include "Tests/BFTestAttributeData.h"
 #include "Tests/BFTestWorld.h"
 #include "UI/BFBossHealthBarRules.h"
 #include "UI/BFBossHealthBarSettings.h"
 #include "UI/BFBossHealthBarViewModel.h"
+#include "UI/BFResultBannerRules.h"
+#include "UI/BFResultSettings.h"
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFBossHealthBarShowRuleTest, "BossFight.BossHealthBar.Rules.Show",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
@@ -22,6 +29,8 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFBossHealthBarOpacityRuleTest, "BossFight.Bos
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFBossHealthBarViewModelTest, "BossFight.BossHealthBar.ViewModel.FollowsBossHP",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFBossHealthBarViewModelPresenceTest, "BossFight.BossHealthBar.ViewModel.Presence",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFBossHealthBarVictoryTest, "BossFight.BossHealthBar.GoneBeforeVictoryBanner",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFBossHealthBarAssetTest, "BossFight.BossHealthBar.Assets",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
@@ -42,6 +51,31 @@ namespace BFBossHealthBarTestData
 	void SetFloat(T* Object, const TCHAR* Name, float Value)
 	{
 		*FindFProperty<FFloatProperty>(T::StaticClass(), Name)->template ContainerPtrToValuePtr<float>(Object) = Value;
+	}
+
+	const TCHAR* ResultSettingsPath = TEXT("/Game/_BossFight/UI/Result/DA_ResultScreen.DA_ResultScreen");
+	const TCHAR* SwordPath = TEXT("/Game/_BossFight/Player/Data/DA_Player_Sword.DA_Player_Sword");
+	const TCHAR* PlayerInitEffectPath = TEXT("/Game/_BossFight/Player/Data/GE_Player_InitAttributes.GE_Player_InitAttributes_C");
+	const TCHAR* DragonInitEffectPath = TEXT("/Game/_BossFight/Dragon/Data/GE_Dragon_InitAttributes.GE_Dragon_InitAttributes_C");
+
+	float GetDamage(const UBFAttackDefinition& Attack, const UGameplayEffect& Attacker, const UGameplayEffect& Target)
+	{
+		using BFTestAttributeData::GetOverrideValue;
+		const float Negation = BFDamageRules::SelectNegation(Attack.DamageType, GetOverrideValue(Target, UBFCombatAttributeSet::GetDamageNegationPhysicalAttribute()),
+			GetOverrideValue(Target, UBFCombatAttributeSet::GetDamageNegationFireAttribute()));
+		return BFDamageRules::CalculateDamage(GetOverrideValue(Attacker, UBFCombatAttributeSet::GetAttackPowerAttribute()), Attack.AttackMultiplier, Negation);
+	}
+
+	// The largest damage of a combo that starts with Attack, over the light and heavy follow-ups. An attack counts once.
+	float GetLargestComboDamage(const UBFAttackDefinition* Attack, const UGameplayEffect& Attacker, const UGameplayEffect& Target, TArray<const UBFAttackDefinition*> Before = {})
+	{
+		if (!Attack || Before.Contains(Attack))
+		{
+			return 0.f;
+		}
+		Before.Add(Attack);
+		return GetDamage(*Attack, Attacker, Target)
+			+ FMath::Max(GetLargestComboDamage(Attack->NextLightAttack, Attacker, Target, Before), GetLargestComboDamage(Attack->NextHeavyAttack, Attacker, Target, Before));
 	}
 
 	UBFBossHealthBarSettings* MakeSettings()
@@ -172,6 +206,69 @@ bool FBFBossHealthBarViewModelPresenceTest::RunTest(const FString& Parameters)
 
 	ViewModel.BindBoss(nullptr, nullptr, FText::GetEmpty());
 	TestFalse(TEXT("No boss shows no bar"), ViewModel.IsVisible());
+	return true;
+}
+
+// The shipped bar and banner values, after the player's strongest combo ends in the killing blow. Hits no further apart than the hold add up
+// in the delayed fill, so the whole combo is the most it can hold. A full bar emptied at once (bf.Cheat.KillBoss) takes 3 s and is not covered.
+bool FBFBossHealthBarVictoryTest::RunTest(const FString& Parameters)
+{
+	using namespace BFBossHealthBarTestData;
+	const UBFBossHealthBarSettings* Settings = LoadObject<UBFBossHealthBarSettings>(nullptr, SettingsPath);
+	const UBFResultSettings* Result = LoadObject<UBFResultSettings>(nullptr, ResultSettingsPath);
+	const UBFWeaponDefinition* Sword = LoadObject<UBFWeaponDefinition>(nullptr, SwordPath);
+	const UClass* PlayerInitClass = LoadClass<UGameplayEffect>(nullptr, PlayerInitEffectPath);
+	const UClass* DragonInitClass = LoadClass<UGameplayEffect>(nullptr, DragonInitEffectPath);
+	if (!TestNotNull(TEXT("DA_BossHealthBar loads"), Settings) || !TestNotNull(TEXT("DA_ResultScreen loads"), Result) || !TestNotNull(TEXT("DA_Player_Sword loads"), Sword)
+		|| !TestNotNull(TEXT("Player init effect loads"), PlayerInitClass) || !TestNotNull(TEXT("Dragon init effect loads"), DragonInitClass))
+	{
+		return false;
+	}
+	const UGameplayEffect& PlayerInit = *PlayerInitClass->GetDefaultObject<UGameplayEffect>();
+	const UGameplayEffect& DragonInit = *DragonInitClass->GetDefaultObject<UGameplayEffect>();
+	float ComboDamage = 0.f;
+	for (const TPair<FGameplayTag, TObjectPtr<const UBFAttackDefinition>>& FirstAttack : Sword->FirstAttacks)
+	{
+		ComboDamage = FMath::Max(ComboDamage, GetLargestComboDamage(FirstAttack.Value, PlayerInit, DragonInit));
+	}
+	const float DragonMaxHP = BFTestAttributeData::GetOverrideValue(DragonInit, UBFCombatAttributeSet::GetMaxHPAttribute());
+	FFixture Fixture;
+	if (!TestTrue(TEXT("The sword's combo damages the dragon"), ComboDamage > 0.f) || !TestTrue(TEXT("The dragon has more HP than one combo takes"), DragonMaxHP > ComboDamage)
+		|| !Fixture.Spawn(*this, DragonMaxHP))
+	{
+		return false;
+	}
+	constexpr float StepSeconds = 1.f / 60.f;
+	const float DelayedFillAtDeath = ComboDamage / DragonMaxHP;
+	// Opacity from which the bar or the banner reads as clearly there.
+	constexpr float ClearOpacity = 0.25f;
+	Fixture.SetHP(ComboDamage);
+	UBFBossHealthBarViewModel& ViewModel = *Fixture.ViewModel;
+	ViewModel.BindBoss(Fixture.ASC, Settings, FText::GetEmpty());
+	ViewModel.AdvancePresence(10.f, true, false);
+	TestEqual(TEXT("The bar is there before the killing blow"), ViewModel.GetOpacity(), 1.f, Tolerance);
+
+	const FBFResultBannerTiming Timing = Result->VictoryBanner.GetTiming();
+	const float BannerFullSeconds = Timing.DelaySeconds + Timing.FadeInSeconds;
+	Fixture.SetHP(0.f);
+	TestEqual(TEXT("The killing blow leaves a delayed fill"), ViewModel.GetDelayedFillPercent(), DelayedFillAtDeath, Tolerance);
+	float GoneSeconds = 0.f;
+	float ClearTogetherSeconds = 0.f;
+	constexpr float MaxSeconds = 10.f;
+	while (ViewModel.IsVisible() && GoneSeconds < MaxSeconds)
+	{
+		ViewModel.Tick(StepSeconds);
+		ViewModel.AdvancePresence(StepSeconds, true, true);
+		GoneSeconds += StepSeconds;
+		if (ViewModel.GetOpacity() >= ClearOpacity && BFResultBannerRules::GetOpacity(Timing, GoneSeconds) >= ClearOpacity)
+		{
+			ClearTogetherSeconds += StepSeconds;
+		}
+	}
+	AddInfo(FString::Printf(TEXT("Combo damage %.1f of %.0f HP, delayed fill %.4f: the bar is gone after %.2f s, the victory banner is full after %.2f s"), ComboDamage, DragonMaxHP, DelayedFillAtDeath, GoneSeconds, BannerFullSeconds));
+	TestTrue(FString::Printf(TEXT("The bar shows the drain first (%.2f s)"), GoneSeconds), GoneSeconds > Settings->DelayedHoldSeconds);
+	TestTrue(FString::Printf(TEXT("The bar is gone (%.2f s) before the victory banner is full (%.2f s)"), GoneSeconds, BannerFullSeconds), GoneSeconds < BannerFullSeconds);
+	TestEqual(TEXT("The bar and the banner are never clear together"), ClearTogetherSeconds, 0.f, Tolerance);
 	return true;
 }
 
