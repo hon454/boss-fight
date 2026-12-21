@@ -212,7 +212,7 @@ void UBFLockOnComponent::TickComponent(float DeltaTime, ELevelTick TickType, FAc
 		return;
 	}
 
-	if (!bLocked)
+	if (!bLocked || bYawHeld)
 	{
 		ControlYawRate = 0.f;
 		return;

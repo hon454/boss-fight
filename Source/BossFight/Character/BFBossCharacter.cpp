@@ -4,6 +4,7 @@
 #include "AbilitySystem/BFCombatAttributeSet.h"
 #include "AbilitySystem/BFGameplayTags.h"
 #include "Animation/AnimInstance.h"
+#include "Animation/AnimMontage.h"
 #include "Boss/AI/BFBossAIController.h"
 #include "Boss/BFBossBodyPushOutComponent.h"
 #include "Boss/BFBossCombatComponent.h"
@@ -19,6 +20,7 @@
 #include "GameFramework/CharacterMovementComponent.h"
 #include "MotionWarpingComponent.h"
 #include "Player/BFFightFlowSubsystem.h"
+#include "Player/BFIntroSubsystem.h"
 #include "StateTree.h"
 
 ABFBossCharacter::ABFBossCharacter(const FObjectInitializer& ObjectInitializer)
@@ -89,6 +91,8 @@ void ABFBossCharacter::ResetForRetry()
 	ASC->RemoveActiveEffectsWithGrantedTags(FGameplayTagContainer(BFGameplayTags::Cooldown));
 	// A tree started with State.Dead on goes to Dead.
 	ASC->SetLooseGameplayTagCount(BFGameplayTags::State_Dead, 0);
+	ASC->SetLooseGameplayTagCount(BFGameplayTags::State_IntroPending, 0);
+	ASC->SetLooseGameplayTagCount(BFGameplayTags::State_HoldAttack, 0);
 	FillAllVitalsToMax();
 
 	Locomotion->ResetForRetry();
@@ -118,6 +122,40 @@ void ABFBossCharacter::ResetForRetry()
 		GFrameCounter);
 }
 
+void ABFBossCharacter::RequestAwaken() const
+{
+	SendStateTreeEvent(BFGameplayTags::Event_Awaken);
+}
+
+bool ABFBossCharacter::IsInState(FName StateName) const
+{
+	const UStateTreeAIComponent* StateTreeAI = GetStateTreeAI();
+	return StateTreeAI && StateTreeAI->IsRunning() && StateTreeAI->GetActiveStateNames().Contains(StateName);
+}
+
+bool ABFBossCharacter::EndAwakenNow()
+{
+	UAnimInstance* AnimInstance = GetMesh()->GetAnimInstance();
+	if (!AnimInstance || !IsInState(TEXT("Awaken")))
+	{
+		return false;
+	}
+	AnimInstance->StopAllMontages(0.f);
+	return true;
+}
+
+bool ABFBossCharacter::JumpAwakenTo(float MontageSeconds)
+{
+	UAnimInstance* AnimInstance = GetMesh()->GetAnimInstance();
+	const UAnimMontage* Montage = AnimInstance && IsInState(TEXT("Awaken")) ? AnimInstance->GetCurrentActiveMontage() : nullptr;
+	if (!Montage)
+	{
+		return false;
+	}
+	AnimInstance->Montage_SetPosition(Montage, MontageSeconds);
+	return true;
+}
+
 void ABFBossCharacter::SendStateTreeEvent(const FGameplayTag& EventTag) const
 {
 	UStateTreeAIComponent* StateTreeAI = GetStateTreeAI();
@@ -130,6 +168,10 @@ void ABFBossCharacter::SendStateTreeEvent(const FGameplayTag& EventTag) const
 void ABFBossCharacter::HandleDamaged(const FGameplayEffectContextHandle& Context, float Damage)
 {
 	Super::HandleDamaged(Context, Damage);
+	if (UBFIntroSubsystem* Intro = GetWorld()->GetSubsystem<UBFIntroSubsystem>())
+	{
+		Intro->HandleBossDamaged(*this);
+	}
 	SendStateTreeEvent(BFGameplayTags::Event_Damaged);
 }
 

@@ -32,6 +32,18 @@ FText BFControlsGuideRules::GetActionName(const UInputAction& Action)
 	return Action.ActionDescription.IsEmpty() ? FText::FromName(Action.GetFName()) : Action.ActionDescription;
 }
 
+FKey BFControlsGuideRules::FindKey(TConstArrayView<FEnhancedActionKeyMapping> Mappings, const UInputAction& Action, bool bGamepad)
+{
+	for (const FEnhancedActionKeyMapping& Mapping : Mappings)
+	{
+		if (Mapping.Action == &Action && Mapping.Key.IsGamepadKey() == bGamepad)
+		{
+			return Mapping.Key;
+		}
+	}
+	return EKeys::Invalid;
+}
+
 bool BFControlsGuideRules::IsTextOnlyKey(const FKey& Key)
 {
 	// The same split as BuildRows: the keyboard and mouse column is all text, the gamepad column all pictures.

@@ -12,6 +12,7 @@
 #include "Character/BFBossCharacter.h"
 #include "Character/BFPlayerCharacter.h"
 #include "Combat/BFLockOnComponent.h"
+#include "CommonInputSubsystem.h"
 #include "Components/AudioComponent.h"
 #include "EngineUtils.h"
 #include "EnhancedInputComponent.h"
@@ -23,6 +24,7 @@
 #include "MVVMSubsystem.h"
 #include "AbilitySystem/BFGameplayTags.h"
 #include "Player/BFFightFlowSubsystem.h"
+#include "Player/BFIntroSubsystem.h"
 #include "Player/BFPlayerController.h"
 #include "Sound/SoundBase.h"
 #include "UI/BFBossHealthBarSettings.h"
@@ -31,6 +33,7 @@
 #include "UI/BFControlsGuideWidget.h"
 #include "UI/BFFlaskViewModel.h"
 #include "UI/BFHealthBarViewModel.h"
+#include "UI/BFIntroSkipWidget.h"
 #include "UI/BFLockOnReticleViewModel.h"
 #include "UI/BFMenuLayer.h"
 #include "UI/BFMenuSoundSettings.h"
@@ -49,6 +52,7 @@
 namespace BFHUDData
 {
 	constexpr int32 PlayerHUDZOrder = 0;
+	constexpr int32 IntroSkipZOrder = 5;
 	constexpr int32 ResultBannerZOrder = 10;
 }
 
@@ -73,6 +77,12 @@ void ABFHUD::BeginPlay()
 	}
 	CreateResultScreen(*PlayerController);
 	CreatePauseMenu();
+	if (IntroSkipWidgetClass)
+	{
+		IntroSkipWidget = CreateWidget<UBFIntroSkipWidget>(PlayerController, IntroSkipWidgetClass);
+		IntroSkipWidget->SetVisibility(ESlateVisibility::Collapsed);
+		IntroSkipWidget->AddToViewport(BFHUDData::IntroSkipZOrder);
+	}
 	if (!PlayerHUDWidgetClass)
 	{
 		return;
@@ -150,6 +160,7 @@ void ABFHUD::Tick(float DeltaSeconds)
 		BindToPawn(Pawn);
 	}
 	UpdateResult(DeltaSeconds);
+	UpdateIntro();
 	if (!PlayerHealthBar)
 	{
 		return;
@@ -184,7 +195,10 @@ void ABFHUD::UpdateBossHealthBar(float DeltaSeconds)
 	const UBFBossCombatComponent* Combat = Boss ? Boss->GetCombat() : nullptr;
 	const bool bWasVisible = BossHealthBar->IsVisible();
 	BossHealthBar->Tick(DeltaSeconds);
-	BossHealthBar->AdvancePresence(DeltaSeconds, Combat && Combat->IsEngaged(), Combat && Combat->IsDead());
+	// The boss is awake through the intro, and its bar comes in with the fight.
+	const UBFIntroSubsystem* Intro = GetIntro();
+	const bool bIntroHolds = Intro && Intro->HoldsTheFight();
+	BossHealthBar->AdvancePresence(DeltaSeconds, Combat && Combat->IsEngaged() && !bIntroHolds, Combat && Combat->IsDead());
 	if (bWasVisible != BossHealthBar->IsVisible())
 	{
 		UE_LOG(LogBossFight, Log, TEXT("BFHUD boss bar visible=%d fill=%.4f delayed=%.4f time=%.3f"), BossHealthBar->IsVisible() ? 1 : 0, BossHealthBar->GetFillPercent(),
@@ -312,7 +326,7 @@ void ABFHUD::HandleRetryStarted(int32 RetryCount)
 		ResultBanner->Stop();
 	}
 	FadeOutResultSound();
-	if (bPausedByMenu || bHidPlayerHUDForPause)
+	if (bPausedByMenu || HideReasons.Has(EBFHUDHideReason::Pause))
 	{
 		ClosePauseMenu();
 	}
@@ -355,7 +369,7 @@ void ABFHUD::HandleTitleRequested()
 
 void ABFHUD::StartResult(EBFResultPhase NewPhase)
 {
-	if (bPausedByMenu || bHidPlayerHUDForPause)
+	if (bPausedByMenu || HideReasons.Has(EBFHUDHideReason::Pause))
 	{
 		ClosePauseMenu();
 	}
@@ -454,11 +468,10 @@ void ABFHUD::FadeOutResultSound()
 }
 
 // A pause opened earlier in this frame paused the world after the world read its pause, so the HUD still ticks this frame. The result
-// menu closes that pause: once paused, the HUD would not tick again and the menu's blackout would never advance (Q-021 review). Closing
-// it first also gives the fight HUD back from the pause before the result menu keeps its visibility.
+// menu closes that pause: once paused, the HUD would not tick again and the menu's blackout would never advance (Q-021 review).
 void ABFHUD::OpenResultMenu()
 {
-	const bool bClosedPause = bPausedByMenu || bHidPlayerHUDForPause;
+	const bool bClosedPause = bPausedByMenu || HideReasons.Has(EBFHUDHideReason::Pause);
 	if (bClosedPause)
 	{
 		ClosePauseMenu();
@@ -475,11 +488,9 @@ void ABFHUD::OpenResultMenu()
 	{
 		ResultMenu->Close();
 	}
-	if (Menu && PlayerHUDWidget && !bHidPlayerHUDForResult)
+	if (Menu)
 	{
-		PlayerHUDVisibilityBeforeResult = PlayerHUDWidget->GetVisibility();
-		PlayerHUDWidget->SetVisibility(ESlateVisibility::Collapsed);
-		bHidPlayerHUDForResult = true;
+		SetPlayerHUDHidden(EBFHUDHideReason::Result, true);
 	}
 	UE_LOG(LogBossFight, Log, TEXT("BFResult menu opened phase=%d menu=%s active=%d menus=%d closed_pause=%d paused=%d time=%.4f"), static_cast<int32>(ResultPhase), *GetNameSafe(Menu), Menu && Menu->IsActivated() ? 1 : 0,
 		Layer ? Layer->GetMenuCount() : 0, bClosedPause ? 1 : 0, GetWorld()->IsPaused() ? 1 : 0, GetWorld()->GetTimeSeconds());
@@ -491,13 +502,9 @@ void ABFHUD::CloseResultMenu()
 	{
 		ResultMenu->Close();
 	}
-	if (bHidPlayerHUDForResult)
+	if (HideReasons.Has(EBFHUDHideReason::Result))
 	{
-		bHidPlayerHUDForResult = false;
-		if (PlayerHUDWidget)
-		{
-			PlayerHUDWidget->SetVisibility(PlayerHUDVisibilityBeforeResult);
-		}
+		SetPlayerHUDHidden(EBFHUDHideReason::Result, false);
 		UE_LOG(LogBossFight, Log, TEXT("BFResult menu closed hud=%s"), PlayerHUDWidget ? *UEnum::GetValueAsString(PlayerHUDWidget->GetVisibility()) : TEXT("none"));
 	}
 }
@@ -554,15 +561,80 @@ bool ABFHUD::IsPauseMenuOpen() const
 
 void ABFHUD::HandlePausePressed()
 {
+	if (UBFIntroSubsystem* Intro = GetIntro(); Intro && Intro->IsRunning())
+	{
+		Intro->TrySkip();
+		return;
+	}
 	TryOpenPauseMenu();
+}
+
+UBFIntroSubsystem* ABFHUD::GetIntro() const
+{
+	return GetWorld()->GetSubsystem<UBFIntroSubsystem>();
+}
+
+void ABFHUD::UpdateIntro()
+{
+	const UBFIntroSubsystem* Intro = GetIntro();
+	SetPlayerHUDHidden(EBFHUDHideReason::Intro, Intro && Intro->HoldsTheFight());
+	if (!IntroSkipWidget)
+	{
+		return;
+	}
+	if (Intro && BFIntroRules::CanSkip(Intro->GetPhase()))
+	{
+		UpdateIntroSkipKey();
+	}
+	else if (IntroSkipForGamepad.IsSet())
+	{
+		IntroSkipForGamepad.Reset();
+		IntroSkipWidget->SetVisibility(ESlateVisibility::Collapsed);
+	}
+}
+
+void ABFHUD::UpdateIntroSkipKey()
+{
+	const APlayerController* PlayerController = GetOwningPlayerController();
+	const UCommonInputSubsystem* Input = PlayerController ? UCommonInputSubsystem::Get(PlayerController->GetLocalPlayer()) : nullptr;
+	const bool bGamepad = Input && Input->GetCurrentInputType() == ECommonInputType::Gamepad;
+	if (IntroSkipForGamepad == bGamepad)
+	{
+		return;
+	}
+	const ABFPlayerCharacter* Player = Cast<ABFPlayerCharacter>(BoundPawn.Get());
+	const UInputMappingContext* Context = Player ? Player->DefaultMappingContext.Get() : nullptr;
+	const UInputAction* PauseAction = BoundPauseAction.Get();
+	const FKey Key = Context && PauseAction ? BFControlsGuideRules::FindKey(Context->GetMappings(), *PauseAction, bGamepad) : EKeys::Invalid;
+	IntroSkipForGamepad = bGamepad;
+	if (PauseSettings && Key.IsValid())
+	{
+		IntroSkipWidget->SetKey(BFControlsGuideRules::GetGlyph(Key, PauseSettings->KeyGlyphs, PauseSettings->KeyboardKeyBrush, PauseSettings->GamepadKeyBrush));
+		IntroSkipWidget->SetVisibility(ESlateVisibility::HitTestInvisible);
+	}
+	UE_LOG(LogBossFight, Log, TEXT("BFHUD intro skip line key=%s gamepad=%d settings=%s"), *Key.ToString(), bGamepad ? 1 : 0, *GetNameSafe(PauseSettings));
+}
+
+void ABFHUD::SetPlayerHUDHidden(EBFHUDHideReason Reason, bool bHide)
+{
+	if (!HideReasons.Set(Reason, bHide) || !PlayerHUDWidget)
+	{
+		return;
+	}
+	if (bHide)
+	{
+		PlayerHUDVisibilityBeforeHiding = PlayerHUDWidget->GetVisibility();
+	}
+	PlayerHUDWidget->SetVisibility(bHide ? ESlateVisibility::Collapsed : PlayerHUDVisibilityBeforeHiding);
 }
 
 bool ABFHUD::TryOpenPauseMenu()
 {
 	UBFMenuLayer* Layer = GetMenuLayer();
 	const int32 Menus = Layer ? Layer->GetActiveMenuCount() : -1;
-	const bool bAlreadyOpen = bPausedByMenu || bHidPlayerHUDForPause;
-	if (!Layer || !PauseMenuClass || !BFPauseRules::CanOpen(ResultPhase, Menus, bAlreadyOpen))
+	const UBFIntroSubsystem* Intro = GetIntro();
+	const bool bAlreadyOpen = bPausedByMenu || HideReasons.Has(EBFHUDHideReason::Pause);
+	if (!Layer || !PauseMenuClass || !BFPauseRules::CanOpen(ResultPhase, Menus, bAlreadyOpen, Intro && Intro->IsRunning()))
 	{
 		UE_LOG(LogBossFight, Log, TEXT("BFPause refused phase=%d menus=%d open=%d class=%s"), static_cast<int32>(ResultPhase), Menus, bAlreadyOpen ? 1 : 0,
 			*GetNameSafe(PauseMenuClass.Get()));
@@ -576,12 +648,7 @@ bool ABFHUD::TryOpenPauseMenu()
 		Menu->PlayMenuSound(EBFMenuSound::Open);
 		bPausedByMenu = UGameplayStatics::SetGamePaused(this, true);
 		// The menu takes the fight HUD's place while the game stands still.
-		if (PlayerHUDWidget)
-		{
-			PlayerHUDVisibilityBeforePause = PlayerHUDWidget->GetVisibility();
-			PlayerHUDWidget->SetVisibility(ESlateVisibility::Collapsed);
-			bHidPlayerHUDForPause = true;
-		}
+		SetPlayerHUDHidden(EBFHUDHideReason::Pause, true);
 	}
 	UE_LOG(LogBossFight, Log, TEXT("BFPause opened menu=%s active=%d menus=%d paused=%d time=%.4f"), *GetNameSafe(Menu), Menu && Menu->IsActivated() ? 1 : 0, Layer->GetMenuCount(),
 		bPausedByMenu ? 1 : 0, GetWorld()->GetTimeSeconds());
@@ -608,14 +675,7 @@ void ABFHUD::ClosePauseMenu()
 		UGameplayStatics::SetGamePaused(this, false);
 		bPausedByMenu = false;
 	}
-	if (bHidPlayerHUDForPause)
-	{
-		bHidPlayerHUDForPause = false;
-		if (PlayerHUDWidget)
-		{
-			PlayerHUDWidget->SetVisibility(PlayerHUDVisibilityBeforePause);
-		}
-	}
+	SetPlayerHUDHidden(EBFHUDHideReason::Pause, false);
 	UE_LOG(LogBossFight, Log, TEXT("BFPause closed paused=%d time=%.4f"), GetWorld()->IsPaused() ? 1 : 0, GetWorld()->GetTimeSeconds());
 }
 
@@ -644,7 +704,7 @@ void ABFHUD::HandlePauseRestart()
 
 void ABFHUD::HandleMapOpening()
 {
-	if (bPausedByMenu || bHidPlayerHUDForPause)
+	if (bPausedByMenu || HideReasons.Has(EBFHUDHideReason::Pause))
 	{
 		ClosePauseMenu();
 	}

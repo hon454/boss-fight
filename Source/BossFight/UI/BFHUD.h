@@ -3,6 +3,7 @@
 #include "UI/BFMenuHUD.h"
 #include "Components/SlateWrapperTypes.h"
 #include "GameplayTagContainer.h"
+#include "UI/BFHUDVisibilityRules.h"
 #include "UI/BFResultBannerRules.h"
 #include "BFHUD.generated.h"
 
@@ -12,6 +13,8 @@ class APlayerController;
 class UAbilitySystemComponent;
 class UAudioComponent;
 class UBFControlsGuideWidget;
+class UBFIntroSkipWidget;
+class UBFIntroSubsystem;
 class UBFMenuLayer;
 class UBFPauseMenuSettings;
 class UBFPauseMenuViewModel;
@@ -63,8 +66,12 @@ public:
 	UBFPauseMenuWidget* GetPauseMenuWidget() const;
 	UBFControlsGuideWidget* GetControlsGuideWidget() const;
 	bool IsPauseMenuOpen() const;
+	UBFIntroSkipWidget* GetIntroSkipWidget() const { return IntroSkipWidget; }
+	bool IsPlayerHUDHidden() const { return HideReasons.IsHidden(); }
 
-	// What the pause key does in the fight: opens the pause menu and pauses the game, unless the menu may not open now (spec Q-007 AC4).
+	// What the pause key does: skips the boss intro while it runs (spec Q-008 AC3), and opens the pause menu in the fight.
+	void HandlePausePressed();
+	// Opens the pause menu and pauses the game, unless the menu may not open now (spec Q-007 AC4).
 	bool TryOpenPauseMenu();
 
 	// For the tests: a banner's sound starts, with its volume, or starts to fade out, with the seconds it takes.
@@ -107,6 +114,9 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Pause")
 	TObjectPtr<const UBFPauseMenuSettings> PauseSettings;
 
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Intro")
+	TSubclassOf<UBFIntroSkipWidget> IntroSkipWidgetClass;
+
 protected:
 	virtual void BeginPlay() override;
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
@@ -134,12 +144,16 @@ private:
 	void BindToBoss(ABFBossCharacter* Boss);
 	void CreatePauseMenu();
 	void BindPauseInput(APlayerController& PlayerController, const APawn* Pawn);
-	void HandlePausePressed();
 	void ClosePauseMenu();
 	void HandlePauseContinue();
 	void HandlePauseRestart();
 	void HandlePauseControls();
 	void HandleControlsBack();
+	UBFIntroSubsystem* GetIntro() const;
+	void UpdateIntro();
+	void UpdateIntroSkipKey();
+	// The fight HUD gives its place to something else, and comes back as it was when no reason is left.
+	void SetPlayerHUDHidden(EBFHUDHideReason Reason, bool bHide);
 
 	UPROPERTY()
 	TObjectPtr<UUserWidget> PlayerHUDWidget;
@@ -175,17 +189,18 @@ private:
 	UPROPERTY()
 	TObjectPtr<UAudioComponent> ResultSound;
 
+	UPROPERTY()
+	TObjectPtr<UBFIntroSkipWidget> IntroSkipWidget;
+
 	TWeakObjectPtr<UBFPauseMenuWidget> PauseMenuWidget;
 	TWeakObjectPtr<UBFControlsGuideWidget> ControlsGuideWidget;
 	TWeakObjectPtr<const UInputAction> BoundPauseAction;
 	bool bPausedByMenu = false;
-	// The pause menu hid the fight HUD, which had PlayerHUDVisibilityBeforePause, and closing the menu gives it back.
-	bool bHidPlayerHUDForPause = false;
-	ESlateVisibility PlayerHUDVisibilityBeforePause = ESlateVisibility::Visible;
 
-	// The result menu hid the fight HUD, which had PlayerHUDVisibilityBeforeResult, and closing the menu gives it back (spec Q-021 AC1).
-	bool bHidPlayerHUDForResult = false;
-	ESlateVisibility PlayerHUDVisibilityBeforeResult = ESlateVisibility::Visible;
+	FBFHUDHideReasons HideReasons;
+	ESlateVisibility PlayerHUDVisibilityBeforeHiding = ESlateVisibility::Visible;
+	// The skip line's key is for this device. Unset while the line is hidden.
+	TOptional<bool> IntroSkipForGamepad;
 
 	EBFResultPhase ResultPhase = EBFResultPhase::None;
 	// The banner has not come on screen yet, and its sound comes with it. A banner with no delay and no fade-in is on screen from the start.

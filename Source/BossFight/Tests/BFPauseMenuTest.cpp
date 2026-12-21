@@ -20,6 +20,8 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFControlsGuideRowsTest, "BossFight.UI.Pause.C
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFControlsGuideGlyphTest, "BossFight.UI.Pause.ControlsGuide.Glyphs",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFControlsGuideFindKeyTest, "BossFight.UI.Pause.ControlsGuide.FindKey",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFPauseSettingsAssetTest, "BossFight.UI.Pause.SettingsAsset",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
 
@@ -90,16 +92,17 @@ bool FBFPauseCanOpenTest::RunTest(const FString& Parameters)
 {
 	using BFPauseRules::CanOpen;
 
-	TestTrue(TEXT("Opens in the fight with no menu"), CanOpen(EBFResultPhase::None, 0, false));
-	TestTrue(TEXT("Opens over the victory banner"), CanOpen(EBFResultPhase::Victory, 0, false));
-	TestFalse(TEXT("Does not open during the death sequence"), CanOpen(EBFResultPhase::Death, 0, false));
-	TestFalse(TEXT("Does not open while the result menu waits"), CanOpen(EBFResultPhase::VictoryMenu, 0, false));
-	TestFalse(TEXT("Does not open over the result menu"), CanOpen(EBFResultPhase::VictoryMenu, 1, false));
-	TestFalse(TEXT("Does not open while the result menu after a death waits"), CanOpen(EBFResultPhase::DeathMenu, 0, false));
-	TestFalse(TEXT("Does not open over the result menu after a death"), CanOpen(EBFResultPhase::DeathMenu, 1, false));
-	TestFalse(TEXT("Does not open over another menu"), CanOpen(EBFResultPhase::None, 1, false));
-	TestFalse(TEXT("Does not open over itself"), CanOpen(EBFResultPhase::None, 2, false));
-	TestFalse(TEXT("Does not open a second one while the one opened at once waits, not yet active"), CanOpen(EBFResultPhase::None, 0, true));
+	TestTrue(TEXT("Opens in the fight with no menu"), CanOpen(EBFResultPhase::None, 0, false, false));
+	TestTrue(TEXT("Opens over the victory banner"), CanOpen(EBFResultPhase::Victory, 0, false, false));
+	TestFalse(TEXT("Does not open during the death sequence"), CanOpen(EBFResultPhase::Death, 0, false, false));
+	TestFalse(TEXT("Does not open while the result menu waits"), CanOpen(EBFResultPhase::VictoryMenu, 0, false, false));
+	TestFalse(TEXT("Does not open over the result menu"), CanOpen(EBFResultPhase::VictoryMenu, 1, false, false));
+	TestFalse(TEXT("Does not open while the result menu after a death waits"), CanOpen(EBFResultPhase::DeathMenu, 0, false, false));
+	TestFalse(TEXT("Does not open over the result menu after a death"), CanOpen(EBFResultPhase::DeathMenu, 1, false, false));
+	TestFalse(TEXT("Does not open over another menu"), CanOpen(EBFResultPhase::None, 1, false, false));
+	TestFalse(TEXT("Does not open over itself"), CanOpen(EBFResultPhase::None, 2, false, false));
+	TestFalse(TEXT("Does not open a second one while the one opened at once waits, not yet active"), CanOpen(EBFResultPhase::None, 0, true, false));
+	TestFalse(TEXT("Does not open while the boss intro runs"), CanOpen(EBFResultPhase::None, 0, false, true));
 	return true;
 }
 
@@ -231,6 +234,25 @@ bool FBFControlsGuideGlyphTest::RunTest(const FString& Parameters)
 	TestFalse(TEXT("No separator between two gamepad buttons"), BFControlsGuideRules::SeparatesKeys(Views[0].GamepadKeys[0], Views[0].GamepadKeys[1]));
 	TestFalse(TEXT("No separator between text and a picture"), BFControlsGuideRules::SeparatesKeys(Views[0].KeyboardKeys[0], Views[0].GamepadKeys[0]));
 	TestFalse(TEXT("No separator between a picture and text"), BFControlsGuideRules::SeparatesKeys(Views[0].GamepadKeys[0], Views[0].KeyboardKeys[0]));
+	return true;
+}
+
+bool FBFControlsGuideFindKeyTest::RunTest(const FString& Parameters)
+{
+	using namespace BFPauseMenuTestData;
+
+	UInputAction* Pause = MakeAction(TEXT("IA_TestPause"), TEXT("Pause"));
+	UInputAction* Attack = MakeAction(TEXT("IA_TestAttack"), TEXT("Attack"));
+	UInputMappingContext* Context = NewObject<UInputMappingContext>(GetTransientPackage());
+	Context->MapKey(Attack, EKeys::LeftMouseButton);
+	Context->MapKey(Pause, EKeys::Gamepad_Special_Right);
+	Context->MapKey(Pause, EKeys::Escape);
+	Context->MapKey(Pause, EKeys::P);
+	const auto Find = [Context](const UInputAction& Action, bool bGamepad) { return BFControlsGuideRules::FindKey(Context->GetMappings(), Action, bGamepad); };
+	TestEqual(TEXT("The first keyboard key"), Find(*Pause, false), EKeys::Escape);
+	TestEqual(TEXT("The gamepad button"), Find(*Pause, true), EKeys::Gamepad_Special_Right);
+	TestEqual(TEXT("A mouse button counts as the keyboard's"), Find(*Attack, false), EKeys::LeftMouseButton);
+	TestFalse(TEXT("An action without a gamepad button has no key there"), Find(*Attack, true).IsValid());
 	return true;
 }
 

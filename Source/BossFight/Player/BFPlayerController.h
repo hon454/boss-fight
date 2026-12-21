@@ -21,6 +21,10 @@ public:
 	// A held button of LiveAction, if any, goes on working: the retry after a death does not stop the walk.
 	void KeepHeldButtonsInert(const UInputAction* LiveAction = nullptr);
 
+	// Held, the pawn hears no input and lets go of the buttons it had: what it does now runs out, and it stands still. The HUD still hears
+	// its own keys. Released, the buttons held through it stay inert and the stick goes on, as after a retry.
+	void SetPawnInputHeld(bool bHeld);
+
 	// For the tests: the key is kept inert.
 	bool IsKeyKeptInert(const FKey& Key) const;
 

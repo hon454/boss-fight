@@ -30,7 +30,7 @@ public class BossFight : ModuleRules
 			"CommonInput"
 		});
 
-		PrivateDependencyModuleNames.AddRange(new string[] { "AnimGraphRuntime", "AnimationLocomotionLibraryRuntime", "Niagara", "PhysicsCore", "AudioExtensions", "ProceduralMeshComponent" });
+		PrivateDependencyModuleNames.AddRange(new string[] { "AnimGraphRuntime", "AnimationLocomotionLibraryRuntime", "Niagara", "PhysicsCore", "AudioExtensions", "ProceduralMeshComponent", "LevelSequence", "MovieScene" });
 
 		// Editor automation tests read the dragon body manifest, and the smoke test closes its PIE window.
 		if (Target.bBuildEditor)
@@ -39,6 +39,8 @@ public class BossFight : ModuleRules
 			PrivateDependencyModuleNames.Add("SlateCore");
 			// The controls guide's fit test reads the kit textures' source pixels.
 			PrivateDependencyModuleNames.Add("ImageCore");
+			// The intro's test reads the camera cuts of the takes.
+			PrivateDependencyModuleNames.Add("MovieSceneTracks");
 		}
 
 		PublicIncludePaths.AddRange(new string[] {

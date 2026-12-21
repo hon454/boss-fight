@@ -38,6 +38,14 @@ public:
 	UStateTreeAIComponent* GetStateTreeAI() const;
 	// Puts the boss back as it stood when play began, for a retry (ADR 0030). A running tree starts again from its first state.
 	void ResetForRetry();
+	// Wakes a dormant boss now, wherever the player is and whether or not it waits for its intro.
+	void RequestAwaken() const;
+	// Cuts the awakening short: the montage stops without a blend, so the tree sees the awakening as finished and goes to the fight.
+	// False when the boss is not awakening.
+	bool EndAwakenNow();
+	// Moves the awakening's montage to the time. False when the boss is not awakening.
+	bool JumpAwakenTo(float MontageSeconds);
+	bool IsInState(FName StateName) const;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Lock-On")
 	TObjectPtr<const UBFLockOnPointSet> LockOnPoints;

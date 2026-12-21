@@ -3,6 +3,8 @@
 #include "Engine/DataAsset.h"
 #include "BFBossCombatSettings.generated.h"
 
+class UBFBossIntroSettings;
+
 UCLASS(BlueprintType, Const)
 class BOSSFIGHT_API UBFBossCombatSettings : public UDataAsset
 {
@@ -15,6 +17,10 @@ public:
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Encounter", meta = (ClampMin = 0.0, Units = "cm"))
 	float AwakenDistance = 2500.f;
+
+	// The intro the first meeting plays. Without it the boss wakes on its own.
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Encounter")
+	TObjectPtr<const UBFBossIntroSettings> Intro;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Approach", meta = (ClampMin = 0.0, Units = "cm"))
 	float ApproachStopDistance = 985.f;

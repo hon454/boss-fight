@@ -71,6 +71,9 @@ namespace BFControlsGuideRules
 	// The action's description, or its asset name when it has none.
 	BOSSFIGHT_API FText GetActionName(const UInputAction& Action);
 
+	// The action's first key on the device, or an invalid key when it has none there.
+	BOSSFIGHT_API FKey FindKey(TConstArrayView<FEnhancedActionKeyMapping> Mappings, const UInputAction& Action, bool bGamepad);
+
 	// Whether the guide writes the key as plain text rather than on a picture: every keyboard key, mouse button and mouse axis, that is
 	// every key but a gamepad key.
 	BOSSFIGHT_API bool IsTextOnlyKey(const FKey& Key);

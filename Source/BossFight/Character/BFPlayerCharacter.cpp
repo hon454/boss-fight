@@ -445,6 +445,28 @@ void ABFPlayerCharacter::Respawn()
 		*GetActorLocation().ToCompactString(), CombatAttributes->GetHP(), GetStamina(), *OwnedTags.ToStringSimple(), RemovedEffects, GetWorld()->GetTimeSeconds(), GFrameCounter);
 }
 
+void ABFPlayerCharacter::LetGoOfInput()
+{
+	if (InputConfig)
+	{
+		for (const FBFInputTagMapping& Mapping : InputConfig->AbilityInputMappings)
+		{
+			// Letting go of a short press of the dodge button would roll.
+			if (Mapping.InputTag != BFGameplayTags::InputTag_Dodge)
+			{
+				InputTagReleased(Mapping.InputTag);
+			}
+		}
+	}
+	GetBFAbilitySystemComponent()->ClearInputBuffer();
+	DodgeButton = FBFPressDurationClassifier();
+	SetSprintInputHeld(false);
+	bWalkHeld = false;
+	MoveInput = FVector2D::ZeroVector;
+	UpdateBraking();
+	LockOn->AddSwitchStickInput(0.f);
+}
+
 FTransform ABFPlayerCharacter::FindRespawnTransform() const
 {
 	AGameModeBase* GameMode = GetWorld()->GetAuthGameMode();

@@ -54,6 +54,9 @@ public:
 	void SetFlaskFilled(bool bFilled);
 	bool IsFlaskFilled() const { return bFlaskFilled; }
 	void Respawn();
+	// Lets go of every button and stick, as if the player had, without what a release would start: the guard drops, the sprint and the walk
+	// end, and a buffered input is dropped. The ability that runs goes on to its end.
+	void LetGoOfInput();
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Input")
 	TObjectPtr<UInputMappingContext> DefaultMappingContext;

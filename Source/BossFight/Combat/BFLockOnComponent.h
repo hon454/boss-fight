@@ -20,6 +20,10 @@ public:
 	void AddSwitchStickInput(float StickX);
 	void AddSwitchMouseYaw(float YawDegrees);
 
+	// Held, the lock-on stays as it is: it does not turn the control yaw and does not break. While another camera shows, the point's place
+	// on the screen says nothing about where the player should look.
+	void SetYawHeld(bool bHeld) { bYawHeld = bHeld; }
+
 	bool IsLockedOn() const { return bLocked && Target.IsValid(); }
 	AActor* GetTarget() const { return Target.Get(); }
 	FName GetPointName() const { return PointName; }
@@ -51,6 +55,7 @@ private:
 	TWeakObjectPtr<AActor> Target;
 	FName PointName;
 	bool bLocked = false;
+	bool bYawHeld = false;
 	float ControlYawRate = 0.f;
 	FBFLockOnSwitchInputState SwitchInput;
 	mutable TSet<TPair<FObjectKey, FName>> WarnedMissingBones;

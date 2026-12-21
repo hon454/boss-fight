@@ -1,11 +1,14 @@
 #include "Player/BFPlayerController.h"
 
+#include "AbilitySystem/BFGameplayTags.h"
 #include "BossFight.h"
+#include "Character/BFPlayerCharacter.h"
 #include "EnhancedPlayerInput.h"
 #include "Engine/LocalPlayer.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Input/BFHeldKeyInputProcessor.h"
 #include "Input/BFHeldKeyRules.h"
+#include "Input/BFInputConfig.h"
 
 ABFPlayerController::ABFPlayerController()
 {
@@ -72,6 +75,23 @@ void ABFPlayerController::KeepHeldButtonsInert(const UInputAction* LiveAction)
 	const auto NameOf = [](const FKey& Key) { return Key.ToString(); };
 	UE_LOG(LogBossFight, Log, TEXT("BFHeldKeys %s kept inert [%s] of %d button keys, pressed again [%s]"), *GetName(),
 		*FString::JoinBy(HeldKeys->GetKeys().GetInertKeys(), TEXT(", "), NameOf), ButtonKeys.Num(), *FString::JoinBy(PressedAgain, TEXT(", "), NameOf));
+}
+
+void ABFPlayerController::SetPawnInputHeld(bool bHeld)
+{
+	ABFPlayerCharacter* PlayerCharacter = Cast<ABFPlayerCharacter>(GetPawn());
+	if (!PlayerCharacter)
+	{
+		return;
+	}
+	if (bHeld)
+	{
+		PlayerCharacter->DisableInput(this);
+		PlayerCharacter->LetGoOfInput();
+		return;
+	}
+	PlayerCharacter->EnableInput(this);
+	KeepHeldButtonsInert(PlayerCharacter->InputConfig ? PlayerCharacter->InputConfig->FindNativeInputAction(BFGameplayTags::InputTag_Walk) : nullptr);
 }
 
 bool ABFPlayerController::IsKeyKeptInert(const FKey& Key) const

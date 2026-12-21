@@ -32,11 +32,12 @@ namespace BFUITextTestData
 	const TCHAR* ResultSettingsPath = TEXT("/Game/_BossFight/UI/Result/DA_ResultScreen.DA_ResultScreen");
 	const TCHAR* MappingContextPath = TEXT("/Game/_BossFight/Input/IMC_Player.IMC_Player");
 	const TCHAR* KitFontFolder = TEXT("/Game/Fab/DarkFantasyUI/Fonts/");
-	const TCHAR* WidgetFolders[] = { TEXT("/Game/_BossFight/UI/Title/"), TEXT("/Game/_BossFight/UI/Pause/"), TEXT("/Game/_BossFight/UI/Result/") };
+	const TCHAR* WidgetFolders[] = { TEXT("/Game/_BossFight/UI/Title/"), TEXT("/Game/_BossFight/UI/Pause/"), TEXT("/Game/_BossFight/UI/Result/"),
+		TEXT("/Game/_BossFight/UI/Intro/") };
 	// The widgets that draw text. A widget found in the folders but missing here is checked too; one listed here but missing fails.
 	const TCHAR* TextWidgets[] = { TEXT("WBP_TitleButton"), TEXT("WBP_TitleScreen"), TEXT("WBP_PauseButton"), TEXT("WBP_PauseBackButton"), TEXT("WBP_PauseMenu"),
 		TEXT("WBP_ControlsGuide"), TEXT("WBP_ControlsGuideRow"), TEXT("WBP_KeyGlyph"), TEXT("WBP_KeyText"), TEXT("WBP_ResultButton"), TEXT("WBP_ResultBanner"),
-		TEXT("WBP_ResultMenu") };
+		TEXT("WBP_ResultMenu"), TEXT("WBP_IntroSkip") };
 
 	struct FExpected
 	{

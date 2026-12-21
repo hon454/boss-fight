@@ -52,11 +52,14 @@
 #include "InputAction.h"
 #include "InputMappingContext.h"
 #include "Player/BFFightFlowSubsystem.h"
+#include "Player/BFIntroSubsystem.h"
 #include "Tests/AutomationCommon.h"
 #include "Sound/SoundBase.h"
 #include "Tests/BFTestDissolve.h"
 #include "Tests/BFTestLockOnTarget.h"
+#include "UI/BFBossHealthBarViewModel.h"
 #include "UI/BFHUD.h"
+#include "UI/BFIntroSkipWidget.h"
 #include "UI/BFKeyGlyphWidget.h"
 #include "UI/BFControlsGuideRowWidget.h"
 #include "UI/BFControlsGuideRules.h"
@@ -84,7 +87,8 @@
 // (start, the pause menu and its controls guide, death with its banner, the result menu and the retry from it, victory with its banner,
 // the result menu and the retry from it, the restart from the pause menu, deaths in and after the victory), a second victory, the result menu's title button back to the Title map, the title's quit
 // button, once more into the fight and back to the Title map through the pause menu, opened over a victory banner, and once more through the
-// result menu after a death. The banners' sounds are followed through all of it.
+// result menu after a death, and once more into the fight for the boss intro, which is skipped, and which ends with PIE the second time. The
+// banners' sounds are followed through all of it.
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFSmokeOneRunTest, "BossFight.Smoke.OneRun", EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
 
 namespace BFSmokeTestData
@@ -2340,6 +2344,73 @@ namespace BFSmokeTestDeathMenu
 	}
 }
 
+// The boss intro (Q-008) on the real map, with a real viewport and real keys: what BossFight.Intro.Flow cannot see.
+namespace BFSmokeTestIntro
+{
+	using namespace BFSmokeTestData;
+
+	// Inside the 2500 cm where the dragon notices the player.
+	constexpr float NearDistance = 2300.f;
+	constexpr float PhaseTimeout = 20.f;
+
+	struct FState
+	{
+		TWeakObjectPtr<AActor> GameView;
+		float ControlYaw = 0.f;
+		uint64 Frame = 0;
+	};
+
+	UBFIntroSubsystem* Find(const FRun& Run)
+	{
+		const UWorld* World = Run.World.Get();
+		return World ? World->GetSubsystem<UBFIntroSubsystem>() : nullptr;
+	}
+
+	bool IsIn(const FRun& Run, EBFIntroPhase Phase)
+	{
+		const UBFIntroSubsystem* Intro = Find(Run);
+		return Intro && Intro->GetPhase() == Phase;
+	}
+
+	FString Describe(const FRun& Run)
+	{
+		const UBFIntroSubsystem* Intro = Find(Run);
+		const APlayerController* Controller = FindController(Run);
+		return FString::Printf(TEXT("phase=%d darkness=%.2f view=%s dragon=%s"), Intro ? static_cast<int32>(Intro->GetPhase()) : -1, Intro ? Intro->GetDarkness() : -1.f,
+			*GetNameSafe(Controller ? Controller->GetViewTarget() : nullptr), *DragonStates(Run));
+	}
+
+	// Stands the player in front of the sleeping dragon and looks at it.
+	void BringNear(const FRun& Run)
+	{
+		ABFPlayerCharacter& Player = *Run.Player;
+		const FVector FromDragon = (Run.PlayerStartLocation - Run.DragonStartLocation).GetSafeNormal2D();
+		FVector Spot = Run.DragonStartLocation + FromDragon * NearDistance;
+		Spot.Z = Player.GetActorLocation().Z;
+		Player.TeleportTo(Spot, FRotator(0.f, (-FromDragon).Rotation().Yaw, 0.f), false, true);
+	}
+
+	// While the player waits: no input, no HUD, no bar, no menu, and the lock-on as it was.
+	void CheckHeld(FAutomationTestBase& Test, const FRun& Run, const FState& State, const TCHAR* When)
+	{
+		const ABFHUD* HUD = FindHUD(Run);
+		const ABFPlayerCharacter* Player = Run.Player.Get();
+		UE_LOG(LogBossFight, Log, TEXT("BFSmoke intro %s %s"), When, *Describe(Run));
+		if (!Test.TestNotNull(FString::Printf(TEXT("%s: the HUD is there"), When), HUD) || !Test.TestNotNull(FString::Printf(TEXT("%s: the player is there"), When), Player))
+		{
+			return;
+		}
+		Test.TestTrue(FString::Printf(TEXT("%s: the fight HUD is hidden"), When), HUD->IsPlayerHUDHidden() && !HUD->GetPlayerHUDWidget()->IsVisible());
+		Test.TestEqual(FString::Printf(TEXT("%s: the boss bar has not come in"), When), HUD->GetBossHealthBar()->GetOpacity(), 0.f);
+		Test.TestFalse(FString::Printf(TEXT("%s: no pause menu and no pause"), When), HUD->IsPauseMenuOpen() || BFSmokeTestPause::IsWorldPaused(Run));
+		Test.TestTrue(FString::Printf(TEXT("%s: the held stick does not move the player"), When), Player->GetMoveInput().IsZero());
+		Test.TestFalse(FString::Printf(TEXT("%s: the held guard and dodge buttons do nothing"), When), BFSmokeTestLeftover::Has(Run, BFGameplayTags::State_Guard)
+			|| BFSmokeTestLeftover::Has(Run, BFGameplayTags::State_Sprint));
+		Test.TestTrue(FString::Printf(TEXT("%s: the player is still locked on"), When), Player->GetLockOn()->IsLockedOn());
+		Test.TestEqual(FString::Printf(TEXT("%s: the look stays where it was"), When), static_cast<float>(FindController(Run)->GetControlRotation().Yaw), State.ControlYaw, 0.1f);
+	}
+}
+
 bool FBFSmokeOneRunTest::RunTest(const FString& Parameters)
 {
 	using namespace BFSmokeTestData;
@@ -4447,10 +4518,188 @@ bool FBFSmokeOneRunTest::RunTest(const FString& Parameters)
 	}));
 	BFSmokeTestMenu::AddSoundCheck(*this, Run, TEXT("The title screen shows after the title button after the death"), TEXT(""));
 
+	// Q-008: once more into the fight, and this time to the dragon. The map opened from the title has its intro again (AC4).
+	AddStep(Run, [this, Run]() { return BFSmokeTestPause::Press(*this, *Run, EKeys::Enter, TEXT("on the start button for the intro")); });
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitFor(*this, Run, TEXT("the start button opens the Arena map for the intro"), TravelTimeout, []()
+	{
+		const UWorld* World = FindStartedPIEWorld(ArenaMap);
+		return World && Cast<ABFPlayerCharacter>(World->GetFirstPlayerController()->GetPawn()) != nullptr;
+	}));
+	BFSmokeTestMenu::AddSoundCheck(*this, Run, TEXT("The start button chosen for the intro"), TEXT("Confirm"));
+	TSharedRef<BFSmokeTestLeftover::FState> IntroLeftover = MakeShared<BFSmokeTestLeftover::FState>();
+	TSharedRef<BFSmokeTestIntro::FState> Intro = MakeShared<BFSmokeTestIntro::FState>();
+	AddStep(Run, [this, Run]()
+	{
+		UWorld* World = FindPIEWorld();
+		APlayerController* Controller = World->GetFirstPlayerController();
+		const ABFHUD* HUD = Cast<ABFHUD>(Controller->GetHUD());
+		TActorIterator<ABFBossCharacter> Dragon(World);
+		if (!TestNotNull(TEXT("In the Arena for the intro: the game HUD is there"), HUD) || !TestTrue(TEXT("In the Arena for the intro: the dragon is there"), static_cast<bool>(Dragon)))
+		{
+			return false;
+		}
+		Run->World = World;
+		Run->Player = Cast<ABFPlayerCharacter>(Controller->GetPawn());
+		Run->Dragon = *Dragon;
+		return FocusViewportAndReactivateLayer(*this, *World, HUD->GetMenuLayer());
+	});
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitFor(*this, Run, TEXT("the game has the input in the Arena for the intro"), StateTimeout, [Run]() { return InputModeName(*Run) == TEXT("Game"); }));
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitFor(*this, Run, TEXT("the dragon sleeps before the intro"), StateTimeout, [Run]() { return IsDragonIn(*Run, DormantState); }));
+	// The switch to the pad turns the look, so it comes before the lock-on, as before the pause restart.
+	AddStep(Run, [this, Run, Intro]()
+	{
+		Intro->Frame = GFrameCounter;
+		return TestTrue(TEXT("The map opened from the title waits for its intro"), BFSmokeTestIntro::IsIn(*Run, EBFIntroPhase::Waiting))
+			&& BFSmokeTestPause::Press(*this, *Run, BFSmokeTestPause::UnusedPadKey(), TEXT("to switch to the pad before the intro"));
+	});
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitFor(*this, Run, TEXT("two frames after the switch to the pad before the intro"), StateTimeout, [Intro]() { return GFrameCounter >= Intro->Frame + 2; }));
+	AddStep(Run, [this, Run, IntroLeftover]()
+	{
+		return BFSmokeTestLeftover::StartHolding(*this, *Run, *IntroLeftover, BFSmokeTestLeftover::EButtons::Keys);
+	});
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitFor(*this, Run, TEXT("the held dodge key sprints before the intro"), BFSmokeTestLeftover::HoldTimeout, [Run]()
+	{
+		return BFSmokeTestLeftover::Has(*Run, BFGameplayTags::State_Sprint);
+	}));
+	AddStep(Run, [this, Run, IntroLeftover]() { return BFSmokeTestLeftover::HoldGuard(*this, *Run, *IntroLeftover); });
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitFor(*this, Run, TEXT("the player locks on to the target before the intro"), BFSmokeTestLeftover::LockOnTimeout, [Run, IntroLeftover]()
+	{
+		return BFSmokeTestLeftover::TryLockOn(*Run, *IntroLeftover) && BFSmokeTestLeftover::Has(*Run, BFGameplayTags::State_Guard);
+	}));
+	AddStep(Run, [this, Run, Intro, IntroLeftover]()
+	{
+		Intro->GameView = FindController(*Run)->GetViewTarget();
+		// The target goes along, beside the way to the dragon, so that a look that turned to it would show.
+		const FVector Offset = IntroLeftover->LockOnTarget->GetActorLocation() - Run->Player->GetActorLocation();
+		BFSmokeTestIntro::BringNear(*Run);
+		IntroLeftover->LockOnTarget->SetActorLocation(Run->Player->GetActorLocation() + Offset.RotateAngleAxis(60.f, FVector::UpVector));
+		return true;
+	});
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitFor(*this, Run, TEXT("the screen darkens near the dragon"), StateTimeout, [Run, Intro]()
+	{
+		if (!BFSmokeTestIntro::IsIn(*Run, EBFIntroPhase::FadingOut))
+		{
+			return false;
+		}
+		Intro->ControlYaw = static_cast<float>(FindController(*Run)->GetControlRotation().Yaw);
+		Intro->Frame = GFrameCounter;
+		return true;
+	}));
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitFor(*this, Run, TEXT("two frames of the darkening"), StateTimeout, [Intro]() { return GFrameCounter >= Intro->Frame + 2; }));
+	AddStep(Run, [this, Run, Intro]()
+	{
+		BFSmokeTestIntro::CheckHeld(*this, *Run, *Intro, TEXT("While the screen darkens"));
+		const UBFIntroSkipWidget* Skip = FindHUD(*Run)->GetIntroSkipWidget();
+		return TestTrue(TEXT("The skip line shows the pad's button on its picture"), Skip && Skip->IsVisible() && Skip->ShowsPicture());
+	});
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitFor(*this, Run, TEXT("the take shows the sleeping dragon"), BFSmokeTestIntro::PhaseTimeout, [Run]()
+	{
+		const UBFIntroSubsystem* Subsystem = BFSmokeTestIntro::Find(*Run);
+		return Subsystem && Subsystem->GetPhase() == EBFIntroPhase::Playing && Subsystem->GetDarkness() <= 0.f;
+	}));
+	// AC1 and AC3: no other button skips.
+	AddStep(Run, [this, Run, Intro]()
+	{
+		BFSmokeTestIntro::CheckHeld(*this, *Run, *Intro, TEXT("In the take"));
+		bool bPassed = TestTrue(TEXT("The take's camera shows, not the game's"), FindController(*Run)->GetViewTarget() != Intro->GameView.Get());
+		for (const FKey& Key : { EKeys::Gamepad_FaceButton_Bottom, EKeys::Gamepad_FaceButton_Right, EKeys::Gamepad_RightShoulder, EKeys::Gamepad_RightThumbstick, EKeys::Enter, EKeys::SpaceBar })
+		{
+			bPassed &= BFSmokeTestPause::Press(*this, *Run, Key, TEXT("in the take"));
+		}
+		Intro->Frame = GFrameCounter;
+		return bPassed;
+	});
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitFor(*this, Run, TEXT("a few frames after the other buttons in the take"), StateTimeout, [Intro]() { return GFrameCounter >= Intro->Frame + BFSmokeTestPause::RefusedFrames; }));
+	AddStep(Run, [this, Run, Intro]()
+	{
+		BFSmokeTestIntro::CheckHeld(*this, *Run, *Intro, TEXT("After the other buttons"));
+		TestTrue(TEXT("No other button skips the take"), BFSmokeTestIntro::IsIn(*Run, EBFIntroPhase::Playing));
+		return BFSmokeTestPause::Press(*this, *Run, BFSmokeTestPause::PauseKey(), TEXT("to skip the intro"));
+	});
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitFor(*this, Run, TEXT("the pause button skips the intro to its black screen"), StateTimeout, [Run]() { return BFSmokeTestIntro::IsIn(*Run, EBFIntroPhase::Black); }));
+	AddStep(Run, [this, Run, Intro]()
+	{
+		BFSmokeTestIntro::CheckHeld(*this, *Run, *Intro, TEXT("Behind the black screen"));
+		const UBFIntroSkipWidget* Skip = FindHUD(*Run)->GetIntroSkipWidget();
+		TestFalse(TEXT("The skip line is gone"), Skip && Skip->IsVisible());
+		TestTrue(TEXT("Behind the black screen the game camera is back"), FindController(*Run)->GetViewTarget() == Intro->GameView.Get());
+		return BFSmokeTestPause::Press(*this, *Run, BFSmokeTestPause::PauseKey(), TEXT("behind the black screen"));
+	});
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitFor(*this, Run, TEXT("the fight lights up"), StateTimeout, [Run]() { return BFSmokeTestIntro::IsIn(*Run, EBFIntroPhase::FadingIn); }));
+	// AC2: the fight as it lights up.
+	AddStep(Run, [this, Run, IntroLeftover]()
+	{
+		const ABFHUD* HUD = FindHUD(*Run);
+		const ABFPlayerController* Controller = Cast<ABFPlayerController>(FindController(*Run));
+		UE_LOG(LogBossFight, Log, TEXT("BFSmoke intro the fight lights up %s"), *BFSmokeTestIntro::Describe(*Run));
+		TestTrue(TEXT("As the fight lights up the dragon is in Phase1"), IsDragonIn(*Run, TEXT("Phase1")));
+		TestTrue(TEXT("As the fight lights up the HUD is back"), HUD && HUD->GetPlayerHUDWidget()->IsVisible() && !HUD->IsPlayerHUDHidden());
+		TestTrue(TEXT("As the fight lights up the guard and dodge buttons held through it are kept inert"), Controller && Controller->IsKeyKeptInert(IntroLeftover->GuardKey)
+			&& Controller->IsKeyKeptInert(IntroLeftover->DodgeKey));
+		return TestTrue(TEXT("The player is still locked on after the intro"), Run->Player->GetLockOn()->IsLockedOn());
+	});
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitFor(*this, Run, TEXT("the stick held through the intro moves the player"), StateTimeout, [Run]() { return !Run->Player->GetMoveInput().IsZero(); }));
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitFor(*this, Run, TEXT("the intro is over"), StateTimeout, [Run]() { return BFSmokeTestIntro::IsIn(*Run, EBFIntroPhase::Done); }));
+	AddStep(Run, [this, Run, IntroLeftover]()
+	{
+		const bool bInert = TestFalse(TEXT("After the intro the held guard and dodge buttons do nothing"), BFSmokeTestLeftover::Has(*Run, BFGameplayTags::State_Guard)
+			|| BFSmokeTestLeftover::Has(*Run, BFGameplayTags::State_Sprint) || BFSmokeTestLeftover::Has(*Run, BFGameplayTags::State_Dodge));
+		const bool bPaused = TestFalse(TEXT("The pause button pressed behind the black screen opened nothing"), FindHUD(*Run)->IsPauseMenuOpen());
+		return BFSmokeTestLeftover::ReleaseAll(*this, *Run, *IntroLeftover) && bInert && bPaused;
+	});
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitFor(*this, Run, TEXT("the boss bar comes in with the fight"), StateTimeout, [Run]()
+	{
+		const ABFHUD* HUD = FindHUD(*Run);
+		return HUD && HUD->GetBossHealthBar()->GetOpacity() >= 1.f;
+	}));
+	AddStep(Run, [this, Run]() { return BFSmokeTestPause::Press(*this, *Run, BFSmokeTestPause::PauseKey(), TEXT("in the fight after the intro")); });
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitFor(*this, Run, TEXT("the pause button opens the pause menu again after the intro"), StateTimeout, [Run]() { return BFSmokeTestPause::IsPauseMenuReady(*Run); }));
+	AddStep(Run, [this, Run]() { return BFSmokeTestPause::Press(*this, *Run, BFSmokeTestPause::PauseKey(), TEXT("to close the menu after the intro")); });
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitFor(*this, Run, TEXT("the pause menu after the intro closes"), StateTimeout, [Run]() { return BFSmokeTestPause::IsPauseClosed(*Run); }));
+	BFSmokeTestMenu::AddSoundCheck(*this, Run, TEXT("The intro, then the pause menu opened and closed"), TEXT("Open Cancel"));
+	// AC5: PIE ends below in the middle of an intro. The dragon is asked to wait for one more, as in a map just opened.
+	AddStep(Run, [this, Run, IntroLeftover]()
+	{
+		if (AActor* Target = IntroLeftover->LockOnTarget.Get())
+		{
+			Target->Destroy();
+		}
+		Run->World->GetSubsystem<UBFFightFlowSubsystem>()->StartRetry();
+		return TestTrue(TEXT("The dragon waits for one more intro"), BFSmokeTestIntro::Find(*Run)->Arm(*Run->Dragon));
+	});
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitFor(*this, Run, TEXT("the dragon sleeps before the last intro"), StateTimeout, [Run]() { return IsDragonIn(*Run, DormantState); }));
+	AddStep(Run, [Run]()
+	{
+		BFSmokeTestIntro::BringNear(*Run);
+		return true;
+	});
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitFor(*this, Run, TEXT("the last intro plays"), BFSmokeTestIntro::PhaseTimeout, [Run]()
+	{
+		const UBFIntroSubsystem* Subsystem = BFSmokeTestIntro::Find(*Run);
+		return Subsystem && Subsystem->GetPhase() == EBFIntroPhase::Playing && Subsystem->GetDarkness() <= 0.f;
+	}));
+
+	// The skip line follows the device. The first intro held pad buttons down, which kept the pad in use.
+	AddStep(Run, [this, Run, Intro]()
+	{
+		const UBFIntroSkipWidget* Skip = FindHUD(*Run)->GetIntroSkipWidget();
+		TestTrue(TEXT("After a pad button the skip line shows the pad's button"), Skip && Skip->IsVisible() && Skip->ShowsPicture());
+		Intro->Frame = GFrameCounter;
+		return BFSmokeTestPause::Press(*this, *Run, EKeys::SpaceBar, TEXT("to switch to the keyboard in the take"));
+	});
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitFor(*this, Run, TEXT("a few frames after the switch to the keyboard in the take"), StateTimeout, [Intro]() { return GFrameCounter >= Intro->Frame + BFSmokeTestPause::RefusedFrames; }));
+	AddStep(Run, [this, Run]()
+	{
+		const UBFIntroSkipWidget* Skip = FindHUD(*Run)->GetIntroSkipWidget();
+		TestTrue(TEXT("After a keyboard key the skip line writes the keyboard's key"), Skip && Skip->IsVisible() && !Skip->ShowsPicture());
+		TestEqual(TEXT("The keyboard's skip key"), Skip ? Skip->GetKeyLabel().ToString() : FString(), FString(TEXT("Esc")));
+		return TestTrue(TEXT("The run ends in the middle of the intro"), BFSmokeTestIntro::IsIn(*Run, EBFIntroPhase::Playing));
+	});
+
 	// Q-023 AC3: a map load holds the audio updates back, so a load that starts in the frame of the choice delays its sound until it ends.
 	AddStep(Run, [this, Run]()
 	{
-		bool bPassed = TestEqual(TEXT("The menus opened a map for each start button and each title button"), Run->SoundToMapLoadSeconds.Num(), 6);
+		bool bPassed = TestEqual(TEXT("The menus opened a map for each start button and each title button"), Run->SoundToMapLoadSeconds.Num(), 7);
 		for (const double Seconds : Run->SoundToMapLoadSeconds)
 		{
 			UE_LOG(LogBossFight, Log, TEXT("BFSmoke map load %.3f s after the confirm sound"), Seconds);

@@ -6,6 +6,7 @@
 #include "Engine/World.h"
 #include "EngineUtils.h"
 #include "Kismet/GameplayStatics.h"
+#include "Player/BFIntroSubsystem.h"
 
 bool UBFFightFlowSubsystem::DoesSupportWorldType(const EWorldType::Type WorldType) const
 {
@@ -27,6 +28,11 @@ void UBFFightFlowSubsystem::HandleBossDefeated(ABFBossCharacter& Boss)
 void UBFFightFlowSubsystem::StartRetry()
 {
 	UWorld* World = GetWorld();
+	// The intro shows once: a retry ends it, even one asked for before the player met the boss.
+	if (UBFIntroSubsystem* Intro = World->GetSubsystem<UBFIntroSubsystem>())
+	{
+		Intro->EndForGood();
+	}
 	ABFPlayerCharacter* Player = Cast<ABFPlayerCharacter>(UGameplayStatics::GetPlayerPawn(World, 0));
 	// The player moves to the entrance first, so the first distance the boss tree measures is from there.
 	if (Player)
