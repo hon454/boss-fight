@@ -37,6 +37,7 @@
 #include "Blueprint/WidgetTree.h"
 #include "Components/CanvasPanel.h"
 #include "Components/CanvasPanelSlot.h"
+#include "CommonTextBlock.h"
 #include "Components/Image.h"
 #include "Components/SizeBox.h"
 #include "Components/TextBlock.h"
@@ -84,9 +85,14 @@ namespace BFSmokeTestData
 	const FString GameName(TEXT("BossFight"));
 	const FName LogoWidgetName(TEXT("Image_Logo"));
 	const TCHAR* const LogoTexturePath = TEXT("/Game/_BossFight/UI/Title/T_UI_Title_Logo.T_UI_Title_Logo");
-	// Half of a 1920 x 1080 screen wide, the picture's aspect (1280 x 175), centred where the name was.
-	const FVector2D LogoSize(960.f, 131.25f);
-	const FVector2D LogoPosition(0.f, 250.f);
+	// 85 % of a 1920 x 1080 screen wide, the picture's aspect (2560 x 360), centred at 43 % of the screen's height (Q-019 AC1).
+	const FVector2D LogoSize(1632.f, 229.5f);
+	const FVector2D LogoPosition(0.f, 464.4f);
+	// The menu stands close under the logo in EB Garamond 20 pt (Q-019 AC2). Close is within a tenth of the screen's height.
+	const FName MenuWidgetName(TEXT("VerticalBox_Menu"));
+	const FName ButtonLabelWidgetName(TEXT("Label"));
+	constexpr float MenuLabelFontSize = 20.f;
+	constexpr double MenuCloseUnderLogo = 108.0;
 	// Behind the logo and the menu the title screen is plain black (Q-016, user 2026-12-21): a black image without a picture fills the
 	// screen, and the Dark Fantasy UI kit's title pictures (background, lights, smoke, line) are gone.
 	const FName BackgroundWidgetName(TEXT("Image_Black"));
@@ -982,6 +988,64 @@ namespace BFSmokeTestTitle
 		return bBlack;
 	}
 
+	const UCommonTextBlock* ButtonLabel(const UBFTextButton* Button)
+	{
+		return Button ? Cast<UCommonTextBlock>(Button->GetWidgetFromName(ButtonLabelWidgetName)) : nullptr;
+	}
+
+	FLinearColor LabelColour(const UCommonTextBlock& Label)
+	{
+		return Label.GetColorAndOpacity().GetSpecifiedColor();
+	}
+
+	// Q-019 AC2: the menu stands close under the logo in small labels, and the focused start button draws its focus band and a brighter label
+	// than the quit button's. The label colours are the button style's current text styles, which UBFTextButton gives its label.
+	bool CheckTitleMenuLayout(FAutomationTestBase& Test, const FRun& Run, const UBFTitleScreenWidget& Screen, const UCanvasPanelSlot& LogoSlot, const TCHAR* When)
+	{
+		const auto What = [When](const FString& Text) { return FString::Printf(TEXT("%s: %s"), When, *Text); };
+		const UWidget* Menu = Screen.GetWidgetFromName(MenuWidgetName);
+		const UCanvasPanelSlot* MenuSlot = Menu ? Cast<UCanvasPanelSlot>(Menu->Slot) : nullptr;
+		UBFTextButton* Start = Screen.GetStartButton();
+		UBFTextButton* Quit = Screen.GetQuitButton();
+		const UCommonTextBlock* StartText = ButtonLabel(Start);
+		const UCommonTextBlock* QuitText = ButtonLabel(Quit);
+		if (!Test.TestNotNull(What(TEXT("the menu (VerticalBox_Menu) sits on the canvas")), MenuSlot)
+			|| !Test.TestNotNull(What(TEXT("the start button has its label")), StartText) || !Test.TestNotNull(What(TEXT("the quit button has its label")), QuitText))
+		{
+			return false;
+		}
+		const double LogoBottom = LogoSlot.GetPosition().Y + LogoSlot.GetSize().Y * (1.0 - LogoSlot.GetAlignment().Y);
+		const double MenuTop = MenuSlot->GetPosition().Y;
+		const TSubclassOf<UCommonTextStyle> StartStyle = Start->GetCurrentTextStyleClass();
+		const TSubclassOf<UCommonTextStyle> QuitStyle = Quit->GetCurrentTextStyleClass();
+		UE_LOG(LogBossFight, Log, TEXT("BFSmoke title menu %s logo_bottom=%.2f menu_top=%.2f start_font=%.1f quit_font=%.1f start_selected=%d start_style=%s quit_style=%s start_colour=%s quit_colour=%s"),
+			When, LogoBottom, MenuTop, StartText->GetFont().Size, QuitText->GetFont().Size, Start->GetSelected() ? 1 : 0, *GetNameSafe(StartStyle.Get()), *GetNameSafe(QuitStyle.Get()),
+			*LabelColour(*StartText).ToString(), *LabelColour(*QuitText).ToString());
+		bool bMenu = Test.TestEqual(What(TEXT("the menu's anchor is the logo's (top centre)")), MenuSlot->GetAnchors().Minimum, LogoSlot.GetAnchors().Minimum)
+			& Test.TestTrue(What(FString::Printf(TEXT("the menu's top (%.1f) is under the logo's bottom (%.1f)"), MenuTop, LogoBottom)), MenuTop >= LogoBottom)
+			& Test.TestTrue(What(FString::Printf(TEXT("the menu's top (%.1f) is close under the logo (within %.0f of %.1f)"), MenuTop, MenuCloseUnderLogo, LogoBottom)), MenuTop - LogoBottom <= MenuCloseUnderLogo)
+			& Test.TestEqual(What(TEXT("the start label's font size")), StartText->GetFont().Size, MenuLabelFontSize)
+			& Test.TestEqual(What(TEXT("the quit label's font size")), QuitText->GetFont().Size, MenuLabelFontSize)
+			& Test.TestTrue(What(TEXT("the start button has the focus")), HasFocus(Start, FindController(Run)))
+			& Test.TestTrue(What(TEXT("the start button is selected (draws the focus band)")), Start->GetSelected())
+			& Test.TestFalse(What(TEXT("the quit button is not selected")), Quit->GetSelected());
+		if (Test.TestNotNull(What(TEXT("the start button has a text style")), StartStyle.Get()) && Test.TestNotNull(What(TEXT("the quit button has a text style")), QuitStyle.Get()))
+		{
+			const FLinearColor StartColour = LabelColour(*StartText);
+			const FLinearColor QuitColour = LabelColour(*QuitText);
+			bMenu &= Test.TestTrue(What(TEXT("the focused and the unfocused buttons have different text styles")), StartStyle != QuitStyle)
+				& Test.TestEqual(What(TEXT("the start label has its text style's colour")), StartColour, GetDefault<UCommonTextStyle>(StartStyle)->Color)
+				& Test.TestEqual(What(TEXT("the quit label has its text style's colour")), QuitColour, GetDefault<UCommonTextStyle>(QuitStyle)->Color)
+				& Test.TestTrue(What(FString::Printf(TEXT("the focused start label (%s) is brighter than the quit label (%s)"), *StartColour.ToString(), *QuitColour.ToString())),
+					StartColour.GetLuminance() > QuitColour.GetLuminance());
+		}
+		else
+		{
+			bMenu = false;
+		}
+		return bMenu;
+	}
+
 	// The screen shows the data asset's texts through its bindings. The widget's own preview texts differ from them.
 	bool CheckTitleScreenShowsSettings(FAutomationTestBase& Test, const FRun& Run, const TCHAR* When)
 	{
@@ -1037,7 +1101,8 @@ namespace BFSmokeTestTitle
 			bName &= Test.TestEqual(What(TEXT("the logo's size")), LogoSlot->GetSize(), LogoSize)
 				& Test.TestEqual(What(TEXT("the logo's position")), LogoSlot->GetPosition(), LogoPosition)
 				& Test.TestEqual(What(TEXT("the logo's anchor (top centre)")), LogoSlot->GetAnchors().Minimum, FVector2D(0.5f, 0.f))
-				& Test.TestEqual(What(TEXT("the logo's alignment (its centre)")), LogoSlot->GetAlignment(), FVector2D(0.5f, 0.5f));
+				& Test.TestEqual(What(TEXT("the logo's alignment (its centre)")), LogoSlot->GetAlignment(), FVector2D(0.5f, 0.5f))
+				& CheckTitleMenuLayout(Test, Run, *Screen, *LogoSlot, When);
 		}
 		else
 		{

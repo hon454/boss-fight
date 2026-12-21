@@ -19,6 +19,15 @@ void UBFTextButton::NativeOnInitialized()
 	OnFocusLost().AddUObject(this, &ThisClass::ClearSelection);
 }
 
+void UBFTextButton::NativeOnCurrentTextStyleChanged()
+{
+	Super::NativeOnCurrentTextStyleChanged();
+	if (const TSubclassOf<UCommonTextStyle> TextStyle = GetCurrentTextStyleClass(); Label && TextStyle)
+	{
+		Label->SetStyle(TextStyle);
+	}
+}
+
 void UBFTextButton::SetLabel(const FText& InLabel)
 {
 	if (Label)
