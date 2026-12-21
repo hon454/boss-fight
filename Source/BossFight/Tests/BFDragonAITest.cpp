@@ -38,6 +38,14 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFDragonDeathFromAnyStateTest, "BossFight.Drag
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFDragonNoTargetTest, "BossFight.Dragon.AI.NoTargetWaits",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFDragonDeadPlayerTest, "BossFight.Dragon.AI.DeadPlayerIsNotAttacked",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFDragonPlayerDiesInAttackTest, "BossFight.Dragon.AI.AttackRunsOutWhenPlayerDies",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFDragonPlayerDiesInMoveTest, "BossFight.Dragon.AI.MovingEndsWhenPlayerDies",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFDragonRetryAfterRestTest, "BossFight.Dragon.AI.RetryAfterRestFightsAgain",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
 
 namespace BFDragonAITestData
 {
@@ -161,6 +169,57 @@ namespace BFDragonAITestData
 			Tick(World);
 		}
 		return Test.TestTrue(FString::Printf(TEXT("The dragon is awake in Phase1 (in %s)"), *Scene.States()), Scene.IsIn(TEXT("Phase1")));
+	}
+
+	// Longer than the longest pattern cooldown and dwell together (Roar), so a quiet dragon is not just one that is cooling down.
+	constexpr float LongWatchSeconds = 40.f;
+	constexpr float ShortWatchSeconds = 10.f;
+
+	// The signal UBFDeathAbility gives while the player is dead.
+	void SetPlayerDead(const FDragonAIScene& Scene, bool bDead)
+	{
+		Scene.Player->GetAbilitySystemComponent()->SetLooseGameplayTagCount(BFGameplayTags::State_Dead, bDead ? 1 : 0);
+	}
+
+	// The dragon stands in Wait for the whole time: no attack, no walk, no turn.
+	void ExpectRests(FAutomationTestBase& Test, FBFTestWorld& World, const FDragonAIScene& Scene, const TCHAR* Case, float WatchSeconds)
+	{
+		// The last walk or attack pose blends out first.
+		constexpr float SettleSeconds = 1.f;
+		constexpr float LocationTolerance = 1.f;
+		constexpr float YawTolerance = 0.5f;
+		TSet<FString> States;
+		int32 AttackFrames = 0;
+		const auto TickAndRead = [&World, &Scene, &States, &AttackFrames]()
+		{
+			Tick(World);
+			States.Add(Scene.States());
+			AttackFrames += Scene.DragonASC->HasMatchingGameplayTag(BFGameplayTags::State_Attack) ? 1 : 0;
+		};
+		for (float Seconds = 0.f; Seconds < SettleSeconds; Seconds += TickSeconds)
+		{
+			TickAndRead();
+		}
+		const FVector Location = Scene.Dragon->GetActorLocation();
+		const float Yaw = Scene.Dragon->GetActorRotation().Yaw;
+		const UAnimInstance* AnimInstance = Scene.Dragon->GetMesh()->GetAnimInstance();
+		float MaxTravel = 0.f;
+		float MaxYaw = 0.f;
+		int32 MontageFrames = 0;
+		for (float Seconds = 0.f; Seconds < WatchSeconds; Seconds += TickSeconds)
+		{
+			TickAndRead();
+			MaxTravel = FMath::Max(MaxTravel, static_cast<float>(FVector::Dist(Scene.Dragon->GetActorLocation(), Location)));
+			MaxYaw = FMath::Max(MaxYaw, FMath::Abs(FMath::FindDeltaAngleDegrees(Yaw, static_cast<float>(Scene.Dragon->GetActorRotation().Yaw))));
+			MontageFrames += AnimInstance->IsAnyMontagePlaying() ? 1 : 0;
+		}
+		Test.TestEqual(FString::Printf(TEXT("%s: the dragon attacks a dead player in no frame"), Case), AttackFrames, 0);
+		Test.TestTrue(FString::Printf(TEXT("%s: the dragon only waits (was in %s)"), Case, *FString::Join(States, TEXT(", "))),
+			States.Num() == 1 && Scene.IsIn(TEXT("Wait")));
+		Test.TestEqual(FString::Printf(TEXT("%s: the dragon plays a montage in no frame"), Case), MontageFrames, 0);
+		Test.TestEqual(FString::Printf(TEXT("%s: the dragon stands on the floor"), Case), static_cast<int32>(Scene.Dragon->GetCharacterMovement()->MovementMode.GetValue()), static_cast<int32>(MOVE_Walking));
+		Test.TestTrue(FString::Printf(TEXT("%s: the dragon stays in place (moved %.2f cm, turned %.2f degrees)"), Case, MaxTravel, MaxYaw),
+			MaxTravel <= LocationTolerance && MaxYaw <= YawTolerance);
 	}
 }
 
@@ -458,6 +517,164 @@ bool FBFDragonNoTargetTest::RunTest(const FString& Parameters)
 	}
 	const float Seconds = TickWhileIn(World, Scene, TEXT("Wait"), WatchSeconds);
 	TestTrue(FString::Printf(TEXT("An awake dragon without a target only waits (left Wait after %.2f s, in %s)"), Seconds, *Scene.States()), Seconds >= WatchSeconds);
+	Scene.Tree->StopLogic(TEXT("Test end"));
+	return true;
+}
+
+bool FBFDragonDeadPlayerTest::RunTest(const FString& Parameters)
+{
+	using namespace BFDragonAITestData;
+
+	// The player is already dead when the dragon first picks. With a living player each place makes it attack, turn or approach at once.
+	struct FCase
+	{
+		const TCHAR* Name;
+		FVector PlayerLocation;
+		float WatchSeconds;
+	};
+	const FCase Cases[] = {
+		{ TEXT("Close in front"), FVector(1100.f, 0.f, 0.f), LongWatchSeconds },
+		{ TEXT("In projectile range"), FVector(2500.f, 0.f, 0.f), ShortWatchSeconds },
+		{ TEXT("Behind"), FVector(-1400.f, 0.f, 0.f), ShortWatchSeconds },
+		{ TEXT("At the side"), FVector(0.f, 1200.f, 0.f), ShortWatchSeconds },
+		{ TEXT("Far away"), FVector(5000.f, 0.f, 0.f), ShortWatchSeconds }
+	};
+	for (const FCase& Case : Cases)
+	{
+		FBFTestWorld World;
+		FDragonAIScene Scene;
+		if (!SpawnPlayer(*this, World, Case.PlayerLocation, Scene) || !SpawnDragon(*this, World, Scene) || !World.StandOnFloor(*Scene.Dragon))
+		{
+			return false;
+		}
+		SetPlayerDead(Scene, true);
+		if (!StartAwake(*this, World, Scene))
+		{
+			return false;
+		}
+		ExpectRests(*this, World, Scene, Case.Name, Case.WatchSeconds);
+		Scene.Tree->StopLogic(TEXT("Test end"));
+	}
+	return true;
+}
+
+bool FBFDragonPlayerDiesInAttackTest::RunTest(const FString& Parameters)
+{
+	using namespace BFDragonAITestData;
+
+	struct FCase
+	{
+		const TCHAR* Name;
+		FVector PlayerLocation;
+		float WatchSeconds;
+	};
+	const FCase Cases[] = {
+		{ TEXT("Melee"), FVector(1100.f, 0.f, 0.f), LongWatchSeconds },
+		{ TEXT("Projectile"), FVector(2500.f, 0.f, 0.f), ShortWatchSeconds }
+	};
+	for (const FCase& Case : Cases)
+	{
+		FBFTestWorld World;
+		FDragonAIScene Scene;
+		if (!SpawnPlayer(*this, World, Case.PlayerLocation, Scene) || !SpawnDragon(*this, World, Scene) || !World.StandOnFloor(*Scene.Dragon) || !StartAwake(*this, World, Scene))
+		{
+			return false;
+		}
+		const FString Attack = Scene.States();
+		if (!TestTrue(FString::Printf(TEXT("%s: the dragon attacks before the player dies (in %s)"), Case.Name, *Attack), Scene.DragonASC->HasMatchingGameplayTag(BFGameplayTags::State_Attack)))
+		{
+			return false;
+		}
+		int32 EndedCount = 0;
+		int32 CancelledCount = 0;
+		const FDelegateHandle EndedHandle = Scene.DragonASC->OnAbilityEnded.AddLambda([&EndedCount, &CancelledCount](const FAbilityEndedData& Data)
+		{
+			++EndedCount;
+			CancelledCount += Data.bWasCancelled ? 1 : 0;
+		});
+		constexpr float BeforeDeathSeconds = 0.2f;
+		TickWhileIn(World, Scene, TEXT("Attack"), BeforeDeathSeconds);
+		SetPlayerDead(Scene, true);
+		Tick(World);
+		TestEqual(FString::Printf(TEXT("%s: the attack goes on when the player dies"), Case.Name), Scene.States(), Attack);
+		const float Seconds = TickWhileIn(World, Scene, TEXT("Attack"), 20.f);
+		TestTrue(FString::Printf(TEXT("%s: the attack ends in Recover (in %s after %.2f s)"), Case.Name, *Scene.States(), Seconds), Scene.IsIn(TEXT("Recover")));
+		TestEqual(FString::Printf(TEXT("%s: the attack ended once"), Case.Name), EndedCount, 1);
+		TestEqual(FString::Printf(TEXT("%s: the attack was not cancelled"), Case.Name), CancelledCount, 0);
+		TickWhileIn(World, Scene, TEXT("Recover"), 10.f);
+		ExpectRests(*this, World, Scene, Case.Name, Case.WatchSeconds);
+		TestEqual(FString::Printf(TEXT("%s: no other attack ran"), Case.Name), EndedCount, 1);
+		Scene.DragonASC->OnAbilityEnded.Remove(EndedHandle);
+		Scene.Tree->StopLogic(TEXT("Test end"));
+	}
+	return true;
+}
+
+bool FBFDragonPlayerDiesInMoveTest::RunTest(const FString& Parameters)
+{
+	using namespace BFDragonAITestData;
+
+	struct FCase
+	{
+		const TCHAR* State;
+		FVector PlayerLocation;
+		// A walk stops at once. A turn plays to its end: its facing was fixed when it started.
+		float MaxSecondsAfterDeath;
+	};
+	const FCase Cases[] = {
+		{ TEXT("Approach"), FVector(5000.f, 0.f, 0.f), 2.f * TickSeconds },
+		{ TEXT("Turn"), FVector(0.f, 1200.f, 0.f), 10.f }
+	};
+	for (const FCase& Case : Cases)
+	{
+		FBFTestWorld World;
+		FDragonAIScene Scene;
+		if (!SpawnPlayer(*this, World, Case.PlayerLocation, Scene) || !SpawnDragon(*this, World, Scene) || !World.StandOnFloor(*Scene.Dragon) || !StartAwake(*this, World, Scene))
+		{
+			return false;
+		}
+		constexpr float BeforeDeathSeconds = 0.5f;
+		TickWhileIn(World, Scene, Case.State, BeforeDeathSeconds);
+		TestTrue(FString::Printf(TEXT("The dragon is in %s before the player dies (in %s)"), Case.State, *Scene.States()), Scene.IsIn(Case.State));
+		SetPlayerDead(Scene, true);
+		TickWhileIn(World, Scene, Case.State, Case.MaxSecondsAfterDeath);
+		TestTrue(FString::Printf(TEXT("%s gives way to Wait after the player dies (in %s)"), Case.State, *Scene.States()), Scene.IsIn(TEXT("Wait")));
+		ExpectRests(*this, World, Scene, Case.State, ShortWatchSeconds);
+		Scene.Tree->StopLogic(TEXT("Test end"));
+	}
+	return true;
+}
+
+bool FBFDragonRetryAfterRestTest::RunTest(const FString& Parameters)
+{
+	using namespace BFDragonAITestData;
+
+	FBFTestWorld World;
+	FDragonAIScene Scene;
+	if (!SpawnPlayer(*this, World, FVector(1100.f, 0.f, 0.f), Scene) || !SpawnDragon(*this, World, Scene) || !World.StandOnFloor(*Scene.Dragon))
+	{
+		return false;
+	}
+	SetPlayerDead(Scene, true);
+	if (!StartAwake(*this, World, Scene))
+	{
+		return false;
+	}
+	ExpectRests(*this, World, Scene, TEXT("Before the retry"), ShortWatchSeconds);
+	SetPlayerDead(Scene, false);
+	Scene.Dragon->ResetForRetry();
+	TestTrue(FString::Printf(TEXT("The retry puts the dragon back to Dormant (in %s)"), *Scene.States()), Scene.IsIn(TEXT("Dormant")));
+	Tick(World);
+	Tick(World);
+	TestTrue(FString::Printf(TEXT("The living player wakes the dragon again (in %s)"), *Scene.States()), Scene.IsIn(TEXT("Awaken")));
+	const FVector PlayerLocation(1100.f, 0.f, 0.f);
+	for (float Seconds = 0.f; Scene.IsIn(TEXT("Awaken")) && Seconds < 20.f; Seconds += TickSeconds)
+	{
+		Scene.Player->SetActorLocation(PlayerLocation);
+		Tick(World);
+	}
+	TestTrue(FString::Printf(TEXT("The awake dragon attacks the living player (in %s)"), *Scene.States()),
+		Scene.IsIn(TEXT("Attack")) && Scene.DragonASC->HasMatchingGameplayTag(BFGameplayTags::State_Attack));
 	Scene.Tree->StopLogic(TEXT("Test end"));
 	return true;
 }

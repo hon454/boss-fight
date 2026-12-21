@@ -5,8 +5,13 @@
 #include "Engine/Engine.h"
 #include "Engine/GameInstance.h"
 #include "Engine/World.h"
+#include "Components/CapsuleComponent.h"
 #include "Components/SkeletalMeshComponent.h"
+#include "Components/StaticMeshComponent.h"
+#include "Engine/StaticMesh.h"
+#include "Engine/StaticMeshActor.h"
 #include "GameFramework/Character.h"
+#include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/GameModeBase.h"
 #include "GameFramework/WorldSettings.h"
 
@@ -64,6 +69,28 @@ public:
 		FActorSpawnParameters Params;
 		Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
 		return World->SpawnActor<ActorType>(ActorType::StaticClass(), FTransform::Identity, Params);
+	}
+
+	// Puts a 600 m square floor under the character's capsule and lets it walk. Without a floor nothing brakes a character: the
+	// speed that root motion leaves behind goes on. False if the floor does not spawn.
+	bool StandOnFloor(ACharacter& Character)
+	{
+		// 100 cm a side.
+		UStaticMesh* Cube = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube"));
+		const float HalfHeight = Character.GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
+		FActorSpawnParameters Params;
+		Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+		AStaticMeshActor* Floor = Cube ? World->SpawnActor<AStaticMeshActor>(AStaticMeshActor::StaticClass(),
+			FTransform(FRotator::ZeroRotator, Character.GetActorLocation() - FVector(0.f, 0.f, HalfHeight + 50.f), FVector(600.f, 600.f, 1.f)), Params) : nullptr;
+		if (!Floor)
+		{
+			return false;
+		}
+		// A static component refuses a new mesh after spawn.
+		Floor->GetStaticMeshComponent()->SetMobility(EComponentMobility::Movable);
+		Floor->GetStaticMeshComponent()->SetStaticMesh(Cube);
+		Character.GetCharacterMovement()->SetMovementMode(MOVE_Walking);
+		return true;
 	}
 
 	template <typename CharacterType>

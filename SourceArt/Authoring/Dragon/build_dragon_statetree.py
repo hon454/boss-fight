@@ -17,25 +17,30 @@
 #   |           roar's cooldown in PATTERNS: the clip has a roar of its own). OnStateCompleted -> Phase1
 #   |           Every condition to wake up is on a transition of Dormant, so a cutscene can take their place with one event
 #   |- Phase1  Enter: not Has Owned Tag(State.Dead). OnStateCompleted -> Phase1
-#   |  |- Attack    selects a child at random, weighted by utility. One child state for each row of PATTERNS:
+#   |  |- Attack    enter: not Has Owned Tag(Target, State.Dead). Selects a child at random, weighted by utility. One child state for each
+#   |  |  |         row of PATTERNS:
 #   |  |  |- <pattern>  enter: Distance in range, |SignedAngle| in range, dwell long enough, not Has Owned Tag(cooldown). Weight.
 #   |  |  |              Constant consideration 1. A limit that every distance or angle meets (0 cm, 0 or 180 degrees) has no condition
 #   |  |              tasks: Activate Attack, Set Tag Cooldown. OnStateCompleted -> Recover
-#   |  |- Turn      enter: Absolute Angle Compare(SignedAngle >= Locomotion.TurnStartAngle)   task: Turn To Target
-#   |  |- Approach  enter: Bool Compare(bHasTarget), Float Compare(Distance > Combat.ApproachStartDistance)
+#   |  |- Turn      enter: not Has Owned Tag(Target, State.Dead), Absolute Angle Compare(SignedAngle >= Locomotion.TurnStartAngle)
+#   |  |            task: Turn To Target
+#   |  |- Approach  enter: not Has Owned Tag(Target, State.Dead), Bool Compare(bHasTarget), Float Compare(Distance > Combat.ApproachStartDistance)
 #   |  |            task: Approach Target(Combat.ApproachStopDistance)
+#   |  |            OnTick: Has Owned Tag(Target, State.Dead) -> Wait
 #   |  |            OnTick: -> Attack, no condition: with no pattern to pick the transition fails and the approach goes on
 #   |  |            OnTick: Absolute Angle Compare(SignedAngle >= TurnStartAngle) -> Turn
 #   |  |- Wait      task: Delay(Combat.ReselectSeconds)
 #   |  |- Recover   task: Delay(Combat.RecoverSeconds, RecoverDeviationSeconds). Below Wait, so only a pattern's transition reaches it
-#   Without a target Distance is endlessly large and SignedAngle is 0, so only Wait can enter.
+#   Without a target Distance is endlessly large and SignedAngle is 0, so only Wait can enter. With a dead target only Wait can enter too.
+#   No state above Attack has that condition: a pattern that runs when the target dies must reach its end.
 #   |- Dead    tasks: Play Montage(AM_Dragon_Death, not considered for completion), Delay(run forever). The montage stops on its last
 #              pose. Without a running task the state would complete and play the death again
 # Values that one pattern owns are written in the tree from PATTERNS. Thresholds that several states share are bound to a settings asset.
 # A pattern state without a consideration scores 0 and is never picked. The engine clamps the constant consideration to 0~1, so the
 # weight is on the state.
-# The tag conditions read the boss's tags when they are tested (Has Owned Tag). The engine's Has Tag reads a container that the
-# global task would copy at the start of the tick, and a tag that a task adds in the same tick would be missed.
+# The tag conditions read the tags when they are tested (Has Owned Tag): the boss's, or the target's where Target is named. The
+# engine's Has Tag reads a container that the global task would copy at the start of the tick, and a tag that a task adds in the
+# same tick would be missed.
 # Node layout: the StateTree editor draws its states as an outline and its hierarchy graph places nodes itself
 # (UHierarchyGraph::ComputeLayout). No position is stored, so this script sets none.
 import re
@@ -239,6 +244,11 @@ def build():
         _bind(ed, log, cid, 'bLeft', info, 'bHasTarget')
         _set_instance(st, cid, bRight=True)
 
+    def target_dead_condition(cid, invert=False):
+        # Actor is the boss unless it is bound.
+        _bind(ed, log, cid, 'Actor', info, 'Target')
+        tag_condition(cid, 'State.Dead', invert=invert)
+
     def living_state(name):
         # A tree started after the boss died (AI off, then on) goes to Dead: no other child of Root can enter.
         state = root.add_child_state(name, STT.STATE)
@@ -271,12 +281,15 @@ def build():
     # Phase1 children, checked from the top.
     attack = phase1.add_child_state('Attack', STT.STATE)
     attack.set_editor_property('selection_behavior', unreal.StateTreeStateSelectionBehavior.TRY_SELECT_CHILDREN_AT_RANDOM_WEIGHTED_BY_UTILITY)
+    target_dead_condition(attack.add_enter_condition(has_tag), invert=True)
 
     turn = phase1.add_child_state('Turn', STT.STATE)
+    target_dead_condition(turn.add_enter_condition(has_tag), invert=True)
     turn_condition(turn.add_enter_condition(angle))
     turn.add_task(F(BOSS + 'BFStateTreeTask_TurnToTarget'))
 
     approach = phase1.add_child_state('Approach', STT.STATE)
+    target_dead_condition(approach.add_enter_condition(has_tag), invert=True)
     has_target_condition(approach.add_enter_condition(bcmp))
     far = approach.add_enter_condition(fcmp)
     _set_template(st, far, operator='GREATER')
@@ -284,11 +297,13 @@ def build():
     _bind(ed, log, far, 'Right', info, 'Combat.ApproachStartDistance')
     walk = approach.add_task(F(BOSS + 'BFStateTreeTask_ApproachTarget'))
     _bind(ed, log, walk, 'StopDistance', info, 'Combat.ApproachStopDistance')
+    wait = phase1.add_child_state('Wait', STT.STATE)
+    to_wait = approach.add_transition(T.ON_TICK, TT.GOTO_STATE, wait, _tag(''))
+    target_dead_condition(approach.add_transition_condition(to_wait, has_tag))
     approach.add_transition(T.ON_TICK, TT.GOTO_STATE, attack, _tag(''))
     to_turn = approach.add_transition(T.ON_TICK, TT.GOTO_STATE, turn, _tag(''))
     turn_condition(approach.add_transition_condition(to_turn, angle))
 
-    wait = phase1.add_child_state('Wait', STT.STATE)
     _bind(ed, log, wait.add_task(F(ENGINE + 'StateTreeDelayTask')), 'Duration', info, 'Combat.ReselectSeconds')
 
     recover = phase1.add_child_state('Recover', STT.STATE)

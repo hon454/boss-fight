@@ -19,9 +19,6 @@
 #include "Boss/BFBossLocomotionSettings.h"
 #include "Components/StateTreeAIComponent.h"
 #include "Components/CapsuleComponent.h"
-#include "Components/StaticMeshComponent.h"
-#include "Engine/StaticMesh.h"
-#include "Engine/StaticMeshActor.h"
 #include "Abilities/GameplayAbilityTargetTypes.h"
 #include "AbilitySystem/BFAbilitySystemComponent.h"
 #include "Character/BFPlayerCharacter.h"
@@ -440,28 +437,13 @@ namespace BFBossCombatTestData
 	// tail swipe's second swing, which plays while the clip's root turns and travels 900 cm along the starting facing.
 	bool StandOnFloor(FAutomationTestBase& Test, FBFTestWorld& World, FBossCombatScene& Scene)
 	{
-		UStaticMesh* Cube = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube"));
-		if (!Test.TestNotNull(TEXT("Floor mesh loads"), Cube))
+		if (!World.StandOnFloor(*Scene.Dragon))
 		{
+			Test.AddError(TEXT("The floor does not spawn"));
 			return false;
 		}
-		// The cube is 100 cm a side. The floor is 600 m square, with its top at the bottom of the dragon's capsule.
-		const float HalfHeight = Scene.Dragon->GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
-		FActorSpawnParameters Params;
-		Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
-		AStaticMeshActor* Floor = World.Get()->SpawnActor<AStaticMeshActor>(AStaticMeshActor::StaticClass(),
-			FTransform(FRotator::ZeroRotator, FVector(0.f, 0.f, -HalfHeight - 50.f), FVector(600.f, 600.f, 1.f)), Params);
-		if (!Test.TestNotNull(TEXT("Floor spawns"), Floor))
-		{
-			return false;
-		}
-		// A static component refuses a new mesh after spawn.
-		Floor->GetStaticMeshComponent()->SetMobility(EComponentMobility::Movable);
-		Floor->GetStaticMeshComponent()->SetStaticMesh(Cube);
-		UCharacterMovementComponent* Move = Scene.Dragon->GetCharacterMovement();
-		Move->SetMovementMode(MOVE_Walking);
 		Tick(World);
-		return Test.TestEqual(TEXT("The dragon walks on the floor"), static_cast<int32>(Move->MovementMode.GetValue()), static_cast<int32>(MOVE_Walking));
+		return Test.TestEqual(TEXT("The dragon walks on the floor"), static_cast<int32>(Scene.Dragon->GetCharacterMovement()->MovementMode.GetValue()), static_cast<int32>(MOVE_Walking));
 	}
 
 	// Plays the attack at 60 Hz with no target in reach and returns the middle of the fastest one-frame step inside the hit windows.
