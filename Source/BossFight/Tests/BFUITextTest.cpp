@@ -127,7 +127,8 @@ bool FBFUITextLabelsTest::RunTest(const FString& Parameters)
 }
 
 // AC2: the guide's action names and mouse keys are English, and come from the mapping (the input actions' descriptions and the key
-// table), not from the widgets. Spec Q-018 AC1: keyboard keys are written as text too, labelled by the table or the engine.
+// table), not from the widgets. Spec Q-018 AC1: keyboard keys are written as text too, labelled by the table or the engine. Spec Q-020 AC1:
+// the mouse buttons are named in full, with Button.
 bool FBFUITextControlsGuideTest::RunTest(const FString& Parameters)
 {
 	using namespace BFUITextTestData;
@@ -151,10 +152,10 @@ bool FBFUITextControlsGuideTest::RunTest(const FString& Parameters)
 	}
 
 	const FExpectedKey TextKeys[] = {
-		{ EKeys::LeftMouseButton, TEXT("Left Mouse") },
-		{ EKeys::RightMouseButton, TEXT("Right Mouse") },
+		{ EKeys::LeftMouseButton, TEXT("Left Mouse Button") },
+		{ EKeys::RightMouseButton, TEXT("Right Mouse Button") },
 		{ EKeys::Mouse2D, TEXT("Mouse Move") },
-		{ EKeys::MiddleMouseButton, TEXT("Mouse Wheel") },
+		{ EKeys::MiddleMouseButton, TEXT("Middle Mouse Button") },
 		{ EKeys::W, TEXT("W") },
 		{ EKeys::Q, TEXT("Q") },
 		{ EKeys::R, TEXT("R") },

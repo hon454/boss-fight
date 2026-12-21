@@ -37,6 +37,8 @@ public class BossFight : ModuleRules
 		{
 			PrivateDependencyModuleNames.Add("Json");
 			PrivateDependencyModuleNames.Add("SlateCore");
+			// The controls guide's fit test reads the kit textures' source pixels.
+			PrivateDependencyModuleNames.Add("ImageCore");
 		}
 
 		PublicIncludePaths.AddRange(new string[] {

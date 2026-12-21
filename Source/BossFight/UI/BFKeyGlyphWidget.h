@@ -22,6 +22,8 @@ public:
 	FSlateFontInfo GetLabelFont() const;
 	FSlateColor GetLabelColor() const;
 	bool HasPicture() const { return Background != nullptr; }
+	const UImage* GetBackground() const { return Background; }
+	const UTextBlock* GetLabelText() const { return Label; }
 
 private:
 	UPROPERTY(BlueprintReadOnly, Category = "Key Glyph", meta = (BindWidgetOptional, AllowPrivateAccess = true))
@@ -29,4 +31,10 @@ private:
 
 	UPROPERTY(BlueprintReadOnly, Category = "Key Glyph", meta = (BindWidget, AllowPrivateAccess = true))
 	TObjectPtr<UTextBlock> Label;
+
+	// The label's padding and font as the widget blueprint sets them, read by the first SetGlyph: each glyph adds its LabelInset to
+	// this padding and gives this font its LabelSize, so a widget given a second glyph does not keep the first one's.
+	FMargin LabelPadding;
+	FSlateFontInfo LabelFont;
+	bool bLabelStyleRead = false;
 };

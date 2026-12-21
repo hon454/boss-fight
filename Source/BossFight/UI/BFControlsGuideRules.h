@@ -24,6 +24,15 @@ struct BOSSFIGHT_API FBFKeyGlyph
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Key")
 	FSlateBrush Brush;
 
+	// Room the label keeps on its picture, added to the glyph widget's own label padding: wider sides stretch a cap whose top corners
+	// curve in, and a larger bottom lifts the label onto a button drawn above the picture's middle (the sticks).
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Key")
+	FMargin LabelInset;
+
+	// The label's font size on this picture, for a button too small for the glyph widget's own size (the sticks). 0 keeps the widget's.
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Key", meta = (ClampMin = 0.0))
+	float LabelSize = 0.f;
+
 	// Written as plain text in the style of the gamepad buttons' labels, with no picture under it. GetGlyph sets it from the key, not the table:
 	// keyboard and mouse keys are text, so a picture only ever carries a gamepad button.
 	UPROPERTY(BlueprintReadOnly, Category = "Key")
@@ -67,7 +76,7 @@ namespace BFControlsGuideRules
 	BOSSFIGHT_API bool IsTextOnlyKey(const FKey& Key);
 
 	// Whether a separator stands between two neighbouring keys of one column: it does between two keys written as text, so that the keys
-	// of one action (W S A D, Q and Mouse Wheel) do not run together. Pictures keep their own outline and need none.
+	// of one action (W S A D, Q and Middle Mouse Button) do not run together. Pictures keep their own outline and need none.
 	BOSSFIGHT_API bool SeparatesKeys(const FBFKeyGlyph& Previous, const FBFKeyGlyph& Next);
 
 	// The table's glyph for the key. A key the table lacks shows its engine display name on the keyboard or the gamepad brush. Either way

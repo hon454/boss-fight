@@ -18,11 +18,12 @@
 #   the page title over T_UI_System_Line, the rows where the kit has its setting rows, and the back button in the kit's square button.
 # - The kit has PlayStation symbols (circle, cross, square, triangle) and blank bases only, no Xbox buttons. The guide puts Xbox labels
 #   (A, B, X, Y, LB, RB, LT, RT, LS, RS, Menu, View) on the blank bases, as the kit's own WBP_UI_Menu puts "A" and "B" on
-#   T_UI_Menu_ButtonIconBase: A, X, Y on their round bases, B on the round face button base, the shoulders and triggers on the L1, R1,
-#   L2, R2 pill bases, stick moves on the stick bases, stick clicks on the L3 and R3 bases. Keyboard and mouse keys are written as plain
-#   text in the font, size and colour of the gamepad buttons' labels, with no key cap (WBP_KeyText, spec Q-015 AC2 and Q-018 AC1), and
-#   a '/' in that same style stands between two of them; BFControlsGuideRules::IsTextOnlyKey and SeparatesKeys decide which keys those
-#   are. _style_key_label styles both labels, so the two columns' key text cannot drift apart.
+#   T_UI_Menu_ButtonIconBase: A, X, Y on their round bases, B on the round face button base, the shoulders, triggers, Menu and View on
+#   the L1, R1, L2, R2 pill bases, stick moves on the stick bases, stick clicks on the L3 and R3 bases. Each base gives its label an
+#   inset that keeps the label inside the button (BASES). Keyboard and mouse keys are written as plain text in the font, size and
+#   colour of the gamepad buttons' labels, with no key cap (WBP_KeyText, spec Q-015 AC2 and Q-018 AC1), and a '/' in that same style
+#   stands between two of them; BFControlsGuideRules::IsTextOnlyKey and SeparatesKeys decide which keys those are. _style_key_label
+#   styles both labels, so the two columns' key text cannot drift apart.
 # - Text is English in the kit's EB Garamond (spec Q-015): Regular, as the kit's menu entries and setting names are, and SemiBold for the
 #   pause menu's title, as the kit's WBP_UI_Menu has its menu name.
 import json
@@ -142,27 +143,39 @@ KEY_SEPARATOR = '/'  # between two keys written as text, in the font and colour 
 ROUND = ('Image', None)
 KEY_CAP = ('Box', 0.22)
 PILL = ('Box', 0.3)
-# Texture, size in the kit, how it draws.
+# Room the label keeps on a picture beyond GLYPH_LABEL_PADDING, (left, top, right, bottom), so that its ink stays inside the button and
+# clear of the outline (spec Q-020 AC2, BossFight.UI.Pause.ControlsGuide.Fit.Labels). The caps' top corners curve in at the label's
+# height, so the caps stretch wider with their label. The stick pictures draw the stick's head as a circle above the picture's middle
+# with the stick's foot as a ring below it, so the label rises onto the circle, in STICK_LABEL_FONT_SIZE: at 14 pt the R's corners
+# reach the circle, and at 13 pt its leg touches it in a 1280x720 window. Every other label keeps GLYPH_LABEL_FONT_SIZE.
+NO_INSET = (0.0, 0.0, 0.0, 0.0)
+CAP_INSET = (7.0, 0.0, 7.0, 0.0)
+STICK_INSET = (0.0, 0.0, 0.0, 2.0)
+STICK_CLICK_INSET = (2.0, 0.0, 2.0, 0.0)
+STICK_LABEL_FONT_SIZE = 12
+LABEL_FONT_SIZES = {'LeftStick': STICK_LABEL_FONT_SIZE, 'RightStick': STICK_LABEL_FONT_SIZE}  # base: size; 0 keeps the glyph's
+# Texture, size in the kit, how it draws, label inset.
 BASES = {
-    'A': (ELEMENTS + 'T_UI_Elements_ButtonIconAButtonIconBase', (50.0, 50.0), ROUND),
-    'B': (ELEMENTS + 'T_UI_Elements_FaceButtonsButtonIconBase', (54.0, 54.0), ROUND),
-    'X': (ELEMENTS + 'T_UI_Elements_ButtonIconXButtonIconBase', (50.0, 50.0), ROUND),
-    'Y': (ELEMENTS + 'T_UI_Elements_ButtonIconYButtonIconBase', (50.0, 50.0), ROUND),
-    'L1': (ELEMENTS + 'T_UI_Elements_ButtonIconL1ButtonIconLRBase', (60.0, 45.0), PILL),
-    'R1': (ELEMENTS + 'T_UI_Elements_ButtonIconR1ButtonIconLRBase', (60.0, 45.0), PILL),
-    'L2': (ELEMENTS + 'T_UI_Elements_ButtonIconL2ButtonIconLRBase', (60.0, 45.0), PILL),
-    'R2': (ELEMENTS + 'T_UI_Elements_ButtonIconR2ButtonIconLRBase', (60.0, 45.0), PILL),
-    'L3': (ELEMENTS + 'T_UI_Elements_ButtonIconL3ButtonIconBase', (50.0, 50.0), ROUND),
-    'R3': (ELEMENTS + 'T_UI_Elements_ButtonIconR3ButtonIconBase', (50.0, 50.0), ROUND),
-    'LeftStick': (ELEMENTS + 'T_UI_Elements_LeftStick', (48.0, 53.0), ROUND),
-    'RightStick': (ELEMENTS + 'T_UI_Elements_StickBase', (48.0, 53.0), ROUND),
-    'Shoulder': (ELEMENTS + 'T_UI_Elements_ShoulderButtonsButtonIconLRBase', (64.0, 49.0), PILL),
-    'DPad': (ELEMENTS + 'T_UI_Elements_ButtonIconDPad', (47.0, 47.0), ROUND),
-    'Face': (ELEMENTS + 'T_UI_Elements_FaceButtonsButtonIconBase02', (54.0, 54.0), ROUND),
-    'Key': (ELEMENTS + 'T_UI_Elements_KeyboardKeyAt', (54.0, 54.0), KEY_CAP),
+    'A': (ELEMENTS + 'T_UI_Elements_ButtonIconAButtonIconBase', (50.0, 50.0), ROUND, NO_INSET),
+    'B': (ELEMENTS + 'T_UI_Elements_FaceButtonsButtonIconBase', (54.0, 54.0), ROUND, NO_INSET),
+    'X': (ELEMENTS + 'T_UI_Elements_ButtonIconXButtonIconBase', (50.0, 50.0), ROUND, NO_INSET),
+    'Y': (ELEMENTS + 'T_UI_Elements_ButtonIconYButtonIconBase', (50.0, 50.0), ROUND, NO_INSET),
+    'L1': (ELEMENTS + 'T_UI_Elements_ButtonIconL1ButtonIconLRBase', (60.0, 45.0), PILL, CAP_INSET),
+    'R1': (ELEMENTS + 'T_UI_Elements_ButtonIconR1ButtonIconLRBase', (60.0, 45.0), PILL, CAP_INSET),
+    'L2': (ELEMENTS + 'T_UI_Elements_ButtonIconL2ButtonIconLRBase', (60.0, 45.0), PILL, CAP_INSET),
+    'R2': (ELEMENTS + 'T_UI_Elements_ButtonIconR2ButtonIconLRBase', (60.0, 45.0), PILL, CAP_INSET),
+    'L3': (ELEMENTS + 'T_UI_Elements_ButtonIconL3ButtonIconBase', (50.0, 50.0), ROUND, STICK_CLICK_INSET),
+    'R3': (ELEMENTS + 'T_UI_Elements_ButtonIconR3ButtonIconBase', (50.0, 50.0), ROUND, STICK_CLICK_INSET),
+    'LeftStick': (ELEMENTS + 'T_UI_Elements_LeftStick', (48.0, 53.0), ROUND, STICK_INSET),
+    'RightStick': (ELEMENTS + 'T_UI_Elements_StickBase', (48.0, 53.0), ROUND, STICK_INSET),
+    'DPad': (ELEMENTS + 'T_UI_Elements_ButtonIconDPad', (47.0, 47.0), ROUND, NO_INSET),
+    'Face': (ELEMENTS + 'T_UI_Elements_FaceButtonsButtonIconBase02', (54.0, 54.0), ROUND, NO_INSET),
+    'Key': (ELEMENTS + 'T_UI_Elements_KeyboardKeyAt', (54.0, 54.0), KEY_CAP, NO_INSET),
 }
-# Key name, label, base. Gamepad buttons carry Xbox labels. Keyboard and mouse keys are text with no base; a keyboard key the table
-# lacks (W, S, A, D, Q, R) shows its engine display name.
+# Key name, label, base. Gamepad buttons carry Xbox labels. Menu and View sit on the shoulder caps: the kit's ShoulderButtons base
+# draws the same cap with a wider transparent edge, so in 40 px its inside is too low for a 14 pt label (spec Q-020). Keyboard and
+# mouse keys are text with no base; a keyboard key the table lacks (W, S, A, D, Q, R) shows its engine display name. Mouse buttons are
+# named in full (spec Q-020 AC1).
 KEY_GLYPHS = [
     ('Gamepad_FaceButton_Bottom', 'A', 'A'),
     ('Gamepad_FaceButton_Right', 'B', 'B'),
@@ -176,15 +189,15 @@ KEY_GLYPHS = [
     ('Gamepad_RightThumbstick', 'RS', 'R3'),
     ('Gamepad_Left2D', 'L', 'LeftStick'),
     ('Gamepad_Right2D', 'R', 'RightStick'),
-    ('Gamepad_Special_Right', 'Menu', 'Shoulder'),
-    ('Gamepad_Special_Left', 'View', 'Shoulder'),
+    ('Gamepad_Special_Right', 'Menu', 'R1'),
+    ('Gamepad_Special_Left', 'View', 'L1'),
     ('Gamepad_DPad_Up', '↑', 'DPad'),
     ('Gamepad_DPad_Down', '↓', 'DPad'),
     ('Gamepad_DPad_Left', '←', 'DPad'),
     ('Gamepad_DPad_Right', '→', 'DPad'),
-    ('LeftMouseButton', 'Left Mouse', None),
-    ('RightMouseButton', 'Right Mouse', None),
-    ('MiddleMouseButton', 'Mouse Wheel', None),
+    ('LeftMouseButton', 'Left Mouse Button', None),
+    ('RightMouseButton', 'Right Mouse Button', None),
+    ('MiddleMouseButton', 'Middle Mouse Button', None),
     ('Mouse2D', 'Mouse Move', None),
     ('SpaceBar', 'Space', None),
     ('LeftAlt', 'Alt', None),
@@ -232,12 +245,17 @@ def _colour(srgb):
 def _brush_json(base):
     if base is None:
         return {'DrawAs': 'NoDrawType'}
-    texture, size, (draw_as, margin) = BASES[base]
+    texture, size, (draw_as, margin), _ = BASES[base]
     scale = GLYPH_HEIGHT / size[1]
     brush = {'ResourceObject': _object_ref(texture), 'DrawAs': draw_as, 'ImageSize': {'x': round(size[0] * scale, 2), 'y': GLYPH_HEIGHT}}
     if margin is not None:
         brush['Margin'] = {'Left': margin, 'Top': margin, 'Right': margin, 'Bottom': margin}
     return brush
+
+
+def _inset_json(base):
+    left, top, right, bottom = BASES[base][3] if base else NO_INSET
+    return {'Left': left, 'Top': top, 'Right': right, 'Bottom': bottom}
 
 
 def _find_or_create_settings():
@@ -255,7 +273,8 @@ def _find_or_create_settings():
 async def _build_settings(call_tool):
     settings = _find_or_create_settings()
     values = dict(TEXTS)
-    values['KeyGlyphs'] = [{'Key': {'KeyName': key}, 'Label': label, 'Brush': _brush_json(base)} for key, label, base in KEY_GLYPHS]
+    values['KeyGlyphs'] = [{'Key': {'KeyName': key}, 'Label': label, 'Brush': _brush_json(base), 'LabelInset': _inset_json(base),
+                            'LabelSize': LABEL_FONT_SIZES.get(base, 0)} for key, label, base in KEY_GLYPHS]
     values['KeyboardKeyBrush'] = _brush_json(KEYBOARD_FALLBACK)
     values['GamepadKeyBrush'] = _brush_json(GAMEPAD_FALLBACK)
     await _set(call_tool, settings.get_path_name(), {'KeyGlyphs': []})
@@ -266,7 +285,8 @@ async def _build_settings(call_tool):
         'texts': await _get(call_tool, settings.get_path_name(), list(TEXTS)),
         'glyphs': [(str(g.get_editor_property('key').get_editor_property('key_name')), str(g.get_editor_property('label')),
                     g.get_editor_property('brush').get_editor_property('resource_object').get_name()
-                    if g.get_editor_property('brush').get_editor_property('resource_object') else None) for g in glyphs],
+                    if g.get_editor_property('brush').get_editor_property('resource_object') else None,
+                    str(g.get_editor_property('label_inset')), g.get_editor_property('label_size')) for g in glyphs],
     }
 
 
