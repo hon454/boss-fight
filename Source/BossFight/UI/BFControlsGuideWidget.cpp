@@ -21,7 +21,7 @@ void UBFControlsGuideWidget::NativeOnActivated()
 	Super::NativeOnActivated();
 }
 
-UWidget* UBFControlsGuideWidget::NativeGetDesiredFocusTarget() const
+UBFTextButton* UBFControlsGuideWidget::GetFirstButton() const
 {
 	return BackButton;
 }

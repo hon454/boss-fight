@@ -54,9 +54,9 @@ TOptional<FUIInputConfig> UBFResultMenuWidget::GetDesiredInputConfig() const
 	return Config;
 }
 
-UWidget* UBFResultMenuWidget::NativeGetDesiredFocusTarget() const
+UBFTextButton* UBFResultMenuWidget::GetFirstButton() const
 {
-	return ViewModel && ViewModel->CanChoose() ? RetryButton.Get() : nullptr;
+	return RetryButton;
 }
 
 // Until the band has fully faded in, the band takes no pointer and the buttons take no focus, so neither a click nor a navigation reaches

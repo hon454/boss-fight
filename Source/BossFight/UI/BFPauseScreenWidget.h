@@ -1,19 +1,19 @@
 #pragma once
 
-#include "CommonActivatableWidget.h"
 #include "Input/UIActionBindingHandle.h"
+#include "UI/BFMenuScreenWidget.h"
 #include "BFPauseScreenWidget.generated.h"
 
 class UBFPauseMenuViewModel;
 
 // A screen of the paused game: the pause menu or the controls guide. It takes the menu input while it is open. Two CommonUI actions of its
 // own act on it (ADR 0011): UI.Action.Pause, the pause keys, resumes the game, and UI.Action.Back, the gamepad's B, steps back one screen.
-// CommonUI routes them through the game viewport, so they work wherever the focus is, also after a click on an empty spot moved it to the
-// viewport. Each acts when its key comes back up, and only after the screen saw the key go down: a key that acted on its press would
-// still be down once the game had the input again, and its repeats would reach the game as a new press (a held Menu button opened the
-// menu again, 2026-12-19 smoke run). The release of the press that opened the menu therefore does nothing.
+// CommonUI routes them through the game viewport, so they work wherever the focus is, also while it is off the menu. Each acts when
+// its key comes back up, and only after the screen saw the key go down: a key that acted on its press would still be down once the game had
+// the input again, and its repeats would reach the game as a new press (a held Menu button opened the menu again, 2026-12-19 smoke run).
+// The release of the press that opened the menu therefore does nothing.
 UCLASS(Abstract)
-class BOSSFIGHT_API UBFPauseScreenWidget : public UCommonActivatableWidget
+class BOSSFIGHT_API UBFPauseScreenWidget : public UBFMenuScreenWidget
 {
 	GENERATED_BODY()
 

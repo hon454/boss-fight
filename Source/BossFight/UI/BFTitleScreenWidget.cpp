@@ -33,7 +33,7 @@ TOptional<FUIInputConfig> UBFTitleScreenWidget::GetDesiredInputConfig() const
 	return FUIInputConfig(ECommonInputMode::Menu, EMouseCaptureMode::NoCapture, false);
 }
 
-UWidget* UBFTitleScreenWidget::NativeGetDesiredFocusTarget() const
+UBFTextButton* UBFTitleScreenWidget::GetFirstButton() const
 {
 	return StartButton;
 }

@@ -19,7 +19,7 @@ public:
 
 protected:
 	virtual void NativeOnInitialized() override;
-	virtual UWidget* NativeGetDesiredFocusTarget() const override;
+	virtual UBFTextButton* GetFirstButton() const override;
 	virtual void HandleBackPressed() override;
 
 private:

@@ -25,7 +25,7 @@ void UBFPauseMenuWidget::NativeOnInitialized()
 	}
 }
 
-UWidget* UBFPauseMenuWidget::NativeGetDesiredFocusTarget() const
+UBFTextButton* UBFPauseMenuWidget::GetFirstButton() const
 {
 	return ContinueButton;
 }

@@ -14,7 +14,7 @@
 # - The band is T_UI_Elements_Shadow, a black strip whose edges fade. Its alpha peaks at 0.5, so the band draws it twice: the band's
 #   colour alpha a gives an opacity of 1 - (1 - a / 2)^2, at most 0.75. It is a Box brush with side margins only, so the faded ends keep
 #   their width across the screen while the top and bottom fades scale with the band height.
-# - The button is T_UI_System_SquareButton, with T_UI_System_SquareButtonActive when hovered or focused. It is drawn as a box whose corners
+# - The button is T_UI_System_SquareButton, with T_UI_System_SquareButtonActive when focused. It is drawn as a box whose corners
 #   keep their size, so the button is wider than the picture and its frame stays thin.
 # - The result menu's prompt band (spec Q-021) is T_UI_System_ActiveLight, a white strip at an alpha of 38/255 whose ends fade, tinted warm
 #   grey, between two T_UI_System_Line lines whose ends fade. T_UI_Elements_Shadow is black and does not show on the black screen.
@@ -364,7 +364,8 @@ async def _build_button_style(call_tool):
     cdo = '%s.Default__%s_C' % (path, BUTTON_STYLE)
     normal = _button_brush(BUTTON_TEXTURE)
     active = _button_brush(BUTTON_ACTIVE_TEXTURE)
-    await _set(call_tool, cdo, {'NormalBase': normal, 'NormalHovered': active, 'NormalPressed': active, 'SelectedBase': active,
+    # A hovered button looks as it does without the mouse: only the button with the focus is highlighted (Q-022).
+    await _set(call_tool, cdo, {'NormalBase': normal, 'NormalHovered': normal, 'NormalPressed': active, 'SelectedBase': active,
                                 'SelectedHovered': active, 'SelectedPressed': active, 'Disabled': normal})
     await call_tool('BlueprintToolsets.BlueprintToolset.CompileBlueprint', blueprint={'refPath': blueprint.get_path_name()})
     unreal.EditorAssetLibrary.save_loaded_asset(blueprint, False)

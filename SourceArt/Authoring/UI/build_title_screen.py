@@ -14,7 +14,7 @@
 # - The logo T_UI_Title_Logo stands where the name was. It is a generated picture (ElevenLabs, user 2026-12-21), imported from
 #   SourceArt/Generated/TitleLogo on every run.
 # - The logo is wide and a little above the middle, and the menu stands close under it in small, tight lines (spec Q-019).
-# - The focused or hovered button shows MI_UI_Title_ActiveLightPulse, the kit's glow under the chosen title entry, a band that spreads
+# - The focused button shows MI_UI_Title_ActiveLightPulse, the kit's glow under the chosen title entry, a band that spreads
 #   sideways. Its label turns from a dim to a bright colour through the button style's text styles.
 #   The labels are English in the kit's EB Garamond Regular, the font of the kit's own title entries (spec Q-015).
 # capture_title(call_tool, out_dir, name, size) starts PIE in a floating window of that size and saves the screen with its UI to a PNG.
@@ -170,20 +170,22 @@ async def _build_text_style(call_tool, name, font_size, srgb):
 
 
 async def _build_button_style(call_tool, font_size):
-    # A dim label on nothing; the focused, hovered or pressed one is bright on the kit's glow.
+    # A dim label on nothing; the focused or pressed one is bright on the kit's glow. A hovered button looks as it does without the mouse:
+    # the mouse gives the focus to the button it moves onto, and only the button with the focus is highlighted (Q-022).
     await _build_text_style(call_tool, NORMAL_TEXT_STYLE, font_size, NORMAL_TEXT_COLOR)
     await _build_text_style(call_tool, FOCUS_TEXT_STYLE, font_size, FOCUS_TEXT_COLOR)
     blueprint = _find_or_create_blueprint(TITLE_FOLDER, BUTTON_STYLE, unreal.CommonButtonStyle)
     await _compile(call_tool, blueprint)
     cdo = '%s.Default__%s_C' % (_asset_path(TITLE_FOLDER, BUTTON_STYLE), BUTTON_STYLE)
-    none = {'DrawAs': 'NoDrawType'}
+    # The whole brush: a brush set by its draw type alone keeps the picture it had.
+    none = {'ResourceObject': None, 'DrawAs': 'NoDrawType', 'ImageSize': {'x': 32, 'y': 32}}
     active = {'ResourceObject': {'refPath': ACTIVE_LIGHT + '.' + ACTIVE_LIGHT.rsplit('/', 1)[1]}, 'DrawAs': 'Image',
               'ImageSize': {'x': BUTTON_SIZE[0], 'y': BUTTON_SIZE[1]}}
     normal_text = _class_ref(TITLE_FOLDER, NORMAL_TEXT_STYLE)
     focus_text = _class_ref(TITLE_FOLDER, FOCUS_TEXT_STYLE)
-    await _set(call_tool, cdo, {'NormalBase': none, 'NormalHovered': active, 'NormalPressed': active, 'SelectedBase': active,
+    await _set(call_tool, cdo, {'NormalBase': none, 'NormalHovered': none, 'NormalPressed': active, 'SelectedBase': active,
                                 'SelectedHovered': active, 'SelectedPressed': active, 'Disabled': none,
-                                'NormalTextStyle': normal_text, 'NormalHoveredTextStyle': focus_text, 'SelectedTextStyle': focus_text,
+                                'NormalTextStyle': normal_text, 'NormalHoveredTextStyle': normal_text, 'SelectedTextStyle': focus_text,
                                 'SelectedHoveredTextStyle': focus_text, 'DisabledTextStyle': normal_text})
     await _compile(call_tool, blueprint)
     unreal.EditorAssetLibrary.save_loaded_asset(blueprint, False)

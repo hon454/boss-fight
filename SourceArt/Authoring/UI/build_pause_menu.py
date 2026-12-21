@@ -12,7 +12,7 @@
 # 1920 x 1080 canvas (context/out/pause-kit/kit-widgets.json):
 # - The pause menu is the kit's WBP_UI_Menu over the running game: T_UI_Menu_MenuBg darkens the left side, T_UI_Menu_TitleShadow and
 #   T_UI_Menu_IconMenu carry the scene title, and the entries are stacked about 70 px apart from y 176 with MI_UI_Menu_ActiveLightPulse
-#   under the focused or hovered one. The kit's grey T_UI_Menu_Background stands in for the game, so the menu leaves it out and dims the
+#   under the focused one. The kit's grey T_UI_Menu_Background stands in for the game, so the menu leaves it out and dims the
 #   game with a plain black fill.
 # - The controls guide is the kit's WBP_UI_System: T_UI_System_SystemBackground02 over the game, T_UI_System_WindowBase at (247, 145),
 #   the page title over T_UI_System_Line, the rows where the kit has its setting rows, and the back button in the kit's square button.
@@ -369,10 +369,11 @@ def _image(image_info, texture=None, colour=None):
 
 
 async def _build_button_style(call_tool, name, normal, active):
+    # A hovered button looks as it does without the mouse: only the button with the focus is highlighted (Q-022).
     blueprint = _find_or_create_blueprint(name, unreal.CommonButtonStyle)
     await _compile(call_tool, blueprint)
     cdo = '%s.Default__%s_C' % (_asset_path(name), name)
-    await _set(call_tool, cdo, {'NormalBase': normal, 'NormalHovered': active, 'NormalPressed': active, 'SelectedBase': active,
+    await _set(call_tool, cdo, {'NormalBase': normal, 'NormalHovered': normal, 'NormalPressed': active, 'SelectedBase': active,
                                 'SelectedHovered': active, 'SelectedPressed': active, 'Disabled': normal})
     await _compile(call_tool, blueprint)
     unreal.EditorAssetLibrary.save_loaded_asset(blueprint, False)
@@ -555,7 +556,8 @@ async def _build_guide(call_tool):
 async def build_pause_menu(call_tool, set_hud=True):
     report = {}
     settings, report['settings'] = await _build_settings(call_tool)
-    none = {'DrawAs': 'NoDrawType'}
+    # The whole brush: a brush set by its draw type alone keeps the picture it had.
+    none = {'ResourceObject': None, 'DrawAs': 'NoDrawType', 'ImageSize': {'x': 32, 'y': 32}}
     light = {'ResourceObject': _object_ref(MENU_ACTIVE_LIGHT), 'DrawAs': 'Image', 'ImageSize': {'x': MENU_BUTTON_SIZE[0], 'y': MENU_BUTTON_SIZE[1]}}
     await _build_button_style(call_tool, BUTTON_STYLE, none, light)
     square = {'ResourceObject': _object_ref(SQUARE_BUTTON), 'DrawAs': 'Image', 'ImageSize': {'x': BACK_BUTTON_SIZE[0], 'y': BACK_BUTTON_SIZE[1]}}

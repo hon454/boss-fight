@@ -1,6 +1,6 @@
 #pragma once
 
-#include "CommonActivatableWidget.h"
+#include "UI/BFMenuScreenWidget.h"
 #include "BFResultMenuWidget.generated.h"
 
 class UBFResultMenuViewModel;
@@ -12,7 +12,7 @@ class UTextBlock;
 // (spec Q-021). It takes the menu input while it is open. Until the band has fully faded in, the band takes no pointer and no button has
 // the focus; then the retry button takes the focus.
 UCLASS(Abstract)
-class BOSSFIGHT_API UBFResultMenuWidget : public UCommonActivatableWidget
+class BOSSFIGHT_API UBFResultMenuWidget : public UBFMenuScreenWidget
 {
 	GENERATED_BODY()
 
@@ -29,7 +29,7 @@ public:
 protected:
 	virtual void NativeOnInitialized() override;
 	virtual void NativeDestruct() override;
-	virtual UWidget* NativeGetDesiredFocusTarget() const override;
+	virtual UBFTextButton* GetFirstButton() const override;
 
 private:
 	void ApplyChoiceState();

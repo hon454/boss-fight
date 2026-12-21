@@ -1,6 +1,6 @@
 #pragma once
 
-#include "CommonActivatableWidget.h"
+#include "UI/BFMenuScreenWidget.h"
 #include "BFTitleScreenWidget.generated.h"
 
 class UBFTextButton;
@@ -9,7 +9,7 @@ class UBFTitleScreenViewModel;
 // The title screen: the logo picture and a start and a quit button on plain black. Only the button labels are bound. It takes the menu input
 // and starts on the start button.
 UCLASS(Abstract)
-class BOSSFIGHT_API UBFTitleScreenWidget : public UCommonActivatableWidget
+class BOSSFIGHT_API UBFTitleScreenWidget : public UBFMenuScreenWidget
 {
 	GENERATED_BODY()
 
@@ -23,7 +23,7 @@ public:
 
 protected:
 	virtual void NativeOnInitialized() override;
-	virtual UWidget* NativeGetDesiredFocusTarget() const override;
+	virtual UBFTextButton* GetFirstButton() const override;
 
 private:
 	void HandleStartClicked();

@@ -131,6 +131,37 @@ namespace BFSmokeTestData
 	// menu never leaves the menu layer (2026-12-19, smoke run with the switch left on). The test paints widgets as a rendered game does.
 	const TCHAR* const SkipHeadlessDrawingVariable = TEXT("Slate.SkipWidgetDrawingInHeadlessMode");
 
+	// Where the run's cursor is. Slate makes up cursor moves of its own after any input and reads the PC's mouse for them, so without a
+	// cursor of the test's own the hover depends on where the PC's mouse lies (Q-022).
+	TOptional<FVector2D> TestCursorPosition;
+
+	// CommonUI puts the PC's cursor back when the input switches to the mouse and keyboard, so each input of the test ends with this.
+	void PinCursor()
+	{
+		if (!TestCursorPosition)
+		{
+			return;
+		}
+		FSlateApplication& Slate = FSlateApplication::Get();
+		const TSharedPtr<FSlateUser> User = Slate.GetCursorUser();
+		if (Slate.IsUsingPlatformCursorForCursorUser())
+		{
+			Slate.UsePlatformCursorForCursorUser(false);
+			User->SetCursorPosition(*TestCursorPosition);
+		}
+		else
+		{
+			TestCursorPosition = FVector2D(User->GetCursorPosition());
+		}
+	}
+
+	void ReleaseCursor(FDelegateHandle PinHandle)
+	{
+		TestCursorPosition.Reset();
+		FSlateApplication::Get().OnPreTick().Remove(PinHandle);
+		FSlateApplication::Get().UsePlatformCursorForCursorUser(true);
+	}
+
 	struct FRun
 	{
 		TWeakObjectPtr<UWorld> World;
@@ -203,6 +234,7 @@ namespace BFSmokeTestData
 		const FKeyEvent Event(Key, FModifierKeysState(), SlateUser, false, 0, 0);
 		FSlateApplication::Get().ProcessKeyDownEvent(Event);
 		FSlateApplication::Get().ProcessKeyUpEvent(Event);
+		PinCursor();
 	}
 
 	bool HasFocus(const UWidget* Widget, APlayerController* Controller)
@@ -1448,6 +1480,7 @@ namespace BFSmokeTestPause
 			MenuCount(Run), IsWorldPaused(Run) ? 1 : 0);
 		const FKeyEvent Event(Key, FModifierKeysState(), Controller->GetLocalPlayer()->GetSlateUser()->GetUserIndex(), bRepeat, 0, 0);
 		FSlateApplication::Get().ProcessKeyDownEvent(Event);
+		PinCursor();
 		return true;
 	}
 
@@ -1461,36 +1494,8 @@ namespace BFSmokeTestPause
 		UE_LOG(LogBossFight, Log, TEXT("BFSmoke pause key up %s key=%s input=%s menus=%d paused=%d"), When, *Key.ToString(), *InputModeName(Run), MenuCount(Run), IsWorldPaused(Run) ? 1 : 0);
 		const FKeyEvent Event(Key, FModifierKeysState(), Controller->GetLocalPlayer()->GetSlateUser()->GetUserIndex(), false, 0, 0);
 		FSlateApplication::Get().ProcessKeyUpEvent(Event);
+		PinCursor();
 		return true;
-	}
-
-	// A click of the left mouse button on an empty spot of the game viewport, beside the menu. It logs whether the click took the focus
-	// off the menu. Beside the pause menu it puts the focus on the viewport. Beside the controls guide it leaves the focus on the guide.
-	bool ClickEmptySpot(FAutomationTestBase& Test, const FRun& Run, const UWidget* Menu, const TCHAR* When)
-	{
-		const auto What = [When](const FString& Text) { return FString::Printf(TEXT("%s: %s"), When, *Text); };
-		APlayerController* Controller = FindController(Run);
-		const UWorld* World = Run.World.Get();
-		const UGameViewportClient* Viewport = World ? World->GetGameViewport() : nullptr;
-		const TSharedPtr<SViewport> ViewportWidget = Viewport ? Viewport->GetGameViewportWidget() : nullptr;
-		if (!Test.TestNotNull(What(TEXT("a player controller is there to click")), Controller) || !Test.TestNotNull(What(TEXT("the menu is there to click beside")), Menu)
-			|| !Test.TestTrue(What(TEXT("the game viewport widget is there")), ViewportWidget.IsValid()))
-		{
-			return false;
-		}
-		const FGeometry& Geometry = ViewportWidget->GetTickSpaceGeometry();
-		const FVector2D Spot = FVector2D(Geometry.LocalToAbsolute(FVector2f(Geometry.GetLocalSize() * FVector2f(EmptySpot))));
-		const uint32 User = Controller->GetLocalPlayer()->GetSlateUser()->GetUserIndex();
-		const bool bFocusBefore = HasFocus(Menu, Controller);
-		FSlateApplication& Slate = FSlateApplication::Get();
-		const TSet<FKey> Pressed = { EKeys::LeftMouseButton };
-		Slate.ProcessMouseButtonDownEvent(nullptr, FPointerEvent(User, FSlateApplication::CursorPointerIndex, Spot, Spot, Pressed, EKeys::LeftMouseButton, 0.f, FModifierKeysState()));
-		Slate.ProcessMouseButtonUpEvent(FPointerEvent(User, FSlateApplication::CursorPointerIndex, Spot, Spot, TSet<FKey>(), EKeys::LeftMouseButton, 0.f, FModifierKeysState()));
-		const bool bClickMovedFocus = !HasFocus(Menu, Controller);
-		const TSharedPtr<SWidget> Focused = Slate.GetUserFocusedWidget(User);
-		UE_LOG(LogBossFight, Log, TEXT("BFSmoke pause click %s at %s focus_before=%d click_moved_focus=%d focused=%s"), When, *Spot.ToString(), bFocusBefore ? 1 : 0,
-			bClickMovedFocus ? 1 : 0, Focused ? *Focused->GetTypeAsString() : TEXT("none"));
-		return Test.TestTrue(What(TEXT("the menu had the focus before the click")), bFocusBefore);
 	}
 
 	// A pad button with no use in the menu. Its press switches CommonUI from the mouse to the pad.
@@ -1748,6 +1753,242 @@ namespace BFSmokeTestPause
 	}
 }
 
+// Q-022: every menu has exactly one selected button, the one with the keyboard and gamepad focus. The mouse selects by moving, and nothing
+// but another button takes the selection away.
+namespace BFSmokeTestMenu
+{
+	using namespace BFSmokeTestData;
+
+	// Slate makes up cursor moves for two frames after an input, and a lost focus comes back a frame later.
+	constexpr uint64 SettleFrames = 4;
+
+	struct FMenu
+	{
+		FString When;
+		TFunction<UUserWidget*()> Find;
+		TFunction<UBFTextButton*()> First;
+		// Null for a menu with one button.
+		TFunction<UBFTextButton*()> Second;
+		// From the first to the second and back.
+		FKey Next;
+		FKey Previous;
+		FKey PadPrevious;
+	};
+
+	TArray<UBFTextButton*> FindButtons(const UUserWidget& Menu)
+	{
+		TArray<UBFTextButton*> Buttons;
+		Menu.WidgetTree->ForEachWidget([&Buttons](UWidget* Widget)
+		{
+			if (UBFTextButton* Button = Cast<UBFTextButton>(Widget))
+			{
+				Buttons.Add(Button);
+			}
+		});
+		return Buttons;
+	}
+
+	// Expected is the one button that is selected and the one with the focus. The run goes on after a failure, to see every rule.
+	bool CheckSelected(FAutomationTestBase& Test, const FRun& Run, const UUserWidget* Menu, const UBFTextButton* Expected, const FString& What)
+	{
+		APlayerController* Controller = FindController(Run);
+		if (!Test.TestNotNull(What + TEXT(": the menu is there"), Menu) || !Test.TestNotNull(What + TEXT(": the button is there"), Expected)
+			|| !Test.TestNotNull(What + TEXT(": the player controller is there"), Controller))
+		{
+			return false;
+		}
+		FString Selected;
+		FString Focused;
+		FString Hovered;
+		for (const UBFTextButton* Button : FindButtons(*Menu))
+		{
+			Selected += Button->GetSelected() ? Button->GetName() + TEXT(" ") : FString();
+			Focused += HasFocus(Button, Controller) ? Button->GetName() + TEXT(" ") : FString();
+			Hovered += Button->IsHovered() ? Button->GetName() + TEXT(" ") : FString();
+		}
+		const TSharedPtr<SWidget> FocusedWidget = FSlateApplication::Get().GetUserFocusedWidget(Controller->GetLocalPlayer()->GetSlateUser()->GetUserIndex());
+		UE_LOG(LogBossFight, Log, TEXT("BFSmoke menu %s: selected=[%s] focused=[%s] hovered=[%s] focus_widget=%s pad=%d"), *What, *Selected, *Focused, *Hovered,
+			FocusedWidget ? *FocusedWidget->GetTypeAsString() : TEXT("none"), BFSmokeTestPause::IsUsingPad(Run) ? 1 : 0);
+		Test.TestEqual(What + TEXT(": the selected buttons"), Selected, Expected->GetName() + TEXT(" "));
+		Test.TestEqual(What + TEXT(": the buttons with the focus"), Focused, Expected->GetName() + TEXT(" "));
+		return true;
+	}
+
+	FVector2D SpotOn(const UWidget& Widget, const FVector2f& Coordinates = FVector2f(0.5f, 0.5f))
+	{
+		return FVector2D(Widget.GetCachedGeometry().GetAbsolutePositionAtCoordinates(Coordinates)).RoundToVector();
+	}
+
+	// A click on the middle of the button reaches it.
+	bool IsClickable(const UBFTextButton& Button)
+	{
+		FSlateApplication& Slate = FSlateApplication::Get();
+		const TSharedPtr<SWidget> Widget = Button.GetCachedWidget();
+		return Widget && Slate.LocateWindowUnderMouse(SpotOn(Button), Slate.GetInteractiveTopLevelWindows()).ContainsWidget(Widget.Get());
+	}
+
+	// A spot of the viewport with no button.
+	FVector2D EmptySpotOf(const FRun& Run)
+	{
+		const UWorld* World = Run.World.Get();
+		const UGameViewportClient* Viewport = World ? World->GetGameViewport() : nullptr;
+		const TSharedPtr<SViewport> Widget = Viewport ? Viewport->GetGameViewportWidget() : nullptr;
+		if (!Widget)
+		{
+			return FVector2D::ZeroVector;
+		}
+		const FGeometry& Geometry = Widget->GetTickSpaceGeometry();
+		return FVector2D(Geometry.LocalToAbsolute(FVector2f(Geometry.GetLocalSize() * FVector2f(BFSmokeTestPause::EmptySpot)))).RoundToVector();
+	}
+
+	// The mouse moves to the spot, as the PC reports it.
+	void MoveMouse(const FRun& Run, const FVector2D& Spot)
+	{
+		const uint32 User = FindController(Run)->GetLocalPlayer()->GetSlateUser()->GetUserIndex();
+		PinCursor();
+		const FVector2D From = *TestCursorPosition;
+		FSlateApplication::Get().GetCursorUser()->SetCursorPosition(Spot);
+		PinCursor();
+		FSlateApplication::Get().ProcessMouseMoveEvent(
+			FPointerEvent(User, FSlateApplication::CursorPointerIndex, Spot, From, TSet<FKey>(), EKeys::Invalid, 0.f, FModifierKeysState()));
+		PinCursor();
+	}
+
+	// Presses or lets go of a mouse button where the cursor is.
+	void PressMouse(const FRun& Run, const FKey& Button, bool bDown)
+	{
+		const uint32 User = FindController(Run)->GetLocalPlayer()->GetSlateUser()->GetUserIndex();
+		PinCursor();
+		const FVector2D Spot = *TestCursorPosition;
+		const FPointerEvent Event(User, FSlateApplication::CursorPointerIndex, Spot, Spot, bDown ? TSet<FKey>({ Button }) : TSet<FKey>(), Button, 0.f, FModifierKeysState());
+		FSlateApplication& Slate = FSlateApplication::Get();
+		bDown ? Slate.ProcessMouseButtonDownEvent(nullptr, Event) : Slate.ProcessMouseButtonUpEvent(Event);
+		PinCursor();
+	}
+
+	void ClickMouse(const FRun& Run, const FKey& Button)
+	{
+		PressMouse(Run, Button, true);
+		PressMouse(Run, Button, false);
+	}
+
+	void FocusViewport(const FRun& Run)
+	{
+		FSlateApplication::Get().SetUserFocusToGameViewport(FindController(Run)->GetLocalPlayer()->GetSlateUser()->GetUserIndex(), EFocusCause::Mouse);
+	}
+
+	void Settle(FAutomationTestBase& Test, const TSharedRef<FRun>& Run, const FString& What)
+	{
+		const TSharedRef<uint64> Frame = MakeShared<uint64>(0);
+		AddStep(Run, [Frame]() { *Frame = GFrameCounter; return true; });
+		ADD_LATENT_AUTOMATION_COMMAND(FWaitFor(Test, Run, FString::Printf(TEXT("a few frames after %s"), *What), StateTimeout, [Frame]() { return GFrameCounter >= *Frame + SettleFrames; }));
+	}
+
+	// An input and the button that is the only selected one after it. Null while the focus is meant to be away.
+	struct FInput
+	{
+		TFunction<void()> Do;
+		TFunction<UBFTextButton*()> Expected;
+	};
+
+	// One rule: put the cursor beside the buttons and the focus on Start, do the inputs, and look at the selection after each.
+	void AddRule(FAutomationTestBase& Test, const TSharedRef<FRun>& Run, const FMenu& Menu, const TCHAR* Rule, TFunction<UBFTextButton*()> Start, const TArray<FInput>& Inputs)
+	{
+		const FString What = FString::Printf(TEXT("%s, %s"), *Menu.When, Rule);
+		AddStep(Run, [&Test, Run, What, Start]()
+		{
+			UBFTextButton* Button = Start();
+			APlayerController* Controller = FindController(*Run);
+			if (!Test.TestNotNull(What + TEXT(": the button to start on is there"), Button) || !Test.TestNotNull(What + TEXT(": the player controller is there"), Controller))
+			{
+				return false;
+			}
+			// CommonUI passes over the first move after the pad moved the cursor, and the next one switches the input to the mouse.
+			MoveMouse(*Run, EmptySpotOf(*Run) + FVector2D(2.0, 0.0));
+			MoveMouse(*Run, EmptySpotOf(*Run));
+			Button->SetUserFocus(Controller);
+			return true;
+		});
+		Settle(Test, Run, What + TEXT(": the start"));
+		AddStep(Run, [&Test, Run, Menu, What, Start]() { return CheckSelected(Test, *Run, Menu.Find(), Start(), What + TEXT(", the start")); });
+		for (int32 Index = 0; Index < Inputs.Num(); ++Index)
+		{
+			const FString Input = FString::Printf(TEXT("%s, input %d of %d"), *What, Index + 1, Inputs.Num());
+			AddStep(Run, [Do = Inputs[Index].Do]() { Do(); return true; });
+			Settle(Test, Run, Input);
+			if (Inputs[Index].Expected)
+			{
+				AddStep(Run, [&Test, Run, Menu, Input, Expected = Inputs[Index].Expected]() { return CheckSelected(Test, *Run, Menu.Find(), Expected(), Input); });
+			}
+		}
+	}
+
+	void AddRules(FAutomationTestBase& Test, const TSharedRef<FRun>& Run, const FMenu& Menu)
+	{
+		const auto Key = [Run](const FKey& InKey) -> TFunction<void()> { return [Run, InKey]() { PressKey(*FindController(*Run), InKey); }; };
+		const auto Click = [Run](const FKey& Button) -> TFunction<void()> { return [Run, Button]() { ClickMouse(*Run, Button); }; };
+		const auto MoveTo = [Run](TFunction<UBFTextButton*()> Button, const FVector2f& At = FVector2f(0.5f, 0.5f)) -> TFunction<void()>
+		{
+			return [Run, Button, At]() { MoveMouse(*Run, SpotOn(*Button(), At)); };
+		};
+		const TFunction<void()> MoveOff = [Run]() { MoveMouse(*Run, EmptySpotOf(*Run)); };
+		const TFunction<void()> LoseToViewport = [Run]() { FocusViewport(*Run); };
+		const TFunction<void()> LoseToNothing = [Run]() { FSlateApplication::Get().ClearUserFocus(FindController(*Run)->GetLocalPlayer()->GetSlateUser()->GetUserIndex(), EFocusCause::Cleared); };
+		const TFunction<UBFTextButton*()> First = Menu.First;
+		// The menu's other button, or its only one.
+		const TFunction<UBFTextButton*()> Last = Menu.Second ? Menu.Second : Menu.First;
+
+		const TSharedRef<int32> Clicks = MakeShared<int32>(0);
+		AddStep(Run, [&Test, Menu, Clicks]()
+		{
+			const UUserWidget* Widget = Menu.Find();
+			if (!Test.TestNotNull(Menu.When + TEXT(": the menu is there for the selection rules"), Widget))
+			{
+				return false;
+			}
+			for (UBFTextButton* Button : FindButtons(*Widget))
+			{
+				Button->OnClicked().AddLambda([Clicks]() { ++*Clicks; });
+			}
+			return true;
+		});
+
+		AddRule(Test, Run, Menu, TEXT("a left click beside the buttons"), Last, { { Click(EKeys::LeftMouseButton), Last } });
+		AddRule(Test, Run, Menu, TEXT("a right click beside the buttons"), Last, { { Click(EKeys::RightMouseButton), Last } });
+		AddRule(Test, Run, Menu, TEXT("a middle click beside the buttons"), Last, { { Click(EKeys::MiddleMouseButton), Last } });
+		AddRule(Test, Run, Menu, TEXT("the focus goes to the viewport"), Last, { { LoseToViewport, Last } });
+		AddRule(Test, Run, Menu, TEXT("the focus leaves the window and comes back"), Last, { { LoseToNothing, nullptr }, { LoseToViewport, Last } });
+		AddRule(Test, Run, Menu, TEXT("the mouse leaves the button"), Last, { { MoveTo(Last), Last }, { MoveOff, Last } });
+		AddRule(Test, Run, Menu, TEXT("a right click on the selected button"), Last, { { MoveTo(Last), Last }, { Click(EKeys::RightMouseButton), Last } });
+		AddRule(Test, Run, Menu, TEXT("the input switches to the pad"), Last, { { Key(BFSmokeTestPause::UnusedPadKey()), Last } });
+		if (Menu.Second)
+		{
+			const TFunction<UBFTextButton*()> Second = Menu.Second;
+			// The cursor rests on the second button, and the arrow goes on from it. A click on it there does not select it. A move inside it does.
+			AddRule(Test, Run, Menu, TEXT("the mouse and the arrow in turn"), First, { { MoveTo(Second), Second }, { Key(Menu.Previous), First },
+				{ Click(EKeys::RightMouseButton), First }, { Click(EKeys::MiddleMouseButton), First }, { MoveTo(Second, FVector2f(0.45f, 0.5f)), Second } });
+			AddRule(Test, Run, Menu, TEXT("the arrow after a click beside the buttons"), Second, { { Click(EKeys::LeftMouseButton), Second }, { Key(Menu.Previous), First } });
+			AddRule(Test, Run, Menu, TEXT("the arrow after the focus came back"), Second, { { LoseToViewport, Second }, { Key(Menu.Previous), First } });
+			AddRule(Test, Run, Menu, TEXT("the d-pad after the switch to the pad"), Second,
+				{ { Key(BFSmokeTestPause::UnusedPadKey()), Second }, { Key(Menu.PadPrevious), First }, { Key(Menu.Next), Second } });
+			// The switch back to the keyboard puts the PC's cursor back where the mouse was left, which is no move of the mouse.
+			AddRule(Test, Run, Menu, TEXT("the cursor jumps to the other button with the switch from the pad to the keyboard"), First,
+				{ { Key(BFSmokeTestPause::UnusedPadKey()), First }, { [Second, SwitchToKeyboard = Key(EKeys::F9)]()
+				{
+					FSlateApplication::Get().GetCursorUser()->SetCursorPosition(SpotOn(*Second()));
+					PinCursor();
+					SwitchToKeyboard();
+				}, First } });
+			AddRule(Test, Run, Menu, TEXT("back to the first button"), First, {});
+		}
+		AddStep(Run, [&Test, Menu, Clicks]()
+		{
+			Test.TestEqual(Menu.When + TEXT(": buttons chosen by the selection rules' inputs"), *Clicks, 0);
+			return true;
+		});
+	}
+}
+
 bool FBFSmokeOneRunTest::RunTest(const FString& Parameters)
 {
 	using namespace BFSmokeTestData;
@@ -1761,12 +2002,16 @@ bool FBFSmokeOneRunTest::RunTest(const FString& Parameters)
 	}
 	const int32 SkipHeadlessDrawingBefore = SkipHeadlessDrawing->GetInt();
 	SkipHeadlessDrawing->Set(0, ECVF_SetByCode);
+	TestCursorPosition = FVector2D(-10000.0, -10000.0);
+	PinCursor();
+	const FDelegateHandle PinHandle = FSlateApplication::Get().OnPreTick().AddLambda([](float) { PinCursor(); });
 	UE_LOG(LogBossFight, Log, TEXT("BFSmoke begin map=%s skip_headless_drawing=%d->0"), TitleMap, SkipHeadlessDrawingBefore);
 
 	// Loads the map in the editor and starts PIE; the queued commands wait until the match has started.
 	if (!TestTrue(TEXT("The Title map opens"), AutomationOpenMap(TitleMap)))
 	{
 		SkipHeadlessDrawing->Set(SkipHeadlessDrawingBefore, ECVF_SetByCode);
+		ReleaseCursor(PinHandle);
 		return false;
 	}
 
@@ -1989,57 +2234,35 @@ bool FBFSmokeOneRunTest::RunTest(const FString& Parameters)
 				&& HasFocus(Guide->GetBackButton(), FindController(*Run)) && MenuCount(*Run) == 2;
 		}));
 	};
-	// The focus leaves the menu, and a pad button comes while it is off. A pad press right after a mouse click switches CommonUI from
-	// the mouse to the pad, and the switch gives the menu the focus back (seen in this test), so that press finds the menu focused. A
-	// key after a click with no switch finds it unfocused: Esc after a click does, but Esc stops PIE. So the click comes first, then a
-	// pad button with no use in the menu switches to the pad, and then the focus goes to the viewport as the click puts it.
-	const auto TakeFocusOff = [this, Run](const TCHAR* When, TFunction<const UWidget*(const FRun&)> GetMenu)
+	// The pad's buttons work while the focus is off the menu. The menu takes a lost focus back on the next frame (Q-022), so the button comes
+	// in the frame the focus leaves. A pad press after the mouse switches CommonUI to the pad, and the switch gives the menu the focus, so a
+	// pad button with no use in the menu comes first.
+	const auto PressWithFocusOff = [this, Run](const TCHAR* When, const FKey& Key, TFunction<const UWidget*(const FRun&)> GetMenu)
 	{
-		TSharedRef<uint64> Frame = MakeShared<uint64>(0);
-		AddStep(Run, [this, Run, When, GetMenu, Frame]()
+		AddStep(Run, [this, Run]() { return BFSmokeTestPause::Press(*this, *Run, BFSmokeTestPause::UnusedPadKey(), TEXT("to switch to the pad")); });
+		BFSmokeTestMenu::Settle(*this, Run, FString::Printf(TEXT("the pad takes over from the mouse (%s)"), When));
+		AddStep(Run, [this, Run, When, Key, GetMenu]()
 		{
-			*Frame = GFrameCounter;
-			return BFSmokeTestPause::ClickEmptySpot(*this, *Run, GetMenu(*Run), When);
-		});
-		ADD_LATENT_AUTOMATION_COMMAND(FWaitFor(*this, Run, FString::Printf(TEXT("two frames after the click (%s)"), When), StateTimeout, [Frame]() { return GFrameCounter >= *Frame + 2; }));
-		AddStep(Run, [this, Run, Frame]()
-		{
-			*Frame = GFrameCounter;
-			return BFSmokeTestPause::Press(*this, *Run, BFSmokeTestPause::UnusedPadKey(), TEXT("to switch to the pad"));
-		});
-		ADD_LATENT_AUTOMATION_COMMAND(FWaitFor(*this, Run, FString::Printf(TEXT("the pad takes over from the mouse (%s)"), When), StateTimeout, [Run, Frame]()
-		{
-			return GFrameCounter >= *Frame + 2 && BFSmokeTestPause::IsUsingPad(*Run);
-		}));
-		AddStep(Run, [this, Run, When, GetMenu, Frame]()
-		{
-			APlayerController* Controller = FindController(*Run);
-			if (!TestNotNull(TEXT("A player controller is there to move the focus"), Controller))
-			{
-				return false;
-			}
-			UE_LOG(LogBossFight, Log, TEXT("BFSmoke pause focus %s menu_focused_after_switch=%d"), When, HasFocus(GetMenu(*Run), Controller) ? 1 : 0);
-			FSlateApplication::Get().SetUserFocusToGameViewport(Controller->GetLocalPlayer()->GetSlateUser()->GetUserIndex(), EFocusCause::Mouse);
-			*Frame = GFrameCounter;
-			return true;
-		});
-		ADD_LATENT_AUTOMATION_COMMAND(FWaitFor(*this, Run, FString::Printf(TEXT("two frames with the focus on the viewport (%s)"), When), StateTimeout, [Frame]() { return GFrameCounter >= *Frame + 2; }));
-		AddStep(Run, [this, Run, When, GetMenu]()
-		{
+			const bool bOn = TestTrue(FString::Printf(TEXT("%s: the menu has the focus before it leaves"), When), HasFocus(GetMenu(*Run), FindController(*Run)));
+			BFSmokeTestMenu::FocusViewport(*Run);
 			const bool bOff = TestFalse(FString::Printf(TEXT("%s: the focus is off the menu before the pad button"), When), HasFocus(GetMenu(*Run), FindController(*Run)));
 			const bool bPad = TestTrue(FString::Printf(TEXT("%s: the pad is the input"), When), BFSmokeTestPause::IsUsingPad(*Run));
-			return bOff && bPad;
+			return BFSmokeTestPause::Press(*this, *Run, Key, When) && bOn && bOff && bPad;
 		});
 	};
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitFor(*this, Run, TEXT("the pause menu opens again"), StateTimeout, [Run]() { return BFSmokeTestPause::IsPauseMenuReady(*Run); }));
+	BFSmokeTestMenu::AddRules(*this, Run, { TEXT("On the pause menu"), [Run]() -> UUserWidget* { return BFSmokeTestPause::FindPauseMenu(*Run); },
+		[Run]() { return BFSmokeTestPause::FindPauseMenu(*Run)->GetContinueButton(); }, [Run]() { return BFSmokeTestPause::FindPauseMenu(*Run)->GetRestartButton(); },
+		EKeys::Down, EKeys::Up, EKeys::Gamepad_DPad_Up });
 	OpenGuide(TEXT("first"));
 	AddStep(Run, [this, Run]()
 	{
 		TestEqual(TEXT("Menus on the menu layer under the controls guide"), MenuCount(*Run), 2);
 		return BFSmokeTestPause::CheckControlsGuide(*this, *Run);
 	});
-	TakeFocusOff(TEXT("Beside the controls guide"), [](const FRun& R) -> const UWidget* { return BFSmokeTestPause::FindControlsGuide(R); });
-	AddStep(Run, [this, Run]() { return BFSmokeTestPause::Press(*this, *Run, BFSmokeTestPause::BackKey(), TEXT("to leave the controls guide")); });
+	BFSmokeTestMenu::AddRules(*this, Run, { TEXT("On the controls guide"), [Run]() -> UUserWidget* { return BFSmokeTestPause::FindControlsGuide(*Run); },
+		[Run]() { return BFSmokeTestPause::FindControlsGuide(*Run)->GetBackButton(); }, nullptr, EKeys::Down, EKeys::Up, EKeys::Gamepad_DPad_Up });
+	PressWithFocusOff(TEXT("To leave the controls guide"), BFSmokeTestPause::BackKey(), [](const FRun& R) -> const UWidget* { return BFSmokeTestPause::FindControlsGuide(R); });
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitFor(*this, Run, TEXT("B takes the controls guide back to the pause menu"), StateTimeout, [Run]()
 	{
 		return BFSmokeTestPause::IsPauseMenuReady(*Run) && MenuCount(*Run) == 1;
@@ -2101,21 +2324,73 @@ bool FBFSmokeOneRunTest::RunTest(const FString& Parameters)
 		return BFSmokeTestPause::IsPauseMenuReady(*Run) && MenuCount(*Run) == 1 && Router && !Router->CanProcessNormalGameInput();
 	}));
 	AddStep(Run, [this, Run, Pause]() { return BFSmokeTestPause::CheckOpen(*this, *Run, *Pause, TEXT("Opened at once after closing")); });
-	TakeFocusOff(TEXT("Beside the pause menu"), [](const FRun& R) -> const UWidget* { return BFSmokeTestPause::FindPauseMenu(R); });
-	AddStep(Run, [this, Run]() { return BFSmokeTestPause::Press(*this, *Run, BFSmokeTestPause::PauseKey(), TEXT("to close with the focus off the menu")); });
+	PressWithFocusOff(TEXT("To close with the focus off the menu"), BFSmokeTestPause::PauseKey(), [](const FRun& R) -> const UWidget* { return BFSmokeTestPause::FindPauseMenu(R); });
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitFor(*this, Run, TEXT("the Menu button closes the pause menu with the focus off it"), StateTimeout, [Run]()
 	{
 		return BFSmokeTestPause::IsPauseClosed(*Run);
 	}));
 	AddStep(Run, [this, Run]()
 	{
-		const bool bClosed = BFSmokeTestPause::CheckClosed(*this, *Run, TEXT("Closed with the Menu button after a click beside the menu"));
+		const bool bClosed = BFSmokeTestPause::CheckClosed(*this, *Run, TEXT("Closed with the Menu button with the focus off the menu"));
 		return BFSmokeTestPause::Press(*this, *Run, BFSmokeTestPause::PauseKey(), TEXT("to open for the continue button")) && bClosed;
 	});
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitFor(*this, Run, TEXT("the pause menu opens for the continue button"), StateTimeout, [Run]() { return BFSmokeTestPause::IsPauseMenuReady(*Run); }));
 	AddStep(Run, [this, Run]() { return BFSmokeTestPause::Press(*this, *Run, EKeys::Enter, TEXT("on the continue button")); });
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitFor(*this, Run, TEXT("the continue button closes the pause menu"), StateTimeout, [Run]() { return BFSmokeTestPause::IsPauseClosed(*Run); }));
 	AddStep(Run, [this, Run]() { return BFSmokeTestPause::CheckClosed(*this, *Run, TEXT("Closed with the continue button")); });
+	// Q-022 AC4: space, the pad's A and a left click choose the button as Enter does, and the closed menu takes no focus back.
+	// A press and its release come a few frames apart, as a player's do: the pad's A needs the button hovered at the release.
+	const auto ChooseContinue = [this, Run](const TCHAR* What, TFunction<void(bool bDown)> Choose)
+	{
+		AddStep(Run, [this, Run]() { return BFSmokeTestPause::Press(*this, *Run, BFSmokeTestPause::PauseKey(), TEXT("to open for another way to choose")); });
+		ADD_LATENT_AUTOMATION_COMMAND(FWaitFor(*this, Run, FString::Printf(TEXT("the pause menu opens for %s"), What), StateTimeout, [Run]() { return BFSmokeTestPause::IsPauseMenuReady(*Run); }));
+		// The pad's A is a click where the cursor is, on the focused button. The menu layer lets no click through while the menu fades in.
+		ADD_LATENT_AUTOMATION_COMMAND(FWaitFor(*this, Run, FString::Printf(TEXT("the pause menu takes a click for %s"), What), StateTimeout, [Run]()
+		{
+			const UBFPauseMenuWidget* Menu = BFSmokeTestPause::FindPauseMenu(*Run);
+			return Menu && BFSmokeTestMenu::IsClickable(*Menu->GetContinueButton());
+		}));
+		AddStep(Run, [Choose]() { Choose(true); return true; });
+		BFSmokeTestMenu::Settle(*this, Run, FString::Printf(TEXT("%s went down"), What));
+		AddStep(Run, [Choose]() { Choose(false); return true; });
+		// The closed menu fades out on the menu layer for a while. The focus moves in that time, and the menu has to leave it alone.
+		ADD_LATENT_AUTOMATION_COMMAND(FWaitFor(*this, Run, FString::Printf(TEXT("%s on the continue button gives the input back to the game"), What), StateTimeout, [Run]()
+		{
+			return !BFSmokeTestPause::IsWorldPaused(*Run) && InputModeName(*Run) == TEXT("Game");
+		}));
+		const auto CheckViewportFocus = [this, Run, What](const TCHAR* When)
+		{
+			const TSharedPtr<SWidget> Focused = FSlateApplication::Get().GetUserFocusedWidget(FindController(*Run)->GetLocalPlayer()->GetSlateUser()->GetUserIndex());
+			return TestTrue(FString::Printf(TEXT("After %s chose continue the viewport keeps the focus while the menu %s (%s)"), What, When, Focused ? *Focused->ToString() : TEXT("none")),
+				Focused && Focused == Run->World->GetGameViewport()->GetGameViewportWidget());
+		};
+		AddStep(Run, [this, Run, What]()
+		{
+			BFSmokeTestMenu::FocusViewport(*Run);
+			return TestTrue(FString::Printf(TEXT("After %s chose continue the menu still fades out"), What), MenuCount(*Run) >= 1);
+		});
+		BFSmokeTestMenu::Settle(*this, Run, FString::Printf(TEXT("%s chose continue"), What));
+		AddStep(Run, [CheckViewportFocus]() { return CheckViewportFocus(TEXT("fades out")); });
+		ADD_LATENT_AUTOMATION_COMMAND(FWaitFor(*this, Run, FString::Printf(TEXT("%s on the continue button closes the pause menu"), What), StateTimeout, [Run]() { return BFSmokeTestPause::IsPauseClosed(*Run); }));
+		AddStep(Run, [this, Run, What, CheckViewportFocus]() { return BFSmokeTestPause::CheckClosed(*this, *Run, What) && CheckViewportFocus(TEXT("is gone")); });
+	};
+	const auto HoldKey = [this, Run](const FKey& Key) -> TFunction<void(bool)>
+	{
+		return [this, Run, Key](bool bDown)
+		{
+			bDown ? BFSmokeTestPause::KeyDown(*this, *Run, Key, false, TEXT("on the continue button")) : BFSmokeTestPause::KeyUp(*this, *Run, Key, TEXT("on the continue button"));
+		};
+	};
+	ChooseContinue(TEXT("Space"), HoldKey(EKeys::SpaceBar));
+	ChooseContinue(TEXT("The pad's A"), HoldKey(EKeys::Gamepad_FaceButton_Bottom));
+	ChooseContinue(TEXT("A left click"), [Run](bool bDown)
+	{
+		if (bDown)
+		{
+			BFSmokeTestMenu::MoveMouse(*Run, BFSmokeTestMenu::SpotOn(*BFSmokeTestPause::FindPauseMenu(*Run)->GetContinueButton()));
+		}
+		BFSmokeTestMenu::PressMouse(*Run, EKeys::LeftMouseButton, bDown);
+	});
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitFor(*this, Run, TEXT("the thrown player and dragon land"), StateTimeout, [Run]()
 	{
 		const ABFPlayerCharacter* Player = Run->Player.Get();
@@ -3006,8 +3281,17 @@ bool FBFSmokeOneRunTest::RunTest(const FString& Parameters)
 		ClickWidget(*Controller, *Retry);
 		ClickWidget(*Controller, *Title);
 		bOk &= CheckResultMenuWaits(*this, *Run, TEXT("After the clicks in the fade-in"));
+		// Q-022: nor does the mouse select a button yet, and a focus that moves is not brought to one. The cursor then rests on the title
+		// button while the menu opens its choice.
+		BFSmokeTestMenu::MoveMouse(*Run, BFSmokeTestMenu::EmptySpotOf(*Run));
+		BFSmokeTestMenu::ClickMouse(*Run, EKeys::LeftMouseButton);
+		BFSmokeTestMenu::MoveMouse(*Run, BFSmokeTestMenu::SpotOn(*Title));
+		FSlateApplication::Get().ClearUserFocus(Controller->GetLocalPlayer()->GetSlateUser()->GetUserIndex(), EFocusCause::Cleared);
+		BFSmokeTestMenu::FocusViewport(*Run);
 		return bOk;
 	});
+	BFSmokeTestMenu::Settle(*this, Run, TEXT("the mouse and the focus moved in the fade-in"));
+	AddStep(Run, [this, Run]() { return CheckResultMenuWaits(*this, *Run, TEXT("After the mouse and the focus moved in the fade-in")); });
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitFor(*this, Run, TEXT("the result menu opens again and focuses its retry button"), StateTimeout, [Run]()
 	{
 		const UBFResultMenuWidget* Menu = FindResultMenu(*Run);
@@ -3015,7 +3299,17 @@ bool FBFSmokeOneRunTest::RunTest(const FString& Parameters)
 	}));
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitFor(*this, Run, TEXT("the result menu's band shows again after the blackout"), StateTimeout, [Run]() { return IsResultPromptShown(*Run); }));
 	AddStep(Run, [this, Run]() { return CheckResultMenuScreen(*this, *Run, TEXT("After the second victory")); });
+	BFSmokeTestMenu::Settle(*this, Run, TEXT("the result menu opened its choice under the cursor"));
+	AddStep(Run, [this, Run]()
+	{
+		const UBFResultMenuWidget* Menu = FindResultMenu(*Run);
+		const bool bUnderCursor = TestTrue(TEXT("The result menu opened its choice with the title button under the cursor"), Menu && Menu->GetTitleButton()->IsHovered());
+		return BFSmokeTestMenu::CheckSelected(*this, *Run, Menu, Menu ? Menu->GetRetryButton() : nullptr, TEXT("On the result menu opened under the cursor")) && bUnderCursor;
+	});
 	AddStep(Run, [this, Run, EarlyClicks]() { return CheckResultMenuIgnoredEarlyInput(*this, *Run, *EarlyClicks, TEXT("After the second victory")); });
+	BFSmokeTestMenu::AddRules(*this, Run, { TEXT("On the result menu"), [Run]() -> UUserWidget* { return FindResultMenu(*Run); },
+		[Run]() { return FindResultMenu(*Run)->GetRetryButton(); }, [Run]() { return FindResultMenu(*Run)->GetTitleButton(); },
+		EKeys::Right, EKeys::Left, EKeys::Gamepad_DPad_Left });
 	// Spec Q-021 AC2: the pad's d-pad moves between the two buttons.
 	AddStep(Run, [this, Run]()
 	{
@@ -3087,6 +3381,10 @@ bool FBFSmokeOneRunTest::RunTest(const FString& Parameters)
 	{
 		return BFSmokeTestTitle::IsTitleScreenReady(*Run);
 	}));
+
+	BFSmokeTestMenu::AddRules(*this, Run, { TEXT("On the title screen"), [Run]() -> UUserWidget* { return BFSmokeTestTitle::FindTitleScreen(*Run); },
+		[Run]() { return BFSmokeTestTitle::FindTitleScreen(*Run)->GetStartButton(); }, [Run]() { return BFSmokeTestTitle::FindTitleScreen(*Run)->GetQuitButton(); },
+		EKeys::Down, EKeys::Up, EKeys::Gamepad_DPad_Up });
 
 	// Q-007 AC4: the Menu button does nothing on the Title map, which has no game HUD to take it.
 	AddStep(Run, [this, Run, Pause]()
@@ -3252,8 +3550,9 @@ bool FBFSmokeOneRunTest::RunTest(const FString& Parameters)
 		AddError(TEXT("PIE did not end"));
 		return true;
 	}, EndPlayTimeout));
-	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([this, Run, SkipHeadlessDrawingBefore]()
+	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([this, Run, SkipHeadlessDrawingBefore, PinHandle]()
 	{
+		ReleaseCursor(PinHandle);
 		if (IConsoleVariable* Variable = IConsoleManager::Get().FindConsoleVariable(SkipHeadlessDrawingVariable))
 		{
 			Variable->Set(SkipHeadlessDrawingBefore, ECVF_SetByCode);
