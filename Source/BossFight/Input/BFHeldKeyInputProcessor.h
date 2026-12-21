@@ -20,6 +20,8 @@ public:
 	virtual bool HandleMouseButtonDownEvent(FSlateApplication& SlateApp, const FPointerEvent& MouseEvent) override;
 	virtual bool HandleMouseButtonUpEvent(FSlateApplication& SlateApp, const FPointerEvent& MouseEvent) override;
 	virtual bool HandleMouseButtonDoubleClickEvent(FSlateApplication& SlateApp, const FPointerEvent& MouseEvent) override;
+	// Slate sends no key up for a key let go while another application has the focus (FSlateApplication::ProcessApplicationActivationEvent).
+	void HandleApplicationActivationChanged(bool bActive);
 	virtual const TCHAR* GetDebugName() const override { return TEXT("BFHeldKeyInputProcessor"); }
 
 private:

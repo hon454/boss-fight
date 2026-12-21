@@ -8,7 +8,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFDeathRestSecondsTest, "BossFight.Death.Rules
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFDeathSequenceTest, "BossFight.Death.Rules.Sequence",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFDeathSequenceNeverCutsDissolveTest, "BossFight.Death.Rules.RespawnNeverCutsDissolve",
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFDeathSequenceFullDissolveTest, "BossFight.Death.Rules.DissolveRunsItsFullLength",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
 
 namespace BFDeathRulesTestData
@@ -22,13 +22,12 @@ namespace BFDeathRulesTestData
 		float PlayRate;
 		float Lie;
 		float Dissolve;
-		float Wait;
 	};
 
 	const FValues Sets[] = {
-		{ TEXT("start values"), 1.75f, 0.65f, 0.8f, 2.0f, 0.5f },
-		{ TEXT("full speed, short dissolve"), 1.75f, 1.0f, 0.3f, 0.6f, 0.0f },
-		{ TEXT("slow motion, long dissolve"), 1.75f, 0.4f, 1.5f, 4.0f, 1.0f },
+		{ TEXT("start values"), 1.75f, 0.65f, 0.8f, 2.0f },
+		{ TEXT("full speed, short dissolve"), 1.75f, 1.0f, 0.3f, 0.6f },
+		{ TEXT("slow motion, long dissolve"), 1.75f, 0.4f, 1.5f, 4.0f },
 	};
 }
 
@@ -50,34 +49,32 @@ bool FBFDeathSequenceTest::RunTest(const FString& Parameters)
 	using namespace BFDeathRulesTestData;
 	using BFDeathRules::MakeDeathSequence;
 
-	const FBFDeathSequence Start = MakeDeathSequence(1.75f / 0.65f, 0.8f, 2.0f, 0.5f);
+	const FBFDeathSequence Start = MakeDeathSequence(1.75f / 0.65f, 0.8f, 2.0f);
 	TestEqual(TEXT("Start values: rest"), Start.RestSeconds, 2.6923f, 0.001f);
 	TestEqual(TEXT("Start values: the dissolve starts after lying 0.8 s"), Start.DissolveStartSeconds, 3.4923f, 0.001f);
 	TestEqual(TEXT("Start values: the dissolve ends 2.0 s later"), Start.DissolveEndSeconds, 5.4923f, 0.001f);
-	TestEqual(TEXT("Start values: respawn comes 0.5 s after the dissolve"), Start.RespawnSeconds, 5.9923f, 0.001f);
 
-	const FBFDeathSequence Instant = MakeDeathSequence(0.f, 0.f, 0.f, 0.f);
-	TestEqual(TEXT("All zero: respawn at rest"), Instant.RespawnSeconds, 0.f, Tolerance);
+	const FBFDeathSequence Instant = MakeDeathSequence(0.f, 0.f, 0.f);
+	TestEqual(TEXT("All zero: the dissolve ends at rest"), Instant.DissolveEndSeconds, 0.f, Tolerance);
 
-	const FBFDeathSequence Negative = MakeDeathSequence(1.f, -1.f, -2.f, -3.f);
+	const FBFDeathSequence Negative = MakeDeathSequence(1.f, -1.f, -2.f);
 	TestEqual(TEXT("Negative durations count as 0: dissolve start"), Negative.DissolveStartSeconds, 1.f, Tolerance);
-	TestEqual(TEXT("Negative durations count as 0: respawn"), Negative.RespawnSeconds, 1.f, Tolerance);
+	TestEqual(TEXT("Negative durations count as 0: dissolve end"), Negative.DissolveEndSeconds, 1.f, Tolerance);
 	return true;
 }
 
-bool FBFDeathSequenceNeverCutsDissolveTest::RunTest(const FString& Parameters)
+bool FBFDeathSequenceFullDissolveTest::RunTest(const FString& Parameters)
 {
 	using namespace BFDeathRulesTestData;
 
 	for (const FValues& Values : Sets)
 	{
 		const float Rest = BFDeathRules::GetRestSeconds(Values.RestMontagePosition, Values.PlayRate);
-		const FBFDeathSequence Sequence = BFDeathRules::MakeDeathSequence(Rest, Values.Lie, Values.Dissolve, Values.Wait);
-		const float Sum = Rest + Values.Lie + Values.Dissolve + Values.Wait;
-		TestEqual(FString::Printf(TEXT("%s: respawn is the sum of the four values"), Values.Name), Sequence.RespawnSeconds, Sum, Tolerance);
+		const FBFDeathSequence Sequence = BFDeathRules::MakeDeathSequence(Rest, Values.Lie, Values.Dissolve);
+		const float Sum = Rest + Values.Lie + Values.Dissolve;
+		TestEqual(FString::Printf(TEXT("%s: the dissolve ends at the sum of the three values"), Values.Name), Sequence.DissolveEndSeconds, Sum, Tolerance);
 		TestTrue(FString::Printf(TEXT("%s: the dissolve starts after the body rests"), Values.Name), Sequence.DissolveStartSeconds >= Sequence.RestSeconds);
 		TestEqual(FString::Printf(TEXT("%s: the dissolve runs its full length"), Values.Name), Sequence.DissolveEndSeconds - Sequence.DissolveStartSeconds, Values.Dissolve, Tolerance);
-		TestTrue(FString::Printf(TEXT("%s: respawn does not cut the dissolve"), Values.Name), Sequence.RespawnSeconds >= Sequence.DissolveEndSeconds);
 	}
 	return true;
 }

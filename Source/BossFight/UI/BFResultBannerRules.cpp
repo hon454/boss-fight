@@ -49,7 +49,7 @@ namespace BFResultBannerRules
 
 	bool ShouldStartVictory(EBFResultPhase Phase, bool bPlayerDead)
 	{
-		return !bPlayerDead && Phase != EBFResultPhase::Death;
+		return !bPlayerDead && Phase != EBFResultPhase::Death && Phase != EBFResultPhase::DeathMenu;
 	}
 
 	EBFResultPhase GetPhaseAfterPlayerDeath(EBFResultPhase Phase)
@@ -59,7 +59,12 @@ namespace BFResultBannerRules
 
 	bool ShouldOpenMenu(EBFResultPhase Phase, const FBFResultBannerTiming& Timing, float MenuDelaySeconds, float ElapsedSeconds)
 	{
-		return Phase == EBFResultPhase::Victory && IsMenuDue(Timing, MenuDelaySeconds, ElapsedSeconds);
+		return (Phase == EBFResultPhase::Victory || Phase == EBFResultPhase::Death) && IsMenuDue(Timing, MenuDelaySeconds, ElapsedSeconds);
+	}
+
+	EBFResultPhase GetMenuPhase(EBFResultPhase BannerPhase)
+	{
+		return BannerPhase == EBFResultPhase::Death ? EBFResultPhase::DeathMenu : EBFResultPhase::VictoryMenu;
 	}
 
 	float GetBlackoutOpacity(const FBFResultMenuTiming& Timing, float ElapsedSeconds)

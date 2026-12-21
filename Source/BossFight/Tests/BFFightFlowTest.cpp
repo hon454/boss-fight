@@ -55,7 +55,8 @@ namespace BFFightFlowTestData
 	// Longer than the death sequence and the whole test, so no cooldown runs out before the retry.
 	constexpr float CooldownSeconds = 60.f;
 	constexpr float AwakenMaxSeconds = 20.f;
-	constexpr float DeathMaxSeconds = 10.f;
+	// Longer than the 5.5 s after which the player used to stand up on its own.
+	constexpr float DeathWatchSeconds = 7.f;
 	constexpr float LocationTolerance = 1.f;
 	constexpr float YawTolerance = 0.5f;
 	constexpr float DormantWatchSeconds = 2.f;
@@ -303,9 +304,9 @@ namespace BFFightFlowTestData
 		Test.TestEqual(FString::Printf(TEXT("%s: no projectile is sent while Dormant"), *Case), Projectiles ? Projectiles->GetLiveProjectileCount() : 0, 0);
 	}
 
-	// Kills the player and ticks until the retry has started. WhilePending runs before every tick from the time the retry is
-	// pending, so its last run is in the frame before the retry. False if the retry does not start.
-	bool KillPlayerAndWaitForRetry(FAutomationTestBase& Test, FFlowScene& Scene, TFunctionRef<void()> WhilePending)
+	// Kills the player, ticks through the death sequence, which starts no retry (spec Q-025 AC1), and then starts the retry as the result
+	// menu's Restart does. WhileDead runs before every tick and once more before the retry. False if the retry does not start.
+	bool KillPlayerAndRetry(FAutomationTestBase& Test, FFlowScene& Scene, TFunctionRef<void()> WhileDead)
 	{
 		const int32 CountBefore = Scene.Flow->GetRetryCount();
 		SetHP(*Scene.PlayerASC(), 0.f);
@@ -313,21 +314,16 @@ namespace BFFightFlowTestData
 		{
 			return false;
 		}
-		Test.TestFalse(TEXT("The retry waits for the body to rest"), Scene.Flow->IsRetryPending());
-		for (float Seconds = 0.f; !Scene.Flow->IsRetryPending() && Seconds < DeathMaxSeconds; Seconds += TickSeconds)
+		for (float Seconds = 0.f; Seconds < DeathWatchSeconds; Seconds += TickSeconds)
 		{
+			WhileDead();
 			Scene.Tick();
 		}
-		if (!Test.TestTrue(TEXT("The retry is pending once the body rests"), Scene.Flow->IsRetryPending()))
-		{
-			return false;
-		}
-		for (float Seconds = 0.f; Scene.Flow->GetRetryCount() == CountBefore && Seconds < DeathMaxSeconds; Seconds += TickSeconds)
-		{
-			WhilePending();
-			Scene.Tick();
-		}
-		return Test.TestEqual(TEXT("The retry starts after the death sequence"), Scene.Flow->GetRetryCount(), CountBefore + 1);
+		Test.TestEqual(TEXT("No retry starts on its own after the death sequence"), Scene.Flow->GetRetryCount(), CountBefore);
+		Test.TestTrue(TEXT("The player stays dead until the retry"), Scene.PlayerASC()->HasMatchingGameplayTag(BFGameplayTags::State_Dead));
+		WhileDead();
+		Scene.Flow->StartRetry();
+		return Test.TestEqual(TEXT("The retry starts when it is asked for"), Scene.Flow->GetRetryCount(), CountBefore + 1);
 	}
 }
 
@@ -364,7 +360,7 @@ bool FBFRetryAfterPlayerDeathTest::RunTest(const FString& Parameters)
 		ExpectDragonReset(*this, Scene, Case);
 	});
 
-	// Overwritten every pending frame: after the retry it holds the frame before the retry.
+	// Overwritten every frame while the player is dead: after the retry it holds the moment before the retry.
 	struct FBeforeRetry
 	{
 		bool bDragonHurt = false;
@@ -388,7 +384,7 @@ bool FBFRetryAfterPlayerDeathTest::RunTest(const FString& Parameters)
 		TestFalse(FString::Printf(TEXT("%s: in the frame before the retry the dragon is not Dormant (in %s)"), Case, *Before.States), Before.bDragonDormant);
 		TestTrue(FString::Printf(TEXT("%s: in the frame before the retry the player is dead"), Case), Before.bPlayerDead);
 	};
-	if (!KillPlayerAndWaitForRetry(*this, Scene, ReadBefore))
+	if (!KillPlayerAndRetry(*this, Scene, ReadBefore))
 	{
 		return false;
 	}
@@ -396,7 +392,6 @@ bool FBFRetryAfterPlayerDeathTest::RunTest(const FString& Parameters)
 	AddInfo(FString::Printf(TEXT("Retry 1 started at frame %llu"), CallbackFrame));
 	TestEqual(TEXT("The retry is announced once"), CallbackCount, 1);
 	TestEqual(TEXT("The first retry counts 1"), Scene.Flow->GetRetryCount(), 1);
-	TestFalse(TEXT("No retry is pending after it started"), Scene.Flow->IsRetryPending());
 
 	// A death close to the dragon: it is awake when the player dies, and the player stands up out of its reach.
 	constexpr float CloseDistance = 1000.f;
@@ -406,7 +401,7 @@ bool FBFRetryAfterPlayerDeathTest::RunTest(const FString& Parameters)
 	Scene.Tick();
 	TestTrue(FString::Printf(TEXT("A player 1000 cm away wakes the dragon (in %s)"), *Scene.States()), Scene.IsIn(TEXT("Awaken")));
 	DamageDragon(Scene);
-	if (!KillPlayerAndWaitForRetry(*this, Scene, ReadBefore))
+	if (!KillPlayerAndRetry(*this, Scene, ReadBefore))
 	{
 		return false;
 	}
@@ -450,7 +445,7 @@ bool FBFRetryRespawnsAtPlayerStartTest::RunTest(const FString& Parameters)
 		PlayerASC.SetNumericAttributeBase(UBFPlayerAttributeSet::GetStaminaAttribute(), 10.f);
 		PlayerASC.SetNumericAttributeBase(UBFPlayerAttributeSet::GetFlaskChargesAttribute(), 1.f);
 	};
-	if (!KillPlayerAndWaitForRetry(*this, Scene, SpendVitals))
+	if (!KillPlayerAndRetry(*this, Scene, SpendVitals))
 	{
 		return false;
 	}

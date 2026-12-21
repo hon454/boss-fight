@@ -20,6 +20,7 @@ void ABFPlayerController::BeginPlay()
 	{
 		HeldKeys = MakeShared<FBFHeldKeyInputProcessor>(LocalPlayer->GetSlateUser()->GetUserIndex());
 		FSlateApplication::Get().RegisterInputPreProcessor(HeldKeys, 0);
+		ActivationHandle = FSlateApplication::Get().OnApplicationActivationStateChanged().AddSP(HeldKeys.ToSharedRef(), &FBFHeldKeyInputProcessor::HandleApplicationActivationChanged);
 	}
 }
 
@@ -28,6 +29,7 @@ void ABFPlayerController::EndPlay(const EEndPlayReason::Type EndPlayReason)
 	if (HeldKeys && FSlateApplication::IsInitialized())
 	{
 		FSlateApplication::Get().UnregisterInputPreProcessor(HeldKeys);
+		FSlateApplication::Get().OnApplicationActivationStateChanged().Remove(ActivationHandle);
 	}
 	HeldKeys.Reset();
 	Super::EndPlay(EndPlayReason);
@@ -42,7 +44,10 @@ void ABFPlayerController::EndPlay(const EEndPlayReason::Type EndPlayReason)
 //   UEnhancedPlayerInput::InputKey, which takes the keys off the ignored list again. CommonUI flushes once more on the first frame the
 //   world runs (its next-tick timer does not run while the world is paused), with the same result.
 // So the held keys come from FBFHeldKeyInputProcessor, which sees the raw events, and it drops their repeats until they come back up.
-void ABFPlayerController::KeepHeldButtonsInert()
+//
+// A menu flushed the held keys of LiveAction as it opened, and a held key sends no repeat once another key was pressed after it. So they
+// are pressed on the player input again, which also lets their release end the action.
+void ABFPlayerController::KeepHeldButtonsInert(const UInputAction* LiveAction)
 {
 	const UEnhancedPlayerInput* Input = Cast<UEnhancedPlayerInput>(PlayerInput);
 	if (!HeldKeys || !Input)
@@ -51,11 +56,22 @@ void ABFPlayerController::KeepHeldButtonsInert()
 		FlushPressedKeys();
 		return;
 	}
-	const TArray<FKey> ButtonKeys = BFHeldKeyRules::FindButtonKeys(Input->GetEnhancedActionMappingsView());
+	const TArray<FKey> ButtonKeys = BFHeldKeyRules::FindButtonKeys(Input->GetEnhancedActionMappingsView(), LiveAction);
 	HeldKeys->GetKeys().KeepHeldInert(ButtonKeys);
+	const TArray<FKey> LiveKeys = LiveAction ? BFHeldKeyRules::FindActionKeys(Input->GetEnhancedActionMappingsView(), *LiveAction) : TArray<FKey>();
 	FlushPressedKeys();
-	UE_LOG(LogBossFight, Log, TEXT("BFHeldKeys %s kept inert [%s] of %d button keys"), *GetName(),
-		*FString::JoinBy(HeldKeys->GetKeys().GetInertKeys(), TEXT(", "), [](const FKey& Key) { return Key.ToString(); }), ButtonKeys.Num());
+	TArray<FKey> PressedAgain;
+	for (const FKey& Key : LiveKeys)
+	{
+		if (HeldKeys->GetKeys().IsHeld(Key))
+		{
+			InputKey(FInputKeyEventArgs::CreateSimulated(Key, IE_Pressed, 1.f));
+			PressedAgain.Add(Key);
+		}
+	}
+	const auto NameOf = [](const FKey& Key) { return Key.ToString(); };
+	UE_LOG(LogBossFight, Log, TEXT("BFHeldKeys %s kept inert [%s] of %d button keys, pressed again [%s]"), *GetName(),
+		*FString::JoinBy(HeldKeys->GetKeys().GetInertKeys(), TEXT(", "), NameOf), ButtonKeys.Num(), *FString::JoinBy(PressedAgain, TEXT(", "), NameOf));
 }
 
 bool ABFPlayerController::IsKeyKeptInert(const FKey& Key) const

@@ -6,9 +6,9 @@
 # Hurt_Light_F/B/L/R are named for the side the hit comes from. Each hit reaction montage blends in over 0 s, so the
 # hit frame shows the hit pose. Each has a dodge Cancel Window from 0.5 s, attack and move Cancel Windows from 0.7 s,
 # and a dodge input window from the start to the dodge Cancel Window. Each window is a UBFAnimNotifyState_GrantTag on its own track.
-# The death montage plays Die_01 at DEATH_RATE_SCALE with auto blend out off, so it holds the last pose until the respawn
+# The death montage plays Die_01 at DEATH_RATE_SCALE with auto blend out off, so it holds the last pose until the retry
 # stops it. Its Montage Notify DEATH_REST_NOTIFY marks where the body comes to rest; the death ability starts the
-# lie, dissolve and respawn wait from it (spec 2026-12-09-player-death-presentation AC1, AC3).
+# lie and dissolve times from it (spec 2026-12-09-player-death-presentation AC1, AC3).
 # The hit grade montages (spec 2026-12-09-player-hit-grades AC2-AC7) put three segments on one slot track: the fall clip,
 # the fall clip's last 1/60 s stretched over HIT_GRADE_LIE_SECONDS, and the get-up clip. No blend out runs between them,
 # so the body stays down until the get-up. State.IFrames runs from 0 s to the get-up's dodge time, the dodge Cancel Window
@@ -74,7 +74,6 @@ DAMAGE_REACTION_VALUES = {
     'HitDirectionBackLimit': 135.0,
     'LieSeconds': 0.3,
     'DissolveSeconds': 2.0,
-    'RespawnWaitSeconds': 0.5,
 }
 
 
@@ -363,7 +362,7 @@ async def build_player_hit_reaction(call_tool):
     data = _find_or_create_data(DAMAGE_REACTION_DATA, unreal.BFDamageReactionSettings)
     await _set(call_tool, data.get_path_name(), DAMAGE_REACTION_VALUES)
     saved.append(unreal.EditorAssetLibrary.save_loaded_asset(data, False))
-    report[DAMAGE_REACTION_DATA] = {name: data.get_editor_property(name) for name in ('hit_direction_front_limit', 'hit_direction_back_limit', 'lie_seconds', 'dissolve_seconds', 'respawn_wait_seconds')}
+    report[DAMAGE_REACTION_DATA] = {name: data.get_editor_property(name) for name in ('hit_direction_front_limit', 'hit_direction_back_limit', 'lie_seconds', 'dissolve_seconds')}
 
     montages = {}
     for direction, entry in HIT_REACTION_MONTAGES.items():

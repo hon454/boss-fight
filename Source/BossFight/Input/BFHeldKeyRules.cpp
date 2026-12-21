@@ -3,12 +3,25 @@
 #include "EnhancedActionKeyMapping.h"
 #include "InputAction.h"
 
-TArray<FKey> BFHeldKeyRules::FindButtonKeys(TConstArrayView<FEnhancedActionKeyMapping> Mappings)
+TArray<FKey> BFHeldKeyRules::FindButtonKeys(TConstArrayView<FEnhancedActionKeyMapping> Mappings, const UInputAction* LiveAction)
 {
 	TArray<FKey> Keys;
 	for (const FEnhancedActionKeyMapping& Mapping : Mappings)
 	{
-		if (Mapping.Action && Mapping.Action->ValueType == EInputActionValueType::Boolean && Mapping.Key.IsDigital())
+		if (Mapping.Action && Mapping.Action != LiveAction && Mapping.Action->ValueType == EInputActionValueType::Boolean && Mapping.Key.IsDigital())
+		{
+			Keys.AddUnique(Mapping.Key);
+		}
+	}
+	return Keys;
+}
+
+TArray<FKey> BFHeldKeyRules::FindActionKeys(TConstArrayView<FEnhancedActionKeyMapping> Mappings, const UInputAction& Action)
+{
+	TArray<FKey> Keys;
+	for (const FEnhancedActionKeyMapping& Mapping : Mappings)
+	{
+		if (Mapping.Action == &Action && Mapping.Key.IsDigital())
 		{
 			Keys.AddUnique(Mapping.Key);
 		}

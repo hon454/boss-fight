@@ -108,11 +108,13 @@ bool FBFResultPhaseTest::RunTest(const FString& Parameters)
 	const float MenuDelay = 0.5f;
 	const float MenuDue = GetTotalSeconds(Timing) + MenuDelay;
 
-	// The boss's death starts the victory only while the player lives and no death banner runs.
+	// The boss's death starts the victory only while the player lives and neither the death banner nor its menu is up.
 	TestTrue(TEXT("Victory from no result with the player alive"), ShouldStartVictory(EBFResultPhase::None, false));
 	TestFalse(TEXT("No victory when the player is dead"), ShouldStartVictory(EBFResultPhase::None, true));
 	TestFalse(TEXT("No victory while the death banner runs"), ShouldStartVictory(EBFResultPhase::Death, false));
 	TestFalse(TEXT("No victory while the death banner runs and the player is dead"), ShouldStartVictory(EBFResultPhase::Death, true));
+	TestFalse(TEXT("No victory on the result menu after a death"), ShouldStartVictory(EBFResultPhase::DeathMenu, false));
+	TestFalse(TEXT("No victory on the result menu after a death with the player dead"), ShouldStartVictory(EBFResultPhase::DeathMenu, true));
 
 	// The player's death wins over every phase: it covers the victory banner and replaces the result menu.
 	TestTrue(TEXT("Death from no result"), GetPhaseAfterPlayerDeath(EBFResultPhase::None) == EBFResultPhase::Death);
@@ -120,12 +122,16 @@ bool FBFResultPhaseTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("Death replaces the result menu"), GetPhaseAfterPlayerDeath(EBFResultPhase::VictoryMenu) == EBFResultPhase::Death);
 	TestTrue(TEXT("Death stays death"), GetPhaseAfterPlayerDeath(EBFResultPhase::Death) == EBFResultPhase::Death);
 
-	// The menu opens once, from the victory banner, and only when it is due.
+	// The menu opens once, from either banner, and only when it is due (spec Q-025 AC1).
 	TestFalse(TEXT("No menu before it is due"), ShouldOpenMenu(EBFResultPhase::Victory, Timing, MenuDelay, MenuDue - 0.01f));
 	TestTrue(TEXT("The menu opens from the victory banner when due"), ShouldOpenMenu(EBFResultPhase::Victory, Timing, MenuDelay, MenuDue));
 	TestFalse(TEXT("No second menu once it is open"), ShouldOpenMenu(EBFResultPhase::VictoryMenu, Timing, MenuDelay, MenuDue + 1.f));
-	TestFalse(TEXT("No menu after the death banner"), ShouldOpenMenu(EBFResultPhase::Death, Timing, MenuDelay, MenuDue + 1.f));
+	TestFalse(TEXT("No menu after the death banner before it is due"), ShouldOpenMenu(EBFResultPhase::Death, Timing, MenuDelay, MenuDue - 0.01f));
+	TestTrue(TEXT("The menu opens from the death banner when due"), ShouldOpenMenu(EBFResultPhase::Death, Timing, MenuDelay, MenuDue));
+	TestFalse(TEXT("No second menu once it is open after a death"), ShouldOpenMenu(EBFResultPhase::DeathMenu, Timing, MenuDelay, MenuDue + 1.f));
 	TestFalse(TEXT("No menu without a result"), ShouldOpenMenu(EBFResultPhase::None, Timing, MenuDelay, MenuDue + 1.f));
+	TestTrue(TEXT("The menu from the victory banner is the victory's"), GetMenuPhase(EBFResultPhase::Victory) == EBFResultPhase::VictoryMenu);
+	TestTrue(TEXT("The menu from the death banner is the death's"), GetMenuPhase(EBFResultPhase::Death) == EBFResultPhase::DeathMenu);
 	return true;
 }
 

@@ -11,7 +11,6 @@
 #include "Character/BFPlayerCharacter.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Engine/World.h"
-#include "Player/BFFightFlowSubsystem.h"
 #include "TimerManager.h"
 
 UBFDeathAbility::UBFDeathAbility()
@@ -62,9 +61,9 @@ void UBFDeathAbility::ActivateAbility(const FGameplayAbilitySpecHandle Handle, c
 	const TOptional<float> RestPosition = FindRestMontagePosition();
 	const float PlayRate = DeathMontage ? DeathMontage->RateScale : 1.f;
 	Sequence = BFDeathRules::MakeDeathSequence(BFDeathRules::GetRestSeconds(RestPosition.Get(0.f), PlayRate), Settings ? Settings->LieSeconds : 0.f,
-		Settings ? Settings->DissolveSeconds : 0.f, Settings ? Settings->RespawnWaitSeconds : 0.f);
-	UE_LOG(LogBossFight, Log, TEXT("BFDeath sequence rest_position=%.4f play_rate=%.4f rest=%.4f dissolve_start=%.4f dissolve_end=%.4f respawn=%.4f settings=%s"),
-		RestPosition.Get(-1.f), PlayRate, Sequence.RestSeconds, Sequence.DissolveStartSeconds, Sequence.DissolveEndSeconds, Sequence.RespawnSeconds, *GetNameSafe(Settings));
+		Settings ? Settings->DissolveSeconds : 0.f);
+	UE_LOG(LogBossFight, Log, TEXT("BFDeath sequence rest_position=%.4f play_rate=%.4f rest=%.4f dissolve_start=%.4f dissolve_end=%.4f settings=%s"),
+		RestPosition.Get(-1.f), PlayRate, Sequence.RestSeconds, Sequence.DissolveStartSeconds, Sequence.DissolveEndSeconds, *GetNameSafe(Settings));
 
 	// The death cry replaces the hit sound of the killing blow. The knees and the body hitting the floor sound from notifies on the montage.
 	if (UAbilitySystemComponent* ASC = GetAbilitySystemComponentFromActorInfo())
@@ -162,17 +161,6 @@ void UBFDeathAbility::StartRestSequence(const TCHAR* Trigger)
 	else
 	{
 		StartDissolve();
-	}
-
-	ABFPlayerCharacter* Player = Cast<ABFPlayerCharacter>(GetAvatarActorFromActorInfo());
-	UBFFightFlowSubsystem* FightFlow = GetWorld()->GetSubsystem<UBFFightFlowSubsystem>();
-	if (Player && FightFlow)
-	{
-		FightFlow->HandlePlayerDeathRested(*Player, Sequence.RespawnSeconds - Sequence.RestSeconds);
-	}
-	else if (Player)
-	{
-		UE_LOG(LogBossFight, Warning, TEXT("BFDeath has no fight flow in world=%s; the player does not stand up"), *GetNameSafe(GetWorld()));
 	}
 }
 

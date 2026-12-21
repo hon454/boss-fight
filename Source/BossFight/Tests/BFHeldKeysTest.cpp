@@ -49,6 +49,18 @@ bool FBFHeldKeysTest::RunTest(const FString& Parameters)
 	TestFalse(TEXT("A new press without a release first goes through"), Keys.KeyDown(Guard, false));
 	TestFalse(TEXT("A new press ends it"), Keys.IsInert(Guard));
 
+	// Q-025 review: the application lost the focus, and a key can have come up unseen.
+	FBFHeldKeys Away;
+	Away.KeyDown(Guard, false);
+	Away.KeepHeldInert({ Guard });
+	Away.KeyDown(Move, false);
+	Away.ForgetHeld();
+	TestFalse(TEXT("After the focus is lost no key counts as held"), Away.IsHeld(Move) || Away.IsHeld(Guard));
+	TestTrue(TEXT("The kept key's repeats are still dropped after the focus is lost"), Away.KeyDown(Guard, true));
+	TestTrue(TEXT("A repeat after the focus is lost counts as held again"), Away.IsHeld(Guard));
+	TestFalse(TEXT("A new press of the kept key goes through after the focus is lost"), Away.KeyDown(Guard, false));
+	TestFalse(TEXT("The new press ends it"), Away.IsInert(Guard));
+
 	FBFHeldKeys Late;
 	TestFalse(TEXT("A repeat of a key held from before the tracking goes through"), Late.KeyDown(Guard, true));
 	TestTrue(TEXT("It counts as held"), Late.IsHeld(Guard));
@@ -97,6 +109,12 @@ bool FBFHeldKeyRulesTest::RunTest(const FString& Parameters)
 	{
 		TestFalse(FString::Printf(TEXT("The movement key %s is left out"), *Key.ToString()), Keys.Contains(Key));
 	}
+	TestEqual(TEXT("The keys of the action that stays live are left out"), BFHeldKeyRules::FindButtonKeys(Context->GetMappings(), Dodge),
+		TArray<FKey>({ EKeys::RightMouseButton, EKeys::Gamepad_LeftShoulder }));
+	TestEqual(TEXT("The digital keys of one action, each once"), BFHeldKeyRules::FindActionKeys(Context->GetMappings(), *Dodge),
+		TArray<FKey>({ EKeys::SpaceBar, EKeys::Gamepad_FaceButton_Right }));
+	TestEqual(TEXT("An analog key is not among an action's digital keys"), BFHeldKeyRules::FindActionKeys(Context->GetMappings(), *Guard),
+		TArray<FKey>({ EKeys::RightMouseButton, EKeys::Gamepad_LeftShoulder }));
 	TestFalse(TEXT("An analog key of a Boolean action is left out"), Keys.Contains(EKeys::Gamepad_LeftTriggerAxis));
 	TestFalse(TEXT("A digital key of an Axis1D action is left out"), Keys.Contains(EKeys::Gamepad_DPad_Up));
 	return true;

@@ -23,9 +23,11 @@
 #include "Engine/Level.h"
 #include "Engine/World.h"
 #include "GameFramework/CharacterMovementComponent.h"
+#include "GameFramework/PlayerController.h"
 #include "GameplayEffect.h"
 #include "Player/BFFightFlowSubsystem.h"
 #include "Tests/BFTestAttackRules.h"
+#include "Tests/BFTestDissolve.h"
 #include "Tests/BFTestHitSweepActor.h"
 #include "Tests/BFTestMontageWindows.h"
 #include "Tests/BFTestStaminaCheat.h"
@@ -80,11 +82,11 @@ namespace BFHitReactionTestData
 	constexpr float BackLimit = 135.f;
 	constexpr float LieSeconds = 0.3f;
 	constexpr float DissolveSeconds = 2.f;
-	constexpr float RespawnWaitSeconds = 0.5f;
+	// Far past the 5.5 s after which the player used to stand up on its own.
+	constexpr double DeadWatchSeconds = 60.0;
 	constexpr float DeathPlayRate = 0.65f;
 	constexpr float DeathRestPosition = 1.75f;
 	constexpr double LyingCheckSeconds = 3.0;
-	constexpr float RespawnTolerance = 0.1f;
 	constexpr float HitAttackPower = BFTestAttackRules::AttackPower;
 	constexpr float LethalAttackPower = 100000.f;
 	constexpr float AttackerDistance = BFTestAttackRules::AttackerDistance;
@@ -408,7 +410,6 @@ bool FBFHitReactionDataTest::RunTest(const FString& Parameters)
 		TestEqual(TEXT("Back limit"), Settings->HitDirectionBackLimit, BackLimit);
 		TestEqual(TEXT("Lie seconds"), Settings->LieSeconds, LieSeconds);
 		TestEqual(TEXT("Dissolve seconds"), Settings->DissolveSeconds, DissolveSeconds);
-		TestEqual(TEXT("Respawn wait seconds"), Settings->RespawnWaitSeconds, RespawnWaitSeconds);
 	}
 
 	const ABFPlayerCharacter* PlayerDefaults = GetDefault<ABFPlayerCharacter>(PlayerClass);
@@ -840,12 +841,6 @@ bool FBFPlayerDeathTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("Death starts once"), Fixture.Count(DeathClassName), 1);
 	TestEqual(TEXT("A lethal hit starts no hit reaction"), Fixture.Count(HitReactionClassName), 0);
 	TestEqual(TEXT("The death montage plays"), GetNameSafe(Fixture.ActiveMontage()), FString(TEXT("AM_Player_Death")));
-	const UBFFightFlowSubsystem* FightFlow = Fixture.World.Get()->GetSubsystem<UBFFightFlowSubsystem>();
-	if (!TestNotNull(TEXT("The world has a fight flow"), FightFlow))
-	{
-		return false;
-	}
-	TestFalse(TEXT("The respawn waits for the body to rest"), FightFlow->IsRetryPending());
 
 	const int32 ActivationsBefore = Fixture.Activations.Num();
 	Fixture.Press(BFGameplayTags::InputTag_Dodge_DodgeRoll);
@@ -862,7 +857,6 @@ bool FBFPlayerDeathTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("HP stays 0"), Fixture.HP(), 0.f);
 
 	Fixture.AdvanceTo(LyingCheckSeconds);
-	TestTrue(TEXT("The respawn is pending once the body rests"), FightFlow->IsRetryPending());
 	TestTrue(TEXT("The death montage holds its last pose"), Fixture.IsActive(DeathClassName) && GetNameSafe(Fixture.ActiveMontage()) == TEXT("AM_Player_Death"));
 	TestTrue(TEXT("State.Dead stays on while lying"), Fixture.Has(BFGameplayTags::State_Dead));
 	return true;
@@ -908,6 +902,12 @@ bool FBFPlayerRespawnTest::RunTest(const FString& Parameters)
 	{
 		return false;
 	}
+	UBFFightFlowSubsystem* FightFlow = Fixture.World.Get()->GetSubsystem<UBFFightFlowSubsystem>();
+	APlayerController* Controller = Fixture.World.Spawn<APlayerController>();
+	if (!TestNotNull(TEXT("The world has a fight flow"), FightFlow) || !TestNotNull(TEXT("The player controller spawns"), Controller))
+	{
+		return false;
+	}
 	const FVector Start = Fixture.Player->GetActorLocation();
 	Fixture.Player->SetActorLocation(Start + FVector(300.f, 200.f, 0.f));
 	Fixture.HitFrom(FromFront);
@@ -916,14 +916,32 @@ bool FBFPlayerRespawnTest::RunTest(const FString& Parameters)
 	{
 		return false;
 	}
-	const FBFDeathSequence Expected = BFDeathRules::MakeDeathSequence(BFDeathRules::GetRestSeconds(DeathRestPosition, DeathPlayRate), LieSeconds, DissolveSeconds, RespawnWaitSeconds);
-	while (Fixture.Has(BFGameplayTags::State_Dead) && Fixture.Now() < DiedAt + Expected.RespawnSeconds + 1.0)
+	const FBFDeathSequence Expected = BFDeathRules::MakeDeathSequence(BFDeathRules::GetRestSeconds(DeathRestPosition, DeathPlayRate), LieSeconds, DissolveSeconds);
+	Fixture.AdvanceTo(DiedAt + Expected.DissolveStartSeconds - 0.1);
+	TestEqual(TEXT("Before the dissolve the body shows its own materials"), BFTestDissolve::GetLowestAmount(*Fixture.Player), 0.f);
+	Fixture.AdvanceTo(DiedAt + Expected.DissolveEndSeconds + 0.1);
+	TestEqual(TEXT("The body is gone after rest, lying and dissolve"), BFTestDissolve::GetLowestAmount(*Fixture.Player), 1.f);
+
+	// Spec Q-025 AC1: nothing stands the player up on its own, and the body does not come back.
+	const FVector RestSpot = Fixture.Player->GetActorLocation();
+	bool bStayedDead = true;
+	float LowestAmount = 1.f;
+	while (Fixture.Now() < DiedAt + DeadWatchSeconds)
 	{
 		Fixture.Tick();
+		bStayedDead &= Fixture.Has(BFGameplayTags::State_Dead) && Fixture.HP() == 0.f;
+		LowestAmount = FMath::Min(LowestAmount, BFTestDissolve::GetLowestAmount(*Fixture.Player));
 	}
-	const double RespawnedAfter = Fixture.Now() - DiedAt;
-	AddInfo(FString::Printf(TEXT("Respawned %.4f s after HP 0"), RespawnedAfter));
-	TestEqual(TEXT("The player stands up after rest, lying, dissolve and wait"), RespawnedAfter, double(Expected.RespawnSeconds), double(RespawnTolerance));
+	TestTrue(TEXT("The player stays dead for 60 s"), bStayedDead);
+	TestEqual(TEXT("The body stays gone for 60 s"), LowestAmount, 1.f);
+	TestEqual(TEXT("No retry starts in 60 s"), FightFlow->GetRetryCount(), 0);
+	TestTrue(TEXT("The body stays where it died for 60 s"), FVector::Dist2D(Fixture.Player->GetActorLocation(), RestSpot) < 1.f);
+
+	Controller->SetAsLocalPlayerController();
+	Controller->Possess(Fixture.Player);
+	FightFlow->StartRetry();
+	TestEqual(TEXT("The retry counts 1"), FightFlow->GetRetryCount(), 1);
+	TestEqual(TEXT("The retry shows the body's own materials again"), BFTestDissolve::GetLowestAmount(*Fixture.Player), 0.f);
 	TestFalse(TEXT("State.Dead is off"), Fixture.Has(BFGameplayTags::State_Dead));
 	TestFalse(TEXT("No cancel window is left"), Fixture.Has(BFGameplayTags::State_CancelWindow));
 	TestFalse(TEXT("No input window is left"), Fixture.Has(BFGameplayTags::State_InputWindow));

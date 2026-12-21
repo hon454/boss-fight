@@ -18,11 +18,12 @@ struct FBFResultMenuTiming
 	float PromptFadeInSeconds = 0.f;
 };
 
-// Which result the screen shows: nothing, the death banner, the victory banner, or the result menu after the victory banner.
+// Which result the screen shows: nothing, a banner, or the result menu after that banner.
 enum class EBFResultPhase : uint8
 {
 	None,
 	Death,
+	DeathMenu,
 	Victory,
 	VictoryMenu
 };
@@ -36,12 +37,13 @@ namespace BFResultBannerRules
 	BOSSFIGHT_API bool IsFinished(const FBFResultBannerTiming& Timing, float ElapsedSeconds);
 	BOSSFIGHT_API bool IsMenuDue(const FBFResultBannerTiming& Timing, float MenuDelaySeconds, float ElapsedSeconds);
 
-	// The boss's death starts the victory unless the player is dead or the death banner runs: when both die, the death wins.
+	// The boss's death starts the victory unless the player is dead or the death's banner or menu is up: when both die, the death wins.
 	BOSSFIGHT_API bool ShouldStartVictory(EBFResultPhase Phase, bool bPlayerDead);
 	// The player's death always starts the death banner. It covers the victory banner and closes the result menu.
 	BOSSFIGHT_API EBFResultPhase GetPhaseAfterPlayerDeath(EBFResultPhase Phase);
-	// The result menu opens once, from the victory banner, when the menu is due.
+	// The result menu opens once, from either banner, when the menu is due (spec Q-025 AC1).
 	BOSSFIGHT_API bool ShouldOpenMenu(EBFResultPhase Phase, const FBFResultBannerTiming& Timing, float MenuDelaySeconds, float ElapsedSeconds);
+	BOSSFIGHT_API EBFResultPhase GetMenuPhase(EBFResultPhase BannerPhase);
 
 	BOSSFIGHT_API float GetBlackoutOpacity(const FBFResultMenuTiming& Timing, float ElapsedSeconds);
 	BOSSFIGHT_API float GetPromptOpacity(const FBFResultMenuTiming& Timing, float ElapsedSeconds);

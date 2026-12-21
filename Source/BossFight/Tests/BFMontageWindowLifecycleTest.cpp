@@ -37,6 +37,8 @@ namespace BFMontageWindowLifecycleTestData
 
 	constexpr float TickSeconds = 1.f / 60.f;
 	constexpr int32 MaxTailFrames = 480;
+	// From the death to the retry of the path: past the end of the dissolve, 4.99 s after the death.
+	constexpr float DeadSeconds = 5.5f;
 	constexpr int32 IdleFramesToFinish = 5;
 	constexpr float LethalAttackPower = 100000.f;
 	const FVector FromFront(1.f, 0.f, 0.f);
@@ -638,6 +640,24 @@ namespace BFMontageWindowLifecycleTestData
 		} };
 	}
 
+	// Stands the dead player up as the retry does. The death ability runs until then (spec Q-025: no retry starts on its own).
+	FStep RespawnAfterDeath()
+	{
+		const TSharedRef<int32> DiedFrame = MakeShared<int32>(INDEX_NONE);
+		return { [DiedFrame](const FFixture& Fixture)
+		{
+			if (!Fixture.Has(BFGameplayTags::State_Dead))
+			{
+				return false;
+			}
+			if (*DiedFrame == INDEX_NONE)
+			{
+				*DiedFrame = Fixture.Frame;
+			}
+			return (Fixture.Frame - *DiedFrame) * Fixture.StepSeconds >= DeadSeconds;
+		}, [](FFixture& Fixture) { Fixture.Player->Respawn(); }, nullptr };
+	}
+
 	FStep MoveAt(int32 Frame, const FVector2D& Input)
 	{
 		return AtFrame(Frame, [Input](FFixture& Fixture) { Fixture.Player->ApplyMoveInput(Input); });
@@ -909,6 +929,7 @@ bool FBFWindowAttackDeathTest::RunTest(const FString& Parameters)
 	return RunPath(*this, TEXT("attack_death"), {
 		PressAt(0, BFGameplayTags::InputTag_Attack_Light),
 		HitAt(18, true),
+		RespawnAfterDeath(),
 	}, 2);
 }
 
@@ -918,6 +939,7 @@ bool FBFWindowRollDeathTest::RunTest(const FString& Parameters)
 	return RunPath(*this, TEXT("roll_death"), {
 		PressAt(0, BFGameplayTags::InputTag_Dodge_DodgeRoll),
 		HitAt(30, true),
+		RespawnAfterDeath(),
 	}, 2);
 }
 
@@ -927,6 +949,7 @@ bool FBFWindowHitDeathTest::RunTest(const FString& Parameters)
 	return RunPath(*this, TEXT("hit_death"), {
 		HitAt(0),
 		HitAt(28, true),
+		RespawnAfterDeath(),
 	}, 2);
 }
 
@@ -936,6 +959,7 @@ bool FBFWindowFlaskDeathTest::RunTest(const FString& Parameters)
 	return RunPath(*this, TEXT("flask_death"), {
 		PressAt(0, BFGameplayTags::InputTag_Flask),
 		HitAt(36, true),
+		RespawnAfterDeath(),
 	}, 2);
 }
 
@@ -950,6 +974,7 @@ bool FBFWindowGuardBreakDeathTest::RunTest(const FString& Parameters)
 		{
 			return Fixture.Has(BFGameplayTags::State_GuardBreak) && Fixture.Has(BFGameplayTags::State_CancelWindow_Dodge);
 		}),
+		RespawnAfterDeath(),
 	}, 3);
 }
 
@@ -963,6 +988,7 @@ bool FBFWindowBackstepDeathTest::RunTest(const FString& Parameters)
 		{
 			return Fixture.Has(BFGameplayTags::State_Dodge) && !Fixture.Has(BFGameplayTags::State_IFrames) && Fixture.ASC->GetOpenMontageWindowsForTest().Num() > 0;
 		}),
+		RespawnAfterDeath(),
 	}, 2);
 }
 
@@ -976,6 +1002,7 @@ bool FBFWindowGuardHitDeathTest::RunTest(const FString& Parameters)
 		EventAt(10, BFGameplayTags::Event_GuardHit),
 		LethalHitWhen(TEXT("the guard hit is playing"), [](const FFixture& Fixture) { return Fixture.Has(BFGameplayTags::State_GuardHit); }, -FromFront),
 		ReleaseAt(120, BFGameplayTags::InputTag_Guard),
+		RespawnAfterDeath(),
 	}, 3);
 }
 
@@ -1644,6 +1671,7 @@ bool FBFWindowSmallBlowDeathTest::RunTest(const FString& Parameters)
 		{
 			return Fixture.Has(BFGameplayTags::State_HitReact) && Fixture.Has(BFGameplayTags::State_CancelWindow_Dodge) && !Fixture.Has(BFGameplayTags::State_IFrames);
 		}),
+		RespawnAfterDeath(),
 	}, 2);
 }
 

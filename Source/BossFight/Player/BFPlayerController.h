@@ -4,6 +4,7 @@
 #include "BFPlayerController.generated.h"
 
 class FBFHeldKeyInputProcessor;
+class UInputAction;
 
 UCLASS()
 class BOSSFIGHT_API ABFPlayerController : public APlayerController
@@ -14,12 +15,13 @@ public:
 	ABFPlayerController();
 
 	// The buttons held now do nothing until they are let go and pressed again, as after the retry from a death (Q-012). The pause menu's
-	// restart calls it while the world still stands. Only keys of Boolean actions are kept (BFHeldKeyRules). Flushing the pressed keys
-	// takes the held keys off the player input, so nothing starts anew when the world runs again. The stick goes on moving. A keyboard
-	// move key moves again once it repeats or is pressed again.
-	void KeepHeldButtonsInert();
+	// restart calls it while the world still stands, and the result menu's restart calls it before the retry (Q-025). Only keys of
+	// Boolean actions are kept (BFHeldKeyRules). Flushing the pressed keys takes the held keys off the player input, so nothing starts
+	// anew when the world runs again. The stick goes on moving. A keyboard move key moves again once it repeats or is pressed again.
+	// A held button of LiveAction, if any, goes on working: the retry after a death does not stop the walk.
+	void KeepHeldButtonsInert(const UInputAction* LiveAction = nullptr);
 
-	// For the tests: the key is held and kept inert.
+	// For the tests: the key is kept inert.
 	bool IsKeyKeptInert(const FKey& Key) const;
 
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
@@ -29,4 +31,5 @@ protected:
 
 private:
 	TSharedPtr<FBFHeldKeyInputProcessor> HeldKeys;
+	FDelegateHandle ActivationHandle;
 };

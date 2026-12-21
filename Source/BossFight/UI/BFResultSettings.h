@@ -71,7 +71,7 @@ class BOSSFIGHT_API UBFResultSettings : public UDataAsset
 public:
 	FBFResultMenuTiming GetMenuTiming() const;
 
-	// Shown when the player dies. It must be gone before the retry stands the player up.
+	// Shown when the player dies.
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Death")
 	FBFResultBannerStyle DeathBanner;
 
@@ -82,8 +82,8 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Sound", meta = (ClampMin = 0.0, Units = "s"))
 	float SoundFadeOutSeconds = 0.f;
 
-	// From the end of the victory banner to the result menu, which opens on the blackout.
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Victory", meta = (ClampMin = 0.0, Units = "s"))
+	// From the end of either banner to the result menu, which opens on the blackout.
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Menu", meta = (ClampMin = 0.0, Units = "s"))
 	float MenuDelaySeconds = 0.f;
 
 	// The result menu darkens the screen to black over this time, and its prompt band fades in after it (spec Q-021 AC1).

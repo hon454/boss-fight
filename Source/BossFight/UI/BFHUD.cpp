@@ -307,11 +307,6 @@ void ABFHUD::HandleBossDefeated(ABFBossCharacter& Boss)
 
 void ABFHUD::HandleRetryStarted(int32 RetryCount)
 {
-	if (ResultPhase == EBFResultPhase::Death && ResultBanner && ResultBanner->IsVisible())
-	{
-		UE_LOG(LogBossFight, Warning, TEXT("BFResult death banner still on screen at the retry elapsed=%.3f total=%.3f: the banner must end before the respawn"),
-			ResultBanner->GetElapsedSeconds(), BFResultBannerRules::GetTotalSeconds(ResultBanner->GetTiming()));
-	}
 	if (ResultBanner)
 	{
 		ResultBanner->Stop();
@@ -333,6 +328,12 @@ void ABFHUD::HandleRetryStarted(int32 RetryCount)
 
 void ABFHUD::HandleRetryRequested()
 {
+	ABFPlayerController* Controller = Cast<ABFPlayerController>(GetOwningPlayerController());
+	const ABFPlayerCharacter* Player = Controller ? Cast<ABFPlayerCharacter>(Controller->GetPawn()) : nullptr;
+	if (Controller)
+	{
+		Controller->KeepHeldButtonsInert(Player && Player->InputConfig ? Player->InputConfig->FindNativeInputAction(BFGameplayTags::InputTag_Walk) : nullptr);
+	}
 	UBFFightFlowSubsystem* FightFlow = GetWorld()->GetSubsystem<UBFFightFlowSubsystem>();
 	UE_LOG(LogBossFight, Log, TEXT("BFResult retry requested flow=%s phase=%d"), *GetNameSafe(FightFlow), static_cast<int32>(ResultPhase));
 	if (FightFlow)
@@ -420,7 +421,7 @@ const FBFResultBannerStyle* ABFHUD::GetBannerStyle(EBFResultPhase Phase) const
 	{
 		return nullptr;
 	}
-	return Phase == EBFResultPhase::Death ? &ResultSettings->DeathBanner : &ResultSettings->VictoryBanner;
+	return Phase == EBFResultPhase::Death || Phase == EBFResultPhase::DeathMenu ? &ResultSettings->DeathBanner : &ResultSettings->VictoryBanner;
 }
 
 // A UI sound that outlives its map, like the menu sounds. The pause menu's title button opens a map from a paused game while the sound
@@ -462,7 +463,7 @@ void ABFHUD::OpenResultMenu()
 	{
 		ClosePauseMenu();
 	}
-	ResultPhase = EBFResultPhase::VictoryMenu;
+	ResultPhase = BFResultBannerRules::GetMenuPhase(ResultPhase);
 	if (ResultMenu && ResultSettings)
 	{
 		ResultMenu->Open(ResultSettings->GetMenuTiming());
@@ -480,7 +481,7 @@ void ABFHUD::OpenResultMenu()
 		PlayerHUDWidget->SetVisibility(ESlateVisibility::Collapsed);
 		bHidPlayerHUDForResult = true;
 	}
-	UE_LOG(LogBossFight, Log, TEXT("BFResult menu opened menu=%s active=%d menus=%d closed_pause=%d paused=%d time=%.4f"), *GetNameSafe(Menu), Menu && Menu->IsActivated() ? 1 : 0,
+	UE_LOG(LogBossFight, Log, TEXT("BFResult menu opened phase=%d menu=%s active=%d menus=%d closed_pause=%d paused=%d time=%.4f"), static_cast<int32>(ResultPhase), *GetNameSafe(Menu), Menu && Menu->IsActivated() ? 1 : 0,
 		Layer ? Layer->GetMenuCount() : 0, bClosedPause ? 1 : 0, GetWorld()->IsPaused() ? 1 : 0, GetWorld()->GetTimeSeconds());
 }
 

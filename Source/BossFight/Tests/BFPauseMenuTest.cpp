@@ -95,6 +95,8 @@ bool FBFPauseCanOpenTest::RunTest(const FString& Parameters)
 	TestFalse(TEXT("Does not open during the death sequence"), CanOpen(EBFResultPhase::Death, 0, false));
 	TestFalse(TEXT("Does not open while the result menu waits"), CanOpen(EBFResultPhase::VictoryMenu, 0, false));
 	TestFalse(TEXT("Does not open over the result menu"), CanOpen(EBFResultPhase::VictoryMenu, 1, false));
+	TestFalse(TEXT("Does not open while the result menu after a death waits"), CanOpen(EBFResultPhase::DeathMenu, 0, false));
+	TestFalse(TEXT("Does not open over the result menu after a death"), CanOpen(EBFResultPhase::DeathMenu, 1, false));
 	TestFalse(TEXT("Does not open over another menu"), CanOpen(EBFResultPhase::None, 1, false));
 	TestFalse(TEXT("Does not open over itself"), CanOpen(EBFResultPhase::None, 2, false));
 	TestFalse(TEXT("Does not open a second one while the one opened at once waits, not yet active"), CanOpen(EBFResultPhase::None, 0, true));

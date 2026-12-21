@@ -11,6 +11,9 @@ public:
 	// Returns true when the event is to be dropped. A repeat counts the key as held too, for a key held since before the tracking began.
 	bool KeyDown(const FKey& Key, bool bRepeat);
 	void KeyUp(const FKey& Key);
+	// The application lost the focus, so a held key can come up unseen. The kept keys stay kept: a key held through it goes on repeating,
+	// and a new press makes a kept key live again.
+	void ForgetHeld() { Held.Reset(); }
 
 	// Keeps inert those of the keys that are held now.
 	void KeepHeldInert(TConstArrayView<FKey> Keys);

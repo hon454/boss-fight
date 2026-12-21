@@ -1,5 +1,6 @@
 #include "Input/BFHeldKeyInputProcessor.h"
 
+#include "BossFight.h"
 #include "Input/Events.h"
 
 bool FBFHeldKeyInputProcessor::HandleKeyDownEvent(FSlateApplication& SlateApp, const FKeyEvent& InKeyEvent)
@@ -38,4 +39,13 @@ bool FBFHeldKeyInputProcessor::HandleMouseButtonUpEvent(FSlateApplication& Slate
 bool FBFHeldKeyInputProcessor::HandleMouseButtonDoubleClickEvent(FSlateApplication& SlateApp, const FPointerEvent& MouseEvent)
 {
 	return HandleMouseButtonDownEvent(SlateApp, MouseEvent);
+}
+
+void FBFHeldKeyInputProcessor::HandleApplicationActivationChanged(bool bActive)
+{
+	if (!bActive)
+	{
+		Keys.ForgetHeld();
+	}
+	UE_LOG(LogBossFight, Log, TEXT("BFHeldKeys user=%d application active=%d"), UserIndex, bActive ? 1 : 0);
 }

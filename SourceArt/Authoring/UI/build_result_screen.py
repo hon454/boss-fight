@@ -25,7 +25,8 @@
 # The banners' sounds (spec Q-024) are the files the user picked on 2026-12-21, unchanged, see SourceArt/Generated/ResultSounds/README.md.
 # BP_HUD lies outside Content/_BossFight/UI/Result/; this script sets only its three result properties.
 #
-# The death banner here has to end before the retry stands the player up, 5.99 s after the death (UBFDeathAbility).
+# Until spec Q-025 (2026-12-21) the player stood up on its own about 6 s after
+# the death, and the banner had to end before that. Since then the result menu follows it, as it follows the victory banner.
 import asyncio
 import base64
 import json
