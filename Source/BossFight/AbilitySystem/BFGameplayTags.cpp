@@ -26,7 +26,7 @@ namespace BFGameplayTags
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Ability_Player_Attack_Light, "Ability.Player.Attack.Light", "Player Light Attack ability.");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Ability_Player_Guard, "Ability.Player.Guard", "Player guard abilities. An attack, Dodge Roll, Backstep, hit reaction or Guard Break cancels them.");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Ability_Player_Guard_Shield, "Ability.Player.Guard.Shield", "Player shield guard ability. Runs while the guard button is held.");
-	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Ability_Player_Reaction_HitReact, "Ability.Player.Reaction.HitReact", "Player hit reaction ability. A Dodge Roll, Backstep, attack or movement in its Cancel Windows cancels it.");
+	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Ability_Player_Reaction_HitReact, "Ability.Player.Reaction.HitReact", "Player hit reaction ability. A Dodge Roll, Backstep, guard, attack or movement in its Cancel Windows cancels it.");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Ability_Player_Reaction_Death, "Ability.Player.Reaction.Death", "Player death ability. Runs until the player respawns.");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Ability_Player_Reaction_GuardHit, "Ability.Player.Reaction.GuardHit", "Player guard hit ability. Plays the blocked hit montage while the guard stays up.");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Ability_Player_Reaction_GuardBreak, "Ability.Player.Reaction.GuardBreak", "Player Guard Break ability. A blocked hit emptied Stamina; the guard drops and the player is open.");

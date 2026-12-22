@@ -41,6 +41,9 @@ public:
 	FVector2D GetMoveInput() const { return MoveInput; }
 	// Sets the move input as the Move action does. Automation tests use it to walk without Enhanced Input.
 	void ApplyMoveInput(const FVector2D& Input);
+	// Press and release an ability input as the player's button does. Automation tests use them to hold a button without Enhanced Input.
+	void InputTagPressed(FGameplayTag InputTag);
+	void InputTagReleased(FGameplayTag InputTag);
 	EBFLocomotionGait GetLocomotionGait() const { return LocomotionGait; }
 	FVector GetMoveInputWorldDirection() const;
 	void TurnDuringDodge(float Yaw);
@@ -109,8 +112,6 @@ private:
 	bool IsActing() const;
 	FTransform FindRespawnTransform() const;
 
-	void InputTagPressed(FGameplayTag InputTag);
-	void InputTagReleased(FGameplayTag InputTag);
 	void Move(const FInputActionValue& Value);
 	void StopMove(const FInputActionValue& Value);
 	void LookStick(const FInputActionValue& Value);

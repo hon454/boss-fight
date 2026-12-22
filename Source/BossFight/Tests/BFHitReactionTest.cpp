@@ -77,6 +77,7 @@ namespace BFHitReactionTestData
 	constexpr float WindowTolerance = 0.002f;
 	constexpr float BufferedStartTolerance = 0.03f;
 	constexpr float DodgeCancelSeconds = 0.5f;
+	constexpr float GuardCancelSeconds = 0.5f;
 	constexpr float LateCancelSeconds = 0.7f;
 	constexpr float FrontLimit = 45.f;
 	constexpr float BackLimit = 135.f;
@@ -377,6 +378,7 @@ bool FBFHitReactionDataTest::RunTest(const FString& Parameters)
 			}
 		};
 		ExpectWindow(BFGameplayTags::State_CancelWindow_Dodge, DodgeCancelSeconds, Length);
+		ExpectWindow(BFGameplayTags::State_CancelWindow_Guard, GuardCancelSeconds, Length);
 		ExpectWindow(BFGameplayTags::State_CancelWindow_Attack, LateCancelSeconds, Length);
 		ExpectWindow(BFGameplayTags::State_CancelWindow_Move, LateCancelSeconds, Length);
 		ExpectWindow(BFGameplayTags::State_InputWindow_Dodge, 0.f, DodgeCancelSeconds);
@@ -438,6 +440,7 @@ bool FBFHitReactionDataTest::RunTest(const FString& Parameters)
 		{ DodgeRollClassName, BFGameplayTags::State_CancelWindow_Dodge, true },
 		{ TEXT("GA_Player_Backstep_C"), BFGameplayTags::State_CancelWindow_Dodge, true },
 		{ TEXT("GA_Player_Sprint_C"), BFGameplayTags::State_CancelWindow_Move, false },
+		{ TEXT("GA_Player_Guard_C"), BFGameplayTags::State_CancelWindow_Guard, false },
 	};
 	for (const FGatedAbility& Entry : Gated)
 	{

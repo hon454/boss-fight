@@ -16,11 +16,13 @@ UBFGuardAbility::UBFGuardAbility()
 	CancelAbilitiesWithTag.AddTag(BFGameplayTags::Ability_Player_Attack);
 	CancelAbilitiesWithTag.AddTag(BFGameplayTags::Ability_Player_Dodge_DodgeRoll);
 	CancelAbilitiesWithTag.AddTag(BFGameplayTags::Ability_Player_Dodge_Backstep);
+	CancelAbilitiesWithTag.AddTag(BFGameplayTags::Ability_Player_Reaction_HitReact);
 	CancelAbilitiesWithTag.AddTag(BFGameplayTags::Ability_Player_Recover);
 	GuardCancelWindowActionTags.AddTag(BFGameplayTags::State_Attack);
 	GuardCancelWindowActionTags.AddTag(BFGameplayTags::State_Dodge);
 	GuardCancelWindowActionTags.AddTag(BFGameplayTags::State_Recovering);
 	GuardCancelWindowTag = BFGameplayTags::State_CancelWindow_Guard;
+	HitReactionCancelWindowTag = BFGameplayTags::State_CancelWindow_Guard;
 }
 
 bool UBFGuardAbility::CanActivateAbility(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo, const FGameplayTagContainer* SourceTags, const FGameplayTagContainer* TargetTags, FGameplayTagContainer* OptionalRelevantTags) const

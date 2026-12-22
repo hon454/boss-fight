@@ -35,6 +35,14 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFGuardHoldTest, "BossFight.Guard.HoldAndRelea
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFGuardBlockedByActionsTest, "BossFight.Guard.BlockedByActions",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFGuardDuringStaggerTest, "BossFight.Guard.RaisesDuringStagger",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFGuardActionsAfterStaggerTest, "BossFight.Guard.ActionsAfterGuardEndsStagger",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFGuardBlocksNextHitTest, "BossFight.Guard.BlocksNextHitAfterStagger",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFGuardWaitsForReactionsTest, "BossFight.Guard.WaitsForGuardBreakAndHitGrades",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFGuardFrontHitTest, "BossFight.Guard.FrontHitIsBlocked",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFGuardBackHitTest, "BossFight.Guard.BackHitIsNotBlocked",
@@ -71,6 +79,7 @@ namespace BFGuardTestData
 	const TCHAR* DamageEffectClassPath = TEXT("/Game/_BossFight/Shared/GE_Damage.GE_Damage_C");
 	const TCHAR* AbilityFolder = TEXT("/Game/_BossFight/Player/Abilities");
 	const TCHAR* AnimationFolder = TEXT("/Game/_BossFight/Player/Animation");
+	const TCHAR* BreathHitPath = TEXT("/Game/_BossFight/Dragon/Data/DA_Dragon_LineBreathHit.DA_Dragon_LineBreathHit");
 	const TCHAR* DamageReactionPath = TEXT("/Game/_BossFight/Player/Data/DA_DamageReaction.DA_DamageReaction");
 	const TCHAR* ShieldPath = TEXT("/Game/_BossFight/Player/Data/DA_Player_Shield.DA_Player_Shield");
 	const TCHAR* GuardRegenPath = TEXT("/Game/_BossFight/Player/Data/GE_Player_StaminaRegenGuard.GE_Player_StaminaRegenGuard_C");
@@ -80,6 +89,7 @@ namespace BFGuardTestData
 	const TCHAR* GuardBreakClassName = TEXT("GA_Player_GuardBreak_C");
 	const TCHAR* HitReactionClassName = TEXT("GA_Player_HitReaction_C");
 	const TCHAR* LightAttackClassName = TEXT("GA_Player_AttackLight_C");
+	const TCHAR* DodgeRollClassName = TEXT("GA_Player_DodgeRoll_C");
 
 	constexpr float TickSeconds = 1.f / 60.f;
 	constexpr float FrameTolerance = TickSeconds + 0.001f;
@@ -93,6 +103,18 @@ namespace BFGuardTestData
 	constexpr float GuardBreakSeconds = 2.0f;
 	constexpr float RegenPerSecond = 45.f;
 	constexpr float GuardRegenScale = 0.5f;
+	constexpr float StaggerGuardSeconds = 0.5f;
+	constexpr float StaggerLateSeconds = 0.7f;
+	// Late enough for the input buffer (0.35 s) to keep the press until 0.7 s, early enough to be before the guard window.
+	constexpr float StaggerAttackPressSeconds = 0.42f;
+	constexpr double BreathHitInterval = 0.75;
+	constexpr float BlendOutSeconds = 0.2f;
+
+	// True when the frame after this montage position is the one that passes the opening time.
+	bool IsLastFrameBefore(float Position, float OpenSeconds)
+	{
+		return Position < OpenSeconds && Position + TickSeconds >= OpenSeconds - UE_KINDA_SMALL_NUMBER;
+	}
 
 	FString AbilityClassPath(const TCHAR* Name)
 	{
@@ -202,6 +224,9 @@ namespace BFGuardTestData
 		}
 
 		void RaiseGuard() const { ASC->AbilityInputTagPressed(BFGameplayTags::InputTag_Guard); }
+		// The player's button. The character asks for the guard again every frame while it is held.
+		void HoldGuardButton() const { Player->InputTagPressed(BFGameplayTags::InputTag_Guard); }
+		void ReleaseGuardButton() const { Player->InputTagReleased(BFGameplayTags::InputTag_Guard); }
 		void LowerGuard() const { ASC->AbilityInputTagReleased(BFGameplayTags::InputTag_Guard); }
 
 		void Press(const FGameplayTag& InputTag) const
@@ -267,6 +292,20 @@ namespace BFGuardTestData
 			return AnimInstance && Montage ? AnimInstance->Montage_GetPosition(Montage) : -1.f;
 		}
 
+		// Ticks while the condition holds and returns the montage position on the last frame where it held. The position reads 0
+		// once a montage blends out, so the frame that breaks the condition cannot be read.
+		float TickWhile(TFunctionRef<bool()> Condition, const UAnimMontage* Montage, double MaxSeconds)
+		{
+			const double End = Now() + MaxSeconds;
+			float Position = MontagePosition(Montage);
+			while (Condition() && Now() < End)
+			{
+				Position = FMath::Max(Position, MontagePosition(Montage));
+				Tick();
+			}
+			return Position;
+		}
+
 		bool RaiseGuardAndWait(FAutomationTestBase& Test)
 		{
 			RaiseGuard();
@@ -278,6 +317,7 @@ namespace BFGuardTestData
 	const FVector FromFront(1.f, 0.f, 0.f);
 	const FVector FromBack(-1.f, 0.f, 0.f);
 	const FVector FromRight(0.f, 1.f, 0.f);
+	const FVector FromLeft(0.f, -1.f, 0.f);
 
 }
 
@@ -490,6 +530,267 @@ bool FBFGuardBlockedByActionsTest::RunTest(const FString& Parameters)
 	TestFalse(TEXT("A guard does not start during a hit reaction"), Fixture.Has(BFGameplayTags::State_Guard));
 	Fixture.LowerGuard();
 	Fixture.ASC->RemoveLooseGameplayTag(BFGameplayTags::State_HitReact);
+	return true;
+}
+
+bool FBFGuardDuringStaggerTest::RunTest(const FString& Parameters)
+{
+	using namespace BFGuardTestData;
+
+	const TPair<const TCHAR*, FVector> Staggers[] = {
+		{ TEXT("AM_Player_HitReact_F"), FromFront },
+		{ TEXT("AM_Player_HitReact_B"), FromBack },
+		{ TEXT("AM_Player_HitReact_L"), FromLeft },
+		{ TEXT("AM_Player_HitReact_R"), FromRight },
+	};
+	for (const TPair<const TCHAR*, FVector>& Stagger : Staggers)
+	{
+		const TCHAR* Name = Stagger.Key;
+		{
+			FFixture Fixture;
+			if (!Fixture.Spawn(*this))
+			{
+				return false;
+			}
+			Fixture.HitInFrame(Stagger.Value);
+			const UAnimMontage* Montage = Fixture.ActiveMontage();
+			if (!TestEqual(TEXT("The stagger montage plays"), GetNameSafe(Montage), FString(Name)))
+			{
+				return false;
+			}
+			Fixture.HoldGuardButton();
+			const float RaisedAt = Fixture.TickWhile([&Fixture]() { return !Fixture.Has(BFGameplayTags::State_Guard); }, Montage, 2.0);
+			AddInfo(FString::Printf(TEXT("%s: the held guard raises on the frame after montage %.4f s, %.4f s after the hit"), Name, RaisedAt, Fixture.Now()));
+			TestTrue(FString::Printf(TEXT("%s: the held guard raises"), Name), Fixture.Has(BFGameplayTags::State_Guard));
+			TestTrue(FString::Printf(TEXT("%s: it raises when the guard window opens at 0.5 s (%.4f)"), Name, RaisedAt),
+				IsLastFrameBefore(RaisedAt, StaggerGuardSeconds));
+			TestFalse(FString::Printf(TEXT("%s: the guard ends the stagger"), Name), Fixture.Has(BFGameplayTags::State_HitReact) || Fixture.IsActive(HitReactionClassName));
+			TestFalse(FString::Printf(TEXT("%s: no cancel window of the stagger is left"), Name), Fixture.Has(BFGameplayTags::State_CancelWindow));
+			Fixture.AdvanceFor(0.5);
+			TestTrue(FString::Printf(TEXT("%s: the guard stays up while the button is held"), Name), Fixture.Has(BFGameplayTags::State_Guard));
+			Fixture.ReleaseGuardButton();
+			Fixture.Tick();
+			TestFalse(FString::Printf(TEXT("%s: releasing the button lowers the guard"), Name), Fixture.Has(BFGameplayTags::State_Guard));
+		}
+		{
+			FFixture Fixture;
+			if (!Fixture.Spawn(*this))
+			{
+				return false;
+			}
+			Fixture.HitInFrame(Stagger.Value);
+			const UAnimMontage* Montage = Fixture.ActiveMontage();
+			Fixture.TickWhile([&Fixture, Montage]() { return Fixture.MontagePosition(Montage) < StaggerGuardSeconds + 0.1f; }, Montage, 2.0);
+			TestTrue(FString::Printf(TEXT("%s: the stagger goes on past 0.5 s without a guard"), Name), Fixture.Has(BFGameplayTags::State_HitReact));
+			Fixture.HoldGuardButton();
+			TestTrue(FString::Printf(TEXT("%s: a guard pressed after 0.5 s raises at once"), Name), Fixture.Has(BFGameplayTags::State_Guard));
+			TestFalse(FString::Printf(TEXT("%s: the guard pressed after 0.5 s ends the stagger"), Name), Fixture.Has(BFGameplayTags::State_HitReact));
+			Fixture.ReleaseGuardButton();
+		}
+	}
+
+	{
+		FFixture Fixture;
+		if (!Fixture.Spawn(*this))
+		{
+			return false;
+		}
+		Fixture.HitInFrame(FromFront);
+		const UAnimMontage* Montage = Fixture.ActiveMontage();
+		Fixture.HoldGuardButton();
+		Fixture.AdvanceFor(0.3);
+		Fixture.ReleaseGuardButton();
+		Fixture.TickWhile([&Fixture]() { return !Fixture.Has(BFGameplayTags::State_Guard) && Fixture.Has(BFGameplayTags::State_HitReact); }, Montage, 2.0);
+		TestFalse(TEXT("A guard released before 0.5 s does not raise"), Fixture.Has(BFGameplayTags::State_Guard));
+	}
+	{
+		FFixture Fixture;
+		if (!Fixture.Spawn(*this))
+		{
+			return false;
+		}
+		Fixture.HitInFrame(FromFront);
+		const UAnimMontage* Montage = Fixture.ActiveMontage();
+		Fixture.HoldGuardButton();
+		Fixture.AdvanceFor(0.1);
+		Fixture.Press(BFGameplayTags::InputTag_Dodge_DodgeRoll);
+		const float RolledAt = Fixture.TickWhile([&Fixture]() { return !Fixture.IsActive(DodgeRollClassName); }, Montage, 2.0);
+		TestTrue(TEXT("A roll pressed early in the stagger still starts with the guard held"), Fixture.Has(BFGameplayTags::State_Dodge));
+		TestTrue(FString::Printf(TEXT("It starts when the dodge window opens at 0.5 s (%.4f)"), RolledAt),
+			IsLastFrameBefore(RolledAt, StaggerGuardSeconds));
+		Fixture.ReleaseGuardButton();
+	}
+	return true;
+}
+
+bool FBFGuardActionsAfterStaggerTest::RunTest(const FString& Parameters)
+{
+	using namespace BFGuardTestData;
+
+	for (const bool bGuard : { true, false })
+	{
+		const TCHAR* Name = bGuard ? TEXT("Guard held") : TEXT("No guard");
+		const float OpenSeconds = bGuard ? StaggerGuardSeconds : StaggerLateSeconds;
+		{
+			FFixture Fixture;
+			if (!Fixture.Spawn(*this))
+			{
+				return false;
+			}
+			Fixture.HitInFrame(FromFront);
+			const UAnimMontage* Montage = Fixture.ActiveMontage();
+			if (bGuard)
+			{
+				Fixture.HoldGuardButton();
+			}
+			Fixture.TickWhile([&Fixture, Montage]() { return Fixture.MontagePosition(Montage) < StaggerAttackPressSeconds; }, Montage, 2.0);
+			TestTrue(FString::Printf(TEXT("%s: the attack is pressed during the stagger"), Name), Fixture.Has(BFGameplayTags::State_HitReact) && !Fixture.Has(BFGameplayTags::State_Guard));
+			Fixture.Press(BFGameplayTags::InputTag_Attack_Light);
+			TestFalse(FString::Printf(TEXT("%s: the attack waits"), Name), Fixture.IsActive(LightAttackClassName));
+			const float EndedAt = Fixture.TickWhile([&Fixture]() { return Fixture.Has(BFGameplayTags::State_HitReact); }, Montage, 2.0);
+			const double EndedSeconds = Fixture.Now();
+			// The input buffer runs before the montage in a frame, so without a guard the attack ends the stagger a frame after the window opens.
+			const float BufferLag = bGuard ? 0.f : TickSeconds;
+			Fixture.TickWhile([&Fixture]() { return !Fixture.IsActive(LightAttackClassName); }, Montage, 1.0);
+			AddInfo(FString::Printf(TEXT("%s: the stagger ends on the frame after montage %.4f s, the attack starts %.4f s later"), Name, EndedAt, Fixture.Now() - EndedSeconds));
+			TestTrue(FString::Printf(TEXT("%s: the pressed attack starts"), Name), Fixture.IsActive(LightAttackClassName));
+			TestTrue(FString::Printf(TEXT("%s: the stagger ends at %.1f s (%.4f)"), Name, OpenSeconds, EndedAt), IsLastFrameBefore(EndedAt - BufferLag, OpenSeconds));
+			TestTrue(FString::Printf(TEXT("%s: the attack starts within a frame of it"), Name), Fixture.Now() - EndedSeconds <= FrameTolerance);
+			TestFalse(FString::Printf(TEXT("%s: the attack has no guard"), Name), Fixture.Has(BFGameplayTags::State_Guard));
+			Fixture.ReleaseGuardButton();
+		}
+		{
+			FFixture Fixture;
+			if (!Fixture.Spawn(*this) || !TestTrue(TEXT("The floor spawns"), Fixture.World.StandOnFloor(*Fixture.Player)))
+			{
+				return false;
+			}
+			UCharacterMovementComponent* Movement = Fixture.Player->GetCharacterMovement();
+			Movement->bRunPhysicsWithNoController = true;
+			Fixture.HitInFrame(FromFront);
+			const UAnimMontage* Montage = Fixture.ActiveMontage();
+			if (bGuard)
+			{
+				Fixture.HoldGuardButton();
+			}
+			// The hit comes from the front, so sideways speed comes from the move input alone.
+			const auto IsStillAfterInput = [&Fixture]()
+			{
+				Fixture.Player->ApplyMoveInput(FVector2D(1.f, 0.f));
+				return FMath::Abs(Fixture.Player->GetVelocity().Y) < 1.f;
+			};
+			const float EndedAt = Fixture.TickWhile([&]() { return IsStillAfterInput() && Fixture.Has(BFGameplayTags::State_HitReact); }, Montage, 2.0);
+			const double EndedSeconds = Fixture.Now();
+			TestFalse(FString::Printf(TEXT("%s: the player does not walk in the stagger"), Name), Fixture.Has(BFGameplayTags::State_HitReact));
+			Fixture.TickWhile(IsStillAfterInput, Montage, 1.0);
+			AddInfo(FString::Printf(TEXT("%s: the stagger ends on the frame after montage %.4f s, the walk starts %.4f s later at %.1f cm/s"), Name, EndedAt,
+				Fixture.Now() - EndedSeconds, FMath::Abs(Fixture.Player->GetVelocity().Y)));
+			TestTrue(FString::Printf(TEXT("%s: the stagger ends at %.1f s with the move input held (%.4f)"), Name, OpenSeconds, EndedAt), IsLastFrameBefore(EndedAt, OpenSeconds));
+			TestTrue(FString::Printf(TEXT("%s: the player walks within two frames of it"), Name),
+				FMath::Abs(Fixture.Player->GetVelocity().Y) >= 1.f && Fixture.Now() - EndedSeconds <= 2.f * FrameTolerance);
+			TestEqual(FString::Printf(TEXT("%s: the guard is up while walking only when held"), Name), Fixture.Has(BFGameplayTags::State_Guard), bGuard);
+			Fixture.ReleaseGuardButton();
+		}
+	}
+	return true;
+}
+
+bool FBFGuardBlocksNextHitTest::RunTest(const FString& Parameters)
+{
+	using namespace BFGuardTestData;
+
+	UBFAttackDefinition* BreathHit = LoadObject<UBFAttackDefinition>(nullptr, BreathHitPath);
+	if (!TestNotNull(TEXT("DA_Dragon_LineBreathHit loads"), BreathHit))
+	{
+		return false;
+	}
+	// The breath's own hit, and the longest hit stop a stagger can have.
+	for (const bool bBreath : { true, false })
+	{
+		const TCHAR* Name = bBreath ? TEXT("Breath") : TEXT("Medium weight");
+		FFixture Fixture;
+		if (!Fixture.Spawn(*this))
+		{
+			return false;
+		}
+		if (bBreath)
+		{
+			Fixture.Attack = BreathHit;
+			Fixture.Attacker->AttackDefinition = BreathHit;
+		}
+		else
+		{
+			Fixture.Attack->Weight = EBFAttackWeight::Medium;
+		}
+		const float HPAtStart = Fixture.HP();
+		Fixture.HitInFrame(FromFront);
+		const double FirstHitAt = Fixture.Now();
+		const float FirstLoss = HPAtStart - Fixture.HP();
+		TestTrue(FString::Printf(TEXT("%s: the first hit staggers"), Name), Fixture.Has(BFGameplayTags::State_HitReact) && FirstLoss > 0.f);
+		Fixture.HoldGuardButton();
+		Fixture.AdvanceFor(BreathHitInterval - TickSeconds);
+		const float HPBefore = Fixture.HP();
+		const float StaminaBefore = Fixture.Stamina();
+		Fixture.HitInFrame(FromFront);
+		TestEqual(FString::Printf(TEXT("%s: the second hit lands 0.75 s after the first"), Name), Fixture.Now() - FirstHitAt, BreathHitInterval, 0.001);
+		const float SecondLoss = HPBefore - Fixture.HP();
+		AddInfo(FString::Printf(TEXT("%s: HP loss %.2f then %.2f, Stamina loss %.2f"), Name, FirstLoss, SecondLoss, StaminaBefore - Fixture.Stamina()));
+		TestTrue(FString::Printf(TEXT("%s: the second hit is blocked"), Name), Fixture.Attacker->WasLastHitGuarded());
+		TestEqual(FString::Printf(TEXT("%s: Stamina pays the guard cost"), Name), StaminaBefore - Fixture.Stamina(), Fixture.Attack->GuardStaminaCost, 0.01f);
+		TestTrue(FString::Printf(TEXT("%s: the shield reduces the HP loss"), Name), SecondLoss < FirstLoss);
+		TestFalse(FString::Printf(TEXT("%s: the second hit does not stagger"), Name), Fixture.Has(BFGameplayTags::State_HitReact));
+		TestTrue(FString::Printf(TEXT("%s: the guard hit plays"), Name), Fixture.Has(BFGameplayTags::State_GuardHit));
+		Fixture.ReleaseGuardButton();
+	}
+	return true;
+}
+
+bool FBFGuardWaitsForReactionsTest::RunTest(const FString& Parameters)
+{
+	using namespace BFGuardTestData;
+
+	for (const EBFHitGrade Grade : { EBFHitGrade::SmallBlow, EBFHitGrade::LargeBlow, EBFHitGrade::Faceplant })
+	{
+		const FString Name = UEnum::GetValueAsString(Grade);
+		FFixture Fixture;
+		if (!Fixture.Spawn(*this))
+		{
+			return false;
+		}
+		Fixture.Attack->HitGrade = Grade;
+		Fixture.HitInFrame(FromFront);
+		const UAnimMontage* Montage = Fixture.ActiveMontage();
+		if (!TestTrue(FString::Printf(TEXT("%s: the hit reaction plays"), *Name), Montage && Fixture.Has(BFGameplayTags::State_HitReact)))
+		{
+			return false;
+		}
+		Fixture.HoldGuardButton();
+		const float RaisedAt = Fixture.TickWhile([&Fixture]() { return !Fixture.Has(BFGameplayTags::State_Guard); }, Montage, 6.0);
+		AddInfo(FString::Printf(TEXT("%s: the held guard raises on the frame after montage %.4f of %.4f s"), *Name, RaisedAt, Montage->GetPlayLength()));
+		TestTrue(FString::Printf(TEXT("%s: the held guard raises in the end"), *Name), Fixture.Has(BFGameplayTags::State_Guard));
+		TestTrue(FString::Printf(TEXT("%s: it waits for the montage to end (%.4f)"), *Name, RaisedAt), RaisedAt >= Montage->GetPlayLength() - BlendOutSeconds - 2.f * TickSeconds);
+		Fixture.ReleaseGuardButton();
+	}
+
+	FFixture Fixture;
+	if (!Fixture.Spawn(*this))
+	{
+		return false;
+	}
+	Fixture.HoldGuardButton();
+	Fixture.Tick();
+	Fixture.SetStamina(GuardCost);
+	Fixture.HitInFrame(FromFront);
+	const UAnimMontage* Montage = Fixture.ActiveMontage();
+	if (!TestTrue(TEXT("Guard Break starts"), Montage && Fixture.Has(BFGameplayTags::State_GuardBreak)))
+	{
+		return false;
+	}
+	const float RaisedAt = Fixture.TickWhile([&Fixture]() { return !Fixture.Has(BFGameplayTags::State_Guard); }, Montage, 6.0);
+	AddInfo(FString::Printf(TEXT("Guard Break: the held guard raises on the frame after montage %.4f s"), RaisedAt));
+	TestTrue(TEXT("The held guard raises after Guard Break"), Fixture.Has(BFGameplayTags::State_Guard) && !Fixture.Has(BFGameplayTags::State_GuardBreak));
+	TestTrue(FString::Printf(TEXT("It waits for the 2.0 s of Guard Break (%.4f)"), RaisedAt), RaisedAt >= GuardBreakSeconds - 2.f * TickSeconds);
+	Fixture.ReleaseGuardButton();
 	return true;
 }
 

@@ -4,8 +4,10 @@
 #   exec(open(unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_dir())+'SourceArt/Authoring/PlayerAbilities/build_player_hit_reaction.py', encoding='utf-8').read())
 #   result = await build_player_hit_reaction(call_tool)
 # Hurt_Light_F/B/L/R are named for the side the hit comes from. Each hit reaction montage blends in over 0 s, so the
-# hit frame shows the hit pose. Each has a dodge Cancel Window from 0.5 s, attack and move Cancel Windows from 0.7 s,
+# hit frame shows the hit pose. Each has dodge and guard Cancel Windows from 0.5 s, attack and move Cancel Windows from 0.7 s,
 # and a dodge input window from the start to the dodge Cancel Window. Each window is a UBFAnimNotifyState_GrantTag on its own track.
+# The guard opens with the dodge, not with the attack: the dragon's breath hits every 0.75 s and the hit stop slows the montage,
+# so a guard opening at 0.7 s would not be up for the next hit (spec Q-030). build_hit_reaction_montages builds only these four.
 # The death montage plays Die_01 at DEATH_RATE_SCALE with auto blend out off, so it holds the last pose until the retry
 # stops it. Its Montage Notify DEATH_REST_NOTIFY marks where the body comes to rest; the death ability starts the
 # lie and dissolve times from it (spec 2026-12-09-player-death-presentation AC1, AC3).
@@ -36,10 +38,12 @@ DEATH_REST_NOTIFY = 'DeathRest'
 DEATH_REST_TRACK = 'DeathRest'
 DEATH_REST_SECONDS = 1.75
 DODGE_CANCEL_SECONDS = 0.5
+GUARD_CANCEL_SECONDS = 0.5
 LATE_CANCEL_SECONDS = 0.7
 
 HIT_REACTION_WINDOWS = [
     ('CancelWindowDodge', 'State.CancelWindow.Dodge', DODGE_CANCEL_SECONDS, None),
+    ('CancelWindowGuard', 'State.CancelWindow.Guard', GUARD_CANCEL_SECONDS, None),
     ('CancelWindowAttack', 'State.CancelWindow.Attack', LATE_CANCEL_SECONDS, None),
     ('CancelWindowMove', 'State.CancelWindow.Move', LATE_CANCEL_SECONDS, None),
     ('DodgeInputWindow', 'State.InputWindow.Dodge', 0.0, DODGE_CANCEL_SECONDS),
@@ -172,6 +176,16 @@ async def _build_hit_reaction_montage(call_tool, entry, saved, report):
     montage = _reload_so_post_load_applies_clip_rate_scale(montage)
     report[entry['montage']] = _report(montage)
     return montage
+
+
+async def build_hit_reaction_montages(call_tool):
+    saved = []
+    report = {}
+    montages = {}
+    for direction, entry in HIT_REACTION_MONTAGES.items():
+        montages[direction] = await _build_hit_reaction_montage(call_tool, entry, saved, report)
+    report['saved'] = saved
+    return montages, report
 
 
 def _add_rest_notify(montage):
@@ -364,9 +378,10 @@ async def build_player_hit_reaction(call_tool):
     saved.append(unreal.EditorAssetLibrary.save_loaded_asset(data, False))
     report[DAMAGE_REACTION_DATA] = {name: data.get_editor_property(name) for name in ('hit_direction_front_limit', 'hit_direction_back_limit', 'lie_seconds', 'dissolve_seconds')}
 
-    montages = {}
-    for direction, entry in HIT_REACTION_MONTAGES.items():
-        montages[getattr(unreal.BFHitDirection, direction)] = await _build_hit_reaction_montage(call_tool, entry, saved, report)
+    stagger_montages, stagger_report = await build_hit_reaction_montages(call_tool)
+    montages = {getattr(unreal.BFHitDirection, direction): montage for direction, montage in stagger_montages.items()}
+    saved.extend(stagger_report.pop('saved'))
+    report.update(stagger_report)
     death_montage = _build_death_montage(saved, report)
     grade_montages, grade_report = await build_hit_grade_montages(call_tool)
     saved.extend(grade_report.pop('saved'))

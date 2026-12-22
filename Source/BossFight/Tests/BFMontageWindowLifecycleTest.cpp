@@ -819,6 +819,16 @@ bool FBFWindowHitRollTest::RunTest(const FString& Parameters)
 	}, 2);
 }
 
+BF_MONTAGE_WINDOW_PATH_TEST(FBFWindowHitToGuardTest, "HitToGuard")
+bool FBFWindowHitToGuardTest::RunTest(const FString& Parameters)
+{
+	return RunPath(*this, TEXT("hit_guard"), {
+		HitAt(0),
+		WhenTag(BFGameplayTags::State_CancelWindow_Guard, [](FFixture& Fixture) { Fixture.ASC->AbilityInputTagPressed(BFGameplayTags::InputTag_Guard); }),
+		ReleaseAt(90, BFGameplayTags::InputTag_Guard),
+	}, 2);
+}
+
 BF_MONTAGE_WINDOW_PATH_TEST(FBFWindowHitHitTest, "HitToHit")
 bool FBFWindowHitHitTest::RunTest(const FString& Parameters)
 {
