@@ -132,12 +132,14 @@ CANDIDATES = {
         'VictoryBanner': {'FontSize': 60, 'TextColor': (216, 193, 90, 1.0), 'TextStartScale': 1.0, 'TextEndScale': 1.05, 'BandColor': (0, 0, 0, 1.0),
                           'BandHeight': 0.16, 'DelaySeconds': 2.0, 'FadeInSeconds': 0.3, 'HoldSeconds': 2.0, 'FadeOutSeconds': 0.4},
     },
-    # B: larger and longer: the text comes sooner and stays longer, the band is taller.
+    # B: larger and longer: the text comes sooner and stays longer, the band is taller. Its victory waits until the dragon lies on the
+    # ground (user 2026-12-22, spec Q-029): the body is down 6.2 s after the killing blow (measured 2026-12-22 on AM_Dragon_Death), and at
+    # 1.0 s the band covered the dragon while it still stood. BossFight.Dragon.AI.DeathFallsBeforeVictoryBanner compares the two.
     'B': {
         'DeathBanner': {'FontSize': 72, 'TextColor': (160, 20, 24, 1.0), 'TextStartScale': 0.95, 'TextEndScale': 1.1, 'BandColor': (0, 0, 0, 1.0),
                         'BandHeight': 0.19, 'DelaySeconds': 1.0, 'FadeInSeconds': 1.2, 'HoldSeconds': 1.8, 'FadeOutSeconds': 1.0},
         'VictoryBanner': {'FontSize': 72, 'TextColor': (230, 200, 100, 1.0), 'TextStartScale': 1.0, 'TextEndScale': 1.08, 'BandColor': (0, 0, 0, 1.0),
-                          'BandHeight': 0.19, 'DelaySeconds': 1.0, 'FadeInSeconds': 0.5, 'HoldSeconds': 3.0, 'FadeOutSeconds': 0.6},
+                          'BandHeight': 0.19, 'DelaySeconds': 6.5, 'FadeInSeconds': 0.5, 'HoldSeconds': 3.0, 'FadeOutSeconds': 0.6},
     },
     # C: smaller and quicker, with a lighter band.
     'C': {

@@ -5,8 +5,6 @@
 #   exec(open(unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_dir()) + 'SourceArt/Authoring/Dragon/build_dragon_lookat.py', encoding='utf-8').read())
 #   result = build_lookat_control_rig()
 #   result = await insert_lookat_node(call_tool)
-# insert_lookat_node connects the slot straight to the rig node and leaves the Dead Blending node out of the path. Run
-# insert_dead_blending of build_dragon_encounter.py after it.
 # Saves only the assets it builds, by path. Re-running rebuilds the rig graph and the node.
 import json
 
@@ -180,9 +178,8 @@ async def insert_lookat_node(call_tool):
         raise RuntimeError('ABP_Dragon needs the slot and the output pose; run build_dragon_base.py first')
 
     slot_info = (await call_tool(BLUEPRINT_TOOLS + 'GetNodeInfos', nodes=[{'refPath': slot}]))[0]
-    # The slot feeds the output pose, or the Dead Blending node after insert_dead_blending.
-    for fed in slot_info['outputPins'][0]['connectedPins']:
-        await call_tool(BLUEPRINT_TOOLS + 'DisconnectPins', outputPin=_pin(slot, 0, 'EGPD_Output'), inputPin=fed)
+    if slot_info['outputPins'][0]['connectedPins']:
+        await call_tool(BLUEPRINT_TOOLS + 'DisconnectPins', outputPin=_pin(slot, 0, 'EGPD_Output'), inputPin=_pin(root, 0, 'EGPD_Input'))
     rig_node = (await call_tool(BLUEPRINT_TOOLS + 'CreateNode', graph=graph, typeId='Misc.|ControlRig', pos={'x': 50, 'y': 0}))['refPath']
     rig = unreal.load_asset(DRAGON_FOLDER + '/' + CONTROL_RIG)
     node_object = unreal.find_object(None, rig_node)

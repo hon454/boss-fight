@@ -89,7 +89,8 @@
 
 // One run of the game in PIE, from the real Title map: the title screen and its start button, then the fight on the real Arena map
 // (start, the pause menu and its controls guide, death with its banner, the result menu and the retry from it, victory with its banner,
-// the result menu and the retry from it, the restart from the pause menu, deaths in and after the victory), a second victory, the result menu's title button back to the Title map, the title's quit
+// the result menu and the retry from it, the restart from the pause menu, deaths in and after the victory, a death, a pause and a restart in the wait for the victory
+// banner), a second victory, the result menu's title button back to the Title map, the title's quit
 // button, once more into the fight and back to the Title map through the pause menu, opened over a victory banner, and once more through the
 // result menu after a death, and once more into the fight for the boss intro, which is skipped, and which ends with PIE the second time. The
 // banners' sounds are followed through all of it.
@@ -137,6 +138,8 @@ namespace BFSmokeTestData
 	// Wall-clock limits, well above the death sequence and the result menu, so only a stuck run times out.
 	constexpr float StateTimeout = 10.f;
 	constexpr float DeathTimeout = 5.f;
+	// The victory banner waits for the dragon's fall (Q-029), far longer than the death banner.
+	constexpr float VictoryBannerTimeout = 30.f;
 	constexpr float RetryTimeout = 20.f;
 	constexpr float EndPlayTimeout = 20.f;
 	constexpr float TravelTimeout = 60.f;
@@ -201,6 +204,8 @@ namespace BFSmokeTestData
 		double StartedAt = 0.0;
 		double KilledAt = 0.0;
 		double DragonKilledAt = 0.0;
+		// World time of a killing blow, which stands still under a pause.
+		double VictoryStartWorldSeconds = 0.0;
 		// What the run saw when a banner left the screen.
 		int32 RetriesWhenDeathBannerEnded = -1;
 		bool bDeathBannerEndedOnItsOwn = false;
@@ -3418,7 +3423,7 @@ bool FBFSmokeOneRunTest::RunTest(const FString& Parameters)
 		return bDead && bDefeated;
 	});
 	BFSmokeTestResultSound::AddCheck(*this, Run, TEXT("The killing blow, before the victory banner"), {});
-	ADD_LATENT_AUTOMATION_COMMAND(FWaitFor(*this, Run, TEXT("the victory banner is on screen"), StateTimeout, [Run]()
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitFor(*this, Run, TEXT("the victory banner is on screen"), VictoryBannerTimeout, [Run]()
 	{
 		return IsBannerOnScreen(*Run) && BannerText(*Run) == VictoryText;
 	}));
@@ -4122,7 +4127,7 @@ bool FBFSmokeOneRunTest::RunTest(const FString& Parameters)
 		const UBFFightFlowSubsystem* Flow = FindFlow(*Run);
 		return TestTrue(TEXT("The fight flow knows the boss is defeated before the death on the result menu"), Flow && Flow->IsBossDefeated());
 	});
-	ADD_LATENT_AUTOMATION_COMMAND(FWaitFor(*this, Run, TEXT("the victory banner before the death on the result menu is on screen"), StateTimeout, [Run]()
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitFor(*this, Run, TEXT("the victory banner before the death on the result menu is on screen"), VictoryBannerTimeout, [Run]()
 	{
 		return IsBannerOnScreen(*Run) && BannerText(*Run) == VictoryText;
 	}));
@@ -4284,7 +4289,7 @@ bool FBFSmokeOneRunTest::RunTest(const FString& Parameters)
 		SetHP(*Dragon->GetAbilitySystemComponent(), 0.f);
 		return true;
 	});
-	ADD_LATENT_AUTOMATION_COMMAND(FWaitFor(*this, Run, TEXT("the victory banner before the death under it is on screen"), StateTimeout, [Run]()
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitFor(*this, Run, TEXT("the victory banner before the death under it is on screen"), VictoryBannerTimeout, [Run]()
 	{
 		return IsBannerOnScreen(*Run) && BannerText(*Run) == VictoryText;
 	}));
@@ -4511,6 +4516,107 @@ bool FBFSmokeOneRunTest::RunTest(const FString& Parameters)
 	}));
 	BFSmokeTestMenu::AddSoundCheck(*this, Run, TEXT("The restart after the short victory"), TEXT("Open Confirm"));
 
+	// Q-029 AC3: the run goes on between the killing blow and the victory banner. The player's death then takes the result without a victory
+	// banner or its sound. The pause stops the wait, and the restart from it drops the wait: the next victory waits its whole delay again.
+	const auto AddVictoryWait = [this, Run](const TCHAR* When)
+	{
+		AddStep(Run, [this, Run, When]()
+		{
+			ABFBossCharacter* Dragon = Run->Dragon.Get();
+			if (!TestNotNull(FString::Printf(TEXT("%s: the dragon is there"), When), Dragon))
+			{
+				return false;
+			}
+			Run->ResultSounds.Reset();
+			Run->VictoryStartWorldSeconds = Run->World->GetTimeSeconds();
+			SetHP(*Dragon->GetAbilitySystemComponent(), 0.f);
+			return true;
+		});
+		ADD_LATENT_AUTOMATION_COMMAND(FWaitFor(*this, Run, FString::Printf(TEXT("1 s of the wait for the victory banner (%s)"), When), StateTimeout, [Run]()
+		{
+			return Run->World.IsValid() && Run->World->GetTimeSeconds() - Run->VictoryStartWorldSeconds >= 1.0;
+		}));
+		AddStep(Run, [this, Run, When]()
+		{
+			const ABFHUD* HUD = FindHUD(*Run);
+			return TestTrue(FString::Printf(TEXT("%s: the victory waits with no banner on screen"), When), HUD && HUD->GetResultPhase() == EBFResultPhase::Victory && !IsBannerOnScreen(*Run));
+		});
+	};
+	AddVictoryWait(TEXT("Before the death in the wait for the banner"));
+	AddStep(Run, [this, Run]()
+	{
+		ABFPlayerCharacter* Player = Run->Player.Get();
+		if (!TestNotNull(TEXT("The player is there to die in the wait for the victory banner"), Player))
+		{
+			return false;
+		}
+		SetHP(*Player->GetAbilitySystemComponent(), 0.f);
+		return true;
+	});
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitFor(*this, Run, TEXT("the death banner after the death in the wait for the victory banner is on screen"), StateTimeout, [Run]()
+	{
+		return IsBannerOnScreen(*Run) && BannerText(*Run) == DeathText;
+	}));
+	BFSmokeTestResultSound::AddCheck(*this, Run, TEXT("The death in the wait for the victory banner"), { BFSmokeTestResultSound::PlayDeath });
+	const TSharedRef<BFSmokeTestDeathMenu::FState> DeathInWait = BFSmokeTestDeathMenu::AddOpens(*this, Run, TEXT("The death in the wait for the victory banner"));
+	BFSmokeTestDeathMenu::AddRestart(*this, Run, DeathInWait, TEXT("The death in the wait for the victory banner"));
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitFor(*this, Run, TEXT("the dragon sleeps in Dormant after the death in the wait for the victory banner"), StateTimeout, [Run]()
+	{
+		return IsDragonIn(*Run, DormantState);
+	}));
+
+	AddVictoryWait(TEXT("Before the pause in the wait for the banner"));
+	AddStep(Run, [this, Run]() { return BFSmokeTestPause::Press(*this, *Run, BFSmokeTestPause::PauseKey(), TEXT("in the wait for the victory banner")); });
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitFor(*this, Run, TEXT("the pause menu opens in the wait for the victory banner"), StateTimeout, [Run]() { return BFSmokeTestPause::IsPauseMenuReady(*Run); }));
+	TSharedRef<float> WaitedBeforePause = MakeShared<float>(0.f);
+	AddStep(Run, [Run, Pause, WaitedBeforePause]()
+	{
+		*WaitedBeforePause = FindHUD(*Run)->GetResultPhaseSeconds();
+		Pause->WallSeconds = FPlatformTime::Seconds();
+		return true;
+	});
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitFor(*this, Run, TEXT("half a second of wall-clock time paused in the wait for the victory banner"), StateTimeout, [Pause]()
+	{
+		return FPlatformTime::Seconds() - Pause->WallSeconds >= BFSmokeTestPause::FrozenSeconds;
+	}));
+	AddStep(Run, [this, Run, WaitedBeforePause]()
+	{
+		TestEqual(TEXT("The pause stops the wait for the victory banner"), FindHUD(*Run)->GetResultPhaseSeconds(), *WaitedBeforePause);
+		return BFSmokeTestPause::Press(*this, *Run, BFSmokeTestPause::PauseKey(), TEXT("to go on with the wait for the victory banner"));
+	});
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitFor(*this, Run, TEXT("the pause menu closes and the wait for the victory banner goes on"), StateTimeout, [Run, WaitedBeforePause]()
+	{
+		return BFSmokeTestPause::IsPauseClosed(*Run) && FindHUD(*Run)->GetResultPhaseSeconds() > *WaitedBeforePause;
+	}));
+	AddStep(Run, [this, Run]() { return BFSmokeTestPause::Press(*this, *Run, BFSmokeTestPause::PauseKey(), TEXT("to restart in the wait for the victory banner")); });
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitFor(*this, Run, TEXT("the pause menu opens for the restart in the wait for the victory banner"), StateTimeout, [Run]() { return BFSmokeTestPause::IsPauseMenuReady(*Run); }));
+	AddStep(Run, [this, Run]() { return BFSmokeTestPause::Press(*this, *Run, EKeys::Down, TEXT("to the restart button in the wait for the victory banner")); });
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitFor(*this, Run, TEXT("the focus is on the restart button in the wait for the victory banner"), StateTimeout, [Run]()
+	{
+		return BFSmokeTestPause::IsPauseMenuReady(*Run, &UBFPauseMenuWidget::GetRestartButton);
+	}));
+	TSharedRef<int32> RetriesBeforeWaitRestart = MakeShared<int32>(-1);
+	AddStep(Run, [this, Run, RetriesBeforeWaitRestart]()
+	{
+		*RetriesBeforeWaitRestart = RetryCount(*Run);
+		return BFSmokeTestPause::Press(*this, *Run, EKeys::Enter, TEXT("on the restart button in the wait for the victory banner"));
+	});
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitFor(*this, Run, TEXT("the restart in the wait for the victory banner starts"), RetryTimeout, [Run, RetriesBeforeWaitRestart]()
+	{
+		return RetryCount(*Run) == *RetriesBeforeWaitRestart + 1;
+	}));
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitFor(*this, Run, TEXT("the dragon sleeps in Dormant after the restart in the wait for the victory banner"), StateTimeout, [Run]()
+	{
+		return IsDragonIn(*Run, DormantState) && BFSmokeTestPause::IsPauseClosed(*Run);
+	}));
+	AddStep(Run, [this, Run]()
+	{
+		const ABFHUD* HUD = FindHUD(*Run);
+		return TestTrue(TEXT("The restart in the wait for the victory banner leaves no result"), HUD && HUD->GetResultPhase() == EBFResultPhase::None);
+	});
+	BFSmokeTestMenu::AddSoundCheck(*this, Run, TEXT("The pause and the restart in the wait for the victory banner"), TEXT("Open Cancel Open Move Confirm"));
+	BFSmokeTestResultSound::AddCheck(*this, Run, TEXT("The restart in the wait for the victory banner"), {});
+
 	// Q-006 AC2: the dragon dies again, and the result menu's title button, reached with the arrow key and pressed with Enter, opens the
 	// Title map.
 	AddStep(Run, [this, Run]()
@@ -4525,14 +4631,22 @@ bool FBFSmokeOneRunTest::RunTest(const FString& Parameters)
 		TestEqual(TEXT("No menu is open before the second victory"), MenuCount(*Run), 0);
 		Run->BlackoutWhenMenuOpened = -1.f;
 		Run->DragonKilledAt = FPlatformTime::Seconds();
+		Run->VictoryStartWorldSeconds = Run->World->GetTimeSeconds();
 		SetHP(*Dragon->GetAbilitySystemComponent(), 0.f);
 		const UBFFightFlowSubsystem* Flow = FindFlow(*Run);
 		return TestTrue(TEXT("The fight flow knows the boss is defeated again"), Flow && Flow->IsBossDefeated());
 	});
-	ADD_LATENT_AUTOMATION_COMMAND(FWaitFor(*this, Run, TEXT("the second victory banner is on screen"), StateTimeout, [Run]()
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitFor(*this, Run, TEXT("the second victory banner is on screen"), VictoryBannerTimeout, [Run]()
 	{
 		return IsBannerOnScreen(*Run) && BannerText(*Run) == VictoryText;
 	}));
+	AddStep(Run, [this, Run]()
+	{
+		const double Waited = Run->World->GetTimeSeconds() - Run->VictoryStartWorldSeconds;
+		const ABFHUD* HUD = FindHUD(*Run);
+		const float Delay = HUD && HUD->ResultSettings ? HUD->ResultSettings->VictoryBanner.DelaySeconds : 0.f;
+		return TestTrue(FString::Printf(TEXT("After the restart in the wait, the next victory banner waits its whole delay (%.2f s of %.2f s)"), Waited, Delay), Delay > 0.f && Waited >= Delay);
+	});
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitFor(*this, Run, TEXT("the second victory banner leaves the screen"), StateTimeout, [Run]() { return !IsBannerOnScreen(*Run); }));
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitFor(*this, Run, TEXT("the result menu opens again"), StateTimeout, [Run]()
 	{
@@ -4805,7 +4919,7 @@ bool FBFSmokeOneRunTest::RunTest(const FString& Parameters)
 		SetHP(*Dragon->GetAbilitySystemComponent(), 0.f);
 		return true;
 	});
-	ADD_LATENT_AUTOMATION_COMMAND(FWaitFor(*this, Run, TEXT("the victory banner before the pause menu's title button is on screen"), StateTimeout, [Run]()
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitFor(*this, Run, TEXT("the victory banner before the pause menu's title button is on screen"), VictoryBannerTimeout, [Run]()
 	{
 		return IsBannerOnScreen(*Run) && BannerText(*Run) == VictoryText;
 	}));

@@ -222,7 +222,8 @@ bool FBFResultSettingsAssetTest::RunTest(const FString& Parameters)
 	}
 	TestEqual(TEXT("Fade-out of a cut sound"), Settings->SoundFadeOutSeconds, 0.5f, Tolerance);
 
-	// Spec Q-015 AC4: the banners are candidate B, which the user chose on 2026-12-21 (docs/game-rules.md "승리").
+	// Spec Q-015 AC4: the banners are candidate B, which the user chose on 2026-12-21 (docs/game-rules.md "승리"). Spec Q-029 moved
+	// the victory's delay behind the dragon's fall; BossFight.Dragon.AI.DeathFallsBeforeVictoryBanner holds the two together.
 	struct FCandidate
 	{
 		const TCHAR* Name;
@@ -238,7 +239,7 @@ bool FBFResultSettingsAssetTest::RunTest(const FString& Parameters)
 	};
 	const FCandidate CandidateB[] = {
 		{ TEXT("Death"), &Settings->DeathBanner, 72.f, FColor(160, 20, 24), 0.95f, 1.1f, 1.f, 1.2f, 1.8f, 1.f },
-		{ TEXT("Victory"), &Settings->VictoryBanner, 72.f, FColor(230, 200, 100), 1.f, 1.08f, 1.f, 0.5f, 3.f, 0.6f },
+		{ TEXT("Victory"), &Settings->VictoryBanner, 72.f, FColor(230, 200, 100), 1.f, 1.08f, 6.5f, 0.5f, 3.f, 0.6f },
 	};
 	for (const FCandidate& Want : CandidateB)
 	{

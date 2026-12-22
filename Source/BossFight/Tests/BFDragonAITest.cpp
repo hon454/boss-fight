@@ -7,8 +7,11 @@
 #include "AbilitySystem/BFGameplayTags.h"
 #include "AbilitySystem/BFTagCooldownEffect.h"
 #include "Algo/Find.h"
+#include "Animation/AnimBlueprintGeneratedClass.h"
 #include "Animation/AnimInstance.h"
 #include "Animation/AnimMontage.h"
+#include "Animation/AnimNode_DeadBlending.h"
+#include "Animation/AnimSequence.h"
 #include "Boss/BFBossCombatComponent.h"
 #include "Boss/BFBossCombatSettings.h"
 #include "Character/BFBossCharacter.h"
@@ -19,6 +22,7 @@
 #include "GameFramework/PlayerController.h"
 #include "GameplayEffect.h"
 #include "Tests/BFTestWorld.h"
+#include "UI/BFResultSettings.h"
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFDragonAwakenByDistanceTest, "BossFight.Dragon.AI.AwakensWithinDistance",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
@@ -36,7 +40,9 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFDragonPatternCooldownTest, "BossFight.Dragon
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFDragonDeathFromAnyStateTest, "BossFight.Dragon.AI.DeathFromAnyState",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFDragonDeathFallTest, "BossFight.Dragon.AI.DeathFallsSoonWithoutASnap",
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFDragonDeathMontageTest, "BossFight.Dragon.AI.DeathPlaysTheWholeClip",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFDragonDeathFallTest, "BossFight.Dragon.AI.DeathFallsBeforeVictoryBanner",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFDragonNoTargetTest, "BossFight.Dragon.AI.NoTargetWaits",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
@@ -59,6 +65,9 @@ namespace BFDragonAITestData
 	const TCHAR* const DragonClassPath = TEXT("/Game/_BossFight/Dragon/BP_Dragon.BP_Dragon_C");
 	const TCHAR* const CombatSettingsPath = TEXT("/Game/_BossFight/Dragon/Data/DA_Dragon_Combat.DA_Dragon_Combat");
 	const TCHAR* const DeathMontagePath = TEXT("/Game/_BossFight/Dragon/Montages/AM_Dragon_Death.AM_Dragon_Death");
+	const TCHAR* const DeathClipPath = TEXT("/Game/Fab/UltimateDragonBoss/Animations/AS_Dragon_Death.AS_Dragon_Death");
+	const TCHAR* const AnimClassPath = TEXT("/Game/_BossFight/Dragon/ABP_Dragon.ABP_Dragon_C");
+	const TCHAR* const ResultSettingsPath = TEXT("/Game/_BossFight/UI/Result/DA_ResultScreen.DA_ResultScreen");
 	constexpr float TickSeconds = 1.f / 60.f;
 	constexpr float PlayerHP = 100000.f;
 
@@ -587,8 +596,39 @@ bool FBFDragonDeathFromAnyStateTest::RunTest(const FString& Parameters)
 	return true;
 }
 
-// The body is down when the pelvis and the chest are at the height they lie at, and stay there. The idle clip stands under the montage slot,
-// so a death that lets it through while it blends out of an attack throws the bones: the mean bone speed shows that.
+// Spec Q-029 AC1: the user chose the whole death clip at its own speed, blended in the standard way. An inertialized blend would need a node in
+// ABP_Dragon that serves it.
+bool FBFDragonDeathMontageTest::RunTest(const FString& Parameters)
+{
+	using namespace BFDragonAITestData;
+
+	const UAnimMontage* Death = LoadObject<UAnimMontage>(nullptr, DeathMontagePath);
+	const UAnimSequence* Clip = LoadObject<UAnimSequence>(nullptr, DeathClipPath);
+	const UAnimBlueprintGeneratedClass* AnimClass = LoadObject<UAnimBlueprintGeneratedClass>(nullptr, AnimClassPath);
+	if (!TestNotNull(TEXT("AM_Dragon_Death loads"), Death) || !TestNotNull(TEXT("AS_Dragon_Death loads"), Clip) || !TestNotNull(TEXT("ABP_Dragon loads"), AnimClass)
+		|| !TestEqual(TEXT("Slots of the montage"), Death->SlotAnimTracks.Num(), 1) || !TestEqual(TEXT("Segments of the slot"), Death->SlotAnimTracks[0].AnimTrack.AnimSegments.Num(), 1))
+	{
+		return false;
+	}
+	constexpr float Tolerance = 0.001f;
+	const FAnimSegment& Segment = Death->SlotAnimTracks[0].AnimTrack.AnimSegments[0];
+	TestTrue(TEXT("The montage plays AS_Dragon_Death"), Segment.GetAnimReference() == Clip);
+	TestEqual(TEXT("The segment starts the montage"), Segment.StartPos, 0.f, Tolerance);
+	TestEqual(TEXT("The clip plays from its start"), Segment.AnimStartTime, 0.f, Tolerance);
+	TestEqual(TEXT("The clip plays to its end"), Segment.AnimEndTime, Clip->GetPlayLength(), Tolerance);
+	TestEqual(TEXT("The montage is as long as the clip"), Death->GetPlayLength(), Clip->GetPlayLength(), Tolerance);
+	TestEqual(TEXT("The clip plays at its own speed"), Segment.AnimPlayRate * Death->RateScale * Clip->RateScale, 1.f, Tolerance);
+	TestTrue(TEXT("The blend in is a standard blend"), Death->BlendModeIn == EMontageBlendMode::Standard);
+	TestEqual(TEXT("Blend in time"), Death->BlendIn.GetBlendTime(), 0.25f, Tolerance);
+	for (const FStructProperty* Node : AnimClass->GetAnimNodeProperties())
+	{
+		TestFalse(FString::Printf(TEXT("%s is not a Dead Blending node"), *Node->GetName()), Node->Struct->IsChildOf(FAnimNode_DeadBlending::StaticStruct()));
+	}
+	return true;
+}
+
+// Spec Q-029 AC2: the banner covers the middle of the screen, so it waits until the body is down. The body is down when the pelvis and the
+// chest are at the height they lie at, and stay there.
 bool FBFDragonDeathFallTest::RunTest(const FString& Parameters)
 {
 	using namespace BFDragonAITestData;
@@ -607,11 +647,15 @@ bool FBFDragonDeathFallTest::RunTest(const FString& Parameters)
 		{ TEXT("RearingFireballs"), FVector(2500.f, 0.f, 0.f), { BFGameplayTags::Cooldown_Dragon_LineBreath }, 3.f },
 		{ TEXT("RightClawAndBiteCombo"), FVector(1100.f, 0.f, 0.f), { BFGameplayTags::Cooldown_Dragon_RightClawSwipe, BFGameplayTags::Cooldown_Dragon_LeftClawSwipe }, 1.f }
 	};
-	constexpr float MaxFallSeconds = 2.5f;
 	constexpr double LyingTolerance = 25.;
 	constexpr double MaxLyingHeight = 200.;
-	constexpr double MaxMeanSpeed = 2500.;
 	const FName BodyBones[] = { TEXT("Pelvis"), TEXT("Spine_03") };
+	const UBFResultSettings* Result = LoadObject<UBFResultSettings>(nullptr, ResultSettingsPath);
+	if (!TestNotNull(TEXT("DA_ResultScreen loads"), Result))
+	{
+		return false;
+	}
+	const float BannerSeconds = Result->VictoryBanner.DelaySeconds;
 	for (const FCase& Case : Cases)
 	{
 		const FString Name = Case.State.ToString();
@@ -646,33 +690,22 @@ bool FBFDragonDeathFallTest::RunTest(const FString& Parameters)
 		};
 		KillDragon(Scene);
 		TArray<FVector2D> Heights;
-		TArray<FTransform> Pose = Mesh->GetComponentSpaceTransforms();
-		double FastestMeanSpeed = 0.;
 		const UAnimMontage* Death = LoadObject<UAnimMontage>(nullptr, DeathMontagePath);
 		constexpr float AfterDeathSeconds = 1.f;
-		const float WatchSeconds = FMath::Max(Death->GetPlayLength(), MaxFallSeconds) + AfterDeathSeconds;
+		const float WatchSeconds = Death->GetPlayLength() + AfterDeathSeconds;
 		for (float Seconds = 0.f; Seconds < WatchSeconds; Seconds += TickSeconds)
 		{
 			Tick(World);
-			const TArray<FTransform>& NewPose = Mesh->GetComponentSpaceTransforms();
-			double Distance = 0.;
-			for (int32 Bone = 0; Bone < Pose.Num(); ++Bone)
-			{
-				Distance += FVector::Dist(Pose[Bone].GetLocation(), NewPose[Bone].GetLocation());
-			}
-			FastestMeanSpeed = FMath::Max(FastestMeanSpeed, Distance / FMath::Max(Pose.Num(), 1) / TickSeconds);
-			Pose = NewPose;
 			Heights.Add(GetBodyHeights());
 		}
 		const FVector2D Lying = Heights.Last();
 		const int32 LastUp = Heights.FindLastByPredicate([&Lying](const FVector2D& Height) { return Height.X > Lying.X + LyingTolerance || Height.Y > Lying.Y + LyingTolerance; });
 		// The index of a sample is the ticks before it, so the first sample down is one tick after the last one up.
 		const float FallSeconds = (LastUp + 2) * TickSeconds;
-		AddInfo(FString::Printf(TEXT("Killed in %s: down after %.2f s, lying at pelvis %.0f chest %.0f cm, fastest mean bone speed %.0f cm/s"), *Name, FallSeconds, Lying.X, Lying.Y, FastestMeanSpeed));
+		AddInfo(FString::Printf(TEXT("Killed in %s: down after %.2f s, lying at pelvis %.0f chest %.0f cm, the victory banner starts after %.2f s"), *Name, FallSeconds, Lying.X, Lying.Y, BannerSeconds));
 		TestTrue(FString::Printf(TEXT("Killed in %s: the dragon stood and fell"), *Name), LastUp != INDEX_NONE);
-		TestTrue(FString::Printf(TEXT("Killed in %s: the body is down within %.1f s (%.2f)"), *Name, MaxFallSeconds, FallSeconds), FallSeconds <= MaxFallSeconds);
+		TestTrue(FString::Printf(TEXT("Killed in %s: the body is down (%.2f s) before the victory banner starts (%.2f s)"), *Name, FallSeconds, BannerSeconds), FallSeconds < BannerSeconds);
 		TestTrue(FString::Printf(TEXT("Killed in %s: the dragon lies on the floor (pelvis %.0f, chest %.0f)"), *Name, Lying.X, Lying.Y), Lying.X < MaxLyingHeight && Lying.Y < MaxLyingHeight);
-		TestTrue(FString::Printf(TEXT("Killed in %s: the bones move at most %.0f cm/s on average (%.0f)"), *Name, MaxMeanSpeed, FastestMeanSpeed), FastestMeanSpeed < MaxMeanSpeed);
 		Scene.Tree->StopLogic(TEXT("Test end"));
 	}
 	return true;
