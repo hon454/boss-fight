@@ -360,18 +360,31 @@ bool FBFDragonBehindPatternTest::RunTest(const FString& Parameters)
 {
 	using namespace BFDragonAITestData;
 
-	FBFTestWorld World;
-	FDragonAIScene Scene;
-	if (!SpawnPlayer(*this, World, FVector(-1400.f, 0.f, 0.f), Scene) || !SpawnDragon(*this, World, Scene))
+	struct FCase
 	{
-		return false;
-	}
-	if (!StartAwake(*this, World, Scene))
+		float Distance;
+		float Angle;
+		FName State;
+	};
+	// Each edge of the pattern's range from both sides. The roar also covers the places within 1500 cm, but it is on cooldown from the
+	// awakening. No other pattern covers these places, so outside the range the dragon turns.
+	const FName Tail = TEXT("TailSwipeDouble");
+	const FName Turn = TEXT("Turn");
+	const FCase Cases[] = { { 1400.f, 180.f, Tail }, { 560.f, 180.f, Tail }, { 560.f, 121.f, Tail }, { 560.f, -121.f, Tail }, { 1900.f, 121.f, Tail },
+		{ 540.f, 180.f, Turn }, { 1400.f, 119.f, Turn }, { 1400.f, -119.f, Turn }, { 2000.f, 180.f, Turn } };
+	for (const FCase& Case : Cases)
 	{
-		return false;
+		FBFTestWorld World;
+		FDragonAIScene Scene;
+		const FVector PlayerLocation = FRotator(0.f, Case.Angle, 0.f).RotateVector(FVector(Case.Distance, 0.f, 0.f));
+		if (!SpawnPlayer(*this, World, PlayerLocation, Scene) || !SpawnDragon(*this, World, Scene) || !StartAwake(*this, World, Scene))
+		{
+			return false;
+		}
+		TestTrue(FString::Printf(TEXT("A player %.0f cm away at %.0f degrees puts the dragon in %s (in %s)"), Case.Distance, Case.Angle, *Case.State.ToString(), *Scene.States()),
+			Scene.IsIn(Case.State));
+		Scene.Tree->StopLogic(TEXT("Test end"));
 	}
-	TestTrue(FString::Printf(TEXT("A player behind makes the dragon pick TailSwipeDouble (in %s)"), *Scene.States()), Scene.IsIn(TEXT("TailSwipeDouble")));
-	Scene.Tree->StopLogic(TEXT("Test end"));
 	return true;
 }
 

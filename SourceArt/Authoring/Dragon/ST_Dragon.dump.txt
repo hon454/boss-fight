@@ -40,9 +40,9 @@ Root type=STATE selection=TRY_SELECT_CHILDREN_IN_ORDER weight=1.0
         task#38 BFStateTreeTask_SetTagCooldown node=(bTaskEnabled=True,bHasTaskCompletionDelegateDispatcher=False,TransitionHandlingPriority=Normal,bConsideredForCompletion=False,bCanEditConsideredForCompletion=False,Name="") inst=(Actor=None,Tag=(TagName="Cooldown.Dragon.LeftClawSwipe"),Seconds=2.000000)
         trans trigger=ON_STATE_COMPLETED to=Recover priority=NORMAL event=(TagName="")
       TailSwipeDouble type=STATE selection=TRY_SELECT_CHILDREN_IN_ORDER weight=2.0
-        cond#41 StateTreeCompareFloatCondition node=(bInvert=False,Operator=GreaterOrEqual,Operand=And,DeltaIndent=0,EvaluationMode=Evaluated,Name="") inst=(Left=0.000000,Right=900.000000)
+        cond#41 StateTreeCompareFloatCondition node=(bInvert=False,Operator=GreaterOrEqual,Operand=And,DeltaIndent=0,EvaluationMode=Evaluated,Name="") inst=(Left=0.000000,Right=550.000000)
         cond#42 StateTreeCompareFloatCondition node=(bInvert=False,Operator=LessOrEqual,Operand=And,DeltaIndent=0,EvaluationMode=Evaluated,Name="") inst=(Left=0.000000,Right=1950.000000)
-        cond#43 BFStateTreeCondition_AbsoluteAngleCompare node=(Operator=GreaterOrEqual,bInvert=False,Operand=And,DeltaIndent=0,EvaluationMode=Evaluated,Name="") inst=(SignedAngle=0.000000,Threshold=150.000000)
+        cond#43 BFStateTreeCondition_AbsoluteAngleCompare node=(Operator=GreaterOrEqual,bInvert=False,Operand=And,DeltaIndent=0,EvaluationMode=Evaluated,Name="") inst=(SignedAngle=0.000000,Threshold=120.000000)
         cond#44 BFStateTreeCondition_HasOwnedTag node=(bInvert=True,Operand=And,DeltaIndent=0,EvaluationMode=Evaluated,Name="") inst=(Actor=None,Tag=(TagName="Cooldown.Dragon.TailSwipeDouble"))
         consideration#45 StateTreeConstantConsideration node=(Operand=And,DeltaIndent=0,Name="") inst=(Constant=1.000000)
         task#46 BFStateTreeTask_ActivateAttack node=(bTaskEnabled=True,bHasTaskCompletionDelegateDispatcher=False,TransitionHandlingPriority=Normal,bConsideredForCompletion=True,bCanEditConsideredForCompletion=True,Name="") inst=(Boss=None,Attack="/Script/BossFight.BFBossAttackDefinition'/Game/_BossFight/Dragon/Data/DA_Dragon_Attack_TailSwipeDouble.DA_Dragon_Attack_TailSwipeDouble'",Target=None)

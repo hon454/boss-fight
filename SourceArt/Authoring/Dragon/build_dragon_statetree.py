@@ -59,7 +59,9 @@ PATTERNS = [
     # 2026-12-18: the left forepaw's swipe, the right swipe's row as it is (spec 2026-12-18-dragon-left-claw-swipe). The two swipes
     # come up equally often at the same distance, so the player has to read which forepaw comes.
     ('LeftClawSwipe', 950.0, 1250.0, 0.0, 60.0, 2.0, 2.0, 0.0),
-    ('TailSwipeDouble', 900.0, 1950.0, 150.0, 180.0, 2.0, 2.0, 0.0),
+    # 2026-12-22: widened from 900 cm and 150 degrees to reach a player at the hind feet (Q-031). Closer than 550 cm the body push can
+    # move a standing player out of the tail's way (measured in PIE: misses at 450 and 500 cm).
+    ('TailSwipeDouble', 550.0, 1950.0, 120.0, 180.0, 2.0, 2.0, 0.0),
     ('RightClawAndBiteCombo', 950.0, 1250.0, 0.0, 60.0, 6.0, 1.5, 0.0),
     ('RightClawSlam', 700.0, 950.0, 0.0, 30.0, 8.0, 1.0, 0.0),
     # 2026-12-18: the left forepaw's slam, the right slam's row as it is (spec 2026-12-18-dragon-left-claw-slam). The two slams
