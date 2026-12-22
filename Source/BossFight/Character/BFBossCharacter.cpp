@@ -44,6 +44,7 @@ ABFBossCharacter::ABFBossCharacter(const FObjectInitializer& ObjectInitializer)
 	// The physics asset bodies stop the player. The root capsule stands in the middle of the belly, so it lets the player through.
 	GetMesh()->SetCollisionResponseToChannel(ECC_Pawn, ECR_Block);
 	GetCapsuleComponent()->SetCollisionResponseToChannel(ECC_Pawn, ECR_Ignore);
+	GetCapsuleComponent()->SetCollisionResponseToChannel(BFCollisionChannels::BossBounds, ECR_Block);
 	GetMesh()->CanCharacterStepUpOn = ECB_No;
 	GetMesh()->SetWalkableSlopeOverride(FWalkableSlopeOverride(WalkableSlope_Unwalkable, 0.f));
 }

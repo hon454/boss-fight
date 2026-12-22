@@ -26,6 +26,7 @@
 #include "Combat/BFSwordTrailComponent.h"
 #include "Combat/BFLockOnComponent.h"
 #include "Combat/BFWeaponDefinition.h"
+#include "Components/CapsuleComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Materials/MaterialInterface.h"
@@ -87,6 +88,7 @@ ABFPlayerCharacter::ABFPlayerCharacter(const FObjectInitializer& ObjectInitializ
 	StaminaRegenHoldTags.AddTag(BFGameplayTags::State_GuardHit);
 
 	GetMesh()->SetCollisionResponseToChannel(BFCollisionChannels::HitDetection, ECR_Overlap);
+	GetCapsuleComponent()->SetCollisionResponseToChannel(BFCollisionChannels::PlayerBounds, ECR_Block);
 }
 
 void ABFPlayerCharacter::BeginPlay()
