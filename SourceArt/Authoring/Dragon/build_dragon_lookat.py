@@ -6,6 +6,7 @@
 #   result = build_lookat_control_rig()
 #   result = await insert_lookat_node(call_tool)
 # Saves only the assets it builds, by path. Re-running rebuilds the rig graph and the node.
+# Run build_dragon_eyelids.py again afterwards.
 import json
 
 import unreal

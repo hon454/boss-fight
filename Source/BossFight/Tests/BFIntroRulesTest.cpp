@@ -2,6 +2,7 @@
 
 #if WITH_EDITOR && WITH_DEV_AUTOMATION_TESTS
 
+#include "Boss/BFBossIntroSettings.h"
 #include "Player/BFIntroRules.h"
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFIntroStartRulesTest, "BossFight.Intro.Rules.Start",
@@ -9,6 +10,10 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFIntroStartRulesTest, "BossFight.Intro.Rules.
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFIntroPhaseRulesTest, "BossFight.Intro.Rules.Phases",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFIntroDarknessRulesTest, "BossFight.Intro.Rules.Darkness",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFIntroEyeRulesTest, "BossFight.Intro.Rules.Eyes",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFIntroAwakenRulesTest, "BossFight.Intro.Rules.AwakenSeconds",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
 
 bool FBFIntroStartRulesTest::RunTest(const FString& Parameters)
@@ -87,6 +92,44 @@ bool FBFIntroDarknessRulesTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("The fight shows after that time"), ShouldReveal(0.5f, 0.5f, 1.5f, true));
 	TestFalse(TEXT("Black goes on for a boss that is not ready"), ShouldReveal(1.49f, 0.5f, 1.5f, false));
 	TestTrue(TEXT("But not for ever"), ShouldReveal(1.5f, 0.5f, 1.5f, false));
+	return true;
+}
+
+bool FBFIntroEyeRulesTest::RunTest(const FString& Parameters)
+{
+	using namespace BFIntroRules;
+	const auto Is = [this](const TCHAR* What, float Actual, float Expected) { TestEqual(What, Actual, Expected, 0.0001f); };
+
+	Is(TEXT("Before the mark the eyes are shut"), EyesOpenAlpha(-1.f, 0.15f), 0.f);
+	Is(TEXT("Halfway the eyes are half open"), EyesOpenAlpha(0.075f, 0.15f), 0.5f);
+	Is(TEXT("Open eyes stay open"), EyesOpenAlpha(5.f, 0.15f), 1.f);
+	Is(TEXT("No time opens the eyes at once"), EyesOpenAlpha(0.f, 0.f), 1.f);
+
+	const FBFIntroEyeLook Looks[] = { { 0.5f, FRotator(30.f, -10.f, 0.f) }, { 0.8f, FRotator(-3.f, -35.f, 0.f) } };
+	const auto Look = [&Looks](float Seconds, float DartSeconds = 0.1f) { return EyeLook(Looks, Seconds, DartSeconds); };
+	TestTrue(TEXT("Before the first look the eyeballs are the clip's"), Look(0.5f).IsNearlyZero());
+	TestTrue(TEXT("Halfway to the first look"), Look(0.55f).Equals(FRotator(15.f, -5.f, 0.f), 0.001f));
+	TestTrue(TEXT("The first look stays"), Look(0.61f).Equals(Looks[0].Rotation, 0.001f) && Look(0.8f).Equals(Looks[0].Rotation, 0.001f));
+	TestTrue(TEXT("Halfway from the first look to the second"), Look(0.85f).Equals(FRotator(13.5f, -22.5f, 0.f), 0.001f));
+	TestTrue(TEXT("The last look stays"), Look(9.f).Equals(Looks[1].Rotation, 0.001f));
+	TestTrue(TEXT("No time turns the eyeballs at once"), Look(0.5f, 0.f).Equals(Looks[0].Rotation, 0.001f));
+	TestTrue(TEXT("Without looks the eyeballs are the clip's"), EyeLook({}, 9.f, 0.1f).IsNearlyZero());
+	return true;
+}
+
+bool FBFIntroAwakenRulesTest::RunTest(const FString& Parameters)
+{
+	using namespace BFIntroRules;
+	const auto Is = [this](const TCHAR* What, float Actual, float Expected) { TestEqual(What, Actual, Expected, 0.0001f); };
+
+	Is(TEXT("Before the boss wakes the montage waits at its start"), AwakenSeconds(-0.5f, 6.f, 0.8f), 0.f);
+	Is(TEXT("The montage runs slowly first"), AwakenSeconds(5.f, 6.f, 0.8f), 4.f);
+	Is(TEXT("From then on it runs at its own speed"), AwakenSeconds(8.f, 6.f, 0.8f), 6.8f);
+	Is(TEXT("Without a slow part it runs with the take"), AwakenSeconds(5.f, TNumericLimits<float>::Max(), 1.f), 5.f);
+
+	Is(TEXT("As black begins the montage is one black screen early"), ResumeAwakenFrom(7.5f, 0.f, 0.5f), 7.f);
+	Is(TEXT("Later in the black screen it is less early"), ResumeAwakenFrom(7.5f, 0.2f, 0.5f), 7.2f);
+	Is(TEXT("After the black screen's time it is there"), ResumeAwakenFrom(7.5f, 0.9f, 0.5f), 7.5f);
 	return true;
 }
 

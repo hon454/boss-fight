@@ -4,6 +4,7 @@
 #   result = await build_dragon_anim_blueprint(call_tool)
 #   result = await build_dragon_blueprint(call_tool)
 # Saves only the assets it builds, by path. Re-running rebuilds the anim graph and rewrites the blueprint values.
+# Run build_dragon_eyelids.py again afterwards.
 import json
 
 import unreal

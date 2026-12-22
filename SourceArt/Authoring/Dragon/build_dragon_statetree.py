@@ -17,10 +17,8 @@
 #   |           OnEvent(Event.Awaken) -> Awaken: the intro wakes the dragon at the cut that shows it
 #   |- Awaken   Enter: not Has Owned Tag(State.Dead). tasks: Play Montage(AM_Dragon_Equip), Set Tag Cooldown(Cooldown.Dragon.Roar, the
 #   |           roar's cooldown in PATTERNS: the clip has a roar of its own). OnStateCompleted -> Phase1
-#   |           Every condition to wake up is on a transition of Dormant. The intro stops this montage to leave the state early
+#   |           Every condition to wake up is on a transition of Dormant. The intro moves this montage and sets its speed
 #   |- Phase1  Enter: not Has Owned Tag(State.Dead). OnStateCompleted -> Phase1
-#   |  |- Hold      enter: Has Owned Tag(State.HoldAttack). task: Delay(run forever). OnTick: not Has Owned Tag(State.HoldAttack) -> Phase1
-#   |  |            The dragon stands behind the black screen until the intro gives the fight back
 #   |  |- Attack    enter: not Has Owned Tag(Target, State.Dead). Selects a child at random, weighted by utility. One child state for each
 #   |  |  |         row of PATTERNS:
 #   |  |  |- <pattern>  enter: Distance in range, |SignedAngle| in range, dwell long enough, not Has Owned Tag(cooldown). Weight.
@@ -286,12 +284,6 @@ def build():
     phase1.add_transition(T.ON_STATE_COMPLETED, TT.GOTO_STATE, phase1, _tag(''))
 
     # Phase1 children, checked from the top.
-    hold = phase1.add_child_state('Hold', STT.STATE)
-    tag_condition(hold.add_enter_condition(has_tag), 'State.HoldAttack')
-    _run_forever(st, hold.add_task(F(ENGINE + 'StateTreeDelayTask')))
-    released = hold.add_transition(T.ON_TICK, TT.GOTO_STATE, phase1, _tag(''))
-    tag_condition(hold.add_transition_condition(released, has_tag), 'State.HoldAttack', invert=True)
-
     attack = phase1.add_child_state('Attack', STT.STATE)
     attack.set_editor_property('selection_behavior', unreal.StateTreeStateSelectionBehavior.TRY_SELECT_CHILDREN_AT_RANDOM_WEIGHTED_BY_UTILITY)
     target_dead_condition(attack.add_enter_condition(has_tag), invert=True)

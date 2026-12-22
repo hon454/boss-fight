@@ -16,7 +16,7 @@ public:
 	FText DisplayName;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Encounter", meta = (ClampMin = 0.0, Units = "cm"))
-	float AwakenDistance = 2500.f;
+	float AwakenDistance = 3500.f;
 
 	// The intro the first meeting plays. Without it the boss wakes on its own.
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Encounter")

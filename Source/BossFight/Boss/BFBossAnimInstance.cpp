@@ -46,6 +46,12 @@ void UBFBossAnimInstance::CloseLookAtWindow(const UBFBossLookAtSettings* Setting
 	}
 }
 
+void UBFBossAnimInstance::SetEyes(float OpenAlpha, const FRotator& Look)
+{
+	EyesOpenAlpha = OpenAlpha;
+	EyeLookRotation = Look;
+}
+
 AActor* UBFBossAnimInstance::ResolveLookAtTarget() const
 {
 	if (ExplicitTarget.IsValid())

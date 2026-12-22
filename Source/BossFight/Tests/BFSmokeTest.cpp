@@ -2348,8 +2348,8 @@ namespace BFSmokeTestPadSwitch
 		return Test.TestTrue(FString::Printf(TEXT("%s: the stick turns the look (%.3f degrees)"), When, Turn), Turn >= MinStickTurn);
 	}
 
-	// Stands the player in reach of the lock-on in front of the dragon and looks at it. Where the reach goes no farther than the dragon's
-	// awakening distance (2500 both, Q-027), the dragon wakes: its awakening plays in place for longer than the checks here and the setup
+	// Stands the player in reach of the lock-on in front of the dragon and looks at it. Where the reach (2500) goes no farther than the
+	// dragon's awakening distance (3500, Q-028), the dragon wakes: its awakening plays in place for longer than the checks here and the setup
 	// after them, and the pause restart puts it back to sleep.
 	bool BringToDragon(FAutomationTestBase& Test, const FRun& Run)
 	{
@@ -2600,8 +2600,10 @@ namespace BFSmokeTestIntro
 {
 	using namespace BFSmokeTestData;
 
-	// Inside the 2500 cm where the dragon notices the player.
-	constexpr float NearDistance = 2300.f;
+	// This much inside the distance where the dragon notices the player.
+	constexpr float NearMargin = 200.f;
+	// The player starts this far from the dragon (Q-028): 3.5 s of running before the intro.
+	constexpr float StartDistance = 5000.f;
 	constexpr float PhaseTimeout = 20.f;
 
 	struct FState
@@ -2636,7 +2638,7 @@ namespace BFSmokeTestIntro
 	{
 		ABFPlayerCharacter& Player = *Run.Player;
 		const FVector FromDragon = (Run.PlayerStartLocation - Run.DragonStartLocation).GetSafeNormal2D();
-		FVector Spot = Run.DragonStartLocation + FromDragon * NearDistance;
+		FVector Spot = Run.DragonStartLocation + FromDragon * (Run.Dragon->GetCombat()->GetSettings()->AwakenDistance - NearMargin);
 		Spot.Z = Player.GetActorLocation().Z;
 		Player.TeleportTo(Spot, FRotator(0.f, (-FromDragon).Rotation().Yaw, 0.f), false, true);
 	}
@@ -5096,6 +5098,8 @@ bool FBFSmokeOneRunTest::RunTest(const FString& Parameters)
 	AddStep(Run, [this, Run, Intro]()
 	{
 		Intro->Frame = GFrameCounter;
+		TestEqual(TEXT("The player's start is this far from the dragon"), static_cast<float>(FVector::Dist2D(Run->PlayerStartLocation, Run->DragonStartLocation)), BFSmokeTestIntro::StartDistance, 10.f);
+		TestEqual(TEXT("The dragon notices the player from this far"), Run->Dragon->GetCombat()->GetSettings()->AwakenDistance, 3500.f);
 		return TestTrue(TEXT("The map opened from the title waits for its intro"), BFSmokeTestIntro::IsIn(*Run, EBFIntroPhase::Waiting))
 			&& BFSmokeTestPause::Press(*this, *Run, BFSmokeTestPause::UnusedPadKey(), TEXT("to switch to the pad before the intro"));
 	});
@@ -5179,7 +5183,7 @@ bool FBFSmokeOneRunTest::RunTest(const FString& Parameters)
 		const ABFHUD* HUD = FindHUD(*Run);
 		const ABFPlayerController* Controller = Cast<ABFPlayerController>(FindController(*Run));
 		UE_LOG(LogBossFight, Log, TEXT("BFSmoke intro the fight lights up %s"), *BFSmokeTestIntro::Describe(*Run));
-		TestTrue(TEXT("As the fight lights up the dragon is in Phase1"), IsDragonIn(*Run, TEXT("Phase1")));
+		TestTrue(TEXT("As the fight lights up the dragon finishes its awakening"), IsDragonIn(*Run, TEXT("Awaken")));
 		TestTrue(TEXT("As the fight lights up the HUD is back"), HUD && HUD->GetPlayerHUDWidget()->IsVisible() && !HUD->IsPlayerHUDHidden());
 		TestTrue(TEXT("As the fight lights up the guard and dodge buttons held through it are kept inert"), Controller && Controller->IsKeyKeptInert(IntroLeftover->GuardKey)
 			&& Controller->IsKeyKeptInert(IntroLeftover->DodgeKey));

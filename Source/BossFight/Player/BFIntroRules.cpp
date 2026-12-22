@@ -1,5 +1,7 @@
 #include "Player/BFIntroRules.h"
 
+#include "Boss/BFBossIntroSettings.h"
+
 EBFIntroStart BFIntroRules::DecideStart(const FBFIntroStartQuery& Query)
 {
 	if (Query.bBossDead)
@@ -46,4 +48,32 @@ bool BFIntroRules::ShouldEnd(float TakeSeconds, float TakeLength, float FadeSeco
 bool BFIntroRules::ShouldReveal(float BlackSeconds, float MinBlackSeconds, float MaxBlackSeconds, bool bBossReady)
 {
 	return BlackSeconds >= (bBossReady ? MinBlackSeconds : FMath::Max(MinBlackSeconds, MaxBlackSeconds));
+}
+
+float BFIntroRules::EyesOpenAlpha(float SecondsSinceOpening, float OpenSeconds)
+{
+	return OpenSeconds > 0.f ? FMath::Clamp(SecondsSinceOpening / OpenSeconds, 0.f, 1.f) : (SecondsSinceOpening >= 0.f ? 1.f : 0.f);
+}
+
+FRotator BFIntroRules::EyeLook(TConstArrayView<FBFIntroEyeLook> Looks, float SecondsSinceOpening, float DartSeconds)
+{
+	FRotator Rotation = FRotator::ZeroRotator;
+	for (const FBFIntroEyeLook& Look : Looks)
+	{
+		const float Since = SecondsSinceOpening - Look.Seconds;
+		const float Share = DartSeconds > 0.f ? FMath::SmoothStep(0.f, DartSeconds, Since) : (Since >= 0.f ? 1.f : 0.f);
+		Rotation += (Look.Rotation - Rotation) * Share;
+	}
+	return Rotation;
+}
+
+float BFIntroRules::AwakenSeconds(float SecondsSinceWake, float SlowSeconds, float SlowRate)
+{
+	const float Slow = FMath::Min(SecondsSinceWake, SlowSeconds);
+	return FMath::Max(Slow * SlowRate + SecondsSinceWake - Slow, 0.f);
+}
+
+float BFIntroRules::ResumeAwakenFrom(float ResumeSeconds, float BlackSeconds, float MinBlackSeconds)
+{
+	return FMath::Max(ResumeSeconds - FMath::Max(MinBlackSeconds - BlackSeconds, 0.f), 0.f);
 }

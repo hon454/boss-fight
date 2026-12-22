@@ -11,10 +11,13 @@
 #include "Character/BFBossCharacter.h"
 #include "Character/BFPlayerCharacter.h"
 #include "Combat/BFLockOnComponent.h"
+#include "Components/CapsuleComponent.h"
+#include "Components/SkeletalMeshComponent.h"
 #include "Engine/LocalPlayer.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
 #include "GameFramework/PlayerController.h"
+#include "GameplayCueManager.h"
 #include "LevelSequence.h"
 #include "Player/BFPlayerController.h"
 
@@ -23,7 +26,6 @@ namespace BFIntroData
 	// States of ST_Dragon (build_dragon_statetree.py).
 	const FName DormantState(TEXT("Dormant"));
 	const FName AwakenState(TEXT("Awaken"));
-	const FName FightState(TEXT("Phase1"));
 
 	const TCHAR* ToString(EBFIntroPhase Phase)
 	{
@@ -41,6 +43,9 @@ namespace BFIntroData
 }
 
 const TCHAR* const UBFIntroSubsystem::WakeMark = TEXT("Wake");
+const TCHAR* const UBFIntroSubsystem::EyeCutMark = TEXT("EyeCut");
+const TCHAR* const UBFIntroSubsystem::EyesOpenMark = TEXT("EyesOpen");
+const TCHAR* const UBFIntroSubsystem::FullSpeedMark = TEXT("FullSpeed");
 
 bool UBFIntroSubsystem::DoesSupportWorldType(const EWorldType::Type WorldType) const
 {
@@ -93,8 +98,12 @@ bool UBFIntroSubsystem::Arm(ABFBossCharacter& InBoss)
 	StartKind = EBFIntroStart::None;
 	Darkness = 0.f;
 	bBossDamaged = false;
+	bSleepTimed = false;
 	bWakeAsked = false;
+	bAwakenTimed = false;
+	bAtFullSpeed = false;
 	bAwakenSkipped = false;
+	bResumed = false;
 	SetBossTag(BFGameplayTags::State_IntroPending, true);
 	SetPhase(EBFIntroPhase::Waiting);
 	return true;
@@ -167,7 +176,7 @@ void UBFIntroSubsystem::Tick(float DeltaTime)
 	case EBFIntroPhase::Black:
 	{
 		SettleBoss();
-		const bool bReady = Boss->IsInState(BFIntroData::FightState);
+		const bool bReady = bResumed && Boss->IsInState(BFIntroData::AwakenState);
 		if (BFIntroRules::ShouldReveal(PhaseSeconds, Settings->BlackSeconds, Settings->MaxBlackSeconds, bReady))
 		{
 			if (!bReady)
@@ -243,7 +252,10 @@ void UBFIntroSubsystem::PlayTake()
 	const FBFBossIntroTake& Take = *Settings->GetActiveTake();
 	const TOptional<float> Wake = UBFIntroCameraPlayer::FindMarkSeconds(*Take.Sequence, WakeMark);
 	WakeSeconds = Wake.Get(0.f);
-	const float FromSeconds = StartKind == EBFIntroStart::FromWake ? WakeSeconds : 0.f;
+	EyeCutSeconds = UBFIntroCameraPlayer::FindMarkSeconds(*Take.Sequence, EyeCutMark);
+	EyesOpenSeconds = UBFIntroCameraPlayer::FindMarkSeconds(*Take.Sequence, EyesOpenMark);
+	FullSpeedSeconds = UBFIntroCameraPlayer::FindMarkSeconds(*Take.Sequence, FullSpeedMark).Get(TNumericLimits<float>::Max());
+	const float FromSeconds = StartKind == EBFIntroStart::FromWake ? EyeCutSeconds.Get(WakeSeconds) : 0.f;
 	if (IsPlayerDead() || !Wake.IsSet() || !Camera->Play(*GetWorld(), *Take.Sequence, *Boss, FromSeconds))
 	{
 		UE_LOG(LogBossFight, Warning, TEXT("BFIntro cannot play take=%s wake_mark=%d player_dead=%d"), *Take.Name.ToString(), Wake.IsSet() ? 1 : 0, IsPlayerDead() ? 1 : 0);
@@ -253,6 +265,11 @@ void UBFIntroSubsystem::PlayTake()
 	if (ABFPlayerCharacter* Player = HeldPlayer.Get(); Player && Settings->bHidePlayer)
 	{
 		Player->SetActorHiddenInGame(true);
+	}
+	NumCuesPlayed = 0;
+	while (Take.Cues.IsValidIndex(NumCuesPlayed) && Take.Cues[NumCuesPlayed].Seconds < FromSeconds)
+	{
+		++NumCuesPlayed;
 	}
 	SetPhase(EBFIntroPhase::Playing);
 	FollowTake(0.f);
@@ -267,46 +284,117 @@ void UBFIntroSubsystem::FollowTake(float DeltaTime)
 		return;
 	}
 	const float NextSeconds = Camera->GetSeconds() + DeltaTime;
+	const FBFBossIntroTake& Take = *Settings->GetActiveTake();
+	MoveEyes(NextSeconds);
+	PlayCues();
+	// The awakening begins on the sleep's last pose. The breathing of the sleep is placed so that it gets there as the boss wakes.
+	if (!bSleepTimed && !bWakeAsked && EyeCutSeconds.IsSet() && NextSeconds >= EyeCutSeconds.GetValue())
+	{
+		bSleepTimed = Boss->PlaySleepToEndIn(WakeSeconds - Camera->GetSeconds());
+	}
 	if (!bWakeAsked && NextSeconds >= WakeSeconds)
 	{
 		bWakeAsked = true;
 		Boss->RequestAwaken();
 		UE_LOG(LogBossFight, Log, TEXT("BFIntro wakes the boss take_seconds=%.3f mark=%.3f"), Camera->GetSeconds(), WakeSeconds);
 	}
-	const FBFBossIntroTake& Take = *Settings->GetActiveTake();
+	// The montage begins a tick after the boss is asked, so its time and speed are set then.
+	const float SlowSeconds = FullSpeedSeconds - WakeSeconds;
+	if (bWakeAsked && !bAwakenTimed)
+	{
+		bAwakenTimed = Boss->PlayAwakenFrom(BFIntroRules::AwakenSeconds(Camera->GetSeconds() - WakeSeconds, SlowSeconds, Take.AwakenPlayRate), Take.AwakenPlayRate);
+	}
+	if (bAwakenTimed && !bAtFullSpeed && NextSeconds >= FullSpeedSeconds)
+	{
+		const float MontageSeconds = BFIntroRules::AwakenSeconds(NextSeconds - WakeSeconds, SlowSeconds, Take.AwakenPlayRate) - DeltaTime;
+		bAtFullSpeed = Boss->PlayAwakenFrom(MontageSeconds, 1.f);
+		UE_LOG(LogBossFight, Log, TEXT("BFIntro awakening at full speed from=%.3f take_seconds=%.3f"), MontageSeconds, Camera->GetSeconds());
+	}
 	if (bWakeAsked && !bAwakenSkipped && Take.SkipsInAwaken() && NextSeconds >= WakeSeconds + Take.AwakenSkipFromSeconds)
 	{
 		bAwakenSkipped = true;
-		const bool bJumped = Boss->JumpAwakenTo(Take.AwakenSkipToSeconds);
+		const bool bJumped = Boss->PlayAwakenFrom(Take.AwakenSkipToSeconds, 1.f);
 		UE_LOG(LogBossFight, Log, TEXT("BFIntro awakening jumps to=%.3f done=%d take_seconds=%.3f"), Take.AwakenSkipToSeconds, bJumped ? 1 : 0, Camera->GetSeconds());
+	}
+}
+
+void UBFIntroSubsystem::MoveEyes(float TakeSeconds) const
+{
+	if (EyesOpenSeconds.IsSet())
+	{
+		const float SinceOpening = TakeSeconds - EyesOpenSeconds.GetValue();
+		Boss->SetEyes(BFIntroRules::EyesOpenAlpha(SinceOpening, Settings->EyesOpenSeconds),
+			BFIntroRules::EyeLook(Settings->GetActiveTake()->EyeLooks, SinceOpening, Settings->EyeDartSeconds));
+	}
+}
+
+void UBFIntroSubsystem::PlayCues()
+{
+	const TArray<FBFIntroCue>& Cues = Settings->GetActiveTake()->Cues;
+	for (; Cues.IsValidIndex(NumCuesPlayed) && Camera->GetSeconds() >= Cues[NumCuesPlayed].Seconds; ++NumCuesPlayed)
+	{
+		const FBFIntroCue& Cue = Cues[NumCuesPlayed];
+		FGameplayCueParameters Parameters;
+		FVector Location = Boss->GetMesh()->GetSocketTransform(Cue.Bone).TransformPosition(Cue.Offset);
+		if (Cue.bOnFloor)
+		{
+			Location.Z = Boss->GetActorLocation().Z - Boss->GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
+		}
+		Parameters.Location = Location;
+		UGameplayCueManager::AddGameplayCue_NonReplicated(Boss.Get(), Cue.Cue, Parameters);
+		UE_LOG(LogBossFight, Log, TEXT("BFIntro cue %s on take_seconds=%.3f at=%s"), *Cue.Cue.ToString(), Camera->GetSeconds(), *Location.ToCompactString());
+	}
+}
+
+void UBFIntroSubsystem::EndCues()
+{
+	const FBFBossIntroTake* Take = Settings->GetActiveTake();
+	for (; Boss.IsValid() && Take && NumCuesPlayed > 0; --NumCuesPlayed)
+	{
+		UGameplayCueManager::RemoveGameplayCue_NonReplicated(Boss.Get(), Take->Cues[NumCuesPlayed - 1].Cue, FGameplayCueParameters());
 	}
 }
 
 void UBFIntroSubsystem::EnterBlack()
 {
-	SetBossTag(BFGameplayTags::State_HoldAttack, true);
 	SetPhase(EBFIntroPhase::Black);
+	LetGoOfBoss();
 	SettleBoss();
 	GiveBackView();
 }
 
-// A boss that still sleeps wakes first and is cut short a tick later, so it reaches the fight by the same transitions either way.
+// However far the take came, the fight lights up on the same frame of the awakening. A boss that still sleeps wakes first.
 void UBFIntroSubsystem::SettleBoss()
 {
+	if (bResumed)
+	{
+		return;
+	}
 	if (Boss->IsInState(BFIntroData::DormantState))
 	{
 		Boss->RequestAwaken();
 	}
 	else if (Boss->IsInState(BFIntroData::AwakenState))
 	{
-		Boss->EndAwakenNow();
+		const float MontageSeconds = BFIntroRules::ResumeAwakenFrom(Settings->ResumeAwakenAtSeconds, PhaseSeconds, Settings->BlackSeconds);
+		bResumed = Boss->PlayAwakenFrom(MontageSeconds, 1.f);
+		UE_LOG(LogBossFight, Log, TEXT("BFIntro awakening resumes from=%.3f done=%d black_seconds=%.3f"), MontageSeconds, bResumed ? 1 : 0, PhaseSeconds);
+	}
+}
+
+// The eyes go back to the clip, and an awakening that the take had slowed goes on from where it is at its own speed.
+void UBFIntroSubsystem::LetGoOfBoss()
+{
+	if (ABFBossCharacter* HeldBoss = Boss.Get())
+	{
+		HeldBoss->SetEyes(0.f, FRotator::ZeroRotator);
+		HeldBoss->SetAwakenPlayRate(1.f);
 	}
 }
 
 void UBFIntroSubsystem::Reveal()
 {
 	SetBossTag(BFGameplayTags::State_IntroPending, false);
-	SetBossTag(BFGameplayTags::State_HoldAttack, false);
 	HoldPlayer(false);
 	SetPhase(EBFIntroPhase::FadingIn);
 }
@@ -315,6 +403,7 @@ void UBFIntroSubsystem::Reveal()
 void UBFIntroSubsystem::GiveBackView()
 {
 	Camera->Stop();
+	EndCues();
 	if (ABFPlayerCharacter* Player = HeldPlayer.Get())
 	{
 		Player->SetActorHiddenInGame(false);
@@ -325,7 +414,7 @@ void UBFIntroSubsystem::GiveBackView()
 void UBFIntroSubsystem::Finish()
 {
 	SetBossTag(BFGameplayTags::State_IntroPending, false);
-	SetBossTag(BFGameplayTags::State_HoldAttack, false);
+	LetGoOfBoss();
 	HoldPlayer(false);
 	Darkness = 0.f;
 	if (APlayerController* PlayerController = GetPlayerController(); PlayerController && IsRunning())

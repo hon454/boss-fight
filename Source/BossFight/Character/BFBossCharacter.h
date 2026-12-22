@@ -40,11 +40,13 @@ public:
 	void ResetForRetry();
 	// Wakes a dormant boss now, wherever the player is and whether or not it waits for its intro.
 	void RequestAwaken() const;
-	// Cuts the awakening short: the montage stops without a blend, so the tree sees the awakening as finished and goes to the fight.
-	// False when the boss is not awakening.
-	bool EndAwakenNow();
-	// Moves the awakening's montage to the time. False when the boss is not awakening.
-	bool JumpAwakenTo(float MontageSeconds);
+	// Moves the awakening's montage to the time and plays it from there at the rate. False when the boss is not awakening.
+	bool PlayAwakenFrom(float MontageSeconds, float PlayRate);
+	// Leaves the awakening's montage where it is. Does nothing when the boss is not awakening.
+	void SetAwakenPlayRate(float PlayRate);
+	// Moves the sleep's montage so that it ends after the time, on the awakening's first pose. False when the boss is not asleep.
+	bool PlaySleepToEndIn(float Seconds);
+	void SetEyes(float OpenAlpha, const FRotator& Look) const;
 	bool IsInState(FName StateName) const;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Lock-On")
@@ -56,6 +58,8 @@ protected:
 	virtual void HandleOutOfHP(const FGameplayEffectContextHandle& Context, float Damage) override;
 
 private:
+	// The montage of the boss's state. Null when the boss is not in the state or plays nothing.
+	UAnimMontage* GetMontageIn(FName StateName) const;
 	// Does nothing while the tree does not run: the engine warns about an event sent to a stopped tree.
 	void SendStateTreeEvent(const FGameplayTag& EventTag) const;
 

@@ -57,8 +57,6 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFDragonRetryAfterRestTest, "BossFight.Dragon.
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFDragonIntroPendingTest, "BossFight.Dragon.AI.IntroPendingWaitsForTheAwakenEvent",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFDragonHoldAttackTest, "BossFight.Dragon.AI.HoldAttackStandsInPhase1",
-	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
 
 namespace BFDragonAITestData
 {
@@ -318,63 +316,6 @@ bool FBFDragonIntroPendingTest::RunTest(const FString& Parameters)
 	Tick(World);
 	TestTrue(FString::Printf(TEXT("The awaken event wakes it, with the tag still on (in %s)"), *Scene.States()),
 		Scene.IsIn(TEXT("Awaken")) && Scene.DragonASC->HasMatchingGameplayTag(BFGameplayTags::State_IntroPending));
-	Scene.Tree->StopLogic(TEXT("Test end"));
-	return true;
-}
-
-bool FBFDragonHoldAttackTest::RunTest(const FString& Parameters)
-{
-	using namespace BFDragonAITestData;
-
-	FBFTestWorld World;
-	FDragonAIScene Scene;
-	const FVector PlayerLocation(1000.f, 0.f, 0.f);
-	if (!SpawnPlayer(*this, World, PlayerLocation, Scene) || !SpawnDragon(*this, World, Scene))
-	{
-		return false;
-	}
-	const auto TickInPlace = [&World, &Scene, &PlayerLocation]()
-	{
-		Scene.Player->SetActorLocation(PlayerLocation);
-		Tick(World);
-	};
-	Scene.Tree->StartLogic();
-	Tick(World);
-	Scene.Dragon->RequestAwaken();
-	constexpr float RoarSeconds = 8.f;
-	for (float Seconds = 0.f; Seconds < RoarSeconds; Seconds += TickSeconds)
-	{
-		TickInPlace();
-	}
-	TestTrue(FString::Printf(TEXT("The dragon is still in Awaken in the middle of its roar (in %s)"), *Scene.States()), Scene.IsIn(TEXT("Awaken")));
-
-	Scene.DragonASC->SetLooseGameplayTagCount(BFGameplayTags::State_HoldAttack, 1);
-	const FTransform Before = Scene.Dragon->GetActorTransform();
-	TestTrue(TEXT("The awakening can be cut short"), Scene.Dragon->EndAwakenNow());
-	TickInPlace();
-	TestTrue(FString::Printf(TEXT("The dragon holds in Phase1 one tick later (in %s)"), *Scene.States()), Scene.IsIn(TEXT("Phase1")) && Scene.IsIn(TEXT("Hold")));
-	TestTrue(TEXT("The cut awakening puts the roar on cooldown"), Scene.DragonASC->HasMatchingGameplayTag(BFGameplayTags::Cooldown_Dragon_Roar));
-
-	int32 OutsideFrames = 0;
-	int32 AttackFrames = 0;
-	int32 MontageFrames = 0;
-	constexpr float HoldSeconds = 3.f;
-	for (float Seconds = 0.f; Seconds < HoldSeconds; Seconds += TickSeconds)
-	{
-		TickInPlace();
-		OutsideFrames += Scene.IsIn(TEXT("Hold")) ? 0 : 1;
-		AttackFrames += Scene.DragonASC->HasMatchingGameplayTag(BFGameplayTags::State_Attack) ? 1 : 0;
-		MontageFrames += Scene.Dragon->GetMesh()->GetAnimInstance()->IsAnyMontagePlaying() ? 1 : 0;
-	}
-	TestEqual(TEXT("The dragon leaves Hold in no frame while the tag is on"), OutsideFrames, 0);
-	TestEqual(TEXT("The dragon attacks in no frame while it holds"), AttackFrames, 0);
-	TestEqual(TEXT("The dragon plays a montage in no frame while it holds"), MontageFrames, 0);
-	TestTrue(TEXT("The dragon stays where it is"), Scene.Dragon->GetActorTransform().Equals(Before, 1.f));
-
-	Scene.DragonASC->SetLooseGameplayTagCount(BFGameplayTags::State_HoldAttack, 0);
-	TickInPlace();
-	TestTrue(FString::Printf(TEXT("Without the tag the dragon attacks at the next tick (in %s)"), *Scene.States()),
-		!Scene.IsIn(TEXT("Hold")) && Scene.DragonASC->HasMatchingGameplayTag(BFGameplayTags::State_Attack));
 	Scene.Tree->StopLogic(TEXT("Test end"));
 	return true;
 }

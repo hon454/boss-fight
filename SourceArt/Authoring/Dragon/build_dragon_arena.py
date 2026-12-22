@@ -13,8 +13,8 @@ KEEP = ('DirectionalLight', 'SkyAtmosphere', 'SkyLight', 'ExponentialHeightFog',
 # The actors stand at the height they have in Sandbox. The dragon faces the player start.
 DRAGON_LOCATION = unreal.Vector(0.0, 0.0, 88.0)
 DRAGON_YAW = 180.0
-# Farther from the dragon than Combat.AwakenDistance (2500 cm) and than its longest pattern (3500 cm).
-PLAYER_START_LOCATION = unreal.Vector(-4000.0, 0.0, 92.0)
+# Farther from the dragon than Combat.AwakenDistance (3500 cm): the player runs 3.5 s before the intro (spec Q-028).
+PLAYER_START_LOCATION = unreal.Vector(-5000.0, 0.0, 92.0)
 PLAYER_START_YAW = 0.0
 
 

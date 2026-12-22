@@ -59,7 +59,6 @@ namespace BFGameplayTags
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(State_WeaponHidden, "State.WeaponHidden", "The weapon mesh is hidden. Its sockets and the hit sweep stay as they are.");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(State_FlaskVisible, "State.FlaskVisible", "The Flask bottle mesh shows in the right hand.");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(State_IntroPending, "State.IntroPending", "The boss waits for its intro: distance and damage do not wake it, Event.Awaken does.");
-	UE_DEFINE_GAMEPLAY_TAG_COMMENT(State_HoldAttack, "State.HoldAttack", "The boss stands in its fight state without attacking, turning or walking.");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Damage, "Damage", "Root of damage type tags and of tags that mark a damage effect spec.");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Damage_Guarded, "Damage.Guarded", "Dynamic tag of a damage effect spec whose hit the target blocked. The damage execution applies the guarded damage negation and the target sends no Event.Damaged.");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Damage_Fire, "Damage.Fire", "Dynamic tag of a damage effect spec whose attack deals fire damage. The damage execution uses the fire damage negations.");
@@ -110,6 +109,8 @@ namespace BFGameplayTags
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(GameplayCue_Dragon_Breath, "GameplayCue.Dragon.Breath", "The dragon's line fire breath, active while the flame pours from the mouth.");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(GameplayCue_Dragon_Fireball, "GameplayCue.Dragon.Fireball", "One fireball of the dragon in flight, active from launch to impact and attached to the fireball's point.");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(GameplayCue_Dragon_FireballExplosion, "GameplayCue.Dragon.FireballExplosion", "Explosion where a dragon fireball lands, executed once at the impact point.");
+	UE_DEFINE_GAMEPLAY_TAG_COMMENT(GameplayCue_Dragon_IntroRoarWave, "GameplayCue.Dragon.IntroRoarWave", "The wavefront of the roar in the dragon's intro, active from the burst until the intro gives the view back.");
+	UE_DEFINE_GAMEPLAY_TAG_COMMENT(GameplayCue_Dragon_IntroRoarDust, "GameplayCue.Dragon.IntroRoarDust", "The dust on the floor under the roar in the dragon's intro, active until the intro gives the view back.");
 
 	TConstArrayView<FGameplayTag> GetRootTags()
 	{
@@ -128,13 +129,13 @@ namespace BFGameplayTags
 			Ability_Player_Recover, Ability_Player_Recover_Flask,
 			State, State_Sprint, State_LockOn, State_Dodge, State_IFrames, State_StaminaRegenDelay,
 			State_Attack, State_CancelWindow, State_CancelWindow_Attack, State_CancelWindow_Dodge, State_CancelWindow_Move, State_InputWindow, State_InputWindow_Dodge, State_InputWindow_Flask, State_HitWindow, State_TurnWindow,
-			State_HitReact, State_Dead, State_CancelWindow_Guard, State_Guard, State_GuardHit, State_GuardBreak, State_Recovering, State_CancelWindow_Flask, State_WeaponHidden, State_FlaskVisible, State_IntroPending, State_HoldAttack,
+			State_HitReact, State_Dead, State_CancelWindow_Guard, State_Guard, State_GuardHit, State_GuardBreak, State_Recovering, State_CancelWindow_Flask, State_WeaponHidden, State_FlaskVisible, State_IntroPending,
 			Damage, Damage_Guarded, Damage_Fire, Hitzone, Event, Event_Hit, Event_Damaged, Event_Death, Event_Awaken, Event_GuardHit, Event_GuardBreak, SetByCaller, SetByCaller_AttackMultiplier, SetByCaller_StaminaCost, SetByCaller_Duration, Cooldown, Cooldown_Dragon_RightClawSwipe, Cooldown_Dragon_LeftClawSwipe, Cooldown_Dragon_TailSwipeDouble, Cooldown_Dragon_RightClawAndBiteCombo, Cooldown_Dragon_RightClawSlam, Cooldown_Dragon_LeftClawSlam, Cooldown_Dragon_Roar, Cooldown_Dragon_RearingFireballs, Cooldown_Dragon_LineBreath,
 			Effect, Effect_ContinuousDrain, GameplayCue_HitStop, GameplayCue_Player_Death_Dissolve, GameplayCue_Player_Footstep,
 			GameplayCue_Player_Swing_Light1, GameplayCue_Player_Swing_Light2, GameplayCue_Player_Swing_Light3, GameplayCue_Player_DodgeRoll, GameplayCue_Player_Backstep,
 			GameplayCue_Player_Hit_Stagger, GameplayCue_Player_Hit_SmallBlow, GameplayCue_Player_Hit_LargeBlow, GameplayCue_Player_Hit_Faceplant,
 			GameplayCue_Player_Hit_Fire_Stagger, GameplayCue_Player_Hit_Fire_SmallBlow, GameplayCue_Player_Hit_Fire_LargeBlow, GameplayCue_Player_Hit_Fire_Faceplant, GameplayCue_Player_Death, GameplayCue_Player_GuardHit, GameplayCue_Player_GuardBreak,
-			GameplayCue_Dragon_Roar, GameplayCue_Dragon_Breath, GameplayCue_Dragon_Fireball, GameplayCue_Dragon_FireballExplosion };
+			GameplayCue_Dragon_Roar, GameplayCue_Dragon_Breath, GameplayCue_Dragon_Fireball, GameplayCue_Dragon_FireballExplosion, GameplayCue_Dragon_IntroRoarWave, GameplayCue_Dragon_IntroRoarDust };
 		return All;
 	}
 }

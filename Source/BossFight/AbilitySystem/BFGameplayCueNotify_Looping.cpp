@@ -21,3 +21,19 @@ bool ABFGameplayCueNotify_Looping::WhileActive_Implementation(AActor* Target, co
 	}
 	return bResult;
 }
+
+bool ABFGameplayCueNotify_Looping::OnRemove_Implementation(AActor* Target, const FGameplayCueParameters& Parameters)
+{
+	// The engine empties the list as it stops the effects.
+	if (bParticlesEndAtOnce)
+	{
+		for (UFXSystemComponent* Component : LoopingSpawnResults.FxSystemComponents)
+		{
+			if (Component)
+			{
+				Component->DeactivateImmediate();
+			}
+		}
+	}
+	return Super::OnRemove_Implementation(Target, Parameters);
+}

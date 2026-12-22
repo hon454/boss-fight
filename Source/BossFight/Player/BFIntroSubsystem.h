@@ -19,8 +19,12 @@ class BOSSFIGHT_API UBFIntroSubsystem : public UTickableWorldSubsystem
 	GENERATED_BODY()
 
 public:
-	// The mark of a take's sequence where the boss wakes.
+	// The mark of a take's sequence where the boss wakes. Every take has it.
 	static const TCHAR* const WakeMark;
+	// The other marks (FBFBossIntroTake). A take may go without them.
+	static const TCHAR* const EyeCutMark;
+	static const TCHAR* const EyesOpenMark;
+	static const TCHAR* const FullSpeedMark;
 
 	// The boss waits for its intro from now on, if it has one. The start of a level with a local player does this by itself.
 	bool Arm(ABFBossCharacter& Boss);
@@ -28,7 +32,8 @@ public:
 	void HandleBossDamaged(const ABFBossCharacter& Boss);
 	// Darkens the screen and goes to the end. False when there is nothing to skip.
 	bool TrySkip();
-	// The intro is over, wherever it is: the player has control and view back at once. A retry calls it. The boss is left as it is.
+	// The intro is over, wherever it is: the player has control and view back at once. A retry calls it. The boss goes on with what it does,
+	// at its own speed and with its own eyes.
 	void EndForGood();
 
 	EBFIntroPhase GetPhase() const { return Phase; }
@@ -52,7 +57,11 @@ private:
 	void PlayTake();
 	void FollowTake(float DeltaTime);
 	void EnterBlack();
+	void MoveEyes(float TakeSeconds) const;
+	void PlayCues();
+	void EndCues();
 	void SettleBoss();
+	void LetGoOfBoss();
 	void Reveal();
 	void GiveBackView();
 	void Finish();
@@ -78,8 +87,16 @@ private:
 	float PhaseSeconds = 0.f;
 	float Darkness = 0.f;
 	float WakeSeconds = 0.f;
+	float FullSpeedSeconds = 0.f;
+	TOptional<float> EyeCutSeconds;
+	TOptional<float> EyesOpenSeconds;
 	double StartTime = 0.0;
+	int32 NumCuesPlayed = 0;
 	bool bBossDamaged = false;
+	bool bSleepTimed = false;
 	bool bWakeAsked = false;
+	bool bAwakenTimed = false;
+	bool bAtFullSpeed = false;
+	bool bResumed = false;
 	bool bAwakenSkipped = false;
 };

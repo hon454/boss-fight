@@ -12,11 +12,13 @@ class BOSSFIGHT_API ABFGameplayCueNotify_Looping : public AGameplayCueNotify_Loo
 	GENERATED_BODY()
 
 public:
-	virtual bool WhileActive_Implementation(AActor* Target, const FGameplayCueParameters& Parameters) override;
-
 	// Float user parameters set on every Niagara component of the looping effects, by name without the "User." prefix.
 	UPROPERTY(EditDefaultsOnly, Category = "Niagara")
 	TMap<FName, float> NiagaraFloatParameters;
+
+	// The removal takes the particles that still live with it. Without this they live out their lifetimes.
+	UPROPERTY(EditDefaultsOnly, Category = "Niagara")
+	bool bParticlesEndAtOnce = false;
 
 	// Puts the looping effects at RelativeLocation and RelativeRotation from the socket they attach to. The placement's rotation
 	// override sets a world rotation, and an attached spawn keeps the cue's location as an offset, so neither can aim an effect
@@ -29,4 +31,8 @@ public:
 
 	UPROPERTY(EditDefaultsOnly, Category = "Placement", meta = (EditCondition = "bSetRelativeTransform"))
 	FRotator RelativeRotation = FRotator::ZeroRotator;
+
+protected:
+	virtual bool WhileActive_Implementation(AActor* Target, const FGameplayCueParameters& Parameters) override;
+	virtual bool OnRemove_Implementation(AActor* Target, const FGameplayCueParameters& Parameters) override;
 };

@@ -1,11 +1,55 @@
 #pragma once
 
 #include "Engine/DataAsset.h"
+#include "GameplayTagContainer.h"
 #include "BFBossIntroSettings.generated.h"
 
 class ULevelSequence;
 
-// One way to film the intro. The sequence holds the cameras, the camera cuts and the mark Wake, where the boss wakes.
+// Where both eyeballs turn while the sleeping boss has its eyes open: they dart there and stay until the next look.
+USTRUCT(BlueprintType)
+struct BOSSFIGHT_API FBFIntroEyeLook
+{
+	GENERATED_BODY()
+
+	// Counted from the mark EyesOpen. Below zero is behind the shut lids.
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Intro", meta = (Units = "s"))
+	float Seconds = 0.f;
+
+	// In the eye bone's own space, on top of the clip. The same for both eyes.
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Intro")
+	FRotator Rotation = FRotator::ZeroRotator;
+};
+
+// An effect of the take: a GameplayCue that is active from its time until the player has the view back.
+USTRUCT(BlueprintType)
+struct BOSSFIGHT_API FBFIntroCue
+{
+	GENERATED_BODY()
+
+	// Counted from the start of the sequence.
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Intro", meta = (ClampMin = 0.0, Units = "s"))
+	float Seconds = 0.f;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Intro", meta = (Categories = "GameplayCue"))
+	FGameplayTag Cue;
+
+	// The cue stays where this point of the boss's body is at that time.
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Intro")
+	FName Bone;
+
+	// In the bone's own space.
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Intro", meta = (Units = "cm"))
+	FVector Offset = FVector::ZeroVector;
+
+	// On the floor under that point instead.
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Intro")
+	bool bOnFloor = false;
+};
+
+// One way to film the intro. The sequence holds the cameras, the camera cuts and the marks:
+// Wake, where the boss wakes. EyeCut, where the cut to its eye begins: a boss that was hit starts there. EyesOpen, where its eyes open
+// while it still sleeps. FullSpeed, where the awakening goes back to its own speed. Only Wake must be there.
 USTRUCT(BlueprintType)
 struct BOSSFIGHT_API FBFBossIntroTake
 {
@@ -24,6 +68,18 @@ struct BOSSFIGHT_API FBFBossIntroTake
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Intro", meta = (ClampMin = 0.0, Units = "s"))
 	float AwakenSkipToSeconds = 0.f;
+
+	// The speed of the awakening from the mark Wake to the mark FullSpeed.
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Intro", meta = (ClampMin = 0.1))
+	float AwakenPlayRate = 1.f;
+
+	// In the order of their times.
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Intro", meta = (TitleProperty = "Seconds"))
+	TArray<FBFIntroEyeLook> EyeLooks;
+
+	// In the order of their times.
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Intro", meta = (TitleProperty = "Cue"))
+	TArray<FBFIntroCue> Cues;
 
 	bool SkipsInAwaken() const { return AwakenSkipToSeconds > AwakenSkipFromSeconds; }
 };
@@ -47,6 +103,18 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Intro")
 	bool bHidePlayer = true;
 
+	// The time the eyelids take from shut to open.
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Eyes", meta = (ClampMin = 0.0, Units = "s"))
+	float EyesOpenSeconds = 0.15f;
+
+	// The time the eyeballs take from one look to the next.
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Eyes", meta = (ClampMin = 0.0, Units = "s"))
+	float EyeDartSeconds = 0.07f;
+
+	// The fight lights up at this time of the awakening's montage, whatever the intro showed of it. The boss plays the rest in the fight.
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Fade", meta = (ClampMin = 0.0, Units = "s"))
+	float ResumeAwakenAtSeconds = 7.5f;
+
 	// The time of each fade: to black at the start and at the end, and back from black.
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Fade", meta = (ClampMin = 0.0, Units = "s"))
 	float FadeSeconds = 0.4f;
@@ -55,7 +123,7 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Fade", meta = (ClampMin = 0.0, Units = "s"))
 	float BlackSeconds = 0.5f;
 
-	// The fight starts at the latest after this much black, even if the boss has not reached its fight state.
+	// The fight starts at the latest after this much black, even if the boss is not awakening by then.
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Fade", meta = (ClampMin = 0.0, Units = "s"))
 	float MaxBlackSeconds = 1.5f;
 };

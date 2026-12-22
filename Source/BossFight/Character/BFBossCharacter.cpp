@@ -6,6 +6,7 @@
 #include "Animation/AnimInstance.h"
 #include "Animation/AnimMontage.h"
 #include "Boss/AI/BFBossAIController.h"
+#include "Boss/BFBossAnimInstance.h"
 #include "Boss/BFBossBodyPushOutComponent.h"
 #include "Boss/BFBossCombatComponent.h"
 #include "Boss/BFBossLocomotionComponent.h"
@@ -92,7 +93,6 @@ void ABFBossCharacter::ResetForRetry()
 	// A tree started with State.Dead on goes to Dead.
 	ASC->SetLooseGameplayTagCount(BFGameplayTags::State_Dead, 0);
 	ASC->SetLooseGameplayTagCount(BFGameplayTags::State_IntroPending, 0);
-	ASC->SetLooseGameplayTagCount(BFGameplayTags::State_HoldAttack, 0);
 	FillAllVitalsToMax();
 
 	Locomotion->ResetForRetry();
@@ -133,27 +133,49 @@ bool ABFBossCharacter::IsInState(FName StateName) const
 	return StateTreeAI && StateTreeAI->IsRunning() && StateTreeAI->GetActiveStateNames().Contains(StateName);
 }
 
-bool ABFBossCharacter::EndAwakenNow()
+UAnimMontage* ABFBossCharacter::GetMontageIn(FName StateName) const
 {
-	UAnimInstance* AnimInstance = GetMesh()->GetAnimInstance();
-	if (!AnimInstance || !IsInState(TEXT("Awaken")))
-	{
-		return false;
-	}
-	AnimInstance->StopAllMontages(0.f);
-	return true;
+	const UAnimInstance* AnimInstance = GetMesh()->GetAnimInstance();
+	return AnimInstance && IsInState(StateName) ? AnimInstance->GetCurrentActiveMontage() : nullptr;
 }
 
-bool ABFBossCharacter::JumpAwakenTo(float MontageSeconds)
+bool ABFBossCharacter::PlayAwakenFrom(float MontageSeconds, float PlayRate)
 {
-	UAnimInstance* AnimInstance = GetMesh()->GetAnimInstance();
-	const UAnimMontage* Montage = AnimInstance && IsInState(TEXT("Awaken")) ? AnimInstance->GetCurrentActiveMontage() : nullptr;
+	const UAnimMontage* Montage = GetMontageIn(TEXT("Awaken"));
 	if (!Montage)
 	{
 		return false;
 	}
-	AnimInstance->Montage_SetPosition(Montage, MontageSeconds);
+	GetMesh()->GetAnimInstance()->Montage_SetPosition(Montage, MontageSeconds);
+	SetAwakenPlayRate(PlayRate);
 	return true;
+}
+
+void ABFBossCharacter::SetAwakenPlayRate(float PlayRate)
+{
+	if (const UAnimMontage* Montage = GetMontageIn(TEXT("Awaken")))
+	{
+		GetMesh()->GetAnimInstance()->Montage_SetPlayRate(Montage, PlayRate);
+	}
+}
+
+bool ABFBossCharacter::PlaySleepToEndIn(float Seconds)
+{
+	const UAnimMontage* Montage = GetMontageIn(TEXT("Dormant"));
+	if (!Montage)
+	{
+		return false;
+	}
+	GetMesh()->GetAnimInstance()->Montage_SetPosition(Montage, FMath::Max(Montage->GetPlayLength() - Seconds, 0.f));
+	return true;
+}
+
+void ABFBossCharacter::SetEyes(float OpenAlpha, const FRotator& Look) const
+{
+	if (UBFBossAnimInstance* AnimInstance = Cast<UBFBossAnimInstance>(GetMesh()->GetAnimInstance()))
+	{
+		AnimInstance->SetEyes(OpenAlpha, Look);
+	}
 }
 
 void ABFBossCharacter::SendStateTreeEvent(const FGameplayTag& EventTag) const

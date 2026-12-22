@@ -2,6 +2,8 @@
 
 #include "CoreMinimal.h"
 
+struct FBFIntroEyeLook;
+
 // The boss intro runs through these in order and never goes back. A retry goes straight to Done.
 enum class EBFIntroPhase : uint8
 {
@@ -13,9 +15,9 @@ enum class EBFIntroPhase : uint8
 	Playing,
 	// The take darkens, at its end or when it is skipped.
 	Ending,
-	// Behind the black screen the boss goes to its fight stance and the game camera comes back.
+	// Behind the black screen the boss goes to the end of its awakening and the game camera comes back.
 	Black,
-	// The fight has begun and lights up.
+	// The fight has begun and lights up. The boss finishes its awakening.
 	FadingIn,
 	// No intro: it is over, or there is none.
 	Done
@@ -26,7 +28,7 @@ enum class EBFIntroStart : uint8
 	None,
 	// The player came near: the take plays from its first cut, on the sleeping boss.
 	FromSleep,
-	// The player hit the boss: the take plays from the cut where it wakes.
+	// The player hit the boss: the take plays from the cut to its eye.
 	FromWake,
 	// The boss wakes as in a retry, without an intro.
 	WakeOnly,
@@ -61,4 +63,12 @@ namespace BFIntroRules
 	// The take darkens so that it is black when it ends.
 	BOSSFIGHT_API bool ShouldEnd(float TakeSeconds, float TakeLength, float FadeSeconds);
 	BOSSFIGHT_API bool ShouldReveal(float BlackSeconds, float MinBlackSeconds, float MaxBlackSeconds, bool bBossReady);
+
+	// How open the boss's eyes are, 0 to 1. Before the opening the time is negative.
+	BOSSFIGHT_API float EyesOpenAlpha(float SecondsSinceOpening, float OpenSeconds);
+	BOSSFIGHT_API FRotator EyeLook(TConstArrayView<FBFIntroEyeLook> Looks, float SecondsSinceOpening, float DartSeconds);
+	// The time of the awakening's montage that belongs to a time of the take. It plays at SlowRate for SlowSeconds, then at its own speed.
+	BOSSFIGHT_API float AwakenSeconds(float SecondsSinceWake, float SlowSeconds, float SlowRate);
+	// Where the awakening's montage has to be now to reach ResumeSeconds as the black screen ends.
+	BOSSFIGHT_API float ResumeAwakenFrom(float ResumeSeconds, float BlackSeconds, float MinBlackSeconds);
 }

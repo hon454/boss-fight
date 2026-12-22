@@ -25,6 +25,15 @@ public:
 	bool IsLookAtWindowOpen() const { return bWindowOpen; }
 	const UBFBossLookAtSettings* GetLookAtSettings() const { return LookAtSettings; }
 
+	// The eyes of a clip with shut eyes: 0 leaves the clip's eyelids, 1 opens them. Look turns both eyeballs in their bone's own space.
+	void SetEyes(float OpenAlpha, const FRotator& Look);
+
+	UPROPERTY(BlueprintReadOnly, Category = "Eyes")
+	float EyesOpenAlpha = 0.f;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Eyes")
+	FRotator EyeLookRotation = FRotator::ZeroRotator;
+
 	UPROPERTY(BlueprintReadOnly, Category = "Look At")
 	FVector LookAtTarget = FVector::ZeroVector;
 
