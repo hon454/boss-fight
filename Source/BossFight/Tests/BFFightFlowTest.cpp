@@ -627,6 +627,38 @@ bool FBFRetryAwakensAgainTest::RunTest(const FString& Parameters)
 	DamageDragon(Scene);
 	Scene.Tick();
 	ExpectAwakens(TEXT("Retry 2, by damage"));
+
+	// Spec Q-032 AC4: the time without an attack starts from 0 when the retried dragon is awake. The player is close through the whole
+	// awakening and until the roar, in front where no attack fits.
+	Scene.Player->SetActorLocation(Far);
+	Scene.Flow->StartRetry();
+	ExpectDragonReset(*this, Scene, TEXT("Retry 3"));
+	const auto StayClose = [&Scene]()
+	{
+		constexpr float CloseDistance = 600.f;
+		const FVector Location = Scene.Dragon->GetActorLocation() + Scene.Dragon->GetActorForwardVector() * CloseDistance;
+		Scene.Player->SetActorLocation(FVector(Location.X, Location.Y, Scene.Player->GetActorLocation().Z));
+	};
+	StayClose();
+	Scene.Tick();
+	Scene.Tick();
+	TestTrue(FString::Printf(TEXT("Retry 3: the close player wakes the dragon (in %s)"), *Scene.States()), Scene.IsIn(TEXT("Awaken")));
+	for (float Seconds = 0.f; Scene.IsIn(TEXT("Awaken")) && Seconds < AwakenMaxSeconds; Seconds += TickSeconds)
+	{
+		StayClose();
+		Scene.Tick();
+	}
+	constexpr float NoAttackSeconds = 8.f;
+	constexpr float WatchSeconds = 11.f;
+	float RoarSeconds = 0.f;
+	while (!Scene.IsIn(TEXT("Attack")) && RoarSeconds < WatchSeconds)
+	{
+		StayClose();
+		Scene.Tick();
+		RoarSeconds += TickSeconds;
+	}
+	TestTrue(FString::Printf(TEXT("Retry 3: the awake dragon roars after %.1f s without an attack and not before (%.2f s, in %s)"), NoAttackSeconds, RoarSeconds, *Scene.States()),
+		Scene.IsIn(TEXT("RoarWhenIdle")) && RoarSeconds >= NoAttackSeconds - 2.f * TickSeconds);
 	Scene.Tree->StopLogic(TEXT("Test end"));
 	return true;
 }

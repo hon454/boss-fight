@@ -16,14 +16,19 @@
 #   |           OnEvent(Event.Damaged): not Has Owned Tag(State.IntroPending) -> Awaken
 #   |           OnEvent(Event.Awaken) -> Awaken: the intro wakes the dragon at the cut that shows it
 #   |- Awaken   Enter: not Has Owned Tag(State.Dead). tasks: Play Montage(AM_Dragon_Equip), Set Tag Cooldown(Cooldown.Dragon.Roar, the
-#   |           roar's cooldown in PATTERNS: the clip has a roar of its own). OnStateCompleted -> Phase1
+#   |           roar's cooldown in PATTERNS: the clip has a roar of its own), Set Tag Cooldown(NO_ATTACK_TAG, NO_ATTACK_SECONDS).
+#   |           OnStateCompleted -> Phase1
 #   |           Every condition to wake up is on a transition of Dormant. The intro moves this montage and sets its speed
 #   |- Phase1  Enter: not Has Owned Tag(State.Dead). OnStateCompleted -> Phase1
 #   |  |- Attack    enter: not Has Owned Tag(Target, State.Dead). Selects a child at random, weighted by utility. One child state for each
 #   |  |  |         row of PATTERNS:
 #   |  |  |- <pattern>  enter: Distance in range, |SignedAngle| in range, dwell long enough, not Has Owned Tag(cooldown). Weight.
 #   |  |  |              Constant consideration 1. A limit that every distance or angle meets (0 cm, 0 or 180 degrees) has no condition
-#   |  |              tasks: Activate Attack, Set Tag Cooldown. OnStateCompleted -> Recover
+#   |  |              tasks: Activate Attack, Set Tag Cooldown, Set Tag Cooldown(NO_ATTACK_TAG, NO_ATTACK_SECONDS).
+#   |  |              OnStateCompleted -> Recover
+#   |  |  |- RoarWhenIdle  the Roar row's attack, distance, angle, cooldown and weight, for a player who stays close while no attack
+#   |  |  |              fits. enter: Distance in range, dwell >= NO_ATTACK_SECONDS, not Has Owned Tag(NO_ATTACK_TAG), and
+#   |  |  |              Has Owned Tag(Cooldown.Dragon.Roar), so it never competes with Roar
 #   |  |- Turn      enter: not Has Owned Tag(Target, State.Dead), Absolute Angle Compare(SignedAngle >= Locomotion.TurnStartAngle)
 #   |  |            task: Turn To Target
 #   |  |- Approach  enter: not Has Owned Tag(Target, State.Dead), Bool Compare(bHasTarget), Float Compare(Distance > Combat.ApproachStartDistance)
@@ -74,7 +79,12 @@ PATTERNS = [
     ('RearingFireballs', 1500.0, 3000.0, 0.0, 30.0, 8.0, 3.0, 1.5),
     ('LineBreath', 1700.0, 3500.0, 0.0, 45.0, 15.0, 2.0, 0.0),
 ]
-ROAR_COOLDOWN = next(cooldown for name, _, _, _, _, cooldown, _, _ in PATTERNS if name == 'Roar')
+ROAR = next(row for row in PATTERNS if row[0] == 'Roar')
+ROAR_COOLDOWN = ROAR[5]
+# 2026-12-23: the user's value (Q-032). With no attack for this long and the target within the roar's distance for as long, the dragon
+# roars even while Roar is on cooldown. The end of every pattern and of the awakening starts this time again with NO_ATTACK_TAG.
+NO_ATTACK_SECONDS = 8.0
+NO_ATTACK_TAG = 'Cooldown.Dragon.NoAttack'
 DWELL_DISTANCES = sorted({max_distance for _, _, max_distance, _, _, _, _, dwell in PATTERNS if dwell > 0.0})
 F = lambda p: unreal.find_object(None, p)
 SUB = lambda: unreal.get_editor_subsystem(unreal.StateTreeEditingSubsystem)
@@ -264,6 +274,9 @@ def build():
         _set_instance(st, task, montage=unreal.load_asset(MONTAGES + clip), bLoop=loop)
         return task
 
+    def cooldown_task(state, tag, seconds):
+        _set_instance(st, state.add_task(F(BOSS + 'BFStateTreeTask_SetTagCooldown')), tag=_tag(tag), seconds=seconds)
+
     dormant = living_state('Dormant')
     awaken = living_state('Awaken')
     phase1 = living_state('Phase1')
@@ -280,7 +293,8 @@ def build():
     dormant.add_transition(T.ON_EVENT, TT.GOTO_STATE, awaken, _tag('Event.Awaken'))
 
     play_montage(awaken, 'Equip')
-    _set_instance(st, awaken.add_task(F(BOSS + 'BFStateTreeTask_SetTagCooldown')), tag=_tag('Cooldown.Dragon.Roar'), seconds=ROAR_COOLDOWN)
+    cooldown_task(awaken, 'Cooldown.Dragon.Roar', ROAR_COOLDOWN)
+    cooldown_task(awaken, NO_ATTACK_TAG, NO_ATTACK_SECONDS)
     awaken.add_transition(T.ON_STATE_COMPLETED, TT.GOTO_STATE, phase1, _tag(''))
 
     phase1.add_transition(T.ON_STATE_COMPLETED, TT.GOTO_STATE, phase1, _tag(''))
@@ -318,8 +332,9 @@ def build():
     _bind(ed, log, pause, 'Duration', info, 'Combat.RecoverSeconds')
     _bind(ed, log, pause, 'RandomDeviation', info, 'Combat.RecoverDeviationSeconds')
 
-    for name, min_distance, max_distance, min_angle, max_angle, cooldown, weight, dwell in PATTERNS:
-        cooldown_tag = 'Cooldown.Dragon.' + name
+    def pattern_state(name, row, when_idle=False):
+        pattern_name, min_distance, max_distance, min_angle, max_angle, cooldown, weight, dwell = row
+        cooldown_tag = 'Cooldown.Dragon.' + pattern_name
         pattern = attack.add_child_state(name, STT.STATE)
         pattern.set_editor_property('weight', weight)
         if min_distance > 0.0:
@@ -329,16 +344,23 @@ def build():
             angle_condition(pattern.add_enter_condition(angle), 'GREATER_OR_EQUAL', min_angle)
         if max_angle < 180.0:
             angle_condition(pattern.add_enter_condition(angle), 'LESS_OR_EQUAL', max_angle)
-        if dwell > 0.0:
+        if when_idle:
+            dwell_condition(pattern.add_enter_condition(fcmp), max_distance, NO_ATTACK_SECONDS)
+            tag_condition(pattern.add_enter_condition(has_tag), NO_ATTACK_TAG, invert=True)
+        elif dwell > 0.0:
             dwell_condition(pattern.add_enter_condition(fcmp), max_distance, dwell)
-        tag_condition(pattern.add_enter_condition(has_tag), cooldown_tag, invert=True)
+        tag_condition(pattern.add_enter_condition(has_tag), cooldown_tag, invert=not when_idle)
         _set_constant(st, pattern.add_consideration(F(ENGINE + 'StateTreeConstantConsideration')), 1.0)
         activate = pattern.add_task(F(BOSS + 'BFStateTreeTask_ActivateAttack'))
-        _set_instance(st, activate, attack=unreal.load_asset(DATA + 'DA_Dragon_Attack_' + name))
+        _set_instance(st, activate, attack=unreal.load_asset(DATA + 'DA_Dragon_Attack_' + pattern_name))
         _bind(ed, log, activate, 'Target', info, 'Target')
-        set_cooldown = pattern.add_task(F(BOSS + 'BFStateTreeTask_SetTagCooldown'))
-        _set_instance(st, set_cooldown, tag=_tag(cooldown_tag), seconds=cooldown)
+        cooldown_task(pattern, cooldown_tag, cooldown)
+        cooldown_task(pattern, NO_ATTACK_TAG, NO_ATTACK_SECONDS)
         pattern.add_transition(T.ON_STATE_COMPLETED, TT.GOTO_STATE, recover, _tag(''))
+
+    for row in PATTERNS:
+        pattern_state(row[0], row)
+    pattern_state('RoarWhenIdle', ROAR, when_idle=True)
 
     dead = root.add_child_state('Dead', STT.STATE)
     sub.set_task_considered_for_completion(st, play_montage(dead, 'Death'), False)

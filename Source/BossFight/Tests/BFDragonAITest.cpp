@@ -14,6 +14,8 @@
 #include "Animation/AnimSequence.h"
 #include "Boss/BFBossCombatComponent.h"
 #include "Boss/BFBossCombatSettings.h"
+#include "Boss/BFBossLocomotionComponent.h"
+#include "Boss/BFBossLocomotionSettings.h"
 #include "Character/BFBossCharacter.h"
 #include "Character/BFTrainingDummy.h"
 #include "Components/SkeletalMeshComponent.h"
@@ -55,6 +57,12 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFDragonPlayerDiesInMoveTest, "BossFight.Drago
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFDragonRetryAfterRestTest, "BossFight.Dragon.AI.RetryAfterRestFightsAgain",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFDragonTurnToAttackTest, "BossFight.Dragon.AI.TurnGoesStraightToAttack",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFDragonNoAttackRoarTest, "BossFight.Dragon.AI.RoarsAfterNoAttack",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFDragonNoAttackRestartTest, "BossFight.Dragon.AI.NoAttackTimeStartsAgain",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFDragonIntroPendingTest, "BossFight.Dragon.AI.IntroPendingWaitsForTheAwakenEvent",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
 
@@ -234,6 +242,50 @@ namespace BFDragonAITestData
 		Test.TestEqual(FString::Printf(TEXT("%s: the dragon stands on the floor"), Case), static_cast<int32>(Scene.Dragon->GetCharacterMovement()->MovementMode.GetValue()), static_cast<int32>(MOVE_Walking));
 		Test.TestTrue(FString::Printf(TEXT("%s: the dragon stays in place (moved %.2f cm, turned %.2f degrees)"), Case, MaxTravel, MaxYaw),
 			MaxTravel <= LocationTolerance && MaxYaw <= YawTolerance);
+	}
+
+	// Spec Q-032 AC3. The longest time without an attack is the user's 8 s and one 90-degree turn (2.58 s) that is under way when they end.
+	constexpr float NoAttackSeconds = 8.f;
+	constexpr float NoAttackMaxSeconds = 10.7f;
+	const FName IdleRoar = TEXT("RoarWhenIdle");
+
+	// A player who stays at the same place of the dragon's body, however it turns and walks.
+	void StickPlayer(const FDragonAIScene& Scene, float Distance, float Angle)
+	{
+		const FRotator Facing(0.f, Scene.Dragon->GetActorRotation().Yaw + Angle, 0.f);
+		const FVector Location = Scene.Dragon->GetActorLocation() + Facing.RotateVector(FVector(Distance, 0.f, 0.f));
+		Scene.Player->SetActorLocation(FVector(Location.X, Location.Y, Scene.Player->GetActorLocation().Z));
+	}
+
+	// Seconds until the dragon attacks, or MaxSeconds.
+	float TickStuckUntilAttack(FBFTestWorld& World, const FDragonAIScene& Scene, float Distance, float Angle, float MaxSeconds)
+	{
+		float Seconds = 0.f;
+		while (!Scene.IsIn(TEXT("Attack")) && Seconds < MaxSeconds)
+		{
+			StickPlayer(Scene, Distance, Angle);
+			Tick(World);
+			Seconds += TickSeconds;
+		}
+		return Seconds;
+	}
+
+	void ExpectIdleRoar(FAutomationTestBase& Test, const FDragonAIScene& Scene, const FString& Case, float Seconds)
+	{
+		Test.AddInfo(FString::Printf(TEXT("%s: %.2f s without an attack, then %s"), *Case, Seconds, *Scene.States()));
+		Test.TestTrue(FString::Printf(TEXT("%s: the dragon roars (in %s)"), *Case, *Scene.States()), Scene.IsIn(IdleRoar));
+		Test.TestTrue(FString::Printf(TEXT("%s: the roar comes after %.1f to %.1f s (%.2f s)"), *Case, NoAttackSeconds, NoAttackMaxSeconds, Seconds),
+			Seconds >= NoAttackSeconds - 2.f * TickSeconds && Seconds <= NoAttackMaxSeconds);
+	}
+
+	float CooldownRemaining(const FDragonAIScene& Scene, const FGameplayTag& Tag)
+	{
+		float Longest = 0.f;
+		for (const float Remaining : Scene.DragonASC->GetActiveEffectsTimeRemaining(FGameplayEffectQuery::MakeQuery_MatchAnyOwningTags(FGameplayTagContainer(Tag))))
+		{
+			Longest = FMath::Max(Longest, Remaining);
+		}
+		return Longest;
 	}
 }
 
@@ -811,6 +863,143 @@ bool FBFDragonPlayerDiesInMoveTest::RunTest(const FString& Parameters)
 		TickWhileIn(World, Scene, Case.State, Case.MaxSecondsAfterDeath);
 		TestTrue(FString::Printf(TEXT("%s gives way to Wait after the player dies (in %s)"), Case.State, *Scene.States()), Scene.IsIn(TEXT("Wait")));
 		ExpectRests(*this, World, Scene, Case.State, ShortWatchSeconds);
+		Scene.Tree->StopLogic(TEXT("Test end"));
+	}
+	return true;
+}
+
+// Spec Q-032 AC2: the turn hands over to the attack in the tick in which it can be left.
+bool FBFDragonTurnToAttackTest::RunTest(const FString& Parameters)
+{
+	using namespace BFDragonAITestData;
+
+	struct FCase
+	{
+		// No attack fits here before the turn. After it a front attack does.
+		float Distance;
+		float Angle;
+		TObjectPtr<UAnimMontage> UBFBossLocomotionSettings::* Montage;
+	};
+	const FCase Cases[] = {
+		{ 1000.f, 90.f, &UBFBossLocomotionSettings::TurnRightMontage },
+		{ 1000.f, -90.f, &UBFBossLocomotionSettings::TurnLeftMontage },
+		{ 850.f, 45.f, &UBFBossLocomotionSettings::TurnSmallRightMontage },
+		{ 850.f, -45.f, &UBFBossLocomotionSettings::TurnSmallLeftMontage }
+	};
+	for (const FCase& Case : Cases)
+	{
+		FBFTestWorld World;
+		FDragonAIScene Scene;
+		const FVector PlayerLocation = FRotator(0.f, Case.Angle, 0.f).RotateVector(FVector(Case.Distance, 0.f, 0.f));
+		if (!SpawnPlayer(*this, World, PlayerLocation, Scene) || !SpawnDragon(*this, World, Scene) || !World.StandOnFloor(*Scene.Dragon) || !StartAwake(*this, World, Scene))
+		{
+			return false;
+		}
+		const UBFBossLocomotionSettings* Settings = Scene.Dragon->GetLocomotion()->GetSettings();
+		const UAnimMontage* Turn = Settings ? (Settings->*Case.Montage).Get() : nullptr;
+		if (!TestNotNull(TEXT("The turn montage is set"), Turn))
+		{
+			return false;
+		}
+		const FString Name = Turn->GetName();
+		const UAnimInstance* AnimInstance = Scene.Dragon->GetMesh()->GetAnimInstance();
+		TestTrue(FString::Printf(TEXT("%s: a player %.0f cm away at %.0f degrees starts this turn (in %s)"), *Name, Case.Distance, Case.Angle, *Scene.States()),
+			Scene.IsIn(TEXT("Turn")) && AnimInstance->Montage_IsPlaying(Turn));
+		float LastPosition = 0.f;
+		constexpr float MaxTurnSeconds = 5.f;
+		for (float Seconds = 0.f; Scene.IsIn(TEXT("Turn")) && Seconds < MaxTurnSeconds; Seconds += TickSeconds)
+		{
+			LastPosition = AnimInstance->Montage_GetPosition(Turn);
+			Tick(World);
+		}
+		const float LeavePosition = Turn->GetPlayLength() - Settings->TurnInterruptibleBeforeEnd;
+		AddInfo(FString::Printf(TEXT("%s: left at %.3f of %.3f s, can be left from %.3f s, then %s"), *Name, LastPosition, Turn->GetPlayLength(), LeavePosition, *Scene.States()));
+		TestTrue(FString::Printf(TEXT("%s: the turn runs until it can be left and not longer (%.3f s, from %.3f s)"), *Name, LastPosition, LeavePosition),
+			LastPosition >= LeavePosition - 2.f * TickSeconds && LastPosition <= LeavePosition + 2.f * TickSeconds);
+		TestTrue(FString::Printf(TEXT("%s: the state after the turn is an attack (in %s)"), *Name, *Scene.States()),
+			Scene.IsIn(TEXT("Attack")) && Scene.DragonASC->HasMatchingGameplayTag(BFGameplayTags::State_Attack));
+		Scene.Tree->StopLogic(TEXT("Test end"));
+	}
+	return true;
+}
+
+// Spec Q-032 AC3: both places have no attack that fits, and the awakening has put Roar on its 30 s cooldown.
+bool FBFDragonNoAttackRoarTest::RunTest(const FString& Parameters)
+{
+	using namespace BFDragonAITestData;
+
+	struct FCase
+	{
+		const TCHAR* Name;
+		float Distance;
+		float Angle;
+	};
+	const FCase Cases[] = {
+		{ TEXT("At the side"), 800.f, 90.f },
+		{ TEXT("Close in front"), 600.f, 0.f }
+	};
+	constexpr float RoarCooldownSeconds = 30.f;
+	for (const FCase& Case : Cases)
+	{
+		FBFTestWorld World;
+		FDragonAIScene Scene;
+		const FVector PlayerLocation = FRotator(0.f, Case.Angle, 0.f).RotateVector(FVector(Case.Distance, 0.f, 0.f));
+		if (!SpawnPlayer(*this, World, PlayerLocation, Scene) || !SpawnDragon(*this, World, Scene) || !World.StandOnFloor(*Scene.Dragon) || !StartAwake(*this, World, Scene))
+		{
+			return false;
+		}
+		const float Seconds = TickStuckUntilAttack(World, Scene, Case.Distance, Case.Angle, LongWatchSeconds);
+		ExpectIdleRoar(*this, Scene, Case.Name, Seconds);
+		TestTrue(FString::Printf(TEXT("%s: Roar was still on cooldown"), Case.Name), Scene.DragonASC->HasMatchingGameplayTag(BFGameplayTags::Cooldown_Dragon_Roar));
+		TickWhileIn(World, Scene, IdleRoar, 10.f);
+		const float Remaining = CooldownRemaining(Scene, BFGameplayTags::Cooldown_Dragon_Roar);
+		TestTrue(FString::Printf(TEXT("%s: the roar puts Roar on its whole cooldown again (%.2f s left)"), Case.Name, Remaining),
+			Remaining > RoarCooldownSeconds - 0.5f && Remaining <= RoarCooldownSeconds);
+		Scene.Tree->StopLogic(TEXT("Test end"));
+	}
+	return true;
+}
+
+bool FBFDragonNoAttackRestartTest::RunTest(const FString& Parameters)
+{
+	using namespace BFDragonAITestData;
+
+	constexpr float BlockSeconds = 60.f;
+	{
+		// An attack in front, then the player goes to the side, where no attack fits.
+		FBFTestWorld World;
+		FDragonAIScene Scene;
+		if (!SpawnPlayer(*this, World, FVector(850.f, 0.f, 0.f), Scene) || !SpawnDragon(*this, World, Scene) || !World.StandOnFloor(*Scene.Dragon) || !StartAwake(*this, World, Scene))
+		{
+			return false;
+		}
+		TestTrue(FString::Printf(TEXT("The dragon attacks the player in front (in %s)"), *Scene.States()), Scene.IsIn(TEXT("Attack")));
+		const float AttackSeconds = TickWhileIn(World, Scene, TEXT("Attack"), 20.f);
+		// Without this the time since the awakening alone could hold the roar back.
+		TestTrue(FString::Printf(TEXT("The attack is part of the time since the awakening (%.2f s)"), AttackSeconds), AttackSeconds > NoAttackMaxSeconds - NoAttackSeconds);
+		ExpectIdleRoar(*this, Scene, TEXT("After an attack"), TickStuckUntilAttack(World, Scene, 800.f, 90.f, LongWatchSeconds));
+		Scene.Tree->StopLogic(TEXT("Test end"));
+	}
+	{
+		// The player leaves the roar's 1500 cm for a moment. The long range attacks that reach there are blocked.
+		FBFTestWorld World;
+		FDragonAIScene Scene;
+		if (!SpawnPlayer(*this, World, FVector(600.f, 0.f, 0.f), Scene) || !SpawnDragon(*this, World, Scene) || !World.StandOnFloor(*Scene.Dragon))
+		{
+			return false;
+		}
+		UBFTagCooldownEffect::Apply(*Scene.DragonASC, BFGameplayTags::Cooldown_Dragon_RearingFireballs, BlockSeconds);
+		UBFTagCooldownEffect::Apply(*Scene.DragonASC, BFGameplayTags::Cooldown_Dragon_LineBreath, BlockSeconds);
+		if (!StartAwake(*this, World, Scene))
+		{
+			return false;
+		}
+		constexpr float CloseSeconds = 5.f;
+		constexpr float AwaySeconds = 0.5f;
+		TickStuckUntilAttack(World, Scene, 600.f, 0.f, CloseSeconds);
+		TickStuckUntilAttack(World, Scene, 1600.f, 0.f, AwaySeconds);
+		TestFalse(FString::Printf(TEXT("No attack starts before the player is back (in %s)"), *Scene.States()), Scene.IsIn(TEXT("Attack")));
+		ExpectIdleRoar(*this, Scene, TEXT("After leaving 15 m"), TickStuckUntilAttack(World, Scene, 600.f, 0.f, LongWatchSeconds));
 		Scene.Tree->StopLogic(TEXT("Test end"));
 	}
 	return true;
