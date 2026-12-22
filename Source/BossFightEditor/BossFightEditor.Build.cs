@@ -14,6 +14,7 @@ public class BossFightEditor : ModuleRules
 			"Engine",
 			"UnrealEd",
 			"AssetRegistry",
+			"DataValidation",
 			"AnimGraph",
 			"AnimGraphRuntime",
 			"BlueprintGraph",
