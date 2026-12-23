@@ -155,23 +155,35 @@ FVector UBFBossProjectileComponent::FindLandingPoint() const
 void UBFBossProjectileComponent::Launch(const UBFBossProjectileDefinition& Definition, const USkeletalMeshComponent& Mesh)
 {
 	const FTransform Bone = Mesh.GetSocketTransform(Definition.SpawnBone);
-	FProjectile& Projectile = Projectiles.AddDefaulted_GetRef();
-	Projectile.Definition = &Definition;
-	Projectile.Id = ++NextId;
-	Projectile.Origin = Bone.TransformPosition(Definition.SpawnOffset);
+	const FVector Origin = Bone.TransformPosition(Definition.SpawnOffset);
 	FVector Gap = FVector::ZeroVector;
 	FVector Upper = FVector::ZeroVector;
 	const bool bFromMouth = Definition.Mouth.IsSet() && BFBossMouth::Directions(Mesh, Definition.Mouth, Gap, Upper);
 	const FVector Forward = BFBossProjectileRules::LevelDirection(bFromMouth ? Gap : Bone.TransformVectorNoScale(Definition.SpawnDirection), Definition.bLevelDirection);
 	const FVector AimPoint = Definition.bAimAtTarget ? FindTargetAimPoint(Definition) : FVector::ZeroVector;
-	Projectile.Direction = Definition.bAimAtTarget && !AimPoint.IsZero()
-		? BFBossProjectileRules::AimDirection(Forward, AimPoint - Projectile.Origin, Definition.MaxAimAngleDegrees)
+	const FVector Direction = Definition.bAimAtTarget && !AimPoint.IsZero()
+		? BFBossProjectileRules::AimDirection(Forward, AimPoint - Origin, Definition.MaxAimAngleDegrees)
 		: Forward;
-	Projectile.Landing = Definition.Path == EBFBossProjectilePath::Lob ? FindLandingPoint() : FVector::ZeroVector;
-	UE_LOG(LogBossFight, Log, TEXT("BFBossProjectile launch definition=%s id=%d path=%s origin=%s direction=%s landing=%s frame=%llu time=%.4f"), *GetNameSafe(&Definition), Projectile.Id,
-		Definition.Path == EBFBossProjectilePath::Lob ? TEXT("lob") : TEXT("straight"), *Projectile.Origin.ToCompactString(), *Projectile.Direction.ToCompactString(),
-		*Projectile.Landing.ToCompactString(), GFrameCounter, GetWorld()->GetTimeSeconds());
+	const bool bLob = Definition.Path == EBFBossProjectilePath::Lob;
+	const FVector Landing = bLob ? FindLandingPoint() : FVector::ZeroVector;
+	const int32 FanCount = bLob ? 1 : FMath::Max(Definition.FanCount, 1);
+	UE_LOG(LogBossFight, Log, TEXT("BFBossProjectile launch definition=%s id=%d fan=%d path=%s origin=%s direction=%s landing=%s frame=%llu time=%.4f"), *GetNameSafe(&Definition), NextId + 1,
+		FanCount, bLob ? TEXT("lob") : TEXT("straight"), *Origin.ToCompactString(), *Direction.ToCompactString(), *Landing.ToCompactString(), GFrameCounter, GetWorld()->GetTimeSeconds());
+	const FVector FanSide = BFBossProjectileRules::LevelDirection(Bone.TransformVectorNoScale(Definition.FanSide), Definition.bLevelDirection);
+	for (int32 Index = 0; Index < FanCount; ++Index)
+	{
+		LaunchSphere(Definition, Origin, BFBossProjectileRules::FanDirection(Direction, FanSide, Definition.FanDegrees, Index, FanCount), Landing);
+	}
+}
 
+void UBFBossProjectileComponent::LaunchSphere(const UBFBossProjectileDefinition& Definition, const FVector& Origin, const FVector& Direction, const FVector& Landing)
+{
+	FProjectile& Projectile = Projectiles.AddDefaulted_GetRef();
+	Projectile.Definition = &Definition;
+	Projectile.Id = ++NextId;
+	Projectile.Origin = Origin;
+	Projectile.Direction = Direction;
+	Projectile.Landing = Landing;
 	if (Definition.FlightCue.IsValid())
 	{
 		USceneComponent* Anchor = NewObject<USceneComponent>(GetOwner());

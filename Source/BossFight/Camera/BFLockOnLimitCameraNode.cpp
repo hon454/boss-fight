@@ -127,9 +127,7 @@ void FBFLockOnLimitCameraNodeEvaluator::OnRun(const UE::Cameras::FCameraNodeEval
 	const FVector PointLocation = BFLockOnTargeting::GetPointLocation(*Target, PointName);
 	const FBFCameraYawDeadZone& DeadZone = Request->GetLockOnYawDeadZone();
 	const TOptional<double> ScreenX = BFLockOnCameraRules::GetScreenX(Pose.GetLocation(), FRotator3d(Pitch, HeldYaw, 0.0), Tangents.Horizontal, PointLocation);
-	const float EdgeEngagement = ScreenX.IsSet()
-		? BFLockOnTargeting::GetYawDeadZoneEngagement(ScreenX.GetValue(), DeadZone.CenterX, DeadZone.HalfWidth, DeadZone.SoftWidth)
-		: 0.f;
+	const float EdgeEngagement = BFLockOnTargeting::GetYawDeadZoneEngagement(ScreenX, DeadZone.CenterX, DeadZone.HalfWidth, DeadZone.SoftWidth);
 	SecondsOutside = EdgeEngagement <= 0.f ? 0.0 : SecondsOutside + Params.DeltaTime;
 	if (EdgeEngagement > 0.f || DeadZone.LeadDegreesPerSecond != 0.f)
 	{

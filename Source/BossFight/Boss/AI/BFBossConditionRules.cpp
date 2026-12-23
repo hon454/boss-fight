@@ -8,4 +8,9 @@ namespace BFBossConditionRules
 	{
 		return UE::StateTree::Conditions::CompareNumbers<float>(FMath::Abs(SignedAngle), Threshold, Operator);
 	}
+
+	FVector GetDirectionFromFacing(const FRotator& Facing, float Degrees)
+	{
+		return FRotator(0.0, Facing.Yaw + Degrees, 0.0).Vector();
+	}
 }

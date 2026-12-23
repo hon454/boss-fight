@@ -122,4 +122,39 @@ bool FBFBossProjectileAimTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFBossProjectileFanTest, "BossFight.Dragon.Projectile.Fan",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+
+bool FBFBossProjectileFanTest::RunTest(const FString& Parameters)
+{
+	using namespace BFBossProjectileRules;
+
+	const auto Between = [](const FVector& A, const FVector& B) { return FMath::RadiansToDegrees(FMath::Acos(FMath::Clamp(FVector::DotProduct(A, B), -1.0, 1.0))); };
+	constexpr int32 Count = 7;
+	constexpr float Degrees = 40.f;
+	constexpr double Tolerance = 1.e-2;
+	const FVector Direction = FVector(1.0, 0.0, -1.0).GetSafeNormal();
+	// Not square to the direction, as a bone's axis can be.
+	const FVector Side = FVector(0.3, 1.0, 0.1);
+	TArray<FVector> Lines;
+	for (int32 Index = 0; Index < Count; ++Index)
+	{
+		Lines.Add(FanDirection(Direction, Side, Degrees, Index, Count));
+		TestTrue(TEXT("A line of the fan is a unit vector"), FMath::IsNearlyEqual(Lines.Last().Size(), 1.0, 1.e-6));
+	}
+	TestTrue(TEXT("The middle line keeps the direction"), Lines[Count / 2].Equals(Direction, 1.e-6));
+	TestEqual(TEXT("The first line is half the fan away"), Between(Lines[0], Direction), Degrees / 2.0, Tolerance);
+	TestEqual(TEXT("The last line is half the fan away"), Between(Lines.Last(), Direction), Degrees / 2.0, Tolerance);
+	TestEqual(TEXT("The edges are the whole fan apart"), Between(Lines[0], Lines.Last()), static_cast<double>(Degrees), Tolerance);
+	for (int32 Index = 1; Index < Count; ++Index)
+	{
+		TestEqual(FString::Printf(TEXT("Lines %d and %d are one step apart"), Index - 1, Index), Between(Lines[Index - 1], Lines[Index]), static_cast<double>(Degrees) / (Count - 1), Tolerance);
+	}
+	TestTrue(TEXT("The last line leaves on the side"), FVector::DotProduct(Lines.Last(), Side) > FVector::DotProduct(Lines[0], Side));
+
+	TestTrue(TEXT("A single line keeps the direction"), FanDirection(Direction, Side, Degrees, 0, 1).Equals(Direction, 1.e-6));
+	TestTrue(TEXT("A side along the direction opens no fan"), FanDirection(Direction, Direction, Degrees, 0, Count).Equals(Direction, 1.e-6));
+	return true;
+}
+
 #endif

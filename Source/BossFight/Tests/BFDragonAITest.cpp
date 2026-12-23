@@ -12,6 +12,9 @@
 #include "Animation/AnimMontage.h"
 #include "Animation/AnimNode_DeadBlending.h"
 #include "Animation/AnimSequence.h"
+#include "Arena/BFArenaBoundary.h"
+#include "Arena/BFArenaBoundarySettings.h"
+#include "Boss/BFBossAttackDefinition.h"
 #include "Boss/BFBossCombatComponent.h"
 #include "Boss/BFBossCombatSettings.h"
 #include "Boss/BFBossLocomotionComponent.h"
@@ -71,6 +74,14 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFDragonTurningClawFacingTest, "BossFight.Drag
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFDragonSideNoTurnTest, "BossFight.Dragon.AI.SideAttacksInsteadOfTurning",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFDragonBackJumpPickTest, "BossFight.Dragon.AI.FrontAndBellyPickBackJumpBreath",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFDragonBackJumpCooldownTest, "BossFight.Dragon.AI.BackJumpBreathSharesOneCooldown",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFDragonBackJumpBlockedTest, "BossFight.Dragon.AI.BlockedBackJumpPicksAnother",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFDragonBackJumpRoomTest, "BossFight.Dragon.AI.BackJumpNeedsTheRoomOfItsClip",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFDragonIntroPendingTest, "BossFight.Dragon.AI.IntroPendingWaitsForTheAwakenEvent",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
 
@@ -82,6 +93,10 @@ namespace BFDragonAITestData
 	const TCHAR* const DeathClipPath = TEXT("/Game/Fab/UltimateDragonBoss/Animations/AS_Dragon_Death.AS_Dragon_Death");
 	const TCHAR* const AnimClassPath = TEXT("/Game/_BossFight/Dragon/ABP_Dragon.ABP_Dragon_C");
 	const TCHAR* const ResultSettingsPath = TEXT("/Game/_BossFight/UI/Result/DA_ResultScreen.DA_ResultScreen");
+	const TCHAR* const BoundarySettingsPath = TEXT("/Game/_BossFight/Maps/DA_Arena_Boundary.DA_Arena_Boundary");
+	const TCHAR* const BackJumpAttackPath = TEXT("/Game/_BossFight/Dragon/Data/DA_Dragon_Attack_BackJumpBreath.DA_Dragon_Attack_BackJumpBreath");
+	const FName BackJumpFront = TEXT("BackJumpBreath");
+	const FName BackJumpBelly = TEXT("BackJumpBreathBelly");
 	constexpr float TickSeconds = 1.f / 60.f;
 	constexpr float PlayerHP = 100000.f;
 
@@ -140,6 +155,29 @@ namespace BFDragonAITestData
 		Scene.Dragon->GetCharacterMovement()->GravityScale = 0.f;
 		Scene.DragonASC = Scene.Dragon->GetAbilitySystemComponent();
 		return true;
+	}
+
+	// The arena's boundary with its centre here. Without a boundary in the world the dragon never jumps back.
+	bool SpawnBoundary(FAutomationTestBase& Test, FBFTestWorld& World, const FVector& Center)
+	{
+		const UBFArenaBoundarySettings* Settings = LoadObject<UBFArenaBoundarySettings>(nullptr, BoundarySettingsPath);
+		const FTransform Transform(Center);
+		ABFArenaBoundary* Boundary = Settings ? World.Get()->SpawnActorDeferred<ABFArenaBoundary>(ABFArenaBoundary::StaticClass(), Transform, nullptr, nullptr,
+			ESpawnActorCollisionHandlingMethod::AlwaysSpawn) : nullptr;
+		if (!Test.TestNotNull(TEXT("The arena boundary spawns"), Boundary))
+		{
+			return false;
+		}
+		Boundary->SetSettings(Settings);
+		Boundary->FinishSpawning(Transform);
+		return true;
+	}
+
+	// How far ahead of the dragon the centre of the boundary is when a jump back of this length just has room.
+	float CenterAheadForJump(float Jump)
+	{
+		const UBFArenaBoundarySettings* Settings = LoadObject<UBFArenaBoundarySettings>(nullptr, BoundarySettingsPath);
+		return Settings->Radius - Settings->BodyMargin - Jump;
 	}
 
 	void Tick(FBFTestWorld& World)
@@ -546,6 +584,173 @@ bool FBFDragonFlameSweepPickTest::RunTest(const FString& Parameters)
 		TestEqual(FString::Printf(TEXT("A player %.0f cm away at %.0f degrees%s starts FlameSweep (in %s)"), Case.Distance, Case.Angle,
 			Case.bOnCooldown ? TEXT(" with it on cooldown") : TEXT(""), *Scene.States()), Scene.IsIn(FlameSweep), Case.bPicked);
 		Scene.Tree->StopLogic(TEXT("Test end"));
+	}
+	return true;
+}
+
+// Spec Q-040 AC1: each edge of the two ranges from both sides. The slams share 700-950 cm in front and are blocked. So are the claws that
+// share 960 cm in front: the dragon would take one of them most of the time and hide a jump that reaches too far.
+bool FBFDragonBackJumpPickTest::RunTest(const FString& Parameters)
+{
+	using namespace BFDragonAITestData;
+
+	struct FCase
+	{
+		float Distance;
+		float Angle;
+		// None: neither of the two.
+		FName State;
+	};
+	const FCase Cases[] = {
+		{ 100.f, 0.f, BackJumpFront }, { 940.f, 0.f, BackJumpFront }, { 940.f, 59.f, BackJumpFront }, { 940.f, -59.f, BackJumpFront }, { 390.f, 59.f, BackJumpFront },
+		{ 960.f, 0.f, NAME_None }, { 960.f, 59.f, NAME_None }, { 500.f, 61.f, NAME_None }, { 500.f, -61.f, NAME_None },
+		{ 390.f, 61.f, BackJumpBelly }, { 390.f, -61.f, BackJumpBelly }, { 390.f, 90.f, BackJumpBelly }, { 390.f, -90.f, BackJumpBelly }, { 390.f, 180.f, BackJumpBelly },
+		{ 410.f, 90.f, NAME_None }, { 410.f, 180.f, NAME_None }
+	};
+	constexpr float BlockSeconds = 60.f;
+	for (const FCase& Case : Cases)
+	{
+		FBFTestWorld World;
+		FDragonAIScene Scene;
+		const FVector PlayerLocation = FRotator(0.f, Case.Angle, 0.f).RotateVector(FVector(Case.Distance, 0.f, 0.f));
+		if (!SpawnBoundary(*this, World, FVector::ZeroVector) || !SpawnPlayer(*this, World, PlayerLocation, Scene) || !SpawnDragon(*this, World, Scene))
+		{
+			return false;
+		}
+		for (const FGameplayTag Tag : { FGameplayTag(BFGameplayTags::Cooldown_Dragon_RightClawSlam), FGameplayTag(BFGameplayTags::Cooldown_Dragon_LeftClawSlam),
+			FGameplayTag(BFGameplayTags::Cooldown_Dragon_RightClawSwipe), FGameplayTag(BFGameplayTags::Cooldown_Dragon_LeftClawSwipe),
+			FGameplayTag(BFGameplayTags::Cooldown_Dragon_RightClawAndBiteCombo) })
+		{
+			UBFTagCooldownEffect::Apply(*Scene.DragonASC, Tag, BlockSeconds);
+		}
+		if (!StartAwake(*this, World, Scene))
+		{
+			return false;
+		}
+		const FName Picked = Scene.IsIn(BackJumpFront) ? BackJumpFront : Scene.IsIn(BackJumpBelly) ? BackJumpBelly : FName(NAME_None);
+		TestEqual(FString::Printf(TEXT("The jump back for a player %.0f cm away at %.0f degrees (in %s)"), Case.Distance, Case.Angle, *Scene.States()), Picked, Case.State);
+		TestEqual(TEXT("A picked jump runs its attack"), Scene.DragonASC->HasMatchingGameplayTag(BFGameplayTags::State_Attack) && Picked != NAME_None, Picked != NAME_None);
+		Scene.Tree->StopLogic(TEXT("Test end"));
+	}
+	return true;
+}
+
+// Spec Q-040 AC1: after either jump both wait 15 s, also for a player who changes places between them.
+bool FBFDragonBackJumpCooldownTest::RunTest(const FString& Parameters)
+{
+	using namespace BFDragonAITestData;
+
+	constexpr float Cooldown = 15.f;
+	constexpr float BlockSeconds = 120.f;
+	constexpr float PlaceSeconds = 1.f;
+	constexpr float LateSeconds = 4.f;
+	for (const bool bFrontFirst : { true, false })
+	{
+		const FVector Front(600.f, 0.f, 0.f);
+		const FVector Belly(-300.f, 0.f, 0.f);
+		const FVector First = bFrontFirst ? Front : Belly;
+		const FVector Second = bFrontFirst ? Belly : Front;
+		FBFTestWorld World;
+		FDragonAIScene Scene;
+		if (!SpawnBoundary(*this, World, FVector::ZeroVector) || !SpawnPlayer(*this, World, First, Scene) || !SpawnDragon(*this, World, Scene))
+		{
+			return false;
+		}
+		// The roar that ends a time without attacks would run while the cooldown ends.
+		UBFTagCooldownEffect::Apply(*Scene.DragonASC, BFGameplayTags::Cooldown_Dragon_NoAttack, BlockSeconds);
+		UBFTagCooldownEffect::Apply(*Scene.DragonASC, BFGameplayTags::Cooldown_Dragon_Roar, BlockSeconds);
+		if (!StartAwake(*this, World, Scene))
+		{
+			return false;
+		}
+		const FName FirstState = bFrontFirst ? BackJumpFront : BackJumpBelly;
+		if (!TestTrue(FString::Printf(TEXT("The dragon jumps back first (in %s)"), *Scene.States()), Scene.IsIn(FirstState)))
+		{
+			return false;
+		}
+		TestFalse(TEXT("The cooldown does not start with the attack"), Scene.DragonASC->HasMatchingGameplayTag(BFGameplayTags::Cooldown_Dragon_BackJump));
+		const float JumpSeconds = TickWhileIn(World, Scene, FirstState, 10.f);
+		TestTrue(FString::Printf(TEXT("The finished jump goes to Recover (in %s after %.2f s)"), *Scene.States(), JumpSeconds), Scene.IsIn(TEXT("Recover")));
+
+		// Back at the middle every frame, so there is always room behind.
+		float Seconds = 0.f;
+		while (!Scene.IsIn(BackJumpFront) && !Scene.IsIn(BackJumpBelly) && Seconds < Cooldown + LateSeconds)
+		{
+			const bool bSecondPlace = FMath::Fmod(Seconds, 2.f * PlaceSeconds) < PlaceSeconds;
+			Scene.Dragon->SetActorLocationAndRotation(FVector::ZeroVector, FRotator::ZeroRotator);
+			Scene.Player->SetActorLocation(bSecondPlace ? Second : First);
+			Tick(World);
+			Seconds += TickSeconds;
+		}
+		AddInfo(FString::Printf(TEXT("%s first: the next jump came %.2f s after the first one ended (in %s)"), *FirstState.ToString(), Seconds, *Scene.States()));
+		TestTrue(FString::Printf(TEXT("No jump for 15 s, then one again (%.2f s, in %s)"), Seconds, *Scene.States()), Seconds >= Cooldown - 2.f * TickSeconds && Seconds < Cooldown + LateSeconds);
+		Scene.Tree->StopLogic(TEXT("Test end"));
+	}
+	return true;
+}
+
+// Spec Q-040 AC2: with no room behind, the dragon does something else.
+bool FBFDragonBackJumpBlockedTest::RunTest(const FString& Parameters)
+{
+	using namespace BFDragonAITestData;
+
+	struct FCase
+	{
+		FVector Player;
+		// Any one of these.
+		TArray<FName> States;
+	};
+	const FCase Cases[] = {
+		{ FVector(800.f, 0.f, 0.f), { TEXT("RightClawSlam"), TEXT("LeftClawSlam") } },
+		{ FVector(-300.f, 0.f, 0.f), { TEXT("Turn") } }
+	};
+	constexpr float JumpDistance = 2450.f;
+	constexpr float Outside = 200.f;
+	for (const FCase& Case : Cases)
+	{
+		FBFTestWorld World;
+		FDragonAIScene Scene;
+		if (!SpawnBoundary(*this, World, FVector(CenterAheadForJump(JumpDistance - Outside), 0.f, 0.f)) || !SpawnPlayer(*this, World, Case.Player, Scene) || !SpawnDragon(*this, World, Scene)
+			|| !StartAwake(*this, World, Scene))
+		{
+			return false;
+		}
+		const bool bExpected = Case.States.ContainsByPredicate([&Scene](FName State) { return Scene.IsIn(State); });
+		TestTrue(FString::Printf(TEXT("With no room behind, a player at %s gets another action (in %s)"), *Case.Player.ToCompactString(), *Scene.States()), bExpected);
+		Scene.Tree->StopLogic(TEXT("Test end"));
+	}
+	return true;
+}
+
+// Spec Q-040 AC2: the distance the tree checks is the distance the clip goes. If one changes without the other, one side of the edge fails.
+bool FBFDragonBackJumpRoomTest::RunTest(const FString& Parameters)
+{
+	using namespace BFDragonAITestData;
+
+	const UBFBossAttackDefinition* Attack = LoadObject<UBFBossAttackDefinition>(nullptr, BackJumpAttackPath);
+	if (!TestNotNull(TEXT("The attack loads"), Attack) || !TestNotNull(TEXT("The attack has a montage"), Attack->Montage.Get()))
+	{
+		return false;
+	}
+	const FVector Travel = Attack->Montage->ExtractRootMotionFromTrackRange(0.f, Attack->Montage->GetPlayLength(), FAnimExtractContext()).GetTranslation();
+	const float Jump = Travel.Size2D();
+	AddInfo(FString::Printf(TEXT("The clip goes %.1f cm"), Jump));
+	constexpr float Tolerance = 25.f;
+	for (const bool bRoom : { true, false })
+	{
+		for (const FVector& PlayerLocation : { FVector(600.f, 0.f, 0.f), FVector(-300.f, 0.f, 0.f) })
+		{
+			FBFTestWorld World;
+			FDragonAIScene Scene;
+			const float CenterAhead = CenterAheadForJump(Jump + (bRoom ? Tolerance : -Tolerance));
+			if (!SpawnBoundary(*this, World, FVector(CenterAhead, 0.f, 0.f)) || !SpawnPlayer(*this, World, PlayerLocation, Scene) || !SpawnDragon(*this, World, Scene) || !StartAwake(*this, World, Scene))
+			{
+				return false;
+			}
+			TestEqual(FString::Printf(TEXT("A jump that lands %.0f cm %s the edge, player at %s (in %s)"), Tolerance, bRoom ? TEXT("inside") : TEXT("outside"), *PlayerLocation.ToCompactString(), *Scene.States()),
+				Scene.IsIn(BackJumpFront) || Scene.IsIn(BackJumpBelly), bRoom);
+			Scene.Tree->StopLogic(TEXT("Test end"));
+		}
 	}
 	return true;
 }

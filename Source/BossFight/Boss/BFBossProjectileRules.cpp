@@ -72,4 +72,16 @@ namespace BFBossProjectileRules
 		}
 		return (Axis * FMath::Cos(MaxRadians) + Side * FMath::Sin(MaxRadians)).GetSafeNormal();
 	}
+
+	FVector FanDirection(const FVector& Direction, const FVector& Side, float FanDegrees, int32 Index, int32 Count)
+	{
+		const FVector Axis = Direction.GetSafeNormal();
+		FVector Across = Side - Axis * FVector::DotProduct(Axis, Side);
+		if (Count <= 1 || !Across.Normalize())
+		{
+			return Axis;
+		}
+		const double Angle = FMath::DegreesToRadians(static_cast<double>(FanDegrees) * (static_cast<double>(Index) / (Count - 1) - 0.5));
+		return Axis * FMath::Cos(Angle) + Across * FMath::Sin(Angle);
+	}
 }

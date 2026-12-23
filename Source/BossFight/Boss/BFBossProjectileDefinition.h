@@ -59,6 +59,18 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Spawn", meta = (EditCondition = "bAimAtTarget", Units = "cm"))
 	FVector TargetOffset = FVector::ZeroVector;
 
+	// Straight only: this many spheres leave together, spread evenly over FanDegrees from edge to edge around the flight direction.
+	// They count as one attack: a target one of them hit is held by MinHitInterval for all of them.
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Fan", meta = (ClampMin = 1))
+	int32 FanCount = 1;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Fan", meta = (EditCondition = "FanCount > 1", ClampMin = 0.0, ClampMax = 180.0, Units = "deg"))
+	float FanDegrees = 0.f;
+
+	// The side the fan opens toward, in SpawnBone's space. The last sphere leaves on this side.
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Fan", meta = (EditCondition = "FanCount > 1"))
+	FVector FanSide = FVector::RightVector;
+
 	// Time between spheres while the emit notify is open. 0 sends one sphere when the notify opens.
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Spawn", meta = (ClampMin = 0.0, Units = "s"))
 	float EmitInterval = 0.f;

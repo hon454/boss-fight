@@ -68,7 +68,9 @@ private:
 		TWeakObjectPtr<USceneComponent> CueAnchor;
 	};
 
+	// Sends the definition's spheres of one moment: one, or a fan of them.
 	void Launch(const UBFBossProjectileDefinition& Definition, const USkeletalMeshComponent& Mesh);
+	void LaunchSphere(const UBFBossProjectileDefinition& Definition, const FVector& Origin, const FVector& Direction, const FVector& Landing);
 	// Advances one projectile by DeltaTime. False once it is spent.
 	bool Advance(FProjectile& Projectile, float DeltaTime);
 	// Applies the hits of a sphere moving From To. True if it touched a target; OutFirstHitCenter is then the sphere's center at

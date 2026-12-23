@@ -9,7 +9,8 @@
 
 namespace BFDragonFlameTest
 {
-	// A flame that leaves from inside the mouth: its cue and its hit spheres are placed by two assets, which must agree.
+	// A flame that leaves from inside the mouth: its cue and its hit spheres are placed by two assets, which must agree. A fan has one
+	// flame for each line of spheres.
 	inline void ExpectFlameAndHitsShareOrigin(FAutomationTestBase& Test, const TCHAR* CuePath, const TCHAR* ProjectilePath, const FGameplayTag& CueTag)
 	{
 		const UBFBossProjectileDefinition* Projectile = LoadObject<UBFBossProjectileDefinition>(nullptr, ProjectilePath);
@@ -28,21 +29,29 @@ namespace BFDragonFlameTest
 			return;
 		}
 		const TArray<FGameplayCueNotify_ParticleInfo>& Particles = *ParticlesProperty->ContainerPtrToValuePtr<TArray<FGameplayCueNotify_ParticleInfo>>(EffectsProperty->ContainerPtrToValuePtr<void>(Cue));
-		if (!Test.TestEqual(TEXT("The cue has one flame"), Particles.Num(), 1))
+		if (!Test.TestEqual(TEXT("The cue has a flame for each line of hits"), Particles.Num(), Projectile->FanCount))
 		{
 			return;
 		}
-		const FGameplayCueNotify_PlacementInfo& Placement = Particles[0].PlacementInfoOverride;
-		Test.TestTrue(TEXT("The flame has its own placement"), Particles[0].bOverridePlacementInfo);
-		Test.TestTrue(TEXT("The flame rides the bone"), Placement.AttachPolicy == EGameplayCueNotify_AttachPolicy::AttachToTarget);
 		Test.TestTrue(TEXT("The flame is placed from the bone"), Cue->bSetRelativeTransform);
-		Test.TestEqual(TEXT("The flame and the hits leave from the same bone"), Placement.SocketName, Projectile->SpawnBone);
+		for (const FGameplayCueNotify_ParticleInfo& Particle : Particles)
+		{
+			const FGameplayCueNotify_PlacementInfo& Placement = Particle.PlacementInfoOverride;
+			Test.TestTrue(TEXT("The flame has its own placement"), Particle.bOverridePlacementInfo);
+			Test.TestTrue(TEXT("The flame rides the bone"), Placement.AttachPolicy == EGameplayCueNotify_AttachPolicy::AttachToTarget);
+			Test.TestEqual(TEXT("The flame and the hits leave from the same bone"), Placement.SocketName, Projectile->SpawnBone);
+		}
 
 		constexpr float PlaceTolerance = 0.1f;
 		constexpr double AngleTolerance = 0.1;
 		Test.TestEqual(TEXT("The flame and the hits leave from the same place"), Cue->RelativeLocation, Projectile->SpawnOffset, PlaceTolerance);
 		const double Angle = FMath::RadiansToDegrees(FMath::Acos(FMath::Clamp(Cue->RelativeRotation.Vector().Dot(Projectile->SpawnDirection.GetSafeNormal()), -1.0, 1.0)));
 		Test.TestTrue(FString::Printf(TEXT("The flame and the hits leave in the same direction (%.3f degrees apart)"), Angle), Angle <= AngleTolerance);
+		if (Projectile->FanCount > 1)
+		{
+			Test.TestEqual(TEXT("The flames and the hits open to the same width"), Cue->FanDegrees, Projectile->FanDegrees);
+			Test.TestEqual(TEXT("The flames and the hits open to the same side"), Cue->FanSide, Projectile->FanSide);
+		}
 		Test.TestFalse(TEXT("The hits keep that direction: not levelled"), Projectile->bLevelDirection);
 		Test.TestFalse(TEXT("The hits keep that direction: not aimed at the target"), Projectile->bAimAtTarget);
 		Test.TestFalse(TEXT("The hits keep that direction: not from the mouth bones"), Projectile->Mouth.IsSet());

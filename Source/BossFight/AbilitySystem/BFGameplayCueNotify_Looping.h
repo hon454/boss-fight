@@ -32,6 +32,14 @@ public:
 	UPROPERTY(EditDefaultsOnly, Category = "Placement", meta = (EditCondition = "bSetRelativeTransform"))
 	FRotator RelativeRotation = FRotator::ZeroRotator;
 
+	// Spreads the looping effects evenly over FanDegrees from edge to edge around RelativeRotation, in the order they are listed.
+	UPROPERTY(EditDefaultsOnly, Category = "Placement", meta = (EditCondition = "bSetRelativeTransform", ClampMin = 0.0, ClampMax = 180.0, Units = "deg"))
+	float FanDegrees = 0.f;
+
+	// The side the fan opens toward, in the socket's space. The last effect points to this side.
+	UPROPERTY(EditDefaultsOnly, Category = "Placement", meta = (EditCondition = "bSetRelativeTransform"))
+	FVector FanSide = FVector::RightVector;
+
 protected:
 	virtual bool WhileActive_Implementation(AActor* Target, const FGameplayCueParameters& Parameters) override;
 	virtual bool OnRemove_Implementation(AActor* Target, const FGameplayCueParameters& Parameters) override;

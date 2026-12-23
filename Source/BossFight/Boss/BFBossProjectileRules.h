@@ -19,4 +19,7 @@ namespace BFBossProjectileRules
 	// Unit direction from the spawn point toward ToTarget, turned back inside a cone of MaxAngleDegrees around Forward so a shot
 	// never leaves far from where the mouth points. A zero ToTarget gives Forward.
 	BOSSFIGHT_API FVector AimDirection(const FVector& Forward, const FVector& ToTarget, float MaxAngleDegrees);
+	// Unit direction of line Index of Count lines spread evenly over FanDegrees, the first and the last on its edges. The fan is
+	// centered on Direction and opens toward the part of Side that is square to it. A single line gives Direction.
+	BOSSFIGHT_API FVector FanDirection(const FVector& Direction, const FVector& Side, float FanDegrees, int32 Index, int32 Count);
 }

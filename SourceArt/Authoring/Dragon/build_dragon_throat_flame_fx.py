@@ -2,6 +2,7 @@
 #   NS_Dragon_SweepFlame, FlameSweep (spec Q-037). The user drew it on 2026-12-23: bright fire from deep in the throat, narrow there,
 #     widening to 14 degrees in side view.
 #   NS_Dragon_LineFlame, LineBreath (spec Q-051). Outside the mouth it is as wide as the Fab flame it replaces.
+#   NS_Dragon_BackJumpFlame, BackJumpBreath (spec Q-040). One of the seven lines of its fan. It arrives with the hit spheres.
 # Run in the editor through the MCP's execute_python, which provides call_tool:
 #     exec(open(<this file>).read()); await build(call_tool, 'NS_Dragon_LineFlame')
 # A copy is made once, because its GameplayCue points at it. Every run writes all the values below again.
@@ -24,7 +25,8 @@ FLAMES = ('Main_Flame', 'Main_Flame_Volume')
 COLLISION = {'Main_Flame': 'Collision001', 'Main_Flame_Volume': 'Collision001', 'Smoke': 'Collision001', 'Heat_Haze': 'Collision', 'Ember': 'Collision'}
 GPU = ('Main_Flame_Volume', 'Smoke', 'Heat_Haze', 'Ember')
 
-# Seconds. Particles leave at 37 to 60 m/s, so the slowest is then about 3.7 m from the throat. The teeth are 2 m from it.
+# Seconds. Particles leave at 37 to 60 m/s, so the slowest is then about 3.7 m from the throat, and 2.7 m for BackJumpBreath. The teeth are
+# 2 m from it.
 COLLISION_START = 0.1
 # The flame's lights take the particles' colour and opacity and cast no shadow. At full strength the opaque start paints the outside of
 # the head red through the skin.
@@ -32,9 +34,17 @@ LIGHT_SCALE = 0.015
 # Keys are (share of the particle's life, value). A particle travels about 60 m in one life.
 FLAME_ALPHA = [(0.0, 1.0), (0.344, 1.0), (1.0, 0.0)]
 # Per flame: the cone the particles leave in, degrees, and the size of the fire sprites. The Fab flame has 15 and (0, 0.2), (0.6, 1).
+# flight replaces the Fab flame's speeds (2500 to 4000) and drags, 1/s (0.2 to 1), and multiplies its lifetimes. The effect flies at the
+# speed times its Velocity parameter, 1.5, in cm/s.
+# The mouth of BackJumpBreath rises while it breathes. Fire under way keeps the direction it left in, so it hangs below the mouth's axis, and
+# more so the slower it is. The spheres fly at 25 m/s. Fast fire with a high drag hangs less near the mouth and still reaches the ground 14 to
+# 23 m away with the spheres. The wide range of speeds fills the outer side of the bend. With faster fire than this the hit comes more than
+# 0.1 s after the fire (measured in PIE, 2026-12-24).
 SHAPES = {
     'NS_Dragon_SweepFlame': {'cone': 15.0, 'size': [(0.0, 0.12), (0.05, 0.22), (0.28, 0.75), (0.6, 1.2)]},
     'NS_Dragon_LineFlame': {'cone': 12.0, 'size': [(0.0, 0.12), (0.05, 0.2), (0.6, 1.0)]},
+    'NS_Dragon_BackJumpFlame': {'cone': 12.0, 'size': [(0.0, 0.12), (0.05, 0.2), (0.6, 1.0)],
+                                'flight': {'speed': (1800.0, 3600.0), 'drag': (0.5, 1.4), 'life': 1.55}},
 }
 # The smoke and the haze show only outside the mouth.
 SMOKE_ALPHA = [(0.0, 0.0), (0.08, 0.0), (0.3, 1.0), (1.0, 0.0)]
@@ -55,7 +65,8 @@ def _number(kind, value):
 
 
 def _system(name):
-    return {'refPath': '%s/%s.%s' % (SYSTEM_DIR, name, name)}
+    path = SOURCE if name == SOURCE else '%s/%s' % (SYSTEM_DIR, name)
+    return {'refPath': '%s.%s' % (path, path.split('/')[-1])}
 
 
 def _ref(name, emitter, script, module, *inputs):
@@ -88,6 +99,23 @@ async def _curve(call_tool, ref, name, points):
     await _set(call_tool, ref, data)
 
 
+async def _scale(call_tool, name, emitter, script, module, stack, factor):
+    """Writes the Fab flame's number times factor."""
+    data = _plain(await call_tool(T + 'GetStackInputData', stackInputRef=_ref(SOURCE, emitter, script, module, *stack)))
+    data['value']['value'] *= factor
+    await _set(call_tool, _ref(name, emitter, script, module, *stack), data)
+
+
+async def _flight(call_tool, name, flight):
+    spawn, update = 'ParticleSpawnScript', 'ParticleUpdateScript'
+    for emitter in COLLISION:
+        for i, end in enumerate(('Minimum', 'Maximum')):
+            await _set(call_tool, _ref(name, emitter, spawn, 'AddVelocity', 'Velocity Speed', end, 'A'), _number('NiagaraFloat', flight['speed'][i]))
+            await _set(call_tool, _ref(name, emitter, update, 'Drag', 'Drag', end), _number('NiagaraFloat', flight['drag'][i]))
+        for end in ('Lifetime Min', 'Lifetime Max'):
+            await _scale(call_tool, name, emitter, spawn, 'InitializeParticle', (end, 'A'), flight['life'])
+
+
 async def build(call_tool, name):
     path = SYSTEM_DIR + '/' + name
     if not unreal.EditorAssetLibrary.does_asset_exist(path):
@@ -105,6 +133,8 @@ async def build(call_tool, name):
         await _set(call_tool, _ref(name, emitter, spawn, 'AddVelocity', 'Cone Angle'), cone)
         await _curve(call_tool, _ref(name, emitter, update, 'Color', 'Color', 'ColorCurve'), 'AlphaCurve', FLAME_ALPHA)
         await _curve(call_tool, _ref(name, emitter, update, 'ScaleSpriteSize001', 'Uniform Curve Sprite Scale'), 'Curve', shape['size'])
+    if 'flight' in shape:
+        await _flight(call_tool, name, shape['flight'])
     await _set(call_tool, _ref(name, 'Smoke', spawn, 'AddVelocity', 'Cone Angle'), cone)
     await _set(call_tool, _ref(name, 'Heat_Haze', spawn, 'AddVelocity', 'Cone Angle'), cone)
     await _curve(call_tool, _ref(name, 'Smoke', update, 'Color', 'Color', 'ColorCurve'), 'AlphaCurve', SMOKE_ALPHA)

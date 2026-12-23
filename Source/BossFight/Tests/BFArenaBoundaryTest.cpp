@@ -39,7 +39,7 @@ namespace BFArenaBoundaryTestData
 	const FVector Center(-1000.f, 0.f, 0.f);
 	constexpr float Radius = 5000.f;
 	constexpr float WideRadius = 6000.f;
-	constexpr float BodyMargin = 1800.f;
+	constexpr float BodyMargin = 1500.f;
 	constexpr float BossMargin = 900.f;
 	constexpr float WallSetback = 2600.f;
 	constexpr float NearWallSetback = 800.f;
@@ -90,21 +90,21 @@ bool FBFArenaCanReachTest::RunTest(const FString& Parameters)
 	};
 	const FVector Forward = FVector::ForwardVector;
 
-	TestTrue(TEXT("31.9 m from the centre is reachable"), CanReach(Center, Forward, 3190.f));
-	TestTrue(TEXT("32 m from the centre, on the edge, is reachable"), CanReach(Center, Forward, 3200.f));
-	TestFalse(TEXT("32.1 m from the centre is not reachable"), CanReach(Center, Forward, 3210.f));
-	TestTrue(TEXT("The distance counts from the start, backward from the world origin"), CanReach(FVector::ZeroVector, -Forward, 4190.f));
-	TestFalse(TEXT("The centre is not the world origin"), CanReach(FVector::ZeroVector, Forward, 2210.f));
+	TestTrue(TEXT("34.9 m from the centre is reachable"), CanReach(Center, Forward, 3490.f));
+	TestTrue(TEXT("35 m from the centre, on the edge, is reachable"), CanReach(Center, Forward, 3500.f));
+	TestFalse(TEXT("35.1 m from the centre is not reachable"), CanReach(Center, Forward, 3510.f));
+	TestTrue(TEXT("The distance counts from the start, backward from the world origin"), CanReach(FVector::ZeroVector, -Forward, 4490.f));
+	TestFalse(TEXT("The centre is not the world origin"), CanReach(FVector::ZeroVector, Forward, 2510.f));
 
 	const FVector NearWall = Center + Forward * 4500.f;
 	TestTrue(TEXT("A start in the margin may move inward"), CanReach(NearWall, -Forward, 2000.f));
-	TestFalse(TEXT("A start in the margin may not stay in the margin"), CanReach(NearWall, -Forward, 1000.f));
+	TestFalse(TEXT("A start in the margin may not stay in the margin"), CanReach(NearWall, -Forward, 990.f));
 	TestFalse(TEXT("A start in the margin may not move outward"), CanReach(NearWall, Forward, 100.f));
-	TestFalse(TEXT("A move across the whole circle ends in the other margin"), CanReach(NearWall, -Forward, 8000.f));
+	TestFalse(TEXT("A move across the whole circle ends in the other margin"), CanReach(NearWall, -Forward, 8010.f));
 
-	TestTrue(TEXT("The height of the start does not count"), CanReach(Center + FVector(0.f, 0.f, 9000.f), Forward, 3190.f));
-	TestFalse(TEXT("The slope of the direction does not shorten the move"), CanReach(Center, FVector(1.f, 0.f, 5.f), 3210.f));
-	TestTrue(TEXT("The length of the direction does not count"), CanReach(Center, Forward * 100.f, 3190.f));
+	TestTrue(TEXT("The height of the start does not count"), CanReach(Center + FVector(0.f, 0.f, 9000.f), Forward, 3490.f));
+	TestFalse(TEXT("The slope of the direction does not shorten the move"), CanReach(Center, FVector(1.f, 0.f, 5.f), 3510.f));
+	TestTrue(TEXT("The length of the direction does not count"), CanReach(Center, Forward * 100.f, 3490.f));
 
 	TestTrue(TEXT("A move of zero length stays reachable"), CanReach(Center, Forward, 0.f));
 	TestFalse(TEXT("A zero direction"), CanReach(Center, FVector::ZeroVector, 100.f));

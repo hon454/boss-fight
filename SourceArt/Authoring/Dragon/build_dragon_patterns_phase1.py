@@ -695,6 +695,63 @@ def flame_sweep():
     a = attack('DA_Dragon_Attack_FlameSweep', m, h, [], tracking=(0.0, 0.2), follow_through=to_montage(SWEEP_FOLLOW_THROUGH))
     return {'montage': m.get_path_name(), 'length': m.get_play_length(), 'flame': flame, 'attack': a.get_path_name(), 'projectile': proj.get_path_name()}
 
+# --- BackJumpBreath (spec Q-040). The dragon springs 24.5 m straight back and draws a fan of fire over the ground it left, from under its
+# own feet outward. The clip aims the flame: the head swings from 84 to 9 degrees below level while it burns (editor, 2026-12-23). So
+# nothing tracks or looks at the player, and the way the dragon jumps is the way it faced when the attack was chosen.
+# Clip times: the hind feet leave the ground at 0.71 s and land at 3.42-3.50 s, the forefeet at 3.63-3.67 s. The clip ends at 4.875 s.
+BACK_JUMP_FLAME = (43 / 24.0, 81 / 24.0)
+BACK_JUMP_FOLLOW_THROUGH = 88 / 24.0
+# The flame and the hit spheres leave from the hollow between the palate and the bottom of the throat, behind the root of the tongue, along
+# the direction the user confirmed with the clip: 10 degrees below the Head bone's X axis (X forward, Y down, Z across). At FlameSweep's
+# origin the line runs through the front teeth of the upper jaw (section through the imported clip, 2026-12-23).
+BACK_JUMP_BONE = 'Head'
+BACK_JUMP_ORIGIN = unreal.Vector(60.0, -15.0, 0.0)
+BACK_JUMP_FLAME_DOWN = 10.0
+# Seven lines leave no gap at the end of the range.
+BACK_JUMP_LINES, BACK_JUMP_FAN_DEGREES, BACK_JUMP_FAN_SIDE = 7, 40.0, unreal.Vector(0.0, 0.0, 1.0)
+BACK_JUMP_EMIT_INTERVAL = 0.033
+# LineBreath's spheres, started this far behind the teeth (BreathMuzzle).
+BACK_JUMP_SETBACK = 158.0
+# The spheres' speed, cm/s, is LineBreath's. The flame is a copy that arrives with them (build_dragon_throat_flame_fx.py).
+BACK_JUMP_SPEED = 2500.0
+BACK_JUMP_FLAME_SYSTEM = '/Game/_BossFight/Dragon/FX/NS_Dragon_BackJumpFlame'
+BACK_JUMP_FLAME_LIFETIME = BREATH_FLAME_LIFETIME
+# One jump hits a target once: longer than from the first sphere's launch to the last one's end (2.7 s).
+BACK_JUMP_MIN_HIT_INTERVAL = 3.0
+BACK_JUMP_HIT = ('DA_Dragon_BackJumpBreathHit', 0.15, unreal.BFHitGrade.SMALL_BLOW, 40.0)
+BACK_JUMP_CUE = 'GameplayCue.Dragon.BackJumpBreath'
+
+def back_jump_breath():
+    seq = EAL.load_asset(base.BACK_JUMP_BREATH_CLIP)
+    m, _, length = segment_montage('AM_Dragon_BackJumpBreath', [('BackJumpBreath', seq, 1.0)])
+    set_sections(m, ['Default'], [0.0], ['None'])
+    swipe = EAL.load_asset(D + '/Montages/AM_Dragon_RightClawSwipe')
+    for k in ('blend_in', 'blend_out', 'blend_out_trigger_time', 'enable_auto_blend_out'):
+        m.set_editor_property(k, swipe.get_editor_property(k))
+    n, f, g, c = BACK_JUMP_HIT
+    h = hit(n, f, g, c, unreal.BFDamageType.FIRE)
+    down = math.radians(BACK_JUMP_FLAME_DOWN)
+    direction = unreal.Vector(math.cos(down), math.sin(down), 0.0)
+    growth = (BREATH_RADIUS[1] - BREATH_RADIUS[0]) / BREATH_RANGE
+    proj = projectile('DA_Dragon_Projectile_BackJumpBreath', path=unreal.BFBossProjectilePath.STRAIGHT, spawn_bone=BACK_JUMP_BONE, spawn_offset=BACK_JUMP_ORIGIN,
+                      spawn_direction=direction, level_direction=False, fan_count=BACK_JUMP_LINES, fan_degrees=BACK_JUMP_FAN_DEGREES, fan_side=BACK_JUMP_FAN_SIDE,
+                      emit_interval=BACK_JUMP_EMIT_INTERVAL, speed=BACK_JUMP_SPEED, start_radius=BREATH_RADIUS[0] - growth * BACK_JUMP_SETBACK,
+                      end_radius=BREATH_RADIUS[1], range=BREATH_RANGE + BACK_JUMP_SETBACK, min_hit_interval=BACK_JUMP_MIN_HIT_INTERVAL, hit_attack=h, damage_effect=ge_class())
+    projectile_windows(m, [BACK_JUMP_FLAME], proj)
+    cue_track(m, actives=[(BACK_JUMP_FLAME[0], BACK_JUMP_FLAME[1], BACK_JUMP_CUE)])
+    flames = ','.join([particle(BACK_JUMP_FLAME_SYSTEM, BACK_JUMP_BONE, True)] * BACK_JUMP_LINES)
+    cue_notify('GC_Dragon_BackJumpBreath', unreal.BFGameplayCueNotify_Looping, BACK_JUMP_CUE,
+               lambda cue: looping(cue, flames, {'Lifetime': BACK_JUMP_FLAME_LIFETIME}, location=BACK_JUMP_ORIGIN, rotation=unreal.MathLibrary.make_rot_from_x(direction),
+                                   fan=(BACK_JUMP_FAN_DEGREES, BACK_JUMP_FAN_SIDE)))
+    a = attack('DA_Dragon_Attack_BackJumpBreath', m, h, [], tracking=(0.0, 0.2), follow_through=BACK_JUMP_FOLLOW_THROUGH)
+    return {'montage': m.get_path_name(), 'length': length, 'flame': BACK_JUMP_FLAME, 'attack': a.get_path_name(), 'projectile': proj.get_path_name()}
+
+BACK_JUMP_PATHS = ['/Montages/AM_Dragon_BackJumpBreath', '/Data/DA_Dragon_BackJumpBreathHit', '/Data/DA_Dragon_Projectile_BackJumpBreath',
+                   '/Data/DA_Dragon_Attack_BackJumpBreath', '/Cues/GC_Dragon_BackJumpBreath']
+
+def save_back_jump_breath():
+    return {p: EAL.save_asset(D + p, only_if_is_dirty=False) for p in BACK_JUMP_PATHS}
+
 # --- GameplayCues (AC8, AC9, AC10). Effects are Fab Niagara systems used as they are; the cue assets set placement and user
 # parameters. Sizes measured in impl-1/fx:
 #   breath flame NS_Dragon_LineFlame and sweep flame NS_Dragon_SweepFlame (build_dragon_throat_flame_fx.py), changed copies of
@@ -716,7 +773,7 @@ def particle(system, socket='None', attach=False, rule='SnapToTarget', scale=1.0
             'bOverrideScale=True,ScaleOverride=(X=%f,Y=%f,Z=%f)))') % (sysobj.get_path_name(), socket, 'AttachToTarget' if attach else 'DoNotAttach',
                                                                     rule, scale, scale, scale)
 
-def looping(cdo, info, params, location=None, rotation=None):
+def looping(cdo, info, params, location=None, rotation=None, fan=None):
     effects = unreal.GameplayCueNotify_LoopingEffects()
     effects.import_text('(LoopingParticles=(%s))' % info)
     cdo.set_editor_property('looping_effects', effects)
@@ -725,6 +782,9 @@ def looping(cdo, info, params, location=None, rotation=None):
         cdo.set_editor_property('set_relative_transform', True)
         cdo.set_editor_property('relative_location', location or unreal.Vector(0, 0, 0))
         cdo.set_editor_property('relative_rotation', rotation)
+    if fan is not None:
+        cdo.set_editor_property('fan_degrees', fan[0])
+        cdo.set_editor_property('fan_side', fan[1])
 
 def cues():
     looping_cls = unreal.BFGameplayCueNotify_Looping
@@ -773,7 +833,7 @@ def projectile_component():
 
 def build():
     res = {}
-    for step in (muzzle, combo, slam, roar, fireballs, breath, flame_sweep, cues, follow_through, projectile_component, shield_fire_guard):
+    for step in (muzzle, combo, slam, roar, fireballs, breath, flame_sweep, back_jump_breath, cues, follow_through, projectile_component, shield_fire_guard):
         res[step.__name__] = step()
     os.makedirs(os.path.dirname(OUT), exist_ok=True)
     with open(OUT, 'w', encoding='utf-8') as fh:
@@ -789,7 +849,7 @@ PATHS = ['/Montages/AM_Dragon_RightClawAndBiteCombo', '/Montages/AM_Dragon_Right
          '/Data/DA_Dragon_Attack_RearingFireballs', '/Data/DA_Dragon_Attack_LineBreath', '/Data/DA_Dragon_Attack_FlameSweep', '/Data/DA_Dragon_Attack_RightClawSwipe', '/Data/DA_Dragon_Attack_LeftClawSwipe',
          '/Data/DA_Dragon_Attack_TailSwipeDouble',
          '/Cues/GC_Dragon_Roar', '/Cues/GC_Dragon_Breath', '/Cues/GC_Dragon_FlameSweep', '/Cues/GC_Dragon_Fireball', '/Cues/GC_Dragon_FireballExplosion', '/BP_Dragon'] + \
-        ['/Animations/AS_Dragon_' + n + '_RootMotion' for n in COPIES]
+        ['/Animations/AS_Dragon_' + n + '_RootMotion' for n in COPIES] + BACK_JUMP_PATHS
 
 def save_all():
     out = {p: EAL.save_asset(D + p, only_if_is_dirty=False) for p in PATHS}

@@ -118,15 +118,18 @@ float GetYawDeadZoneEngagement(double ScreenX, float CenterX, float HalfWidth, f
 	return SoftWidth > 0.f ? static_cast<float>(FMath::Min(Outside / SoftWidth, 1.0)) : 1.f;
 }
 
+float GetYawDeadZoneEngagement(const TOptional<double>& ScreenX, float CenterX, float HalfWidth, float SoftWidth)
+{
+	return ScreenX.IsSet() ? GetYawDeadZoneEngagement(ScreenX.GetValue(), CenterX, HalfWidth, SoftWidth) : 1.f;
+}
+
 float StepControlYaw(const FBFLockOnControlYawQuery& Query)
 {
 	if (!Query.FacingYaw.IsSet())
 	{
 		return Query.CurrentYaw;
 	}
-	const float Engagement = Query.PointScreenX.IsSet()
-		? GetYawDeadZoneEngagement(Query.PointScreenX.GetValue(), Query.DeadZoneCenterX, Query.DeadZoneHalfWidth, Query.DeadZoneSoftWidth)
-		: 1.f;
+	const float Engagement = GetYawDeadZoneEngagement(Query.PointScreenX, Query.DeadZoneCenterX, Query.DeadZoneHalfWidth, Query.DeadZoneSoftWidth);
 	const float LedYaw = FRotator::NormalizeAxis(Query.CurrentYaw + Query.LeadDegreesPerSecond * Query.DeltaSeconds);
 	if (Engagement <= 0.f)
 	{

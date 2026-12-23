@@ -204,6 +204,8 @@ bool FBFLockOnControlYawTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("Halfway into the soft band the camera half engages"), FMath::IsNearlyEqual(GetYawDeadZoneEngagement(0.1, 0.5f, 0.35f, 0.1f), 0.5f, 1e-4f));
 	TestEqual(TEXT("Past the soft band the camera fully engages"), GetYawDeadZoneEngagement(0.98, 0.5f, 0.35f, 0.1f), 1.f);
 	TestEqual(TEXT("Without a soft band the camera fully engages past the edge"), GetYawDeadZoneEngagement(0.86, 0.5f, 0.35f, 0.f), 1.f);
+	TestEqual(TEXT("A point on the screen engages as its position says"), GetYawDeadZoneEngagement(TOptional<double>(0.8), 0.5f, 0.35f, 0.1f), 0.f);
+	TestEqual(TEXT("The camera fully engages for a point behind it"), GetYawDeadZoneEngagement(TOptional<double>(), 0.5f, 0.35f, 0.1f), 1.f);
 
 	FBFLockOnControlYawQuery Query;
 	Query.CurrentYaw = 10.f;

@@ -95,6 +95,8 @@ namespace BFLockOnTargeting
 	BOSSFIGHT_API float LimitYawRate(float DesiredRate, float PreviousRate, float MaxAcceleration, float MaxRate, float DeltaSeconds);
 	BOSSFIGHT_API bool IsInsideYawDeadZone(double ScreenX, float CenterX, float HalfWidth);
 	BOSSFIGHT_API float GetYawDeadZoneEngagement(double ScreenX, float CenterX, float HalfWidth, float SoftWidth);
+	// The same for a point that may have no place on the screen. One behind the camera is as far outside as a point can be.
+	BOSSFIGHT_API float GetYawDeadZoneEngagement(const TOptional<double>& ScreenX, float CenterX, float HalfWidth, float SoftWidth);
 	BOSSFIGHT_API float StepControlYaw(const FBFLockOnControlYawQuery& Query);
 
 	BOSSFIGHT_API int32 SelectSwitchPoint(const FBFLockOnSwitchQuery& Query, TConstArrayView<FVector> PointLocations, int32 CurrentIndex, EBFLockOnSwitchDirection Direction);

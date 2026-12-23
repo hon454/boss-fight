@@ -28,6 +28,9 @@
 #   |  |  |              (Distance >= min OR (Distance >= closer min AND |SignedAngle| in the closer range) OR ...)
 #   |  |              tasks: Activate Attack, Set Tag Cooldown, Set Tag Cooldown(NO_ATTACK_TAG, NO_ATTACK_SECONDS).
 #   |  |              OnStateCompleted -> Recover
+#   |  |  |  |- JumpBack  only in a pattern of MOVES. enter: Can Reach In Arena. It then has the pattern's tasks and transition. The engine
+#   |  |  |              tests all enter conditions of a state, also after one failed, so this one has a state of its own: it is tested,
+#   |  |  |              and leaves its log line, only when the pattern fits otherwise. Without room the dragon picks again among the other patterns
 #   |  |  |- RoarWhenIdle  the Roar row's attack, distance, angle, cooldown and weight, for a player who stays close while no attack
 #   |  |  |              fits. enter: Distance in range, dwell >= NO_ATTACK_SECONDS, not Has Owned Tag(NO_ATTACK_TAG), and
 #   |  |  |              Has Owned Tag(Cooldown.Dragon.Roar), so it never competes with Roar
@@ -60,7 +63,8 @@ DATA = '/Game/_BossFight/Dragon/Data/'
 MONTAGES = '/Game/_BossFight/Dragon/Montages/AM_Dragon_'
 DUMP_FILE = 'SourceArt/Authoring/Dragon/ST_Dragon.dump.txt'
 # name, distance min~max (cm), |angle| min~max (degrees), cooldown (s), weight, dwell (s). The dwell is how long the target must have
-# stayed within the maximum distance. The attack is DA_Dragon_Attack_<name>, the cooldown tag Cooldown.Dragon.<name>.
+# stayed within the maximum distance. The attack is DA_Dragon_Attack_<name>, the cooldown tag Cooldown.Dragon.<name>, unless ATTACKS or
+# COOLDOWNS names another.
 PATTERNS = [
     ('RightClawSwipe', 950.0, 1250.0, 0.0, 60.0, 2.0, 2.0, 0.0),
     # 2026-12-18: the left forepaw's swipe, the right swipe's row as it is (spec 2026-12-18-dragon-left-claw-swipe). The two swipes
@@ -88,7 +92,19 @@ PATTERNS = [
     # other claw cannot answer at once. From 60 degrees the dragon ended 75 degrees past the player and swung back with the other claw.
     ('TurnLeftClawSwipe', 800.0, 1000.0, 75.0, 135.0, 1.0, 3.0, 0.0),
     ('TurnRightClawSwipe', 800.0, 1000.0, 75.0, 135.0, 1.0, 3.0, 0.0),
+    # A jump back with a fan of fire (Q-040), for a player close in front and, as a state of its own, one under the belly. ATTACKS, COOLDOWNS,
+    # ABOVE_MIN_ANGLE and MOVES below complete the rows.
+    ('BackJumpBreath', 0.0, 950.0, 0.0, 60.0, 15.0, 1.0, 0.0),
+    ('BackJumpBreathBelly', 0.0, 400.0, 60.0, 180.0, 15.0, 1.0, 0.0),
 ]
+# States whose attack or cooldown tag is not their own name. The two jumps wait for each other: Q-043's drop will share the tag too.
+ATTACKS = {'BackJumpBreathBelly': 'BackJumpBreath'}
+COOLDOWNS = {'BackJumpBreath': 'BackJump', 'BackJumpBreathBelly': 'BackJump'}
+# The minimum angle itself is not in these ranges: it belongs to the state in front.
+ABOVE_MIN_ANGLE = {'BackJumpBreathBelly'}
+# Attacks that need room for their root motion: direction from the facing (degrees), distance (cm). The distance is the clip's own
+# (BossFight.Dragon.AI.BackJumpNeedsTheRoomOfItsClip compares them).
+MOVES = {'BackJumpBreath': (180.0, 2450.0)}
 # Patterns for a player on one side of the dragon only: -1 is its left (SignedAngle below 0), 1 its right. The others take both sides.
 SIDES = {'TurnLeftClawSwipe': -1, 'TurnRightClawSwipe': 1, 'FlameSweep': 1}
 # Closer minimum distances for a part of the row's angles: (min distance, |angle| min, |angle| max), from the hit map measured in PIE every
@@ -377,7 +393,8 @@ def build():
 
     def pattern_state(name, row, when_idle=False):
         pattern_name, min_distance, max_distance, min_angle, max_angle, cooldown, weight, dwell = row
-        cooldown_tag = 'Cooldown.Dragon.' + pattern_name
+        attack_name = ATTACKS.get(pattern_name, pattern_name)
+        cooldown_tag = 'Cooldown.Dragon.' + COOLDOWNS.get(pattern_name, pattern_name)
         pattern = attack.add_child_state(name, STT.STATE)
         pattern.set_editor_property('weight', weight)
         if min_distance > 0.0:
@@ -392,7 +409,7 @@ def build():
             side_condition(pattern.add_enter_condition(fcmp), SIDES[pattern_name])
         distance_condition(pattern.add_enter_condition(fcmp), 'LESS_OR_EQUAL', max_distance)
         if min_angle > 0.0:
-            angle_condition(pattern.add_enter_condition(angle), 'GREATER_OR_EQUAL', min_angle)
+            angle_condition(pattern.add_enter_condition(angle), 'GREATER' if pattern_name in ABOVE_MIN_ANGLE else 'GREATER_OR_EQUAL', min_angle)
         if max_angle < 180.0:
             angle_condition(pattern.add_enter_condition(angle), 'LESS_OR_EQUAL', max_angle)
         if when_idle:
@@ -402,12 +419,17 @@ def build():
             dwell_condition(pattern.add_enter_condition(fcmp), max_distance, dwell)
         tag_condition(pattern.add_enter_condition(has_tag), cooldown_tag, invert=not when_idle)
         _set_constant(st, pattern.add_consideration(F(ENGINE + 'StateTreeConstantConsideration')), 1.0)
-        activate = pattern.add_task(F(BOSS + 'BFStateTreeTask_ActivateAttack'))
-        _set_instance(st, activate, attack=unreal.load_asset(DATA + 'DA_Dragon_Attack_' + pattern_name))
+        action = pattern
+        if attack_name in MOVES:
+            direction, distance = MOVES[attack_name]
+            action = pattern.add_child_state('JumpBack', STT.STATE)
+            _set_instance(st, action.add_enter_condition(F(BOSS + 'BFStateTreeCondition_CanReachInArena')), direction=direction, distance=distance)
+        activate = action.add_task(F(BOSS + 'BFStateTreeTask_ActivateAttack'))
+        _set_instance(st, activate, attack=unreal.load_asset(DATA + 'DA_Dragon_Attack_' + attack_name))
         _bind(ed, log, activate, 'Target', info, 'Target')
-        cooldown_task(pattern, cooldown_tag, cooldown)
-        cooldown_task(pattern, NO_ATTACK_TAG, NO_ATTACK_SECONDS)
-        pattern.add_transition(T.ON_STATE_COMPLETED, TT.GOTO_STATE, recover, _tag(''))
+        cooldown_task(action, cooldown_tag, cooldown)
+        cooldown_task(action, NO_ATTACK_TAG, NO_ATTACK_SECONDS)
+        action.add_transition(T.ON_STATE_COMPLETED, TT.GOTO_STATE, recover, _tag(''))
 
     for row in PATTERNS:
         pattern_state(row[0], row)

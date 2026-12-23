@@ -22,6 +22,12 @@ bool FBFBossConditionRulesTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("Equal ignores the side"), CompareAbsoluteAngle(-90.f, EComparisonOperator::Equal, 90.f));
 	TestFalse(TEXT("NotEqual ignores the side"), CompareAbsoluteAngle(-90.f, EComparisonOperator::NotEqual, 90.f));
 
+	const FRotator Facing(-20.0, 90.0, 0.0);
+	TestTrue(TEXT("0 degrees is where the body faces, on the level"), GetDirectionFromFacing(Facing, 0.f).Equals(FVector::RightVector, 1e-4));
+	TestTrue(TEXT("180 degrees is behind the body"), GetDirectionFromFacing(Facing, 180.f).Equals(FVector::LeftVector, 1e-4));
+	TestTrue(TEXT("90 degrees is to the body's right"), GetDirectionFromFacing(Facing, 90.f).Equals(FVector::BackwardVector, 1e-4));
+	TestTrue(TEXT("-90 degrees is to the body's left"), GetDirectionFromFacing(Facing, -90.f).Equals(FVector::ForwardVector, 1e-4));
+
 	return true;
 }
 

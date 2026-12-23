@@ -301,6 +301,7 @@ def build():
     res['left_claw_swipe'] = left_claw_swipe()
     res['left_claw_slam'] = left_claw_slam()
     res['turning_claws'] = turning_claws()
+    res['back_jump_breath'] = import_back_jump_breath()
 
     # The double tail swipe (v27, now v30 b) is the attack behind the dragon.
     # Start values: see SWIPE_* above (spec 2026-12-11-boss-attack-minimum, questions 37-41).
@@ -645,13 +646,26 @@ TURN_CLAW_PATHS = [folder % name for name in TURN_CLAWS for folder in ('/Animati
 def save_turning_claws():
     return {p: EAL.save_asset(D + p, only_if_is_dirty=False) for p in TURN_CLAW_PATHS}
 
+# Back jump breath v11 (spec Q-040): the user confirmed it on 2026-12-23. The Root goes 24.5 m straight back and does not turn. The FBX stays
+# outside the repository. Its montage and attack are in build_dragon_patterns_phase1.py.
+BACK_JUMP_BREATH_FBX = 'G:/BossFightShared/Clips/Dragon/BackJumpBreath/fbx/AS_Dragon_BackJumpBreath_v11.fbx'
+BACK_JUMP_BREATH_CLIP = D + '/Animations/AS_Dragon_BackJumpBreath'
+
+def import_back_jump_breath():
+    seq = import_animation(BACK_JUMP_BREATH_FBX, 'AS_Dragon_BackJumpBreath')
+    root = unreal.AnimationLibrary.get_bone_pose_for_time(seq, 'Root', seq.get_play_length(), False)
+    return {'length_s': seq.get_play_length(), 'root_end': str(root.rotation.rotator()), 'root_end_location': str(root.translation)}
+
+def save_back_jump_breath_clip():
+    return EAL.save_asset(BACK_JUMP_BREATH_CLIP, only_if_is_dirty=False)
+
 PATHS = ['/Animations/AS_Dragon_RightClawSwipe_RootMotion', '/Animations/AS_Dragon_RightClawSlam_RootMotion', '/Montages/AM_Dragon_RightClawSwipe', '/Montages/AM_Dragon_RightClawSlam',
          '/Data/DA_Dragon_RightClawSwipeHit', '/Data/DA_Dragon_RightClawSlamHit', '/Data/DA_Dragon_Attack_RightClawSwipe', '/Data/DA_Dragon_Attack_RightClawSlam',
          '/Animations/AS_Dragon_LeftClawSwipe', '/Montages/AM_Dragon_LeftClawSwipe', '/Data/DA_Dragon_LeftClawSwipeHit', '/Data/DA_Dragon_Attack_LeftClawSwipe',
          '/Animations/AS_Dragon_LeftClawSlam', '/Montages/AM_Dragon_LeftClawSlam', '/Data/DA_Dragon_LeftClawSlamHit', '/Data/DA_Dragon_Attack_LeftClawSlam',
          '/Animations/AS_Dragon_TailSwipeDouble', '/Montages/AM_Dragon_TailSwipeDouble', '/Data/DA_Dragon_TailSwipeDoubleHit', '/Data/DA_Dragon_TailSwipeDoubleHit2', '/Data/DA_Dragon_Attack_TailSwipeDouble',
          '/Montages/AM_Dragon_Turn90L', '/Montages/AM_Dragon_Turn90R', '/Animations/AS_Dragon_Turn45L', '/Animations/AS_Dragon_Turn45R',
-         '/Montages/AM_Dragon_Turn45L', '/Montages/AM_Dragon_Turn45R', '/Data/DA_Dragon_Locomotion', '/Data/DA_Dragon_Combat', '/Data/DA_Dragon_LockOnPoints', '/BP_Dragon'] + TURN_CLAW_PATHS
+         '/Montages/AM_Dragon_Turn45L', '/Montages/AM_Dragon_Turn45R', '/Data/DA_Dragon_Locomotion', '/Data/DA_Dragon_Combat', '/Data/DA_Dragon_LockOnPoints', '/BP_Dragon', '/Animations/AS_Dragon_BackJumpBreath'] + TURN_CLAW_PATHS
 
 def save_all():
     return {p: EAL.save_asset(D + p, only_if_is_dirty=False) for p in PATHS}

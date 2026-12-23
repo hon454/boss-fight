@@ -17,7 +17,7 @@ public:
 
 	// How far inside the circle a move of the boss has to end.
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Boundary", meta = (ClampMin = 0.0, Units = "cm"))
-	float BodyMargin = 1800.f;
+	float BodyMargin = 1500.f;
 
 	// How far inside the circle the root of the boss is stopped.
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Boundary", meta = (ClampMin = 0.0, Units = "cm"))
