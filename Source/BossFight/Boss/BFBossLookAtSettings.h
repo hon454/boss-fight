@@ -11,6 +11,18 @@ enum class EBFBossLookAtBeyondLimit : uint8
 	ReturnForward
 };
 
+// What an attack's look-at window aims at.
+UENUM(BlueprintType)
+enum class EBFBossLookAtAim : uint8
+{
+	// The target, wherever it goes.
+	FollowTarget,
+	// The place the target had when the window opened.
+	KeepPoint,
+	// The angles from the body the head had when the window opened.
+	KeepAngles
+};
+
 USTRUCT(BlueprintType)
 struct FBFBossLookAtLimits
 {

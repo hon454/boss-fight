@@ -2,9 +2,8 @@
 
 #include "Animation/AnimInstance.h"
 #include "Boss/BFBossLookAtRules.h"
+#include "Boss/BFBossLookAtSettings.h"
 #include "BFBossAnimInstance.generated.h"
-
-class UBFBossLookAtSettings;
 
 UCLASS()
 class BOSSFIGHT_API UBFBossAnimInstance : public UAnimInstance
@@ -18,11 +17,14 @@ public:
 	void SetLookAtEnabled(bool bEnabled);
 	// Settings set here (the look-at cheat) keep the look-at on everywhere and win over a window.
 	void SetLookAtSettings(const UBFBossLookAtSettings* Settings);
-	// An attack's look-at window (UBFAnimNotifyState_BossLookAt): the head aims at the target with Settings, blended up to Alpha,
+	// An attack's look-at window (UBFAnimNotifyState_BossLookAt): the head aims with Settings at what Aim says, blended up to Alpha,
 	// until the window closes and the aim blends back out.
-	void OpenLookAtWindow(const UBFBossLookAtSettings* Settings, float Alpha);
-	void CloseLookAtWindow(const UBFBossLookAtSettings* Settings);
+	void OpenLookAtWindow(const UBFBossLookAtSettings* Settings, float Alpha, EBFBossLookAtAim Aim = EBFBossLookAtAim::FollowTarget);
+	// Closes only the window that was opened with the same values. Where two windows meet, the engine opens the next one a frame
+	// before it closes the last one.
+	void CloseLookAtWindow(const UBFBossLookAtSettings* Settings, EBFBossLookAtAim Aim = EBFBossLookAtAim::FollowTarget);
 	bool IsLookAtWindowOpen() const { return bWindowOpen; }
+	EBFBossLookAtAim GetLookAtAim() const { return bWindowOpen && !LookAtSettings ? WindowAim : EBFBossLookAtAim::FollowTarget; }
 	const UBFBossLookAtSettings* GetLookAtSettings() const { return LookAtSettings; }
 
 	// The eyes of a clip with shut eyes: 0 leaves the clip's eyelids, 1 opens them. Look turns both eyeballs in their bone's own space.
@@ -77,6 +79,8 @@ private:
 	TWeakObjectPtr<AActor> ExplicitTarget;
 	float WindowAlpha = 0.f;
 	bool bWindowOpen = false;
+	EBFBossLookAtAim WindowAim = EBFBossLookAtAim::FollowTarget;
+	TOptional<FVector> KeptPoint;
 	FBFBossLookAtAngles CurrentAngles;
 	// The look-at weight before easing; LookAtAlpha is this eased.
 	float LookAtBlend = 0.f;

@@ -1,9 +1,8 @@
 #pragma once
 
 #include "Animation/AnimNotifies/AnimNotifyState.h"
+#include "Boss/BFBossLookAtSettings.h"
 #include "BFAnimNotifyState_BossLookAt.generated.h"
-
-class UBFBossLookAtSettings;
 
 // While open, the boss's neck and head aim at its target with Settings (UBFBossAnimInstance's look-at), so an attack such as a
 // fireball leaves where the head points. Outside these windows the attack clips keep their own head motion.
@@ -23,4 +22,9 @@ public:
 	// How much of the clip's head motion the aim replaces: 1 aims fully, lower values keep part of the clip's gesture.
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Look At", meta = (ClampMin = 0.0, ClampMax = 1.0))
 	float Alpha = 1.f;
+
+	// Windows that meet, with the same Settings and different aims, make one look-at: a breath follows the target, stops following
+	// just before it fires, and keeps its direction while it burns.
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Look At")
+	EBFBossLookAtAim Aim = EBFBossLookAtAim::FollowTarget;
 };

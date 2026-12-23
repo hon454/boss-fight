@@ -1,7 +1,6 @@
 #include "Boss/BFAnimNotifyState_BossLookAt.h"
 
 #include "Boss/BFBossAnimInstance.h"
-#include "Boss/BFBossLookAtSettings.h"
 #include "Components/SkeletalMeshComponent.h"
 
 namespace
@@ -17,7 +16,7 @@ void UBFAnimNotifyState_BossLookAt::NotifyBegin(USkeletalMeshComponent* MeshComp
 	Super::NotifyBegin(MeshComp, Animation, TotalDuration, EventReference);
 	if (UBFBossAnimInstance* AnimInstance = FindBossAnimInstance(MeshComp))
 	{
-		AnimInstance->OpenLookAtWindow(Settings, Alpha);
+		AnimInstance->OpenLookAtWindow(Settings, Alpha, Aim);
 	}
 }
 
@@ -25,12 +24,13 @@ void UBFAnimNotifyState_BossLookAt::NotifyEnd(USkeletalMeshComponent* MeshComp, 
 {
 	if (UBFBossAnimInstance* AnimInstance = FindBossAnimInstance(MeshComp))
 	{
-		AnimInstance->CloseLookAtWindow(Settings);
+		AnimInstance->CloseLookAtWindow(Settings, Aim);
 	}
 	Super::NotifyEnd(MeshComp, Animation, EventReference);
 }
 
 FString UBFAnimNotifyState_BossLookAt::GetNotifyName_Implementation() const
 {
-	return Settings ? FString::Printf(TEXT("Look At %s"), *Settings->GetName()) : TEXT("Look At");
+	const FString AimName = StaticEnum<EBFBossLookAtAim>()->GetNameStringByValue(static_cast<int64>(Aim));
+	return Settings ? FString::Printf(TEXT("Look At %s %s"), *AimName, *Settings->GetName()) : TEXT("Look At");
 }

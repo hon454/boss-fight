@@ -1,6 +1,5 @@
 #include "Boss/BFBossAnimInstance.h"
 
-#include "Boss/BFBossLookAtSettings.h"
 #include "Boss/BFBossMouth.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Engine/World.h"
@@ -27,7 +26,7 @@ void UBFBossAnimInstance::SetLookAtSettings(const UBFBossLookAtSettings* Setting
 	LookAtSettings = Settings;
 }
 
-void UBFBossAnimInstance::OpenLookAtWindow(const UBFBossLookAtSettings* Settings, float Alpha)
+void UBFBossAnimInstance::OpenLookAtWindow(const UBFBossLookAtSettings* Settings, float Alpha, EBFBossLookAtAim Aim)
 {
 	if (!Settings)
 	{
@@ -36,11 +35,14 @@ void UBFBossAnimInstance::OpenLookAtWindow(const UBFBossLookAtSettings* Settings
 	WindowSettings = Settings;
 	WindowAlpha = FMath::Clamp(Alpha, 0.f, 1.f);
 	bWindowOpen = true;
+	WindowAim = Aim;
+	const AActor* Target = ResolveLookAtTarget();
+	KeptPoint = Target ? TOptional<FVector>(Target->GetActorLocation()) : TOptional<FVector>();
 }
 
-void UBFBossAnimInstance::CloseLookAtWindow(const UBFBossLookAtSettings* Settings)
+void UBFBossAnimInstance::CloseLookAtWindow(const UBFBossLookAtSettings* Settings, EBFBossLookAtAim Aim)
 {
-	if (Settings == WindowSettings)
+	if (Settings == WindowSettings && Aim == WindowAim)
 	{
 		bWindowOpen = false;
 	}
@@ -71,7 +73,10 @@ void UBFBossAnimInstance::UpdateLookAt(float DeltaSeconds)
 	// The cheat's settings keep the look-at on everywhere; otherwise only an open attack window turns it on.
 	const UBFBossLookAtSettings* Settings = LookAtSettings ? LookAtSettings.Get() : WindowSettings.Get();
 	const bool bWanted = LookAtSettings || bWindowOpen;
-	const bool bCanLook = bLookAtEnabled && bWanted && Settings && Mesh && Owner && Target && Owner->GetWorld() && Owner->GetWorld()->IsGameWorld();
+	const EBFBossLookAtAim Aim = GetLookAtAim();
+	const bool bKeepsAngles = Aim == EBFBossLookAtAim::KeepAngles;
+	const TOptional<FVector> AimedAt = Aim == EBFBossLookAtAim::KeepPoint ? KeptPoint : Target ? TOptional<FVector>(Target->GetActorLocation()) : TOptional<FVector>();
+	const bool bCanLook = bLookAtEnabled && bWanted && Settings && Mesh && Owner && (AimedAt.IsSet() || bKeepsAngles) && Owner->GetWorld() && Owner->GetWorld()->IsGameWorld();
 	if (!Settings)
 	{
 		LookAtBlend = 0.f;
@@ -84,12 +89,12 @@ void UBFBossAnimInstance::UpdateLookAt(float DeltaSeconds)
 	const FVector PivotWorld = Mesh && Mesh->GetBoneIndex(Settings->PivotBone) != INDEX_NONE ? Mesh->GetBoneLocation(Settings->PivotBone) : ActorTransform.GetLocation();
 	const FVector PivotLocal = ActorTransform.InverseTransformPosition(PivotWorld);
 
-	// While the look-at lets go, the head holds its last aim and only the weight falls, so the head eases back to the clip
-	// instead of swinging to straight ahead.
-	FBFBossLookAtAngles Desired = LookAtBlend > 0.f ? CurrentAngles : FBFBossLookAtAngles();
-	if (bCanLook)
+	// While the look-at keeps its angles or lets go, the head keeps its last aim. Letting go moves only the weight, so the head
+	// eases back to the clip instead of swinging to straight ahead.
+	FBFBossLookAtAngles Desired = bKeepsAngles || LookAtBlend > 0.f ? CurrentAngles : FBFBossLookAtAngles();
+	if (bCanLook && !bKeepsAngles)
 	{
-		FVector TargetWorld = Target->GetActorLocation() + Settings->TargetOffset;
+		FVector TargetWorld = AimedAt.GetValue() + Settings->TargetOffset;
 		FVector Gap = FVector::ZeroVector;
 		FVector Upper = FVector::ZeroVector;
 		if (Settings->Mouth.IsSet() && BFBossMouth::DirectionsAtOpening(*Mesh, Settings->Mouth, Settings->MouthOpening.Quaternion(), Gap, Upper))
