@@ -23,8 +23,9 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Look At", meta = (ClampMin = 0.0, ClampMax = 1.0))
 	float Alpha = 1.f;
 
-	// Windows that meet, with the same Settings and different aims, make one look-at: a breath follows the target, stops following
-	// just before it fires, and keeps its direction while it burns.
+	// Windows that meet make one look-at: a breath follows the target, stops following just before it fires, and keeps its direction
+	// while it burns. Their aims may differ. Their Settings may differ too, but not in PivotBone, ChainShares or AimDistance: the head
+	// would jump where the windows meet.
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Look At")
 	EBFBossLookAtAim Aim = EBFBossLookAtAim::FollowTarget;
 };

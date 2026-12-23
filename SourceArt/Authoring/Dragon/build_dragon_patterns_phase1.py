@@ -4,7 +4,7 @@
 #   exec(open('<workspace>/SourceArt/Authoring/Dragon/build_dragon_patterns_phase1.py').read()); build(); save_all()
 # build_dragon_combat.py built the first two attacks. Its build() re-imports FBX files from outside the repository, so this script
 # does not call it. It reuses only its helpers.
-import json, os, sys, unreal
+import json, math, os, sys, unreal
 HERE = os.path.dirname(os.path.abspath(__file__)) if '__file__' in globals() else os.path.join(os.getcwd(), 'SourceArt/Authoring/Dragon')
 if HERE not in sys.path:
     sys.path.insert(0, HERE)
@@ -112,9 +112,10 @@ def projectile_shots(m, times, projectile):
 
 FOLLOW, KEEP_POINT, KEEP_ANGLES = (unreal.BFBossLookAtAim.FOLLOW_TARGET, unreal.BFBossLookAtAim.KEEP_POINT, unreal.BFBossLookAtAim.KEEP_ANGLES)
 
-def look_at_windows(m, windows, settings, alpha):
+def look_at_windows(m, windows, alpha):
+    # windows: [(start, end, aim, settings)]
     reset_track(m, 'LookAt')
-    for start, end, aim in windows:
+    for start, end, aim, settings in windows:
         state = unreal.AnimationLibrary.add_animation_notify_state_event(m, 'LookAt', start, end - start, unreal.BFAnimNotifyState_BossLookAt)
         state.set_editor_property('settings', settings)
         state.set_editor_property('alpha', alpha)
@@ -290,8 +291,9 @@ def projectile(name, **values):
 MOUTH_OFFSET = unreal.Vector(269.0, -31.0, 0.0)
 
 # --- BreathMuzzle (옛 스펙 2026-12-15-dragon-fireball-scatter, section 3). A socket of the dragon's skeleton on the Head
-# bone, inside the mouth. The breath flame and the breath spheres leave from it, along its X axis. This script adds it only when
-# the skeleton has none: the user places it by hand in the skeleton editor, and the two follow it.
+# bone, inside the almost shut mouth of the breath's Fab clip. LineBreath aims its X axis at the target through the wind-up; the flames
+# of LineBreath and FlameSweep leave from the throat (BREATH_ORIGIN, SWEEP_ORIGIN). This script adds it only when the skeleton has none:
+# the user places it by hand in the skeleton editor.
 # First values, in Head's space (impl-1/clip_poses.json; Nose_l keeps one transform from Head in every frame of every clip):
 #   rotation: X along the flame axis the breath had on Nose_l (the level snout pitched 3 degrees down in Skill10_Loop), Z toward
 #   the component's up in that pose.
@@ -382,17 +384,15 @@ LAND_WAVE_HALF_LENGTH = 150.0
 LAND_WAVE_SHAPE = ('Root', LAND_WAVE_RADIUS, 'Root', (LAND_WAVE_HALF_LENGTH, LAND_WAVE_AHEAD, 0.0), (-LAND_WAVE_HALF_LENGTH, LAND_WAVE_AHEAD, 0.0))
 LAND_WAVE_CUE = 'GameplayCue.Dragon.RearingFireballsLanding'
 
-def snout_in_muzzle():
-    """The snout, Head to the midpoint of the nostrils in the reference pose, in BreathMuzzle's space. The socket is a child of Head
-    and the nostrils keep one transform from Head in every clip, so the vector holds in every frame."""
+def snout_in_head():
+    """The snout, Head to the midpoint of the nostrils in the reference pose, in the Head bone's space. The nostrils keep one
+    transform from Head in every clip, so the vector holds in every frame."""
     ext = unreal.AnimPoseExtensions
     pose = ext.get_reference_pose(EAL.load_asset(SKELETON))
     world = unreal.AnimPoseSpaces.WORLD
     head = ext.get_bone_pose(pose, 'Head', world)
     nose = (ext.get_bone_pose(pose, 'Nose_l', world).translation + ext.get_bone_pose(pose, 'Nose_r', world).translation) * 0.5
-    snout = head.rotation.unrotate_vector((nose - head.translation).normal())
-    socket = EAL.load_asset('/Game/Fab/UltimateDragonBoss/Meshes/SK_Dragon').find_socket(MUZZLE)
-    return socket.get_editor_property('relative_rotation').quaternion().unrotate_vector(snout).normal()
+    return head.rotation.unrotate_vector((nose - head.translation).normal())
 
 def lower_jaw_axis():
     """The upper jaw's direction (Head to the nostrils) in the reference pose, in the Jaw bone's space: the line the lower jaw runs
@@ -465,7 +465,7 @@ def fireballs():
                       flight_cue=tag_of('GameplayCue.Dragon.Fireball'), explosion_cue=tag_of('GameplayCue.Dragon.FireballExplosion'))
     set_mouth(proj)
     projectile_shots(m, [starts[i] + FIRE_LAUNCH for i in (1, 2, 3)], proj)
-    look_at_windows(m, [(starts[1], starts[4], FOLLOW)], fireball_look_at(loop), FIRE_LOOK_AT_ALPHA)
+    look_at_windows(m, [(starts[1], starts[4], FOLLOW, fireball_look_at(loop))], FIRE_LOOK_AT_ALPHA)
     hit_windows(m, [(starts[4] + FIRE_LAND_WINDOW[0], starts[4] + FIRE_LAND_WINDOW[1])])
     cue_track(m, actives=[(starts[4] + FIRE_LAND_CUE[0], starts[4] + FIRE_LAND_CUE[1], LAND_WAVE_CUE)])
     n, f, g, c = LAND_HIT
@@ -483,8 +483,7 @@ def fireballs():
 # high through both loops (P8); it rises for the roar from Skill10_End 0.4 s. Breath: from the first loop's start to the second
 # loop's end. Follow-through: Skill10_End 0.40 s.
 # Spheres: one per 0.1 s, radius 60 -> 180 over the 2,500 cm range (Q12's 50 -> 150, 1.2 times by the user on 2026-12-17). Speed matches the flame (BREATH_SPEED, measured in
-# impl-1). They leave from the BreathMuzzle socket along its X axis, the flame's own axis, not levelled, so the hit follows the
-# flame through the head's bob. Levelled spheres from the Head bone left at mouth height (235-290 cm) and only grazed a standing
+# impl-1). They leave from BREATH_ORIGIN along the flame's own axis, not levelled, so the hit follows the flame through the head's bob. Levelled spheres from the Head bone left at mouth height (235-290 cm) and only grazed a standing
 # player's head when the head bobbed down, once per loop (impl-1/pie/level_breath).
 # Aim (spec Q-033): the neck aims the flame's axis at the target through the wind-up. From the first flame to the last, the body and
 # the look-at keep the direction they have, so moving sideways gets out of the fire. The body stops turning 0.2 s
@@ -492,9 +491,10 @@ def fireballs():
 BREATH_SPEED = 2500.0
 BREATH_FOLLOW_THROUGH_END = 0.40
 BREATH_HIT = ('DA_Dragon_LineBreathHit', 0.07, unreal.BFHitGrade.STAGGER, 20.0)
-# Flame: NS_DragonFlame_Fire01 on the BreathMuzzle socket, along its X axis. User.Lifetime shortens it to the 2,500 cm range
-# (impl-1/fx).
-BREATH_FLAME_LIFETIME = 1.0  # impl-1/fx/probe_top.png: dense flame ends at 2,832 cm (1.2, default), 2,480 cm (1.0), 2,316 cm (0.9)
+# User.Lifetime sets where the dense flame ends. The spheres stop 2,680 cm from where the flame leaves (BREATH_RANGE + BREATH_SETBACK);
+# at 1.1 the dense flame ends at about 2,670 cm. Seen from above, level flight (2026-12-23): 2,470 cm (1.0), 2,620 cm (1.05),
+# 2,670 cm (1.1), 2,720 cm (1.12), 2,860 cm (1.2).
+BREATH_FLAME_LIFETIME = 1.1
 
 BREATH_LOOK_AT_ALPHA = 1.0
 # The neck stops following this long before the flame and keeps the place the target had. A breath aimed right up to the flame hits a
@@ -507,33 +507,112 @@ BREATH_AIM_LEAD = 0.7
 BREATH_LOOK_AT = {'yaw_limit': 45.0, 'pitch_up_limit': 20.0, 'pitch_down_limit': 30.0, 'follow_speed': 120.0, 'alpha_blend': 0.5, 'alpha_blend_out': 0.8,
                   'pivot': 'Head', 'target_offset': (0.0, 0.0, 80.0), 'aim_distance': 3000.0, 'shares': [0.03, 0.05, 0.07, 0.85]}
 
-def muzzle_opening():
-    """The turn from the snout to the flame's axis (BreathMuzzle's X), in the Head bone's space. As the look-at's mouth opening it
-    puts that axis on the target; the fireball's opening is the lower jaw's, which points the flame about 36 degrees up."""
+def opening_to(axis):
+    """The turn from the snout to axis, in the Head bone's space. As the look-at's mouth opening it puts that axis on the target."""
+    return unreal.MathLibrary.quat_find_between_normals(snout_in_head(), axis).rotator()
+
+def muzzle_axis():
     socket = EAL.load_asset('/Game/Fab/UltimateDragonBoss/Meshes/SK_Dragon').find_socket(MUZZLE)
-    muzzle_rotation = socket.get_editor_property('relative_rotation').quaternion()
-    snout = muzzle_rotation.rotate_vector(snout_in_muzzle())
-    axis = muzzle_rotation.rotate_vector(unreal.Vector(1.0, 0.0, 0.0))
-    return unreal.MathLibrary.quat_find_between_normals(snout, axis).rotator()
+    return socket.get_editor_property('relative_rotation').quaternion().rotate_vector(unreal.Vector(1.0, 0.0, 0.0))
+
+# The open mouth (spec Q-051). The Fab clip burns with the mouth almost shut: the jaw is 56 to 75 degrees less open than FlameSweep's.
+# The clip copies turn the lower jaw down by BREATH_JAW_OPEN more than the clip, on the jaw's own hinge, so the clip's jaw keeps its small
+# movement. The look-at lifts the upper jaw: it puts the flame, which now leaves below the snout, on the player.
+# The neck is lifted with it. A model of the pose put the open jaw's fin 11 cm into the floor without the lift (45 degrees open, player
+# at 1,700 cm).
+BREATH_JAW_OPEN = 45.0
+BREATH_NECK_LIFT = {'Neck_01': 3.0, 'Neck_02': 3.0, 'Neck_03': 3.0}
+BREATH_NECK_PARENTS = {'Neck_01': 'Spine_03', 'Neck_02': 'Neck_01', 'Neck_03': 'Neck_02'}
+# Seconds from the first flame and from the last one, (start, end). The jaw is open before the flame and shuts after it, before the
+# roar of LineBreath_End opens it again from 0.6 s.
+BREATH_JAW_OPENS, BREATH_JAW_SHUTS = (-0.45, -0.05), (0.05, 0.5)
+BREATH_NECK_RISES, BREATH_NECK_FALLS = (-0.7, -0.05), (0.0, 0.8)
+# The jaw's hinge in the Head bone's space: the axis FlameSweep's jaw turns about from the reference pose.
+JAW_HINGE = unreal.Vector(-0.010, 0.002, 1.0)
+# The flame and the hit spheres leave from BREATH_ORIGIN, in the hollow between the palate and the root of the tongue, BREATH_FLAME_DOWN
+# degrees below the Head bone's X axis. The line passes between the root of the tongue and the front teeth of the upper jaw while the jaw
+# moves. The origin is 7 cm nearer the palate than FlameSweep's: this jaw is less open, and the root of the tongue is higher.
+BREATH_ORIGIN = unreal.Vector(40.0, -36.0, 0.0)
+BREATH_FLAME_DOWN = 27.0
+BREATH_FLAME_SYSTEM = '/Game/_BossFight/Dragon/FX/NS_Dragon_LineFlame'
+# The origin is this far behind BreathMuzzle, where the spheres left before. The spheres keep the size and the end they had in the room.
+BREATH_SETBACK = 180.0
+BREATH_RADIUS, BREATH_RANGE = (60.0, 180.0), 2500.0
+# From the moment the neck stops following, the head turns up to put the flame on the player. At 45 degrees a second it was still turning
+# at the first flame when the body had turned after a running player. The yaw limit is wider than the wind-up's: on a head turned far to
+# the left, the flame needs 52 degrees where the shut mouth needed 37.
+BREATH_FIRE_LOOK_AT = dict(BREATH_LOOK_AT, yaw_limit=55.0, pitch_up_limit=45.0, follow_speed=60.0)
+
+def smooth(t, start, end):
+    x = min(max((t - start) / (end - start), 0.0), 1.0)
+    return x * x * (3.0 - 2.0 * x)
+
+def open_mouth(part, jaw_weight, neck_weight):
+    """Writes the jaw's and the neck's keys of one LineBreath clip copy, from the Fab clip's keys. The weights take clip seconds."""
+    ext = unreal.AnimPoseExtensions
+    local, world = unreal.AnimPoseSpaces.LOCAL, unreal.AnimPoseSpaces.WORLD
+    source = EAL.load_asset(FAB + COPIES[part])
+    options = unreal.AnimPoseEvaluationOptions()
+    options.set_editor_property('evaluation_type', unreal.AnimDataEvalType.SOURCE)
+    lib = unreal.MathLibrary
+    keys = {bone: ([], [], []) for bone in ['Jaw'] + list(BREATH_NECK_LIFT)}
+    count = unreal.AnimationLibrary.get_num_keys(source)
+    length = source.get_play_length()
+    for frame in range(count):
+        t = length * frame / (count - 1)
+        pose = ext.get_anim_pose_at_frame(source, frame, options)
+        turns = {'Jaw': (JAW_HINGE, BREATH_JAW_OPEN * jaw_weight(t))}
+        for bone, degrees in BREATH_NECK_LIFT.items():
+            # Up is about the component's X axis, taken into the parent's space. Lifting the bones below turns the parent about the same axis.
+            parent = ext.get_bone_pose(pose, BREATH_NECK_PARENTS[bone], world).rotation
+            turns[bone] = (parent.unrotate_vector(unreal.Vector(1.0, 0.0, 0.0)), degrees * neck_weight(t))
+        for bone, (axis, degrees) in turns.items():
+            key = ext.get_bone_pose(pose, bone, local)
+            positions, rotations, scales = keys[bone]
+            positions.append(key.translation)
+            rotations.append(lib.rotator_from_axis_and_angle(axis, degrees).quaternion() * key.rotation)
+            scales.append(key.scale3d)
+    copy = copy_clip(part)
+    controller = copy.get_editor_property('controller')
+    controller.open_bracket(unreal.Text('Open the mouth'), False)
+    try:
+        for bone, (positions, rotations, scales) in keys.items():
+            if not controller.set_bone_track_keys(bone, positions, rotations, scales, False):
+                raise RuntimeError('no keys set on %s of %s' % (bone, part))
+    finally:
+        controller.close_bracket(False)
+    return copy
 
 def breath():
-    start = copy_clip('LineBreath_Start')
-    loop = copy_clip('LineBreath_Loop')
-    end = copy_clip('LineBreath_End')
+    windup = EAL.load_asset(FAB + COPIES['LineBreath_Start']).get_play_length()
+    start = open_mouth('LineBreath_Start', lambda t: smooth(t - windup, *BREATH_JAW_OPENS), lambda t: smooth(t - windup, *BREATH_NECK_RISES))
+    loop = open_mouth('LineBreath_Loop', lambda t: 1.0, lambda t: 1.0)
+    end = open_mouth('LineBreath_End', lambda t: 1.0 - smooth(t, *BREATH_JAW_SHUTS), lambda t: 1.0 - smooth(t, *BREATH_NECK_FALLS))
     m, starts, length = segment_montage('AM_Dragon_LineBreath', [('Start', start, 1.0), ('Loop1', loop, 1.0), ('Loop2', loop, 1.0), ('End', end, 1.0)])
     set_sections(m, ['Default'], [0.0], ['None'])
     n, f, g, c = BREATH_HIT
     h = hit(n, f, g, c, unreal.BFDamageType.FIRE)
-    proj = projectile('DA_Dragon_Projectile_Breath', path=unreal.BFBossProjectilePath.STRAIGHT, spawn_bone=MUZZLE, spawn_offset=unreal.Vector(0.0, 0.0, 0.0),
-                      spawn_direction=unreal.Vector(1.0, 0.0, 0.0), level_direction=False, emit_interval=0.1, speed=BREATH_SPEED, start_radius=60.0,
-                      end_radius=180.0, range=2500.0, min_hit_interval=0.75, hit_attack=h, damage_effect=ge_class())
+    down = math.radians(BREATH_FLAME_DOWN)
+    direction = unreal.Vector(math.cos(down), math.sin(down), 0.0)
+    growth = (BREATH_RADIUS[1] - BREATH_RADIUS[0]) / BREATH_RANGE
+    proj = projectile('DA_Dragon_Projectile_Breath', path=unreal.BFBossProjectilePath.STRAIGHT, spawn_bone=MUZZLE_BONE, spawn_offset=BREATH_ORIGIN,
+                      spawn_direction=direction, level_direction=False, emit_interval=0.1, speed=BREATH_SPEED,
+                      start_radius=BREATH_RADIUS[0] - growth * BREATH_SETBACK, end_radius=BREATH_RADIUS[1], range=BREATH_RANGE + BREATH_SETBACK,
+                      min_hit_interval=0.75, hit_attack=h, damage_effect=ge_class())
     emit = (starts[1], starts[3])
     reset_track(m, 'HitWindow')
     projectile_windows(m, [emit], proj)
     kept = emit[0] - BREATH_AIM_LEAD
-    look_at_windows(m, [(0.0, kept, FOLLOW), (kept, emit[0], KEEP_POINT), (emit[0], emit[1], KEEP_ANGLES)],
-                    look_at_settings('DA_Dragon_LookAt_Breath', BREATH_LOOK_AT, MUZZLE, muzzle_opening()), BREATH_LOOK_AT_ALPHA)
+    # The aim turns about the Head bone. The flame leaves above that line and stays parallel to it, so the target moves down by the gap.
+    gap = BREATH_ORIGIN.x * direction.y - BREATH_ORIGIN.y * direction.x
+    x, y, z = BREATH_LOOK_AT['target_offset']
+    windup_aim = look_at_settings('DA_Dragon_LookAt_Breath', BREATH_LOOK_AT, MUZZLE, opening_to(muzzle_axis()))
+    fire_aim = look_at_settings('DA_Dragon_LookAt_BreathFire', dict(BREATH_FIRE_LOOK_AT, target_offset=(x, y, z - gap)), MUZZLE_BONE, opening_to(direction))
+    look_at_windows(m, [(0.0, kept, FOLLOW, windup_aim), (kept, emit[0], KEEP_POINT, fire_aim), (emit[0], emit[1], KEEP_ANGLES, fire_aim)], BREATH_LOOK_AT_ALPHA)
     cue_track(m, actives=[(emit[0], emit[1], 'GameplayCue.Dragon.Breath')])
+    cue_notify('GC_Dragon_Breath', unreal.BFGameplayCueNotify_Looping, 'GameplayCue.Dragon.Breath',
+               lambda cue: looping(cue, particle(BREATH_FLAME_SYSTEM, MUZZLE_BONE, True), {'Lifetime': BREATH_FLAME_LIFETIME}, location=BREATH_ORIGIN,
+                                   rotation=unreal.MathLibrary.make_rot_from_x(direction)))
     a = attack('DA_Dragon_Attack_LineBreath', m, h, [], tracking=(30.0, 0.2), follow_through=starts[3] + BREATH_FOLLOW_THROUGH_END)
     return {'montage': m.get_path_name(), 'starts': starts, 'length': length, 'attack': a.get_path_name(), 'projectile': proj.get_path_name()}
 
@@ -545,6 +624,7 @@ def breath():
 SWEEP_PARTS = [(0.0, 3.0, 1.2), (3.0, 8.3, 3.5), (8.3, 10.0, 1.0), (10.0, None, 1.2)]
 SWEEP_FLAME = (3.0, 9.95)
 SWEEP_FOLLOW_THROUGH = 10.8
+SWEEP_FLAME_LIFETIME = 1.0
 # The flame does not leave from BreathMuzzle: the clip opens the mouth about 75 degrees, and the socket is then on the front teeth of the
 # upper jaw. The flame and the hit spheres both leave from SWEEP_ORIGIN along SWEEP_DIRECTION, in the Head bone's space (X forward, Y down).
 # The user drew the flame as two lines over a side view (2026-12-23). Projected onto the mesh's middle plane, they start in the throat
@@ -610,21 +690,21 @@ def flame_sweep():
     projectile_windows(m, [flame], proj)
     cue_track(m, actives=[(flame[0], flame[1], SWEEP_CUE)])
     cue_notify('GC_Dragon_FlameSweep', unreal.BFGameplayCueNotify_Looping, SWEEP_CUE,
-               lambda cue: looping(cue, particle(SWEEP_FLAME_SYSTEM, SWEEP_BONE, True), {'Lifetime': BREATH_FLAME_LIFETIME}, location=SWEEP_ORIGIN,
+               lambda cue: looping(cue, particle(SWEEP_FLAME_SYSTEM, SWEEP_BONE, True), {'Lifetime': SWEEP_FLAME_LIFETIME}, location=SWEEP_ORIGIN,
                                    rotation=unreal.MathLibrary.make_rot_from_x(SWEEP_DIRECTION)))
     a = attack('DA_Dragon_Attack_FlameSweep', m, h, [], tracking=(0.0, 0.2), follow_through=to_montage(SWEEP_FOLLOW_THROUGH))
     return {'montage': m.get_path_name(), 'length': m.get_play_length(), 'flame': flame, 'attack': a.get_path_name(), 'projectile': proj.get_path_name()}
 
 # --- GameplayCues (AC8, AC9, AC10). Effects are Fab Niagara systems used as they are; the cue assets set placement and user
 # parameters. Sizes measured in impl-1/fx:
-#   breath flame NS_DragonFlame_Fire01: User.Lifetime 1.0 puts the dense flame's end at 2,480 cm (probe_top.png).
-#   sweep flame NS_Dragon_SweepFlame (build_dragon_sweep_flame_fx.py), a changed copy of the breath flame that can start in the throat.
+#   breath flame NS_Dragon_LineFlame and sweep flame NS_Dragon_SweepFlame (build_dragon_throat_flame_fx.py), changed copies of
+#   NS_DragonFlame_Fire01 that can start in the throat.
+#   BREATH_FLAME_LIFETIME has the measured length of the line flame.
 #   fireball NS_Dragon_Fireball (build_dragon_fireball_fx.py), a flipbook ball with a burning wake, sized in that script to the
 #   100 cm hit sphere (FIRE_RADIUS). Until 2026-12-17 it was NS_DragonFlame_Fire01 cut short and pointed back along the flight,
 #   which read as a jet from the mouth, not a ball (user, 2026-12-17).
 #   explosion NS_Explosion_Fire_01: radius about 130 cm per unit scale (explosion_side_0.35.png), so scale 2 for the 250 cm blast
 #   (FIRE_EXPLOSION_RADIUS; scale 3 for the 400 cm blast of the lobbed fireball before 2026-12-17).
-FLAME = '/Game/Fab/DragonAndFlameFX/FX/DragonFlame/NS_DragonFlame_Fire01'
 EXPLOSION = '/Game/Fab/DarkSoulsFX/FX/Explosion/NS_Explosion_Fire_01'
 FIREBALL = '/Game/_BossFight/Dragon/FX/NS_Dragon_Fireball'
 EXPLOSION_SCALE = 2.0
@@ -648,9 +728,6 @@ def looping(cdo, info, params, location=None, rotation=None):
 
 def cues():
     looping_cls = unreal.BFGameplayCueNotify_Looping
-    # The relative transform stays on, at zero: without it the cue would give the attached flame a world rotation.
-    cue_notify('GC_Dragon_Breath', looping_cls, 'GameplayCue.Dragon.Breath',
-               lambda c: looping(c, particle(FLAME, MUZZLE, True), {'Lifetime': BREATH_FLAME_LIFETIME}, rotation=unreal.Rotator(0, 0, 0)))
     # The ball rides the flight anchor; its wake is in world space, so it stays behind the ball whichever way the anchor faces.
     cue_notify('GC_Dragon_Fireball', looping_cls, 'GameplayCue.Dragon.Fireball',
                lambda c: looping(c, particle(FIREBALL, 'None', True), {}, rotation=unreal.Rotator(0, 0, 0)))
@@ -660,7 +737,7 @@ def cues():
         effects.import_text('(BurstParticles=(%s))' % particle(EXPLOSION, scale=EXPLOSION_SCALE))
         c.set_editor_property('burst_effects', effects)
     cue_notify('GC_Dragon_FireballExplosion', unreal.GameplayCueNotify_Burst, 'GameplayCue.Dragon.FireballExplosion', burst)
-    return {'breath_socket': MUZZLE}
+    return {'fireball': FIREBALL}
 
 # --- Follow-through of the first two attacks (AC11). Part speeds (impl-1/clip_poses.json):
 #   RightClawSwipe (Skill2_1_Single): the forepaw stops at 1.60 s; the head settles under 200 cm/s by 2.00 s.
@@ -707,7 +784,7 @@ PATHS = ['/Montages/AM_Dragon_RightClawAndBiteCombo', '/Montages/AM_Dragon_Right
          '/Montages/AM_Dragon_RearingFireballs', '/Montages/AM_Dragon_LineBreath', '/Montages/AM_Dragon_FlameSweep',
          '/Data/DA_Dragon_RightClawAndBiteComboHit', '/Data/DA_Dragon_RightClawAndBiteComboHit2', '/Data/DA_Dragon_RightClawSlamHit',
          '/Data/DA_Dragon_RoarHit', '/Data/DA_Dragon_RearingFireballsExplosionHit', '/Data/DA_Dragon_RearingFireballsLandingHit',
-         '/Data/DA_Dragon_LineBreathHit', '/Data/DA_Dragon_FlameSweepHit', '/Data/DA_Dragon_Projectile_FlameSweep', '/Data/DA_Dragon_Projectile_Fireball', '/Data/DA_Dragon_Projectile_Breath', '/Data/DA_Dragon_LookAt_Fireball', '/Data/DA_Dragon_LookAt_Breath',
+         '/Data/DA_Dragon_LineBreathHit', '/Data/DA_Dragon_FlameSweepHit', '/Data/DA_Dragon_Projectile_FlameSweep', '/Data/DA_Dragon_Projectile_Fireball', '/Data/DA_Dragon_Projectile_Breath', '/Data/DA_Dragon_LookAt_Fireball', '/Data/DA_Dragon_LookAt_Breath', '/Data/DA_Dragon_LookAt_BreathFire',
          '/Data/DA_Dragon_Attack_RightClawAndBiteCombo', '/Data/DA_Dragon_Attack_RightClawSlam', '/Data/DA_Dragon_Attack_Roar',
          '/Data/DA_Dragon_Attack_RearingFireballs', '/Data/DA_Dragon_Attack_LineBreath', '/Data/DA_Dragon_Attack_FlameSweep', '/Data/DA_Dragon_Attack_RightClawSwipe', '/Data/DA_Dragon_Attack_LeftClawSwipe',
          '/Data/DA_Dragon_Attack_TailSwipeDouble',
