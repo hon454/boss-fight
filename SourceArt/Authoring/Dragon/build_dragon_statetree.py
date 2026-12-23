@@ -23,7 +23,9 @@
 #   |  |- Attack    enter: not Has Owned Tag(Target, State.Dead). Selects a child at random, weighted by utility. One child state for each
 #   |  |  |         row of PATTERNS:
 #   |  |  |- <pattern>  enter: Distance in range, |SignedAngle| in range, dwell long enough, not Has Owned Tag(cooldown). Weight.
-#   |  |  |              Constant consideration 1. A limit that every distance or angle meets (0 cm, 0 or 180 degrees) has no condition
+#   |  |  |              Constant consideration 1. A limit that every distance or angle meets (0 cm, 0 or 180 degrees) has no condition.
+#   |  |  |              A pattern in SIDES also needs the sign of SignedAngle. One in NEAR takes its closer distances at some angles:
+#   |  |  |              (Distance >= min OR (Distance >= closer min AND |SignedAngle| in the closer range) OR ...)
 #   |  |              tasks: Activate Attack, Set Tag Cooldown, Set Tag Cooldown(NO_ATTACK_TAG, NO_ATTACK_SECONDS).
 #   |  |              OnStateCompleted -> Recover
 #   |  |  |- RoarWhenIdle  the Roar row's attack, distance, angle, cooldown and weight, for a player who stays close while no attack
@@ -78,7 +80,22 @@ PATTERNS = [
     # target under the dragon (0-950 cm, any angle).
     ('RearingFireballs', 1500.0, 3000.0, 0.0, 30.0, 8.0, 3.0, 1.5),
     ('LineBreath', 1700.0, 3500.0, 0.0, 45.0, 15.0, 2.0, 0.0),
+    # 2026-12-23: a claw that turns the dragon 135 degrees toward a player at its flank (Q-035). SIDES and NEAR below complete the rows.
+    # The angle starts at 75 degrees: a player who stands still is then at most 60 degrees off on the other side after the turn, so the
+    # other claw cannot answer at once. From 60 degrees the dragon ended 75 degrees past the player and swung back with the other claw.
+    ('TurnLeftClawSwipe', 800.0, 1000.0, 75.0, 135.0, 1.0, 3.0, 0.0),
+    ('TurnRightClawSwipe', 800.0, 1000.0, 75.0, 135.0, 1.0, 3.0, 0.0),
 ]
+# Patterns for a player on one side of the dragon only: -1 is its left (SignedAngle below 0), 1 its right. The others take both sides.
+SIDES = {'TurnLeftClawSwipe': -1, 'TurnRightClawSwipe': 1}
+# Closer minimum distances for a part of the row's angles: (min distance, |angle| min, |angle| max), from the hit map measured in PIE every
+# 5 degrees and 50 cm (Q-035). A player who stands still is hit everywhere in these ranges. At 135 degrees both claws miss at 700 cm. At
+# 600 cm the left claw hits from 75 to 110 degrees and misses from 115 on; its range starts at 80. The right claw's 600 cm stays out: at 90
+# degrees it hit in one run and missed in another, because the body pushes the player away.
+NEAR = {
+    'TurnLeftClawSwipe': [(700.0, 75.0, 130.0), (600.0, 80.0, 110.0)],
+    'TurnRightClawSwipe': [(700.0, 75.0, 130.0)],
+}
 ROAR = next(row for row in PATTERNS if row[0] == 'Roar')
 ROAR_COOLDOWN = ROAR[5]
 # 2026-12-23: the user's value (Q-032). With no attack for this long and the target within the roar's distance for as long, the dragon
@@ -158,6 +175,24 @@ def _set_constant(st, node_id, value):
         raise RuntimeError('cannot set the constant: ' + v.export_text())
     inst.set_value(v)
     return sub.set_node_instance_data(st, node_id, inst)
+
+
+def _join_with_or(state, sizes):
+    # Joins the state's enter conditions so far into one bracket: (first group OR (second group) OR ...). The sizes count the conditions
+    # of each group in order. A group's own conditions stay joined with AND, and so do the conditions added after this. A bracket opens
+    # on the node whose next node has a deeper indent (FStateTreeCompiler), so a group's first node has the indent outside its bracket.
+    nodes = list(state.get_editor_property('enter_conditions'))
+    if len(nodes) != sum(sizes):
+        raise RuntimeError('%d conditions for the groups %s' % (len(nodes), sizes))
+    index = 0
+    for group, size in enumerate(sizes):
+        for place in range(size):
+            if group:
+                # Both are EditDefaultsOnly: set them through the text form, which leaves the node's other properties.
+                if not nodes[index].import_text('(ExpressionIndent=%d,ExpressionOperand=%s)' % ((2, 'And') if place else (1, 'Or'))):
+                    raise RuntimeError('cannot join: ' + nodes[index].export_text())
+            index += 1
+    state.set_editor_property('enter_conditions', nodes)
 
 
 def _set_dwell_distances(st, node_id):
@@ -249,6 +284,11 @@ def build():
         _bind(ed, log, cid, 'SignedAngle', info, 'SignedAngle')
         _set_instance(st, cid, threshold=value)
 
+    def side_condition(cid, side):
+        _set_template(st, cid, operator='LESS' if side < 0 else 'GREATER')
+        _bind(ed, log, cid, 'Left', info, 'SignedAngle')
+        _set_instance(st, cid, right=0.0)
+
     def dwell_condition(cid, distance, seconds):
         _set_template(st, cid, operator='GREATER_OR_EQUAL')
         _bind(ed, log, cid, 'Left', info, 'DwellSeconds[%d]' % DWELL_DISTANCES.index(distance))
@@ -339,6 +379,14 @@ def build():
         pattern.set_editor_property('weight', weight)
         if min_distance > 0.0:
             distance_condition(pattern.add_enter_condition(fcmp), 'GREATER_OR_EQUAL', min_distance)
+        for near_distance, near_min_angle, near_max_angle in NEAR.get(pattern_name, ()):
+            distance_condition(pattern.add_enter_condition(fcmp), 'GREATER_OR_EQUAL', near_distance)
+            angle_condition(pattern.add_enter_condition(angle), 'GREATER_OR_EQUAL', near_min_angle)
+            angle_condition(pattern.add_enter_condition(angle), 'LESS_OR_EQUAL', near_max_angle)
+        if pattern_name in NEAR:
+            _join_with_or(pattern, [1] + [3] * len(NEAR[pattern_name]))
+        if pattern_name in SIDES:
+            side_condition(pattern.add_enter_condition(fcmp), SIDES[pattern_name])
         distance_condition(pattern.add_enter_condition(fcmp), 'LESS_OR_EQUAL', max_distance)
         if min_angle > 0.0:
             angle_condition(pattern.add_enter_condition(angle), 'GREATER_OR_EQUAL', min_angle)
@@ -406,6 +454,11 @@ def dump():
                                           COMPILED_RE.sub(')', node.get_value().export_text()) if node.is_valid() else '',
                                           inst.get_value().export_text() if inst.is_valid() else '')
 
+    def join(c):
+        # Only a condition in a bracket or joined with OR says so.
+        operand, indent = c.get_editor_property('expression_operand').name, c.get_editor_property('expression_indent')
+        return '' if operand == 'AND' and indent == 0 else '%s indent=%d ' % (operand, indent)
+
     lines.append('schema %s ctx=%s' % (ed.get_editor_property('schema').get_class().get_name(),
                                       ed.get_editor_property('schema').get_editor_property('context_actor_class').get_path_name()))
     for n in ed.get_editor_property('global_tasks'):
@@ -419,7 +472,7 @@ def dump():
         lines.append('%s%s type=%s selection=%s weight=%s' % (pad, s.get_editor_property('name'), s.get_editor_property('type').name,
                                                             s.get_editor_property('selection_behavior').name, s.get_editor_property('weight')))
         for c in s.get_editor_property('enter_conditions'):
-            lines.append(pad + '  ' + node_line('cond', c))
+            lines.append(pad + '  ' + join(c) + node_line('cond', c))
         for c in s.get_editor_property('considerations'):
             lines.append(pad + '  ' + node_line('consideration', c))
         for t in s.get_editor_property('tasks'):

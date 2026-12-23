@@ -59,6 +59,8 @@ namespace BFBossCombatTestData
 	const TCHAR* DragonClassPath = TEXT("/Game/_BossFight/Dragon/BP_Dragon.BP_Dragon_C");
 	const TCHAR* ClawSwipeAttackPath = TEXT("/Game/_BossFight/Dragon/Data/DA_Dragon_Attack_RightClawSwipe.DA_Dragon_Attack_RightClawSwipe");
 	const TCHAR* SwipeAttackPath = TEXT("/Game/_BossFight/Dragon/Data/DA_Dragon_Attack_TailSwipeDouble.DA_Dragon_Attack_TailSwipeDouble");
+	const TCHAR* TurnLeftClawSwipeAttackPath = TEXT("/Game/_BossFight/Dragon/Data/DA_Dragon_Attack_TurnLeftClawSwipe.DA_Dragon_Attack_TurnLeftClawSwipe");
+	const TCHAR* TurnRightClawSwipeAttackPath = TEXT("/Game/_BossFight/Dragon/Data/DA_Dragon_Attack_TurnRightClawSwipe.DA_Dragon_Attack_TurnRightClawSwipe");
 	const FVector TargetLocation(1000.f, 0.f, 0.f);
 	constexpr float TargetHP = 10000.f;
 	constexpr float TickSeconds = 1.f / 60.f;
@@ -379,32 +381,48 @@ bool FBFBossAttackTrackingOffTest::RunTest(const FString& Parameters)
 {
 	using namespace BFBossCombatTestData;
 
-	const UBFBossAttackDefinition* Swipe = LoadObject<UBFBossAttackDefinition>(nullptr, TEXT("/Game/_BossFight/Dragon/Data/DA_Dragon_Attack_TailSwipeDouble.DA_Dragon_Attack_TailSwipeDouble"));
 	const UBFBossAttackDefinition* ClawSwipe = LoadObject<UBFBossAttackDefinition>(nullptr, ClawSwipeAttackPath);
-	if (!TestNotNull(TEXT("Double tail swipe loads"), Swipe) || !TestNotNull(TEXT("Claw swipe loads"), ClawSwipe))
+	if (!TestNotNull(TEXT("Claw swipe loads"), ClawSwipe))
 	{
 		return false;
 	}
-	TestEqual(TEXT("The double tail swipe does not track"), Swipe->TrackingRate, 0.f);
 	TestTrue(FString::Printf(TEXT("The claw swipe still tracks (%.1f deg/s)"), ClawSwipe->TrackingRate), ClawSwipe->TrackingRate > 0.f);
 
-	TArray<FYawSample> Behind;
-	TArray<FYawSample> Aside;
-	if (!RecordWindUpYaw(*this, *Swipe, 180.f, Behind) || !RecordWindUpYaw(*this, *Swipe, 150.f, Aside))
+	struct FCase
 	{
-		return false;
-	}
-	const int32 Count = FMath::Min(Behind.Num(), Aside.Num());
-	float MaxPositionGap = 0.f;
-	float MaxYawGap = 0.f;
-	for (int32 Index = 0; Index < Count; ++Index)
+		const TCHAR* AttackPath;
+		float Bearing;
+		float OtherBearing;
+	};
+	const FCase Cases[] = {
+		{ SwipeAttackPath, 180.f, 150.f },
+		{ TurnLeftClawSwipeAttackPath, -90.f, -60.f },
+		{ TurnRightClawSwipeAttackPath, 90.f, 60.f }
+	};
+	for (const FCase& Case : Cases)
 	{
-		MaxPositionGap = FMath::Max(MaxPositionGap, FMath::Abs(Behind[Index].Position - Aside[Index].Position));
-		MaxYawGap = FMath::Max(MaxYawGap, FMath::Abs(FMath::FindDeltaAngleDegrees(Behind[Index].Yaw, Aside[Index].Yaw)));
+		const UBFBossAttackDefinition* Attack = LoadObject<UBFBossAttackDefinition>(nullptr, Case.AttackPath);
+		TArray<FYawSample> First;
+		TArray<FYawSample> Second;
+		if (!TestNotNull(Case.AttackPath, Attack) || !RecordWindUpYaw(*this, *Attack, Case.Bearing, First) || !RecordWindUpYaw(*this, *Attack, Case.OtherBearing, Second))
+		{
+			return false;
+		}
+		const FString Name = Attack->GetName();
+		TestEqual(FString::Printf(TEXT("%s does not track"), *Name), Attack->TrackingRate, 0.f);
+		TestEqual(FString::Printf(TEXT("%s does not track in its hit window"), *Name), Attack->HitTrackingRate, 0.f);
+		const int32 Count = FMath::Min(First.Num(), Second.Num());
+		float MaxPositionGap = 0.f;
+		float MaxYawGap = 0.f;
+		for (int32 Index = 0; Index < Count; ++Index)
+		{
+			MaxPositionGap = FMath::Max(MaxPositionGap, FMath::Abs(First[Index].Position - Second[Index].Position));
+			MaxYawGap = FMath::Max(MaxYawGap, FMath::Abs(FMath::FindDeltaAngleDegrees(First[Index].Yaw, Second[Index].Yaw)));
+		}
+		TestEqual(FString::Printf(TEXT("%s: both runs reach the first hit window on the same frame"), *Name), First.Num(), Second.Num());
+		TestTrue(FString::Printf(TEXT("%s: both runs sample the same montage positions (max gap %.4f)"), *Name, MaxPositionGap), MaxPositionGap <= UE_KINDA_SMALL_NUMBER);
+		TestTrue(FString::Printf(TEXT("%s: a target 30 degrees apart does not change the wind-up yaw (max gap %.4f, end yaw %.2f)"), *Name, MaxYawGap, First.Last().Yaw), MaxYawGap <= Tolerance);
 	}
-	TestEqual(TEXT("Both runs reach the first hit window on the same frame"), Behind.Num(), Aside.Num());
-	TestTrue(FString::Printf(TEXT("Both runs sample the same montage positions (max gap %.4f)"), MaxPositionGap), MaxPositionGap <= UE_KINDA_SMALL_NUMBER);
-	TestTrue(FString::Printf(TEXT("A target 30 degrees apart does not change the wind-up yaw (max gap %.4f, end yaw %.2f)"), MaxYawGap, Behind.Last().Yaw), MaxYawGap <= Tolerance);
 	return true;
 }
 
@@ -557,6 +575,8 @@ bool FBFBossAttackHitsAtThirtyFpsTest::RunTest(const FString& Parameters)
 	CheckHitAtThirtyFps(*this, RightClawSlamAttackPath);
 	CheckHitAtThirtyFps(*this, LeftClawSlamAttackPath);
 	CheckHitAtThirtyFps(*this, TailSwipeDoubleAttackPath);
+	CheckHitAtThirtyFps(*this, TurnLeftClawSwipeAttackPath);
+	CheckHitAtThirtyFps(*this, TurnRightClawSwipeAttackPath);
 	return true;
 }
 

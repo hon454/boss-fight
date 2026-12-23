@@ -63,6 +63,12 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFDragonNoAttackRoarTest, "BossFight.Dragon.AI
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFDragonNoAttackRestartTest, "BossFight.Dragon.AI.NoAttackTimeStartsAgain",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFDragonSidePatternTest, "BossFight.Dragon.AI.SidePicksTurningClaw",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFDragonTurningClawFacingTest, "BossFight.Dragon.AI.TurningClawEndsFacingThePlayersSide",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFDragonSideNoTurnTest, "BossFight.Dragon.AI.SideAttacksInsteadOfTurning",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFDragonIntroPendingTest, "BossFight.Dragon.AI.IntroPendingWaitsForTheAwakenEvent",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
 
@@ -435,6 +441,171 @@ bool FBFDragonBehindPatternTest::RunTest(const FString& Parameters)
 		}
 		TestTrue(FString::Printf(TEXT("A player %.0f cm away at %.0f degrees puts the dragon in %s (in %s)"), Case.Distance, Case.Angle, *Case.State.ToString(), *Scene.States()),
 			Scene.IsIn(Case.State));
+		Scene.Tree->StopLogic(TEXT("Test end"));
+	}
+	return true;
+}
+
+// Spec Q-035 AC1: each edge of the turning claws' range from both sides, on both sides of the dragon. The other side's claw is free the
+// whole time, so a wrong sign would pick it. The tail swipe shares 120-135 degrees and is blocked.
+bool FBFDragonSidePatternTest::RunTest(const FString& Parameters)
+{
+	using namespace BFDragonAITestData;
+
+	struct FCase
+	{
+		float Distance;
+		// From the dragon's facing toward the side under test.
+		float Angle;
+		bool bClaw;
+		bool bOwnClawBlocked = false;
+	};
+	const FCase BothSides[] = {
+		{ 800.f, 90.f, true }, { 990.f, 76.f, true }, { 990.f, 134.f, true }, { 810.f, 134.f, true }, { 710.f, 76.f, true }, { 710.f, 129.f, true },
+		{ 1010.f, 90.f, false }, { 900.f, 74.f, false }, { 900.f, 136.f, false }, { 790.f, 131.f, false }, { 690.f, 129.f, false }, { 590.f, 90.f, false }, { 800.f, 90.f, false, true }
+	};
+	// The closer distances differ with the paw: the body pushes a player on the right further.
+	const FCase LeftOnly[] = { { 610.f, 81.f, true }, { 610.f, 109.f, true }, { 690.f, 79.f, false }, { 690.f, 111.f, false } };
+	const FCase RightOnly[] = { { 690.f, 90.f, false } };
+	constexpr float BlockSeconds = 60.f;
+	for (const float Side : { -1.f, 1.f })
+	{
+		const FName Claw = Side < 0.f ? TEXT("TurnLeftClawSwipe") : TEXT("TurnRightClawSwipe");
+		TArray<FCase> Cases(BothSides, UE_ARRAY_COUNT(BothSides));
+		Cases.Append(Side < 0.f ? TArray<FCase>(LeftOnly, UE_ARRAY_COUNT(LeftOnly)) : TArray<FCase>(RightOnly, UE_ARRAY_COUNT(RightOnly)));
+		for (const FCase& Case : Cases)
+		{
+			FBFTestWorld World;
+			FDragonAIScene Scene;
+			const float Angle = Side * Case.Angle;
+			const FVector PlayerLocation = FRotator(0.f, Angle, 0.f).RotateVector(FVector(Case.Distance, 0.f, 0.f));
+			if (!SpawnPlayer(*this, World, PlayerLocation, Scene) || !SpawnDragon(*this, World, Scene))
+			{
+				return false;
+			}
+			UBFTagCooldownEffect::Apply(*Scene.DragonASC, BFGameplayTags::Cooldown_Dragon_TailSwipeDouble, BlockSeconds);
+			if (Case.bOwnClawBlocked)
+			{
+				UBFTagCooldownEffect::Apply(*Scene.DragonASC, Side < 0.f ? BFGameplayTags::Cooldown_Dragon_TurnLeftClawSwipe : BFGameplayTags::Cooldown_Dragon_TurnRightClawSwipe, BlockSeconds);
+			}
+			if (!StartAwake(*this, World, Scene))
+			{
+				return false;
+			}
+			const FName Expected = Case.bClaw ? Claw : FName(TEXT("Turn"));
+			TestTrue(FString::Printf(TEXT("A player %.0f cm away at %.0f degrees%s puts the dragon in %s (in %s)"), Case.Distance, Angle,
+				Case.bOwnClawBlocked ? TEXT(" with that side's claw on cooldown") : TEXT(""), *Expected.ToString(), *Scene.States()), Scene.IsIn(Expected));
+			Scene.Tree->StopLogic(TEXT("Test end"));
+		}
+	}
+	return true;
+}
+
+// Spec Q-035 AC2: the clip's 135 degrees become the dragon's facing, and neither the end of the montage nor Recover moves it back.
+bool FBFDragonTurningClawFacingTest::RunTest(const FString& Parameters)
+{
+	using namespace BFDragonAITestData;
+
+	constexpr float ClipTurn = 135.f;
+	constexpr float YawTolerance = 0.5f;
+	// The clip's fastest turn is 250 degrees a second (measured in the FBX), 4.2 degrees in a tick.
+	constexpr float MaxTickTurn = 5.f;
+	for (const float Side : { -1.f, 1.f })
+	{
+		const FName Claw = Side < 0.f ? TEXT("TurnLeftClawSwipe") : TEXT("TurnRightClawSwipe");
+		FBFTestWorld World;
+		FDragonAIScene Scene;
+		if (!SpawnPlayer(*this, World, FVector(0.f, Side * 800.f, 0.f), Scene) || !SpawnDragon(*this, World, Scene) || !World.StandOnFloor(*Scene.Dragon) || !StartAwake(*this, World, Scene))
+		{
+			return false;
+		}
+		if (!TestTrue(FString::Printf(TEXT("The dragon picks %s (in %s)"), *Claw.ToString(), *Scene.States()), Scene.IsIn(Claw)))
+		{
+			return false;
+		}
+		const float StartYaw = Scene.Dragon->GetActorRotation().Yaw;
+		const float StartHP = Scene.Player->GetAbilitySystemComponent()->GetNumericAttribute(UBFCombatAttributeSet::GetHPAttribute());
+		float Turned = 0.f;
+		float LastYaw = StartYaw;
+		float LargestStep = 0.f;
+		const auto TickAndTurn = [&]()
+		{
+			Tick(World);
+			const float Yaw = Scene.Dragon->GetActorRotation().Yaw;
+			const float Step = Side * FMath::FindDeltaAngleDegrees(LastYaw, Yaw);
+			Turned += Step;
+			LargestStep = FMath::Max(LargestStep, FMath::Abs(Step));
+			LastYaw = Yaw;
+		};
+		float ClawSeconds = 0.f;
+		while (Scene.IsIn(Claw) && ClawSeconds < 10.f)
+		{
+			TickAndTurn();
+			ClawSeconds += TickSeconds;
+		}
+		const float EndTurned = Turned;
+		TestTrue(FString::Printf(TEXT("%s goes to Recover (in %s after %.2f s)"), *Claw.ToString(), *Scene.States(), ClawSeconds), Scene.IsIn(TEXT("Recover")));
+		TestTrue(FString::Printf(TEXT("%s is on cooldown"), *Claw.ToString()), Scene.DragonASC->HasMatchingGameplayTag(Side < 0.f ? BFGameplayTags::Cooldown_Dragon_TurnLeftClawSwipe : BFGameplayTags::Cooldown_Dragon_TurnRightClawSwipe));
+		TestTrue(FString::Printf(TEXT("%s turns the dragon %.0f degrees toward the player's side (%.2f)"), *Claw.ToString(), ClipTurn, EndTurned), FMath::Abs(EndTurned - ClipTurn) <= YawTolerance);
+		TestTrue(FString::Printf(TEXT("%s hits the player who stands still"), *Claw.ToString()), Scene.Player->GetAbilitySystemComponent()->GetNumericAttribute(UBFCombatAttributeSet::GetHPAttribute()) < StartHP);
+		float RecoverDrift = 0.f;
+		float RecoverSeconds = 0.f;
+		while (Scene.IsIn(TEXT("Recover")) && RecoverSeconds < 10.f)
+		{
+			TickAndTurn();
+			RecoverSeconds += TickSeconds;
+			// The tick that leaves Recover may start the next turn.
+			if (Scene.IsIn(TEXT("Recover")))
+			{
+				RecoverDrift = FMath::Max(RecoverDrift, FMath::Abs(Turned - EndTurned));
+			}
+		}
+		TestFalse(FString::Printf(TEXT("Recover ends (in %s after %.2f s)"), *Scene.States(), RecoverSeconds), Scene.IsIn(TEXT("Recover")));
+		TestTrue(FString::Printf(TEXT("The dragon keeps the facing through Recover (moved %.3f degrees)"), RecoverDrift), RecoverDrift <= YawTolerance);
+		TestTrue(FString::Printf(TEXT("No tick jumps (largest step %.2f degrees)"), LargestStep), LargestStep <= MaxTickTurn);
+		Scene.Tree->StopLogic(TEXT("Test end"));
+	}
+	return true;
+}
+
+// Spec Q-035 AC3: a player who stays 8 m away at 90 degrees is attacked, and the dragon never turns in place.
+bool FBFDragonSideNoTurnTest::RunTest(const FString& Parameters)
+{
+	using namespace BFDragonAITestData;
+
+	constexpr float WatchSeconds = 30.f;
+	// The claw and the longest Recover take 7.4 s, so 30 s hold at least four attacks.
+	constexpr int32 MinAttacks = 4;
+	for (const float Side : { -1.f, 1.f })
+	{
+		const FName Claw = Side < 0.f ? TEXT("TurnLeftClawSwipe") : TEXT("TurnRightClawSwipe");
+		const FName OtherClaw = Side < 0.f ? TEXT("TurnRightClawSwipe") : TEXT("TurnLeftClawSwipe");
+		FBFTestWorld World;
+		FDragonAIScene Scene;
+		if (!SpawnPlayer(*this, World, FVector(0.f, Side * 800.f, 0.f), Scene) || !SpawnDragon(*this, World, Scene) || !World.StandOnFloor(*Scene.Dragon) || !StartAwake(*this, World, Scene))
+		{
+			return false;
+		}
+		int32 TurnFrames = 0;
+		int32 OtherClawFrames = 0;
+		int32 Claws = 0;
+		int32 Attacks = 0;
+		bool bWasClaw = false;
+		bool bWasAttack = false;
+		for (float Seconds = 0.f; Seconds < WatchSeconds; Seconds += TickSeconds)
+		{
+			TurnFrames += Scene.IsIn(TEXT("Turn")) ? 1 : 0;
+			OtherClawFrames += Scene.IsIn(OtherClaw) ? 1 : 0;
+			Claws += Scene.IsIn(Claw) && !bWasClaw ? 1 : 0;
+			Attacks += Scene.IsIn(TEXT("Attack")) && !bWasAttack ? 1 : 0;
+			bWasClaw = Scene.IsIn(Claw);
+			bWasAttack = Scene.IsIn(TEXT("Attack"));
+			StickPlayer(Scene, 800.f, Side * 90.f);
+			Tick(World);
+		}
+		TestEqual(FString::Printf(TEXT("%s side: frames in Turn"), Side < 0.f ? TEXT("Left") : TEXT("Right")), TurnFrames, 0);
+		TestEqual(FString::Printf(TEXT("%s side: frames in the other side's claw"), Side < 0.f ? TEXT("Left") : TEXT("Right")), OtherClawFrames, 0);
+		TestTrue(FString::Printf(TEXT("The dragon keeps attacking (%d attacks, %d of them %s, in %.0f s)"), Attacks, Claws, *Claw.ToString(), WatchSeconds), Attacks >= MinAttacks && Claws >= MinAttacks - 1);
 		Scene.Tree->StopLogic(TEXT("Test end"));
 	}
 	return true;
@@ -881,8 +1052,8 @@ bool FBFDragonTurnToAttackTest::RunTest(const FString& Parameters)
 		TObjectPtr<UAnimMontage> UBFBossLocomotionSettings::* Montage;
 	};
 	const FCase Cases[] = {
-		{ 1000.f, 90.f, &UBFBossLocomotionSettings::TurnRightMontage },
-		{ 1000.f, -90.f, &UBFBossLocomotionSettings::TurnLeftMontage },
+		{ 1100.f, 90.f, &UBFBossLocomotionSettings::TurnRightMontage },
+		{ 1100.f, -90.f, &UBFBossLocomotionSettings::TurnLeftMontage },
 		{ 850.f, 45.f, &UBFBossLocomotionSettings::TurnSmallRightMontage },
 		{ 850.f, -45.f, &UBFBossLocomotionSettings::TurnSmallLeftMontage }
 	};
@@ -935,7 +1106,7 @@ bool FBFDragonNoAttackRoarTest::RunTest(const FString& Parameters)
 		float Angle;
 	};
 	const FCase Cases[] = {
-		{ TEXT("At the side"), 800.f, 90.f },
+		{ TEXT("At the side, closer than the turning claws"), 500.f, 90.f },
 		{ TEXT("Close in front"), 600.f, 0.f }
 	};
 	constexpr float RoarCooldownSeconds = 30.f;
@@ -966,7 +1137,7 @@ bool FBFDragonNoAttackRestartTest::RunTest(const FString& Parameters)
 
 	constexpr float BlockSeconds = 60.f;
 	{
-		// An attack in front, then the player goes to the side, where no attack fits.
+		// An attack in front, then the player goes close to the side, where no attack fits.
 		FBFTestWorld World;
 		FDragonAIScene Scene;
 		if (!SpawnPlayer(*this, World, FVector(850.f, 0.f, 0.f), Scene) || !SpawnDragon(*this, World, Scene) || !World.StandOnFloor(*Scene.Dragon) || !StartAwake(*this, World, Scene))
@@ -977,7 +1148,7 @@ bool FBFDragonNoAttackRestartTest::RunTest(const FString& Parameters)
 		const float AttackSeconds = TickWhileIn(World, Scene, TEXT("Attack"), 20.f);
 		// Without this the time since the awakening alone could hold the roar back.
 		TestTrue(FString::Printf(TEXT("The attack is part of the time since the awakening (%.2f s)"), AttackSeconds), AttackSeconds > NoAttackMaxSeconds - NoAttackSeconds);
-		ExpectIdleRoar(*this, Scene, TEXT("After an attack"), TickStuckUntilAttack(World, Scene, 800.f, 90.f, LongWatchSeconds));
+		ExpectIdleRoar(*this, Scene, TEXT("After an attack"), TickStuckUntilAttack(World, Scene, 500.f, 90.f, LongWatchSeconds));
 		Scene.Tree->StopLogic(TEXT("Test end"));
 	}
 	{
