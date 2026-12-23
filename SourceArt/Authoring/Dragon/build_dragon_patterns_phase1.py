@@ -318,7 +318,10 @@ def muzzle():
 # 0.95 s, the fastest frame. The direct shot leaves at 1.08 s, where the snap ends: at 0.95 s the head was still 640 cm above
 # where it stops, and from the side the ball left before the throw ended (user, 2026-12-17).
 # Landing forepaws: Skill7_End 2.13-2.35 s, the right forepaw comes down 4,000-4,400 cm/s at 2.20-2.25 s to (-356, 707) at 2.35 s;
-# the left one lands at (447, 214) by 2.15 s (P1). Window 2.10-2.36 s. Follow-through: the head settles by Skill7_End 2.60 s.
+# the left one lands at (447, 214) by 2.15 s (P1). Follow-through: the head settles by Skill7_End 2.60 s.
+# Landing shock wave (spec Q-034): the forepaws come down 58 degrees left and 24 degrees right of the facing, and the dragon turns until
+# the player is between them, so the paws alone miss. A capsule lies on the floor between the paws, and one short window as the right
+# forepaw lands sweeps it with the paws, so a landing hits once.
 # 2026-12-17 (user): the fireballs fly straight at the target instead of lobbing to its feet, a ball a little larger than the
 # head, and the neck aims the head at the target while the dragon fires. The Head body is a 271 cm capsule of radius 32 and the
 # Jaw one of radius 58 (dragon_bodies.json), so a ball of radius 100 cm reads a little larger than the head.
@@ -328,7 +331,10 @@ def muzzle():
 # inside that limit.
 FIRE_START_RATE = 1.3
 FIRE_LAUNCH = 1.08
-FIRE_LAND_WINDOW = (2.10, 2.36)
+FIRE_LAND_WINDOW = (2.32, 2.40)
+# The body stops turning here, 0.2 s before the first forepaw lands.
+FIRE_LAND_FACING_LOCK = 1.90
+FIRE_LAND_CUE = (2.30, 2.80)
 FIRE_FOLLOW_THROUGH = 2.60
 FIRE_RADIUS = 100.0
 FIRE_SPEED = 2200.0
@@ -365,7 +371,15 @@ def set_mouth(asset):
 # Explosion: 0.15 fire, SmallBlow (Q21). Landing forepaws: 0.08, Stagger (Q15). Guard Stamina costs are the implementation's first values.
 FIRE_HIT = ('DA_Dragon_RearingFireballsExplosionHit', 0.15, unreal.BFHitGrade.SMALL_BLOW, 40.0)
 LAND_HIT = ('DA_Dragon_RearingFireballsLandingHit', 0.08, unreal.BFHitGrade.STAGGER, 25.0)
-LAND_SHAPES = [('hand_r', 60.0, 'middle_01_r'), ('metacarpals_r', 90.0), ('hand_l', 60.0, 'middle_01_l'), ('metacarpals_l', 90.0)]
+# The claws reach 200 cm past the MetaCarpals bones, so the paw spheres are that big less the player's edge.
+LAND_SHAPES = [('hand_r', 60.0, 'middle_01_r'), ('metacarpals_r', 180.0), ('hand_l', 60.0, 'middle_01_l'), ('metacarpals_l', 180.0)]
+# The shock wave's capsule, on Root (forward is +Y, left is +X). A player in front is hit from 0.4 to 10.9 m, as with a 5 m sphere. The
+# sphere alone misses a player 9 m away and 45 degrees to the side by 1.7 m, so the capsule is LAND_WAVE_HALF_LENGTH longer to each side.
+LAND_WAVE_AHEAD = 560.0
+LAND_WAVE_RADIUS = 500.0
+LAND_WAVE_HALF_LENGTH = 150.0
+LAND_WAVE_SHAPE = ('Root', LAND_WAVE_RADIUS, 'Root', (LAND_WAVE_HALF_LENGTH, LAND_WAVE_AHEAD, 0.0), (-LAND_WAVE_HALF_LENGTH, LAND_WAVE_AHEAD, 0.0))
+LAND_WAVE_CUE = 'GameplayCue.Dragon.RearingFireballsLanding'
 
 def snout_in_muzzle():
     """The snout, Head to the midpoint of the nostrils in the reference pose, in BreathMuzzle's space. The socket is a child of Head
@@ -452,12 +466,14 @@ def fireballs():
     projectile_shots(m, [starts[i] + FIRE_LAUNCH for i in (1, 2, 3)], proj)
     look_at_windows(m, [(starts[1], starts[4], FOLLOW)], fireball_look_at(loop), FIRE_LOOK_AT_ALPHA)
     hit_windows(m, [(starts[4] + FIRE_LAND_WINDOW[0], starts[4] + FIRE_LAND_WINDOW[1])])
+    cue_track(m, actives=[(starts[4] + FIRE_LAND_CUE[0], starts[4] + FIRE_LAND_CUE[1], LAND_WAVE_CUE)])
     n, f, g, c = LAND_HIT
     land = hit(n, f, g, c)
     # The body turns slowly toward the target through the shots; the neck covers the rest up to the look-at's yaw limit. At 15 deg/s
     # the planted hind feet slide less and the head visibly leads; a player sprinting round at 1000 cm gets past the neck's limit
     # in about 5 s (user picked 15 from 30/15/10, 2026-12-18).
-    a = attack('DA_Dragon_Attack_RearingFireballs', m, land, [shape(*s) for s in LAND_SHAPES], tracking=(FIRE_TRACKING, 0.2),
+    a = attack('DA_Dragon_Attack_RearingFireballs', m, land, [shape(*s) for s in LAND_SHAPES + [LAND_WAVE_SHAPE]],
+               tracking=(FIRE_TRACKING, FIRE_LAND_WINDOW[0] - FIRE_LAND_FACING_LOCK),
                follow_through=starts[4] + FIRE_FOLLOW_THROUGH, link=('Loop2', 'End', 0.5))
     return {'montage': m.get_path_name(), 'starts': starts, 'length': length, 'attack': a.get_path_name(), 'projectile': proj.get_path_name()}
 

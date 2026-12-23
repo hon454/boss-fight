@@ -110,6 +110,7 @@ namespace BFGameplayTags
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(GameplayCue_Dragon_Breath, "GameplayCue.Dragon.Breath", "The dragon's line fire breath, active while the flame pours from the mouth.");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(GameplayCue_Dragon_Fireball, "GameplayCue.Dragon.Fireball", "One fireball of the dragon in flight, active from launch to impact and attached to the fireball's point.");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(GameplayCue_Dragon_FireballExplosion, "GameplayCue.Dragon.FireballExplosion", "Explosion where a dragon fireball lands, executed once at the impact point.");
+	UE_DEFINE_GAMEPLAY_TAG_COMMENT(GameplayCue_Dragon_RearingFireballsLanding, "GameplayCue.Dragon.RearingFireballsLanding", "The shock wave on the floor as the dragon's forepaws land after RearingFireballs. Holds its dust.");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(GameplayCue_Dragon_IntroRoarWave, "GameplayCue.Dragon.IntroRoarWave", "The wavefront of the roar in the dragon's intro, active from the burst until the intro gives the view back.");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(GameplayCue_Dragon_IntroRoarDust, "GameplayCue.Dragon.IntroRoarDust", "The dust on the floor under the roar in the dragon's intro, active until the intro gives the view back.");
 
@@ -136,7 +137,7 @@ namespace BFGameplayTags
 			GameplayCue_Player_Swing_Light1, GameplayCue_Player_Swing_Light2, GameplayCue_Player_Swing_Light3, GameplayCue_Player_DodgeRoll, GameplayCue_Player_Backstep,
 			GameplayCue_Player_Hit_Stagger, GameplayCue_Player_Hit_SmallBlow, GameplayCue_Player_Hit_LargeBlow, GameplayCue_Player_Hit_Faceplant,
 			GameplayCue_Player_Hit_Fire_Stagger, GameplayCue_Player_Hit_Fire_SmallBlow, GameplayCue_Player_Hit_Fire_LargeBlow, GameplayCue_Player_Hit_Fire_Faceplant, GameplayCue_Player_Death, GameplayCue_Player_GuardHit, GameplayCue_Player_GuardBreak,
-			GameplayCue_Dragon_Roar, GameplayCue_Dragon_Breath, GameplayCue_Dragon_Fireball, GameplayCue_Dragon_FireballExplosion, GameplayCue_Dragon_IntroRoarWave, GameplayCue_Dragon_IntroRoarDust };
+			GameplayCue_Dragon_Roar, GameplayCue_Dragon_Breath, GameplayCue_Dragon_Fireball, GameplayCue_Dragon_FireballExplosion, GameplayCue_Dragon_RearingFireballsLanding, GameplayCue_Dragon_IntroRoarWave, GameplayCue_Dragon_IntroRoarDust };
 		return All;
 	}
 }
