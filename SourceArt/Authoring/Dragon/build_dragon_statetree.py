@@ -80,6 +80,9 @@ PATTERNS = [
     # target under the dragon (0-950 cm, any angle).
     ('RearingFireballs', 1500.0, 3000.0, 0.0, 30.0, 8.0, 3.0, 1.5),
     ('LineBreath', 1700.0, 3500.0, 0.0, 45.0, 15.0, 2.0, 0.0),
+    # 2026-12-23: a flame that sweeps from the dragon's left to its right (Q-037), for a player on its right only (SIDES). A player who
+    # stands anywhere in this range is hit once (measured in PIE).
+    ('FlameSweep', 1600.0, 2200.0, 30.0, 75.0, 20.0, 2.0, 0.0),
     # 2026-12-23: a claw that turns the dragon 135 degrees toward a player at its flank (Q-035). SIDES and NEAR below complete the rows.
     # The angle starts at 75 degrees: a player who stands still is then at most 60 degrees off on the other side after the turn, so the
     # other claw cannot answer at once. From 60 degrees the dragon ended 75 degrees past the player and swung back with the other claw.
@@ -87,7 +90,7 @@ PATTERNS = [
     ('TurnRightClawSwipe', 800.0, 1000.0, 75.0, 135.0, 1.0, 3.0, 0.0),
 ]
 # Patterns for a player on one side of the dragon only: -1 is its left (SignedAngle below 0), 1 its right. The others take both sides.
-SIDES = {'TurnLeftClawSwipe': -1, 'TurnRightClawSwipe': 1}
+SIDES = {'TurnLeftClawSwipe': -1, 'TurnRightClawSwipe': 1, 'FlameSweep': 1}
 # Closer minimum distances for a part of the row's angles: (min distance, |angle| min, |angle| max), from the hit map measured in PIE every
 # 5 degrees and 50 cm (Q-035). A player who stands still is hit everywhere in these ranges. At 135 degrees both claws miss at 700 cm. At
 # 600 cm the left claw hits from 75 to 110 degrees and misses from 115 on; its range starts at 80. The right claw's 600 cm stays out: at 90

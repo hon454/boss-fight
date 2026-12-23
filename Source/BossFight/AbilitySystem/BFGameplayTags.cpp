@@ -86,6 +86,7 @@ namespace BFGameplayTags
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Cooldown_Dragon_Roar, "Cooldown.Dragon.Roar", "The dragon's Roar pattern cannot be chosen.");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Cooldown_Dragon_RearingFireballs, "Cooldown.Dragon.RearingFireballs", "The dragon's RearingFireballs pattern cannot be chosen.");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Cooldown_Dragon_LineBreath, "Cooldown.Dragon.LineBreath", "The dragon's LineBreath pattern cannot be chosen.");
+	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Cooldown_Dragon_FlameSweep, "Cooldown.Dragon.FlameSweep", "The dragon's FlameSweep pattern cannot be chosen.");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Cooldown_Dragon_NoAttack, "Cooldown.Dragon.NoAttack", "The time without an attack after which the dragon roars at a close player is not over.");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Effect, "Effect", "Root of asset tags that classify a gameplay effect.");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Effect_ContinuousDrain, "Effect.ContinuousDrain", "Asset tag of a gameplay effect that drains a gauge a little each period, such as Sprint. The gauge's delayed fill ignores its drops.");
@@ -110,6 +111,7 @@ namespace BFGameplayTags
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(GameplayCue_Player_GuardBreak, "GameplayCue.Player.GuardBreak", "Physical hit that breaks the player's guard, executed once when the shield is knocked aside. Holds the guard break SFX.");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(GameplayCue_Dragon_Roar, "GameplayCue.Dragon.Roar", "The dragon's Roar, executed once when the shock wave goes out. Holds the Roar VFX and SFX.");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(GameplayCue_Dragon_Breath, "GameplayCue.Dragon.Breath", "The dragon's line fire breath, active while the flame pours from the mouth.");
+	UE_DEFINE_GAMEPLAY_TAG_COMMENT(GameplayCue_Dragon_FlameSweep, "GameplayCue.Dragon.FlameSweep", "The flame of the dragon's FlameSweep, active while it pours from between the open jaws.");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(GameplayCue_Dragon_Fireball, "GameplayCue.Dragon.Fireball", "One fireball of the dragon in flight, active from launch to impact and attached to the fireball's point.");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(GameplayCue_Dragon_FireballExplosion, "GameplayCue.Dragon.FireballExplosion", "Explosion where a dragon fireball lands, executed once at the impact point.");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(GameplayCue_Dragon_RearingFireballsLanding, "GameplayCue.Dragon.RearingFireballsLanding", "The shock wave on the floor as the dragon's forepaws land after RearingFireballs. Holds its dust.");
@@ -134,12 +136,12 @@ namespace BFGameplayTags
 			State, State_Sprint, State_LockOn, State_Dodge, State_IFrames, State_StaminaRegenDelay,
 			State_Attack, State_CancelWindow, State_CancelWindow_Attack, State_CancelWindow_Dodge, State_CancelWindow_Move, State_InputWindow, State_InputWindow_Dodge, State_InputWindow_Flask, State_HitWindow, State_TurnWindow,
 			State_HitReact, State_Dead, State_CancelWindow_Guard, State_Guard, State_GuardHit, State_GuardBreak, State_Recovering, State_CancelWindow_Flask, State_WeaponHidden, State_FlaskVisible, State_IntroPending,
-			Damage, Damage_Guarded, Damage_Fire, Hitzone, Event, Event_Hit, Event_Damaged, Event_Death, Event_Awaken, Event_GuardHit, Event_GuardBreak, SetByCaller, SetByCaller_AttackMultiplier, SetByCaller_StaminaCost, SetByCaller_Duration, Cooldown, Cooldown_Dragon_RightClawSwipe, Cooldown_Dragon_LeftClawSwipe, Cooldown_Dragon_TurnLeftClawSwipe, Cooldown_Dragon_TurnRightClawSwipe, Cooldown_Dragon_TailSwipeDouble, Cooldown_Dragon_RightClawAndBiteCombo, Cooldown_Dragon_RightClawSlam, Cooldown_Dragon_LeftClawSlam, Cooldown_Dragon_Roar, Cooldown_Dragon_RearingFireballs, Cooldown_Dragon_LineBreath, Cooldown_Dragon_NoAttack,
+			Damage, Damage_Guarded, Damage_Fire, Hitzone, Event, Event_Hit, Event_Damaged, Event_Death, Event_Awaken, Event_GuardHit, Event_GuardBreak, SetByCaller, SetByCaller_AttackMultiplier, SetByCaller_StaminaCost, SetByCaller_Duration, Cooldown, Cooldown_Dragon_RightClawSwipe, Cooldown_Dragon_LeftClawSwipe, Cooldown_Dragon_TurnLeftClawSwipe, Cooldown_Dragon_TurnRightClawSwipe, Cooldown_Dragon_TailSwipeDouble, Cooldown_Dragon_RightClawAndBiteCombo, Cooldown_Dragon_RightClawSlam, Cooldown_Dragon_LeftClawSlam, Cooldown_Dragon_Roar, Cooldown_Dragon_RearingFireballs, Cooldown_Dragon_LineBreath, Cooldown_Dragon_FlameSweep, Cooldown_Dragon_NoAttack,
 			Effect, Effect_ContinuousDrain, GameplayCue_HitStop, GameplayCue_Player_Death_Dissolve, GameplayCue_Player_Footstep,
 			GameplayCue_Player_Swing_Light1, GameplayCue_Player_Swing_Light2, GameplayCue_Player_Swing_Light3, GameplayCue_Player_DodgeRoll, GameplayCue_Player_Backstep,
 			GameplayCue_Player_Hit_Stagger, GameplayCue_Player_Hit_SmallBlow, GameplayCue_Player_Hit_LargeBlow, GameplayCue_Player_Hit_Faceplant,
 			GameplayCue_Player_Hit_Fire_Stagger, GameplayCue_Player_Hit_Fire_SmallBlow, GameplayCue_Player_Hit_Fire_LargeBlow, GameplayCue_Player_Hit_Fire_Faceplant, GameplayCue_Player_Death, GameplayCue_Player_GuardHit, GameplayCue_Player_GuardBreak,
-			GameplayCue_Dragon_Roar, GameplayCue_Dragon_Breath, GameplayCue_Dragon_Fireball, GameplayCue_Dragon_FireballExplosion, GameplayCue_Dragon_RearingFireballsLanding, GameplayCue_Dragon_IntroRoarWave, GameplayCue_Dragon_IntroRoarDust };
+			GameplayCue_Dragon_Roar, GameplayCue_Dragon_Breath, GameplayCue_Dragon_FlameSweep, GameplayCue_Dragon_Fireball, GameplayCue_Dragon_FireballExplosion, GameplayCue_Dragon_RearingFireballsLanding, GameplayCue_Dragon_IntroRoarWave, GameplayCue_Dragon_IntroRoarDust };
 		return All;
 	}
 }

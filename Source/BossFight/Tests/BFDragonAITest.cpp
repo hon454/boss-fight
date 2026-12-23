@@ -65,6 +65,8 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFDragonNoAttackRestartTest, "BossFight.Dragon
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFDragonSidePatternTest, "BossFight.Dragon.AI.SidePicksTurningClaw",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFDragonFlameSweepPickTest, "BossFight.Dragon.AI.RightSidePicksFlameSweep",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFDragonTurningClawFacingTest, "BossFight.Dragon.AI.TurningClawEndsFacingThePlayersSide",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFDragonSideNoTurnTest, "BossFight.Dragon.AI.SideAttacksInsteadOfTurning",
@@ -497,6 +499,53 @@ bool FBFDragonSidePatternTest::RunTest(const FString& Parameters)
 				Case.bOwnClawBlocked ? TEXT(" with that side's claw on cooldown") : TEXT(""), *Expected.ToString(), *Scene.States()), Scene.IsIn(Expected));
 			Scene.Tree->StopLogic(TEXT("Test end"));
 		}
+	}
+	return true;
+}
+
+bool FBFDragonFlameSweepPickTest::RunTest(const FString& Parameters)
+{
+	using namespace BFDragonAITestData;
+
+	struct FCase
+	{
+		float Distance;
+		// From the dragon's facing; positive is its right.
+		float Angle;
+		bool bPicked;
+		bool bOnCooldown = false;
+	};
+	const FCase Cases[] = {
+		{ 1610.f, 31.f, true }, { 1610.f, 74.f, true }, { 2190.f, 31.f, true }, { 2190.f, 74.f, true }, { 1900.f, 52.f, true },
+		{ 1590.f, 52.f, false }, { 2210.f, 52.f, false }, { 1900.f, 29.f, false }, { 1900.f, 76.f, false },
+		{ 1900.f, 0.f, false }, { 1900.f, -31.f, false }, { 1900.f, -52.f, false }, { 1900.f, -74.f, false },
+		{ 1900.f, 52.f, false, true }
+	};
+	const FName FlameSweep = TEXT("FlameSweep");
+	constexpr float BlockSeconds = 60.f;
+	for (const FCase& Case : Cases)
+	{
+		FBFTestWorld World;
+		FDragonAIScene Scene;
+		const FVector PlayerLocation = FRotator(0.f, Case.Angle, 0.f).RotateVector(FVector(Case.Distance, 0.f, 0.f));
+		if (!SpawnPlayer(*this, World, PlayerLocation, Scene) || !SpawnDragon(*this, World, Scene))
+		{
+			return false;
+		}
+		// The other patterns that reach this far.
+		UBFTagCooldownEffect::Apply(*Scene.DragonASC, BFGameplayTags::Cooldown_Dragon_LineBreath, BlockSeconds);
+		UBFTagCooldownEffect::Apply(*Scene.DragonASC, BFGameplayTags::Cooldown_Dragon_RearingFireballs, BlockSeconds);
+		if (Case.bOnCooldown)
+		{
+			UBFTagCooldownEffect::Apply(*Scene.DragonASC, BFGameplayTags::Cooldown_Dragon_FlameSweep, BlockSeconds);
+		}
+		if (!StartAwake(*this, World, Scene))
+		{
+			return false;
+		}
+		TestEqual(FString::Printf(TEXT("A player %.0f cm away at %.0f degrees%s starts FlameSweep (in %s)"), Case.Distance, Case.Angle,
+			Case.bOnCooldown ? TEXT(" with it on cooldown") : TEXT(""), *Scene.States()), Scene.IsIn(FlameSweep), Case.bPicked);
+		Scene.Tree->StopLogic(TEXT("Test end"));
 	}
 	return true;
 }

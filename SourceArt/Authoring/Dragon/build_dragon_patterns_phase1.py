@@ -31,6 +31,7 @@ COPIES = {
     'LineBreath_Start': 'Skill10_Start',
     'LineBreath_Loop': 'Skill10_Loop',
     'LineBreath_End': 'Skill10_End',
+    'FlameSweep': 'Skill9',
 }
 
 def copy_clip(name):
@@ -536,9 +537,88 @@ def breath():
     a = attack('DA_Dragon_Attack_LineBreath', m, h, [], tracking=(30.0, 0.2), follow_through=starts[3] + BREATH_FOLLOW_THROUGH_END)
     return {'montage': m.get_path_name(), 'starts': starts, 'length': length, 'attack': a.get_path_name(), 'projectile': proj.get_path_name()}
 
+# --- FlameSweep (spec Q-037). The whole of Skill9 in one montage, split only where its speed changes (user, 2026-12-23: the wind-up at
+# 1.2, the 3.0-8.3 s the head stays on the left at 3.5, the sweep to the right at 1.0, the rest at 1.2).
+# The flame pours from clip 3.0 to 9.95 s, montage 2.50-5.66 s. It lands 65 degrees left first and passes the right side, where the
+# player is, at clip 9.2-9.9 s. The body does not turn toward the player: that would move the places the flame passes.
+# Follow-through: the dragon rears up after the flame, and the head stops at the top at clip 10.8 s.
+SWEEP_PARTS = [(0.0, 3.0, 1.2), (3.0, 8.3, 3.5), (8.3, 10.0, 1.0), (10.0, None, 1.2)]
+SWEEP_FLAME = (3.0, 9.95)
+SWEEP_FOLLOW_THROUGH = 10.8
+# The flame does not leave from BreathMuzzle: the clip opens the mouth about 75 degrees, and the socket is then on the front teeth of the
+# upper jaw. The flame and the hit spheres both leave from SWEEP_ORIGIN along SWEEP_DIRECTION, in the Head bone's space (X forward, Y down).
+# The user drew the flame as two lines over a side view (2026-12-23). Projected onto the mesh's middle plane, they start in the throat
+# around (86, 5), open to 14 degrees, and their middle points 36 degrees down from X. The origin is 57 cm back along that middle, in the
+# hollow between the palate and the root of the tongue. SWEEP_DIRECTION is the drawn middle, half a degree lower: with the drawn
+# middle and width the hits pass over a player 16 m away at 30 degrees. The jaw holds one opening through the whole flame.
+SWEEP_BONE = 'Head'
+SWEEP_ORIGIN = unreal.Vector(40.0, -29.0, 0.0)
+SWEEP_DIRECTION = unreal.Vector(0.804, 0.595, -0.006)
+SWEEP_FLAME_SYSTEM = '/Game/_BossFight/Dragon/FX/NS_Dragon_SweepFlame'
+# The hit spheres fill the flame, one degree wider than drawn: 13.4 cm of radius for each 100 cm, from a point 38 cm behind the origin.
+SWEEP_RADIUS = (5.0, 340.0)
+# The head turns up to 125 degrees a second. At the breath's 0.1 s the spheres leave gaps that a player 17 m away can stand in.
+SWEEP_EMIT_INTERVAL = 1.0 / 30.0
+# The breath's 2,500 follows the end of a flame that stays in one direction. In a sweep the player sees the middle of the flame pass, and
+# it covers the first 10 m in 0.2 s (top view, 2026-12-23). At 2,500 a player 22 m away was hit 0.19 s after the flame had passed.
+SWEEP_SPEED = 4000.0
+SWEEP_RANGE = 2500.0
+# One sweep hits a target once. The least time between two hits is longer than from the first sphere's launch to the last one's end by
+# this much, so no pair of spheres can hit the same target. The breath's 0.75 s does not promise that: the flame stays on the left for
+# over a second.
+SWEEP_ONE_HIT_MARGIN = 0.5
+# The breath's damage, grade and guard cost, on a hit attack of its own.
+SWEEP_HIT = ('DA_Dragon_FlameSweepHit',) + BREATH_HIT[1:]
+SWEEP_CUE = 'GameplayCue.Dragon.FlameSweep'
+
+def split_segments(m, seq, parts):
+    """Lays the whole of seq down in m as parts of (clip start, clip end, rate). Returns the function from clip to montage time."""
+    out, at = [], 0.0
+    for start, end, rate in parts:
+        out.append((start, end, rate, at))
+        at += (end - start) / rate
+    segments = []
+    for start, end, rate, begin in out:
+        g = unreal.AnimSegment()
+        g.import_text('(AnimReference="%s",StartPos=%f,AnimStartTime=%f,AnimEndTime=%f,AnimPlayRate=%f,LoopingCount=1)' % (seq.get_path_name(), begin, start, end, rate))
+        segments.append(g)
+    tracks = m.get_editor_property('slot_anim_tracks')
+    track = tracks[0]
+    anim_track = track.get_editor_property('anim_track')
+    anim_track.set_editor_property('anim_segments', segments)
+    track.set_editor_property('anim_track', anim_track)
+    tracks[0] = track
+    m.set_editor_property('slot_anim_tracks', tracks)
+
+    def to_montage(clip_time):
+        start, _, rate, begin = next(p for p in out if clip_time <= p[1])
+        return begin + (clip_time - start) / rate
+    return to_montage
+
+def flame_sweep():
+    seq = copy_clip('FlameSweep')
+    m, _, _ = segment_montage('AM_Dragon_FlameSweep', [('FlameSweep', seq, 1.0)])
+    to_montage = split_segments(m, seq, [(a, seq.get_play_length() if b is None else b, r) for a, b, r in SWEEP_PARTS])
+    set_sections(m, ['Default'], [0.0], ['None'])
+    n, f, g, c = SWEEP_HIT
+    h = hit(n, f, g, c, unreal.BFDamageType.FIRE)
+    flame = tuple(to_montage(t) for t in SWEEP_FLAME)
+    one_hit = flame[1] - flame[0] + SWEEP_RANGE / SWEEP_SPEED + SWEEP_ONE_HIT_MARGIN
+    proj = projectile('DA_Dragon_Projectile_FlameSweep', path=unreal.BFBossProjectilePath.STRAIGHT, spawn_bone=SWEEP_BONE, spawn_offset=SWEEP_ORIGIN,
+                      spawn_direction=SWEEP_DIRECTION, level_direction=False, emit_interval=SWEEP_EMIT_INTERVAL, speed=SWEEP_SPEED, start_radius=SWEEP_RADIUS[0],
+                      end_radius=SWEEP_RADIUS[1], range=SWEEP_RANGE, min_hit_interval=one_hit, hit_attack=h, damage_effect=ge_class())
+    projectile_windows(m, [flame], proj)
+    cue_track(m, actives=[(flame[0], flame[1], SWEEP_CUE)])
+    cue_notify('GC_Dragon_FlameSweep', unreal.BFGameplayCueNotify_Looping, SWEEP_CUE,
+               lambda cue: looping(cue, particle(SWEEP_FLAME_SYSTEM, SWEEP_BONE, True), {'Lifetime': BREATH_FLAME_LIFETIME}, location=SWEEP_ORIGIN,
+                                   rotation=unreal.MathLibrary.make_rot_from_x(SWEEP_DIRECTION)))
+    a = attack('DA_Dragon_Attack_FlameSweep', m, h, [], tracking=(0.0, 0.2), follow_through=to_montage(SWEEP_FOLLOW_THROUGH))
+    return {'montage': m.get_path_name(), 'length': m.get_play_length(), 'flame': flame, 'attack': a.get_path_name(), 'projectile': proj.get_path_name()}
+
 # --- GameplayCues (AC8, AC9, AC10). Effects are Fab Niagara systems used as they are; the cue assets set placement and user
 # parameters. Sizes measured in impl-1/fx:
 #   breath flame NS_DragonFlame_Fire01: User.Lifetime 1.0 puts the dense flame's end at 2,480 cm (probe_top.png).
+#   sweep flame NS_Dragon_SweepFlame (build_dragon_sweep_flame_fx.py), a changed copy of the breath flame that can start in the throat.
 #   fireball NS_Dragon_Fireball (build_dragon_fireball_fx.py), a flipbook ball with a burning wake, sized in that script to the
 #   100 cm hit sphere (FIRE_RADIUS). Until 2026-12-17 it was NS_DragonFlame_Fire01 cut short and pointed back along the flight,
 #   which read as a jet from the mouth, not a ball (user, 2026-12-17).
@@ -616,7 +696,7 @@ def projectile_component():
 
 def build():
     res = {}
-    for step in (muzzle, combo, slam, roar, fireballs, breath, cues, follow_through, projectile_component, shield_fire_guard):
+    for step in (muzzle, combo, slam, roar, fireballs, breath, flame_sweep, cues, follow_through, projectile_component, shield_fire_guard):
         res[step.__name__] = step()
     os.makedirs(os.path.dirname(OUT), exist_ok=True)
     with open(OUT, 'w', encoding='utf-8') as fh:
@@ -624,14 +704,14 @@ def build():
     return res
 
 PATHS = ['/Montages/AM_Dragon_RightClawAndBiteCombo', '/Montages/AM_Dragon_RightClawSlam', '/Montages/AM_Dragon_Roar',
-         '/Montages/AM_Dragon_RearingFireballs', '/Montages/AM_Dragon_LineBreath',
+         '/Montages/AM_Dragon_RearingFireballs', '/Montages/AM_Dragon_LineBreath', '/Montages/AM_Dragon_FlameSweep',
          '/Data/DA_Dragon_RightClawAndBiteComboHit', '/Data/DA_Dragon_RightClawAndBiteComboHit2', '/Data/DA_Dragon_RightClawSlamHit',
          '/Data/DA_Dragon_RoarHit', '/Data/DA_Dragon_RearingFireballsExplosionHit', '/Data/DA_Dragon_RearingFireballsLandingHit',
-         '/Data/DA_Dragon_LineBreathHit', '/Data/DA_Dragon_Projectile_Fireball', '/Data/DA_Dragon_Projectile_Breath', '/Data/DA_Dragon_LookAt_Fireball', '/Data/DA_Dragon_LookAt_Breath',
+         '/Data/DA_Dragon_LineBreathHit', '/Data/DA_Dragon_FlameSweepHit', '/Data/DA_Dragon_Projectile_FlameSweep', '/Data/DA_Dragon_Projectile_Fireball', '/Data/DA_Dragon_Projectile_Breath', '/Data/DA_Dragon_LookAt_Fireball', '/Data/DA_Dragon_LookAt_Breath',
          '/Data/DA_Dragon_Attack_RightClawAndBiteCombo', '/Data/DA_Dragon_Attack_RightClawSlam', '/Data/DA_Dragon_Attack_Roar',
-         '/Data/DA_Dragon_Attack_RearingFireballs', '/Data/DA_Dragon_Attack_LineBreath', '/Data/DA_Dragon_Attack_RightClawSwipe', '/Data/DA_Dragon_Attack_LeftClawSwipe',
+         '/Data/DA_Dragon_Attack_RearingFireballs', '/Data/DA_Dragon_Attack_LineBreath', '/Data/DA_Dragon_Attack_FlameSweep', '/Data/DA_Dragon_Attack_RightClawSwipe', '/Data/DA_Dragon_Attack_LeftClawSwipe',
          '/Data/DA_Dragon_Attack_TailSwipeDouble',
-         '/Cues/GC_Dragon_Roar', '/Cues/GC_Dragon_Breath', '/Cues/GC_Dragon_Fireball', '/Cues/GC_Dragon_FireballExplosion', '/BP_Dragon'] + \
+         '/Cues/GC_Dragon_Roar', '/Cues/GC_Dragon_Breath', '/Cues/GC_Dragon_FlameSweep', '/Cues/GC_Dragon_Fireball', '/Cues/GC_Dragon_FireballExplosion', '/BP_Dragon'] + \
         ['/Animations/AS_Dragon_' + n + '_RootMotion' for n in COPIES]
 
 def save_all():
