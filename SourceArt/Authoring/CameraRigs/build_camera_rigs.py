@@ -2,7 +2,12 @@
 # Run in the editor with Tools\Editor.ps1 python:
 #   exec(open(unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_dir())+'SourceArt/Authoring/CameraRigs/build_camera_rigs.py', encoding='utf-8').read())
 #   await build_camera_rigs(call_tool)
+# build_camera_rigs deletes the rigs and builds them again. To see first whether the assets still match this script, run
+#   await compare_camera_rigs(call_tool)
+# It builds the same objects in the transient package, compares every property and changes no asset.
 import json
+import os
+import re
 
 import unreal
 
@@ -17,14 +22,16 @@ FREE_BOOM_OFFSET = {'x': -400.0, 'y': 0.0, 'z': 60.0}
 LOCK_ON_BOOM_OFFSET = {'x': -550.0, 'y': 0.0, 'z': 120.0}
 LOCK_ON_IDEAL_FRAMING = {'x': 0.5, 'y': 0.45}
 LOCK_ON_DEAD_ZONE = {'Left': 0.02, 'Top': 0.02, 'Right': 0.02, 'Bottom': 0.02}
-LOCK_ON_REFRAME_DAMPING = 3.0
+LOCK_ON_REFRAME_DAMPING = 15.0
 LOCK_ON_REENGAGE_SECONDS = 0.1
 LOCK_ON_LIMIT = {
     'FollowFraction': 0.6,
     'MaxPitchDegrees': 45.0,
     'MinPlayerVisibleFraction': 0.65,
-    'YawDampingFactor': LOCK_ON_REFRAME_DAMPING,
-    'MaxYawDegreesPerSecond': 0.0,
+    'YawDampingFactor': 3.0,
+    'YawDampingFactorFar': 15.0,
+    'MaxYawDegreesPerSecond': 180.0,
+    'MaxYawDegreesPerSecondClose': 0.0,
     'YawReengageSeconds': 0.0,
 }
 ENTER_BLEND_SECONDS = 0.6
@@ -43,7 +50,7 @@ def _recreate(name, asset_class, factory):
         if not unreal.EditorAssetLibrary.delete_asset(path):
             raise RuntimeError('could not delete ' + path)
     tools = unreal.AssetToolsHelpers.get_asset_tools()
-    asset = tools.create_asset(name, CAMERA_FOLDER, asset_class, factory)
+    asset = tools.create_asset(name, CAMERA_FOLDER, asset_class, factory())
     if not asset:
         raise RuntimeError('could not create ' + path)
     return asset
@@ -65,8 +72,7 @@ async def _set(call_tool, obj, values):
     await call_tool('EditorToolset.ObjectToolset.SetProperties', instance={'refPath': obj.get_path_name()}, values=json.dumps(values))
 
 
-async def _build_rig(call_tool, name, boom_offset, with_framing):
-    rig = _recreate(name, unreal.CameraRigAsset, unreal.CameraRigAssetFactory())
+async def _build_rig(call_tool, rig, boom_offset, with_framing):
     root = _node(rig, 'ArrayCameraNode')
     Lib.set_object_reference(rig, 'RootNode', root)
 
@@ -112,18 +118,9 @@ async def _build_rig(call_tool, name, boom_offset, with_framing):
     _place(blend, TRANSITIONS_GRAPH, 2, 0)
 
     Lib.build_camera_object(rig)
-    return rig
 
 
-async def build_camera_rigs(call_tool):
-    settings = unreal.load_asset(CAMERA_SETTINGS) if unreal.EditorAssetLibrary.does_asset_exist(CAMERA_SETTINGS) else None
-    if settings:
-        await call_tool('EditorToolset.ObjectToolset.SetProperties', instance={'refPath': settings.get_path_name()}, values=json.dumps({'CameraAsset': None}))
-
-    free_rig = await _build_rig(call_tool, 'CR_Free', FREE_BOOM_OFFSET, False)
-    lock_on_rig = await _build_rig(call_tool, 'CR_LockOn', LOCK_ON_BOOM_OFFSET, True)
-
-    camera = _recreate('CA_Player', unreal.CameraAsset, unreal.CameraAssetFactory())
+async def _build_camera(call_tool, camera, free_rig, lock_on_rig):
     director = Lib.new_instanced_object(camera, '/Script/BossFight.BFCameraDirector', 'None')
     Lib.set_object_reference(camera, 'CameraDirector', director)
     await _set(call_tool, director, {
@@ -132,6 +129,25 @@ async def build_camera_rigs(call_tool):
         'LockOnTargetsParameterName': LOCK_ON_TARGETS,
     })
     Lib.build_camera_object(camera)
+    return director
+
+
+async def _build_all(call_tool, make):
+    free_rig = make('CR_Free', unreal.CameraRigAsset, unreal.CameraRigAssetFactory)
+    await _build_rig(call_tool, free_rig, FREE_BOOM_OFFSET, False)
+    lock_on_rig = make('CR_LockOn', unreal.CameraRigAsset, unreal.CameraRigAssetFactory)
+    await _build_rig(call_tool, lock_on_rig, LOCK_ON_BOOM_OFFSET, True)
+    camera = make('CA_Player', unreal.CameraAsset, unreal.CameraAssetFactory)
+    director = await _build_camera(call_tool, camera, free_rig, lock_on_rig)
+    return free_rig, lock_on_rig, camera, director
+
+
+async def build_camera_rigs(call_tool):
+    settings = unreal.load_asset(CAMERA_SETTINGS) if unreal.EditorAssetLibrary.does_asset_exist(CAMERA_SETTINGS) else None
+    if settings:
+        await call_tool('EditorToolset.ObjectToolset.SetProperties', instance={'refPath': settings.get_path_name()}, values=json.dumps({'CameraAsset': None}))
+
+    free_rig, lock_on_rig, camera, director = await _build_all(call_tool, _recreate)
 
     if settings:
         await call_tool('EditorToolset.ObjectToolset.SetProperties', instance={'refPath': settings.get_path_name()}, values=json.dumps({'CameraAsset': {'refPath': camera.get_path_name()}}))
@@ -144,3 +160,85 @@ async def build_camera_rigs(call_tool):
         'lock_on_parameter': Lib.has_parameter_definition(lock_on_rig, LOCK_ON_TARGETS),
         'director': director.get_path_name(),
     }
+
+
+def _export_text(obj, file_name):
+    folder = unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_dir()) + 'context/out/build_camera_rigs'
+    os.makedirs(folder, exist_ok=True)
+    task = unreal.AssetExportTask()
+    task.object = obj
+    task.filename = folder + '/' + file_name
+    task.exporter = unreal.ObjectExporterT3D()
+    task.automated = True
+    task.prompt = False
+    task.replace_identical = True
+    if not unreal.Exporter.run_asset_export_task(task):
+        raise RuntimeError('could not export ' + obj.get_path_name())
+    with open(task.filename, 'rb') as file:
+        data = file.read()
+    return data.decode('utf-16' if data[:2] in (b'\xff\xfe', b'\xfe\xff') else 'utf-8-sig')
+
+
+def _number_by_appearance(text, pattern, label):
+    seen = {}
+    return re.sub(pattern, lambda match: '%s#%d' % (label, seen.setdefault(match.group(0), len(seen))), text)
+
+
+def _read_properties(text):
+    # Identifiers that every build makes anew are numbered by appearance, so equal references stay equal.
+    text = _number_by_appearance(text, r'\b[0-9A-F]{32}\b', 'Guid')
+    text = _number_by_appearance(text, r'(?<=DataID=\(Value=)\d+', 'DataID')
+    text = _number_by_appearance(text, r'\bPropertyBag_[0-9a-f]+', 'PropertyBag')
+    properties = {}
+    stack = []
+    for line in text.splitlines():
+        line = line.strip()
+        begin = re.match(r'Begin Object (?:Class=(\S+) )?Name="([^"]+)"', line)
+        if begin:
+            stack.append(begin.group(2))
+            if begin.group(1):
+                properties['.'.join(stack)] = begin.group(1)
+        elif line == 'End Object':
+            stack.pop()
+        elif line:
+            name, _, value = line.partition('=')
+            properties['.'.join(stack + [name])] = value
+    return properties
+
+
+async def compare_camera_rigs(call_tool):
+    built = {}
+
+    def make(name, asset_class, _factory):
+        built[name] = unreal.new_object(asset_class)
+        return built[name]
+
+    await _build_all(call_tool, make)
+
+    differences = []
+    for name in built:
+        path = CAMERA_FOLDER + '/' + name
+        asset = unreal.load_asset(path) if unreal.EditorAssetLibrary.does_asset_exist(path) else None
+        if not asset:
+            differences.append({'property': name, 'asset': 'missing', 'script': 'present'})
+            continue
+        # The export writes a full path between packages and a bare name inside one. Both become the asset name.
+        asset_text = _export_text(asset, name + '_asset.txt')
+        script_text = _export_text(built[name], name + '_script.txt')
+        for other, obj in built.items():
+            asset_text = asset_text.replace("'%s/%s.%s'" % (CAMERA_FOLDER, other, other), "'%s'" % other)
+            script_text = re.sub(r'(?<![A-Za-z0-9])%s(?![0-9])' % re.escape(obj.get_name()), other, script_text)
+        in_asset = _read_properties(asset_text)
+        in_script = _read_properties(script_text)
+        for key in sorted(in_asset.keys() | in_script.keys()):
+            if in_asset.get(key) != in_script.get(key):
+                differences.append({'property': key, 'asset': in_asset.get(key, 'class default'), 'script': in_script.get(key, 'class default')})
+
+    settings = unreal.load_asset(CAMERA_SETTINGS) if unreal.EditorAssetLibrary.does_asset_exist(CAMERA_SETTINGS) else None
+    if settings:
+        camera = settings.get_editor_property('CameraAsset')
+        camera_path = camera.get_path_name() if camera else 'None'
+        expected = CAMERA_FOLDER + '/CA_Player.CA_Player'
+        if camera_path != expected:
+            differences.append({'property': 'DA_Camera.CameraAsset', 'asset': camera_path, 'script': expected})
+    return {'match': not differences, 'differences': differences}
