@@ -52,7 +52,10 @@ INPUT_TAG = 'InputTag.Guard'
 KEYS = ['RightMouseButton', 'Gamepad_LeftShoulder']
 
 SHIELD_DATA = 'DA_Player_Shield'
-SHIELD_VALUES = {'GuardedDamageNegationPhysical': 0.8}
+GUARD_NEGATION_PHYSICAL = 0.8
+# Half of the physical one, so the shield does not stop the breath (approved balance value, spec 2026-12-12-dragon-phase1-patterns).
+GUARD_NEGATION_FIRE = GUARD_NEGATION_PHYSICAL * 0.5
+SHIELD_VALUES = {'GuardedDamageNegationPhysical': GUARD_NEGATION_PHYSICAL, 'GuardedDamageNegationFire': GUARD_NEGATION_FIRE}
 DAMAGE_REACTION_DATA = 'DA_DamageReaction'
 GUARD_HALF_ANGLE = 90.0
 # A blocked hit may take Stamina below 0 down to -GUARD_STAMINA_FLOOR_SCALE x MaxStamina (user, 2026-12-09). Other costs stop at 0.
@@ -276,10 +279,11 @@ async def build_player_guard(call_tool):
         {'ability': {'refPath': _class_path(GUARD_BREAK_ABILITY)}},
     ]
     current = json.loads(await call_tool('EditorToolset.ObjectToolset.GetProperties', instance={'refPath': player_cdo}, properties=['StartupAbilities']))['StartupAbilities']
-    new_classes = {grant['ability']['refPath'] for grant in grants}
-    kept = [grant for grant in current if grant['ability'] and grant['ability']['refPath'] not in new_classes]
+    # A guard ability that is already granted keeps its place in the list. A missing one goes to the end.
+    missing = {grant['ability']['refPath']: grant for grant in grants}
+    startup = [missing.pop(grant['ability']['refPath'], grant) for grant in current if grant['ability']] + list(missing.values())
     await _set(call_tool, player_cdo, {'StartupAbilities': []})
-    await _set(call_tool, player_cdo, {'StartupAbilities': kept + grants, 'ShieldDefinition': {'refPath': shield.get_path_name()}})
+    await _set(call_tool, player_cdo, {'StartupAbilities': startup, 'ShieldDefinition': {'refPath': shield.get_path_name()}})
     player = unreal.load_asset(PLAYER)
     await call_tool('BlueprintToolsets.BlueprintToolset.CompileBlueprint', blueprint={'refPath': player.get_path_name()})
     saved.append(unreal.EditorAssetLibrary.save_loaded_asset(player, False))
@@ -287,7 +291,7 @@ async def build_player_guard(call_tool):
     guard_hit_cdo = unreal.find_object(None, _cdo(GUARD_HIT_ABILITY))
     report[GUARD_HIT_ABILITY] = {str(k): v.get_name() for k, v in guard_hit_cdo.get_editor_property('guard_hit_montages').items()}
     report[GUARD_BREAK_ABILITY] = unreal.find_object(None, _cdo(GUARD_BREAK_ABILITY)).get_editor_property('guard_break_montage').get_name()
-    report[SHIELD_DATA] = shield.get_editor_property('guarded_damage_negation_physical')
+    report[SHIELD_DATA] = {name: shield.get_editor_property(name) for name in ('guarded_damage_negation_physical', 'guarded_damage_negation_fire')}
     report[DAMAGE_REACTION_DATA] = damage_reaction.get_editor_property('guard_half_angle')
     report['player'] = json.loads(await call_tool('EditorToolset.ObjectToolset.GetProperties', instance={'refPath': player_cdo},
                                                   properties=['StartupAbilities', 'ShieldDefinition', 'GuardCostEffect', 'StartupEffects', 'StaminaRegenHoldTags']))

@@ -31,6 +31,8 @@ STAMINA_OWNER = '/Script/BossFight.BFPlayerAttributeSet'
 REGEN_DELAY_TAG = 'State.StaminaRegenDelay'
 REGEN_HOLD_TAGS = ['State.Attack', 'State.Dodge', 'State.GuardHit']
 GUARD_TAG = 'State.Guard'
+# The gauge shows no delayed fill for an effect with this asset tag.
+CONTINUOUS_DRAIN_TAG = 'Effect.ContinuousDrain'
 ATTACK_COST_TAG = 'SetByCaller.StaminaCost'
 ATTACK_ABILITY = 'GA_Player_AttackLight'
 
@@ -136,6 +138,10 @@ async def build_player_stamina(call_tool):
         'Period': {'value': PERIOD_SECONDS},
         'bExecutePeriodicEffectOnApplication': True,
         'Modifiers': [_stamina_modifier(-SPRINT_DRAIN_PER_SECOND * PERIOD_SECONDS)],
+        'GEComponents': [{
+            'refPath': '/Script/GameplayAbilities.AssetTagsGameplayEffectComponent',
+            'InheritableAssetTags': {'added': {'gameplayTags': [{'tagName': CONTINUOUS_DRAIN_TAG}]}},
+        }],
     }, saved)
     await _set(call_tool, _cdo(ABILITY_FOLDER, 'GA_Player_Sprint'), {'StaminaDrainEffect': {'refPath': _class(DATA_FOLDER, 'GE_Player_SprintDrain')}})
     await _compile_and_save(call_tool, unreal.load_asset('%s/GA_Player_Sprint' % ABILITY_FOLDER), saved)
@@ -176,10 +182,10 @@ async def build_player_stamina(call_tool):
 
     player_cdo = '%s.Default__BP_PlayerCharacter_C' % PLAYER
     regen_classes = [_class(DATA_FOLDER, 'GE_Player_StaminaRegen'), _class(DATA_FOLDER, 'GE_Player_StaminaRegenGuard')]
-    startup = (await _get(call_tool, player_cdo, ['StartupEffects']))['StartupEffects']
-    kept = [effect for effect in startup if effect and effect.get('refPath') not in regen_classes]
+    startup = [effect for effect in (await _get(call_tool, player_cdo, ['StartupEffects']))['StartupEffects'] if effect]
+    granted = {effect.get('refPath') for effect in startup}
     await _set(call_tool, player_cdo, {
-        'StartupEffects': kept + [{'refPath': regen_class} for regen_class in regen_classes],
+        'StartupEffects': startup + [{'refPath': regen_class} for regen_class in regen_classes if regen_class not in granted],
         'StaminaRegenDelayEffect': {'refPath': _class(DATA_FOLDER, 'GE_Player_StaminaRegenDelay')},
         'GuardCostEffect': {'refPath': _class(DATA_FOLDER, 'GE_Player_GuardCost')},
         'StaminaRegenHoldTags': {'gameplayTags': [{'tagName': tag} for tag in REGEN_HOLD_TAGS]},

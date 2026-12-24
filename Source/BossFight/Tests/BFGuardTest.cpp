@@ -359,6 +359,7 @@ bool FBFGuardDataTest::RunTest(const FString& Parameters)
 	if (TestNotNull(TEXT("DA_Player_Shield loads"), Shield))
 	{
 		TestEqual(TEXT("The shield takes 80 percent of physical damage when blocking"), Shield->GuardedDamageNegationPhysical, ShieldNegation);
+		TestEqual(TEXT("The shield takes half as much of fire damage"), Shield->GuardedDamageNegationFire, Shield->GuardedDamageNegationPhysical * 0.5f);
 		TestTrue(TEXT("The player uses DA_Player_Shield"), PlayerDefaults->ShieldDefinition.Get() == Shield);
 	}
 	const UBFDamageReactionSettings* Reaction = LoadObject<UBFDamageReactionSettings>(nullptr, DamageReactionPath);

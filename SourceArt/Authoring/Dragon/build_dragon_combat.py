@@ -6,12 +6,34 @@ D = '/Game/_BossFight/Dragon'
 # Outputs go to this worktree's context/out/build_dragon_combat/ (gitignored). The project folder is the worktree root.
 OUT_DIR = os.path.join(unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_dir()), 'context', 'out', 'build_dragon_combat')
 OUT = os.path.join(OUT_DIR, 'attack_assets.json')
+# The reference mult() counts with: a damage fraction is a share of this HP. It is not read from the assets, because then raising the
+# player's HP would raise the boss damage with it. Changing one of these changes the damage of every boss attack.
 PLAYER_MAX_HP = 671.3333740234375
 DRAGON_ATTACK_POWER = 150.0
 PLAYER_NEGATION = 0.1
 
+# What the effects held when the reference was last checked against them: (effect, attribute, value). check_reference() reads them.
+PLAYER_INIT, DRAGON_INIT = '/Game/_BossFight/Player/Data/GE_Player_InitAttributes', D + '/Data/GE_Dragon_InitAttributes'
+CHECKED = [(PLAYER_INIT, 'MaxHP', 671.3333740234375), (PLAYER_INIT, 'DamageNegationPhysical', 0.1), (DRAGON_INIT, 'AttackPower', 150.0)]
+
 def mult(frac):
     return PLAYER_MAX_HP * frac / (DRAGON_ATTACK_POWER * (1.0 - PLAYER_NEGATION))
+
+def init_value(effect, attribute):
+    for modifier in unreal.get_default_object(EAL.load_asset(effect).generated_class()).get_editor_property('modifiers'):
+        if modifier.get_editor_property('attribute').get_editor_property('attribute_name') == attribute:
+            return modifier.get_editor_property('modifier_magnitude').get_editor_property('scalable_float_magnitude').get_editor_property('value')
+    raise RuntimeError('%s does not set %s' % (effect, attribute))
+
+def check_reference():
+    # The first step of build() here and in build_dragon_patterns_phase1.py: stops before an asset is written.
+    held = [(effect, attribute, checked, init_value(effect, attribute)) for effect, attribute, checked in CHECKED]
+    changed = ['  %s %s: checked %s, the asset holds %s' % (effect.split('/')[-1], attribute, checked, value)
+               for effect, attribute, checked, value in held if abs(value - checked) > 1e-4]
+    if changed:
+        raise RuntimeError('The stats behind the boss damage changed after the last check. No asset was written.\n' + '\n'.join(changed) + '\n'
+                           'To keep the boss damage as it is, set the new value in CHECKED of build_dragon_combat.py and nothing else.\n'
+                           'PLAYER_MAX_HP, DRAGON_ATTACK_POWER and PLAYER_NEGATION are the reference of the damage. Changing them changes the damage of every boss attack.')
 
 def data_asset(cls, path, name):
     full = path + '/' + name
@@ -29,22 +51,14 @@ def copy_seq(src, name):
     s.set_editor_property('enable_root_motion', True)
     return s
 
-def montage(seq, name, window):
+def montage(seq, name):
     dst = D + '/Montages/' + name
     if EAL.does_asset_exist(dst):
-        m = EAL.load_asset(dst)
-    else:
-        f = unreal.AnimMontageFactory()
-        f.set_editor_property('source_animation', seq)
-        f.set_editor_property('target_skeleton', seq.get_editor_property('skeleton'))
-        m = AT.create_asset(name, D + '/Montages', unreal.AnimMontage, f)
-    cls = unreal.load_class(None, '/Script/BossFight.BFAnimNotifyState_HitWindow')
-    existing = [e for e in unreal.AnimationLibrary.get_animation_notify_events(m)]
-    if not any(e.get_editor_property('notify_state_class') and e.get_editor_property('notify_state_class').get_class() == cls for e in existing):
-        if 'HitWindow' not in [str(t) for t in unreal.AnimationLibrary.get_animation_notify_track_names(m)]:
-            unreal.AnimationLibrary.add_animation_notify_track(m, 'HitWindow')
-        unreal.AnimationLibrary.add_animation_notify_state_event(m, 'HitWindow', window[0], window[1] - window[0], cls)
-    return m
+        return EAL.load_asset(dst)
+    f = unreal.AnimMontageFactory()
+    f.set_editor_property('source_animation', seq)
+    f.set_editor_property('target_skeleton', seq.get_editor_property('skeleton'))
+    return AT.create_asset(name, D + '/Montages', unreal.AnimMontage, f)
 
 SKELETON = '/Game/Fab/UltimateDragonBoss/Meshes/SK_Dragon_Skeleton'
 # Double tail swipe v30 b, authored in Blender (SourceArt/Generated/DragonTailSwipeDouble). The FBX stays outside the repository.
@@ -127,14 +141,7 @@ def import_animation(fbx, name):
 
 def montage_windows(seq, name, windows):
     # Rebuilds the HitWindow track so re-running the script with new provisional windows replaces the old ones.
-    dst = D + '/Montages/' + name
-    if EAL.does_asset_exist(dst):
-        m = EAL.load_asset(dst)
-    else:
-        f = unreal.AnimMontageFactory()
-        f.set_editor_property('source_animation', seq)
-        f.set_editor_property('target_skeleton', seq.get_editor_property('skeleton'))
-        m = AT.create_asset(name, D + '/Montages', unreal.AnimMontage, f)
+    m = montage(seq, name)
     cls = unreal.load_class(None, '/Script/BossFight.BFAnimNotifyState_HitWindow')
     if 'HitWindow' in [str(t) for t in unreal.AnimationLibrary.get_animation_notify_track_names(m)]:
         unreal.AnimationLibrary.remove_animation_notify_events_by_track(m, 'HitWindow')
@@ -266,20 +273,20 @@ def shape(bone, radius, end_bone='None', offset=(0, 0, 0), end_offset=(0, 0, 0))
     return s
 
 def build():
+    check_reference()
     res = {}
     # Asset names follow the clip names the user confirmed on 2026-12-11 (glossary): Skill2_1_Single is RightClawSwipe, Skill4 is
-    # RightClawSlam. The RightClawSlam assets keep the tail shapes, hit window and aim yaw they were first built with;
-    # build_dragon_patterns_phase1.py replaces them.
+    # RightClawSlam. The RightClawSlam assets are only created here, because left_claw_slam() and tracking() read them. Their hit window,
+    # shapes, aim yaw and damage are in slam() of build_dragon_patterns_phase1.py.
     claw_seq = copy_seq('/Game/_BossFight/Dragon/Trial/Pattern/AS_Dragon_Skill2_1_Single_RootMotion', 'AS_Dragon_RightClawSwipe_RootMotion')
     slam_seq = copy_seq('/Game/_BossFight/Dragon/Trial/Pattern/AS_Dragon_Skill4_RootMotion', 'AS_Dragon_RightClawSlam_RootMotion')
-    claw_m = montage(claw_seq, 'AM_Dragon_RightClawSwipe', (1.2, 1.6))
-    slam_m = montage(slam_seq, 'AM_Dragon_RightClawSlam', (1.65, 2.5))  # widened to include the low tail pass (PIE A2)
+    claw_m = montage_windows(claw_seq, 'AM_Dragon_RightClawSwipe', [(1.2, 1.6)])
+    slam_m = montage(slam_seq, 'AM_Dragon_RightClawSlam')
 
     claw_hit = data_asset(unreal.BFAttackDefinition, D + '/Data', 'DA_Dragon_RightClawSwipeHit')
     claw_hit.set_editor_property('attack_multiplier', mult(0.2))
     hit_feel(claw_hit)
     slam_hit = data_asset(unreal.BFAttackDefinition, D + '/Data', 'DA_Dragon_RightClawSlamHit')
-    slam_hit.set_editor_property('attack_multiplier', mult(0.3))
 
     ge = unreal.load_asset('/Game/_BossFight/Shared/GE_Damage')
     ge_class = ge.generated_class() if hasattr(ge, 'generated_class') else ge
@@ -292,10 +299,7 @@ def build():
     claw.set_editor_property('damage_effect', ge_class)
     slam = data_asset(unreal.BFBossAttackDefinition, D + '/Data', 'DA_Dragon_Attack_RightClawSlam')
     slam.set_editor_property('montage', slam_m)
-    slam.set_editor_property('shapes', [shape('tail_03', 120.0, 'tail_04'), shape('tail_04', 100.0, 'tail_05'), shape('tail_05', 80.0, 'tail_06'),
-                                        shape('tail_06', 60.0, 'tail_07'), shape('tail_07', 50.0, 'tail_08')])
     slam.set_editor_property('hit_attack', slam_hit)
-    slam.set_editor_property('aim_yaw_degrees', 167.0)  # low tail pass sits behind at about 167 degrees (PIE A2, A5)
     slam.set_editor_property('damage_effect', ge_class)
 
     res['left_claw_swipe'] = left_claw_swipe()
@@ -347,7 +351,6 @@ def build():
 
     res['shapes_claw'] = [s.export_text() for s in claw.get_editor_property('shapes')]
     res['claw_multiplier'] = mult(0.2)
-    res['slam_multiplier'] = mult(0.3)
     res['swipe_multipliers'] = [mult(f) for f in SWIPE_DAMAGE_FRACTIONS]
     res['swipe_windows'] = SWIPE_WINDOWS
     res['hit_feel'] = {h.get_name(): {k: str(h.get_editor_property(k)) for k in ('hit_grade', 'guard_stamina_cost', 'guard_hit_size', 'weight')}

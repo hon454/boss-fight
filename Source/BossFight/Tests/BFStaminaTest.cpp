@@ -33,10 +33,14 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFStaminaAttackCostTest, "BossFight.Attack.Sta
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFStaminaAttackInputDropTest, "BossFight.Attack.Stamina.InputDroppedAtZero",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFStaminaSprintDrainTagTest, "BossFight.MovementAndCamera.Stamina.SprintDrainIsContinuous",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+
 namespace BFStaminaTestData
 {
 	const TCHAR* PlayerCharacterClassPath = TEXT("/Game/_BossFight/Player/BP_PlayerCharacter.BP_PlayerCharacter_C");
 	const TCHAR* DodgeRollAbilityClassPath = TEXT("/Game/_BossFight/Player/Abilities/GA_Player_DodgeRoll.GA_Player_DodgeRoll_C");
+	const TCHAR* SprintDrainEffectClassPath = TEXT("/Game/_BossFight/Player/Data/GE_Player_SprintDrain.GE_Player_SprintDrain_C");
 	constexpr float TickSeconds = 1.f / 60.f;
 	constexpr float BeforeDelayMarginSeconds = 0.1f;
 	constexpr float AfterDelayMarginSeconds = 0.3f;
@@ -349,6 +353,17 @@ bool FBFStaminaAttackInputDropTest::RunTest(const FString& Parameters)
 	TestFalse(TEXT("A buffered Light Attack input is dropped when Stamina reaches zero"), Fixture.ASC->GetBufferedInput().IsSet());
 	TestFalse(TEXT("The dropped input does not activate the Light Attack"), IsAttackActive());
 	return true;
+}
+
+// Without the tag the Stamina bar shows a delayed fill while sprinting. Nothing logs it.
+bool FBFStaminaSprintDrainTagTest::RunTest(const FString& Parameters)
+{
+	const UClass* DrainClass = LoadClass<UGameplayEffect>(nullptr, BFStaminaTestData::SprintDrainEffectClassPath);
+	if (!TestNotNull(TEXT("The sprint drain effect loads"), DrainClass))
+	{
+		return false;
+	}
+	return TestTrue(TEXT("The sprint drain has Effect.ContinuousDrain"), GetDefault<UGameplayEffect>(DrainClass)->GetAssetTags().HasTagExact(BFGameplayTags::Effect_ContinuousDrain));
 }
 
 #endif

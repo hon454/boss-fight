@@ -4,11 +4,12 @@
 #   exec(open('<workspace>/SourceArt/Authoring/Dragon/build_dragon_patterns_phase1.py').read()); build(); save_all()
 # build_dragon_combat.py built the first two attacks. Its build() re-imports FBX files from outside the repository, so this script
 # does not call it. It reuses only its helpers.
-import json, math, os, sys, unreal
+import importlib, json, math, os, sys, unreal
 HERE = os.path.dirname(os.path.abspath(__file__)) if '__file__' in globals() else os.path.join(os.getcwd(), 'SourceArt/Authoring/Dragon')
 if HERE not in sys.path:
     sys.path.insert(0, HERE)
 import build_dragon_combat as base
+importlib.reload(base)  # An editor that stays open would keep the values from before an edit.
 
 AT = unreal.AssetToolsHelpers.get_asset_tools()
 EAL = unreal.EditorAssetLibrary
@@ -278,15 +279,6 @@ def roar():
     a = attack('DA_Dragon_Attack_Roar', m, h, [shape('Root', ROAR_RADIUS)], follow_through=ROAR_FOLLOW_THROUGH)
     cue_notify('GC_Dragon_Roar', unreal.GameplayCueNotify_Burst, 'GameplayCue.Dragon.Roar')
     return {'montage': m.get_path_name(), 'length': length, 'attack': a.get_path_name()}
-
-# Shield fire guard negation (spec 3 "밸런스 추천값"): half of the physical guard negation, so the shield does not stop the
-# breath. The coordinator allowed saving DA_Player_Shield (2026-12-12; the camera spec does not touch it).
-SHIELD = '/Game/_BossFight/Player/Data/DA_Player_Shield'
-
-def shield_fire_guard():
-    s = EAL.load_asset(SHIELD)
-    s.set_editor_property('guarded_damage_negation_fire', s.get_editor_property('guarded_damage_negation_physical') * 0.5)
-    return {k: s.get_editor_property(k) for k in ('guarded_damage_negation_physical', 'guarded_damage_negation_fire')}
 
 def projectile(name, **values):
     p = base.data_asset(unreal.BFBossProjectileDefinition, D + '/Data', name)
@@ -966,8 +958,9 @@ def projectile_component():
     return 'added'
 
 def build():
+    base.check_reference()
     res = {}
-    for step in (muzzle, combo, slam, roar, fireballs, breath, flame_sweep, back_jump_breath, dive_slam, rush_combo, cues, follow_through, projectile_component, shield_fire_guard):
+    for step in (muzzle, combo, slam, roar, fireballs, breath, flame_sweep, back_jump_breath, dive_slam, rush_combo, cues, follow_through, projectile_component):
         res[step.__name__] = step()
     os.makedirs(os.path.dirname(OUT), exist_ok=True)
     with open(OUT, 'w', encoding='utf-8') as fh:
@@ -987,7 +980,6 @@ PATHS = ['/Montages/AM_Dragon_RightClawAndBiteCombo', '/Montages/AM_Dragon_Right
 
 def save_all():
     out = {p: EAL.save_asset(D + p, only_if_is_dirty=False) for p in PATHS}
-    out[SHIELD] = EAL.save_asset(SHIELD, only_if_is_dirty=False)
     # Saved only when muzzle() added the socket: a run that found it leaves the skeleton file alone.
     out[SKELETON] = EAL.save_asset(SKELETON, only_if_is_dirty=True)
     return out
