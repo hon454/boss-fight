@@ -28,9 +28,10 @@
 #   |  |  |              (Distance >= min OR (Distance >= closer min AND |SignedAngle| in the closer range) OR ...)
 #   |  |              tasks: Activate Attack, Set Tag Cooldown, Set Tag Cooldown(NO_ATTACK_TAG, NO_ATTACK_SECONDS).
 #   |  |              OnStateCompleted -> Recover
-#   |  |  |  |- JumpBack  only in a pattern of MOVES. enter: Can Reach In Arena. It then has the pattern's tasks and transition. The engine
-#   |  |  |              tests all enter conditions of a state, also after one failed, so this one has a state of its own: it is tested,
-#   |  |  |              and leaves its log line, only when the pattern fits otherwise. Without room the dragon picks again among the other patterns
+#   |  |  |  |- JumpBack, LeapAtTarget  only in a pattern of MOVES. enter: Can Reach In Arena. LeapAtTarget binds its direction to
+#   |  |  |              SignedAngle. The state then has the pattern's tasks and transition. The engine tests all enter conditions of a
+#   |  |  |              state, also after one failed, so this one has a state of its own: it is tested, and leaves its log line, only when
+#   |  |  |              the pattern fits otherwise. Without room the dragon picks again among the other patterns
 #   |  |  |- RoarWhenIdle  the Roar row's attack, distance, angle, cooldown and weight, for a player who stays close while no attack
 #   |  |  |              fits. enter: Distance in range, dwell >= NO_ATTACK_SECONDS, not Has Owned Tag(NO_ATTACK_TAG), and
 #   |  |  |              Has Owned Tag(Cooldown.Dragon.Roar), so it never competes with Roar
@@ -99,16 +100,22 @@ PATTERNS = [
     ('BackJumpBreathBelly', 0.0, 400.0, 60.0, 180.0, 15.0, 0.7, 0.0),
     ('DiveSlam', 0.0, 950.0, 0.0, 60.0, 15.0, 0.3, 0.0),
     ('DiveSlamBelly', 0.0, 400.0, 60.0, 180.0, 15.0, 0.3, 0.0),
+    # 2026-12-24: a leap with three claws at a far player (Q-042). A player who stands anywhere in this range is hit at least once (measured in
+    # PIE every metre and 10 degrees). MOVES below completes the row.
+    ('RushCombo', 2400.0, 3300.0, 0.0, 30.0, 30.0, 2.0, 0.0),
 ]
 # States whose attack or cooldown tag is not their own name. The attacks that jump back wait for each other.
 ATTACKS = {'BackJumpBreathBelly': 'BackJumpBreath', 'DiveSlamBelly': 'DiveSlam'}
 COOLDOWNS = {name: 'BackJump' for name in ('BackJumpBreath', 'BackJumpBreathBelly', 'DiveSlam', 'DiveSlamBelly')}
 # The minimum angle itself is not in these ranges: it belongs to the state in front.
 ABOVE_MIN_ANGLE = {'BackJumpBreathBelly', 'DiveSlamBelly'}
-# Attacks that need room for their root motion: direction from the facing (degrees), distance (cm). The distance is the clip's own
+# Attacks that need room for their root motion: direction from the facing (degrees) or TO_TARGET, distance (cm). The distance is the clip's own
 # (BossFight.Dragon.AI.BackJumpNeedsTheRoomOfItsClip compares them). For DiveSlam it is the jump alone: where the dive ends depends on where the
-# player goes in the seconds after the choice, so the attack shortens its own slide.
-MOVES = {'BackJumpBreath': (180.0, 2450.0), 'DiveSlam': (180.0, 3000.0)}
+# player goes in the seconds after the choice, so the attack shortens its own slide. RushCombo turns toward the player before it leaps, so its
+# way is the player's direction, and its distance is the farthest place of the root: the clip comes back 3 m before it ends
+# (BossFight.Dragon.AI.RushComboNeedsTheRoomOfItsClip).
+TO_TARGET = 'target'
+MOVES = {'BackJumpBreath': (180.0, 2450.0), 'DiveSlam': (180.0, 3000.0), 'RushCombo': (TO_TARGET, 2550.0)}
 # Patterns for a player on one side of the dragon only: -1 is its left (SignedAngle below 0), 1 its right. The others take both sides.
 SIDES = {'TurnLeftClawSwipe': -1, 'TurnRightClawSwipe': 1, 'FlameSweep': 1}
 # Closer minimum distances for a part of the row's angles: (min distance, |angle| min, |angle| max), from the hit map measured in PIE every
@@ -426,8 +433,12 @@ def build():
         action = pattern
         if attack_name in MOVES:
             direction, distance = MOVES[attack_name]
-            action = pattern.add_child_state('JumpBack', STT.STATE)
-            _set_instance(st, action.add_enter_condition(F(BOSS + 'BFStateTreeCondition_CanReachInArena')), direction=direction, distance=distance)
+            to_target = direction == TO_TARGET
+            action = pattern.add_child_state('LeapAtTarget' if to_target else 'JumpBack', STT.STATE)
+            room = action.add_enter_condition(F(BOSS + 'BFStateTreeCondition_CanReachInArena'))
+            _set_instance(st, room, direction=0.0 if to_target else direction, distance=distance)
+            if to_target:
+                _bind(ed, log, room, 'Direction', info, 'SignedAngle')
         activate = action.add_task(F(BOSS + 'BFStateTreeTask_ActivateAttack'))
         _set_instance(st, activate, attack=unreal.load_asset(DATA + 'DA_Dragon_Attack_' + attack_name))
         _bind(ed, log, activate, 'Target', info, 'Target')

@@ -201,54 +201,66 @@ Root type=STATE selection=TRY_SELECT_CHILDREN_IN_ORDER weight=1.0
           task#203 BFStateTreeTask_SetTagCooldown node=(bTaskEnabled=True,bHasTaskCompletionDelegateDispatcher=False,TransitionHandlingPriority=Normal,bConsideredForCompletion=False,bCanEditConsideredForCompletion=False,Name="") inst=(Actor=None,Tag=(TagName="Cooldown.Dragon.BackJump"),Seconds=15.000000)
           task#204 BFStateTreeTask_SetTagCooldown node=(bTaskEnabled=True,bHasTaskCompletionDelegateDispatcher=False,TransitionHandlingPriority=Normal,bConsideredForCompletion=False,bCanEditConsideredForCompletion=False,Name="") inst=(Actor=None,Tag=(TagName="Cooldown.Dragon.NoAttack"),Seconds=8.000000)
           trans trigger=ON_STATE_COMPLETED to=Recover priority=NORMAL event=(TagName="")
-      RoarWhenIdle type=STATE selection=TRY_SELECT_CHILDREN_IN_ORDER weight=3.0
-        cond#207 StateTreeCompareFloatCondition node=(bInvert=False,Operator=LessOrEqual,Operand=And,DeltaIndent=0,EvaluationMode=Evaluated,Name="") inst=(Left=0.000000,Right=1500.000000)
-        cond#208 StateTreeCompareFloatCondition node=(bInvert=False,Operator=GreaterOrEqual,Operand=And,DeltaIndent=0,EvaluationMode=Evaluated,Name="") inst=(Left=0.000000,Right=8.000000)
-        cond#209 BFStateTreeCondition_HasOwnedTag node=(bInvert=True,Operand=And,DeltaIndent=0,EvaluationMode=Evaluated,Name="") inst=(Actor=None,Tag=(TagName="Cooldown.Dragon.NoAttack"))
-        cond#210 BFStateTreeCondition_HasOwnedTag node=(bInvert=False,Operand=And,DeltaIndent=0,EvaluationMode=Evaluated,Name="") inst=(Actor=None,Tag=(TagName="Cooldown.Dragon.Roar"))
+      RushCombo type=STATE selection=TRY_SELECT_CHILDREN_IN_ORDER weight=2.0
+        cond#207 StateTreeCompareFloatCondition node=(bInvert=False,Operator=GreaterOrEqual,Operand=And,DeltaIndent=0,EvaluationMode=Evaluated,Name="") inst=(Left=0.000000,Right=2400.000000)
+        cond#208 StateTreeCompareFloatCondition node=(bInvert=False,Operator=LessOrEqual,Operand=And,DeltaIndent=0,EvaluationMode=Evaluated,Name="") inst=(Left=0.000000,Right=3300.000000)
+        cond#209 BFStateTreeCondition_AbsoluteAngleCompare node=(Operator=LessOrEqual,bInvert=False,Operand=And,DeltaIndent=0,EvaluationMode=Evaluated,Name="") inst=(SignedAngle=0.000000,Threshold=30.000000)
+        cond#210 BFStateTreeCondition_HasOwnedTag node=(bInvert=True,Operand=And,DeltaIndent=0,EvaluationMode=Evaluated,Name="") inst=(Actor=None,Tag=(TagName="Cooldown.Dragon.RushCombo"))
         consideration#211 StateTreeConstantConsideration node=(Operand=And,DeltaIndent=0,Name="") inst=(Constant=1.000000)
-        task#212 BFStateTreeTask_ActivateAttack node=(bTaskEnabled=True,bHasTaskCompletionDelegateDispatcher=False,TransitionHandlingPriority=Normal,bConsideredForCompletion=True,bCanEditConsideredForCompletion=True,Name="") inst=(Boss=None,Attack="/Script/BossFight.BFBossAttackDefinition'/Game/_BossFight/Dragon/Data/DA_Dragon_Attack_Roar.DA_Dragon_Attack_Roar'",Target=None)
-        task#213 BFStateTreeTask_SetTagCooldown node=(bTaskEnabled=True,bHasTaskCompletionDelegateDispatcher=False,TransitionHandlingPriority=Normal,bConsideredForCompletion=False,bCanEditConsideredForCompletion=False,Name="") inst=(Actor=None,Tag=(TagName="Cooldown.Dragon.Roar"),Seconds=30.000000)
-        task#214 BFStateTreeTask_SetTagCooldown node=(bTaskEnabled=True,bHasTaskCompletionDelegateDispatcher=False,TransitionHandlingPriority=Normal,bConsideredForCompletion=False,bCanEditConsideredForCompletion=False,Name="") inst=(Actor=None,Tag=(TagName="Cooldown.Dragon.NoAttack"),Seconds=8.000000)
+        LeapAtTarget type=STATE selection=TRY_SELECT_CHILDREN_IN_ORDER weight=1.0
+          cond#214 BFStateTreeCondition_CanReachInArena node=(Operand=And,DeltaIndent=0,EvaluationMode=Evaluated,Name="") inst=(Actor=None,Direction=0.000000,Distance=2550.000000)
+          task#215 BFStateTreeTask_ActivateAttack node=(bTaskEnabled=True,bHasTaskCompletionDelegateDispatcher=False,TransitionHandlingPriority=Normal,bConsideredForCompletion=True,bCanEditConsideredForCompletion=True,Name="") inst=(Boss=None,Attack="/Script/BossFight.BFBossAttackDefinition'/Game/_BossFight/Dragon/Data/DA_Dragon_Attack_RushCombo.DA_Dragon_Attack_RushCombo'",Target=None)
+          task#216 BFStateTreeTask_SetTagCooldown node=(bTaskEnabled=True,bHasTaskCompletionDelegateDispatcher=False,TransitionHandlingPriority=Normal,bConsideredForCompletion=False,bCanEditConsideredForCompletion=False,Name="") inst=(Actor=None,Tag=(TagName="Cooldown.Dragon.RushCombo"),Seconds=30.000000)
+          task#217 BFStateTreeTask_SetTagCooldown node=(bTaskEnabled=True,bHasTaskCompletionDelegateDispatcher=False,TransitionHandlingPriority=Normal,bConsideredForCompletion=False,bCanEditConsideredForCompletion=False,Name="") inst=(Actor=None,Tag=(TagName="Cooldown.Dragon.NoAttack"),Seconds=8.000000)
+          trans trigger=ON_STATE_COMPLETED to=Recover priority=NORMAL event=(TagName="")
+      RoarWhenIdle type=STATE selection=TRY_SELECT_CHILDREN_IN_ORDER weight=3.0
+        cond#220 StateTreeCompareFloatCondition node=(bInvert=False,Operator=LessOrEqual,Operand=And,DeltaIndent=0,EvaluationMode=Evaluated,Name="") inst=(Left=0.000000,Right=1500.000000)
+        cond#221 StateTreeCompareFloatCondition node=(bInvert=False,Operator=GreaterOrEqual,Operand=And,DeltaIndent=0,EvaluationMode=Evaluated,Name="") inst=(Left=0.000000,Right=8.000000)
+        cond#222 BFStateTreeCondition_HasOwnedTag node=(bInvert=True,Operand=And,DeltaIndent=0,EvaluationMode=Evaluated,Name="") inst=(Actor=None,Tag=(TagName="Cooldown.Dragon.NoAttack"))
+        cond#223 BFStateTreeCondition_HasOwnedTag node=(bInvert=False,Operand=And,DeltaIndent=0,EvaluationMode=Evaluated,Name="") inst=(Actor=None,Tag=(TagName="Cooldown.Dragon.Roar"))
+        consideration#224 StateTreeConstantConsideration node=(Operand=And,DeltaIndent=0,Name="") inst=(Constant=1.000000)
+        task#225 BFStateTreeTask_ActivateAttack node=(bTaskEnabled=True,bHasTaskCompletionDelegateDispatcher=False,TransitionHandlingPriority=Normal,bConsideredForCompletion=True,bCanEditConsideredForCompletion=True,Name="") inst=(Boss=None,Attack="/Script/BossFight.BFBossAttackDefinition'/Game/_BossFight/Dragon/Data/DA_Dragon_Attack_Roar.DA_Dragon_Attack_Roar'",Target=None)
+        task#226 BFStateTreeTask_SetTagCooldown node=(bTaskEnabled=True,bHasTaskCompletionDelegateDispatcher=False,TransitionHandlingPriority=Normal,bConsideredForCompletion=False,bCanEditConsideredForCompletion=False,Name="") inst=(Actor=None,Tag=(TagName="Cooldown.Dragon.Roar"),Seconds=30.000000)
+        task#227 BFStateTreeTask_SetTagCooldown node=(bTaskEnabled=True,bHasTaskCompletionDelegateDispatcher=False,TransitionHandlingPriority=Normal,bConsideredForCompletion=False,bCanEditConsideredForCompletion=False,Name="") inst=(Actor=None,Tag=(TagName="Cooldown.Dragon.NoAttack"),Seconds=8.000000)
         trans trigger=ON_STATE_COMPLETED to=Recover priority=NORMAL event=(TagName="")
     Turn type=STATE selection=TRY_SELECT_CHILDREN_IN_ORDER weight=1.0
-      cond#217 BFStateTreeCondition_HasOwnedTag node=(bInvert=True,Operand=And,DeltaIndent=0,EvaluationMode=Evaluated,Name="") inst=(Actor=None,Tag=(TagName="State.Dead"))
-      cond#218 BFStateTreeCondition_AbsoluteAngleCompare node=(Operator=GreaterOrEqual,bInvert=False,Operand=And,DeltaIndent=0,EvaluationMode=Evaluated,Name="") inst=(SignedAngle=0.000000,Threshold=0.000000)
-      task#219 BFStateTreeTask_TurnToTarget node=(bTaskEnabled=True,bHasTaskCompletionDelegateDispatcher=False,TransitionHandlingPriority=Normal,bConsideredForCompletion=True,bCanEditConsideredForCompletion=True,Name="") inst=(Boss=None)
+      cond#230 BFStateTreeCondition_HasOwnedTag node=(bInvert=True,Operand=And,DeltaIndent=0,EvaluationMode=Evaluated,Name="") inst=(Actor=None,Tag=(TagName="State.Dead"))
+      cond#231 BFStateTreeCondition_AbsoluteAngleCompare node=(Operator=GreaterOrEqual,bInvert=False,Operand=And,DeltaIndent=0,EvaluationMode=Evaluated,Name="") inst=(SignedAngle=0.000000,Threshold=0.000000)
+      task#232 BFStateTreeTask_TurnToTarget node=(bTaskEnabled=True,bHasTaskCompletionDelegateDispatcher=False,TransitionHandlingPriority=Normal,bConsideredForCompletion=True,bCanEditConsideredForCompletion=True,Name="") inst=(Boss=None)
     Approach type=STATE selection=TRY_SELECT_CHILDREN_IN_ORDER weight=1.0
-      cond#222 BFStateTreeCondition_HasOwnedTag node=(bInvert=True,Operand=And,DeltaIndent=0,EvaluationMode=Evaluated,Name="") inst=(Actor=None,Tag=(TagName="State.Dead"))
-      cond#223 StateTreeCompareBoolCondition node=(bInvert=False,Operand=And,DeltaIndent=0,EvaluationMode=Evaluated,Name="") inst=(bLeft=False,bRight=True)
-      cond#224 StateTreeCompareFloatCondition node=(bInvert=False,Operator=Greater,Operand=And,DeltaIndent=0,EvaluationMode=Evaluated,Name="") inst=(Left=0.000000,Right=0.000000)
-      task#225 BFStateTreeTask_ApproachTarget node=(bTaskEnabled=True,bHasTaskCompletionDelegateDispatcher=False,TransitionHandlingPriority=Normal,bConsideredForCompletion=True,bCanEditConsideredForCompletion=True,Name="") inst=(Boss=None,StopDistance=0.000000)
+      cond#235 BFStateTreeCondition_HasOwnedTag node=(bInvert=True,Operand=And,DeltaIndent=0,EvaluationMode=Evaluated,Name="") inst=(Actor=None,Tag=(TagName="State.Dead"))
+      cond#236 StateTreeCompareBoolCondition node=(bInvert=False,Operand=And,DeltaIndent=0,EvaluationMode=Evaluated,Name="") inst=(bLeft=False,bRight=True)
+      cond#237 StateTreeCompareFloatCondition node=(bInvert=False,Operator=Greater,Operand=And,DeltaIndent=0,EvaluationMode=Evaluated,Name="") inst=(Left=0.000000,Right=0.000000)
+      task#238 BFStateTreeTask_ApproachTarget node=(bTaskEnabled=True,bHasTaskCompletionDelegateDispatcher=False,TransitionHandlingPriority=Normal,bConsideredForCompletion=True,bCanEditConsideredForCompletion=True,Name="") inst=(Boss=None,StopDistance=0.000000)
       trans trigger=ON_TICK to=Wait priority=NORMAL event=(TagName="")
-        tcond#226 BFStateTreeCondition_HasOwnedTag node=(bInvert=False,Operand=And,DeltaIndent=0,EvaluationMode=Evaluated,Name="") inst=(Actor=None,Tag=(TagName="State.Dead"))
+        tcond#239 BFStateTreeCondition_HasOwnedTag node=(bInvert=False,Operand=And,DeltaIndent=0,EvaluationMode=Evaluated,Name="") inst=(Actor=None,Tag=(TagName="State.Dead"))
       trans trigger=ON_TICK to=Attack priority=NORMAL event=(TagName="")
       trans trigger=ON_TICK to=Turn priority=NORMAL event=(TagName="")
-        tcond#227 BFStateTreeCondition_AbsoluteAngleCompare node=(Operator=GreaterOrEqual,bInvert=False,Operand=And,DeltaIndent=0,EvaluationMode=Evaluated,Name="") inst=(SignedAngle=0.000000,Threshold=0.000000)
+        tcond#240 BFStateTreeCondition_AbsoluteAngleCompare node=(Operator=GreaterOrEqual,bInvert=False,Operand=And,DeltaIndent=0,EvaluationMode=Evaluated,Name="") inst=(SignedAngle=0.000000,Threshold=0.000000)
     Wait type=STATE selection=TRY_SELECT_CHILDREN_IN_ORDER weight=1.0
-      task#230 StateTreeDelayTask node=(bTaskEnabled=True,bHasTaskCompletionDelegateDispatcher=False,TransitionHandlingPriority=Normal,bConsideredForCompletion=True,bCanEditConsideredForCompletion=True,Name="") inst=(Duration=1.000000,RandomDeviation=0.000000,bRunForever=False)
+      task#243 StateTreeDelayTask node=(bTaskEnabled=True,bHasTaskCompletionDelegateDispatcher=False,TransitionHandlingPriority=Normal,bConsideredForCompletion=True,bCanEditConsideredForCompletion=True,Name="") inst=(Duration=1.000000,RandomDeviation=0.000000,bRunForever=False)
     Recover type=STATE selection=TRY_SELECT_CHILDREN_IN_ORDER weight=1.0
-      task#233 StateTreeDelayTask node=(bTaskEnabled=True,bHasTaskCompletionDelegateDispatcher=False,TransitionHandlingPriority=Normal,bConsideredForCompletion=True,bCanEditConsideredForCompletion=True,Name="") inst=(Duration=1.000000,RandomDeviation=0.000000,bRunForever=False)
+      task#246 StateTreeDelayTask node=(bTaskEnabled=True,bHasTaskCompletionDelegateDispatcher=False,TransitionHandlingPriority=Normal,bConsideredForCompletion=True,bCanEditConsideredForCompletion=True,Name="") inst=(Duration=1.000000,RandomDeviation=0.000000,bRunForever=False)
   Dead type=STATE selection=TRY_SELECT_CHILDREN_IN_ORDER weight=1.0
-    task#236 BFStateTreeTask_PlayMontage node=(bTaskEnabled=True,bHasTaskCompletionDelegateDispatcher=False,TransitionHandlingPriority=Normal,bConsideredForCompletion=False,bCanEditConsideredForCompletion=True,Name="") inst=(Boss=None,Montage="/Script/Engine.AnimMontage'/Game/_BossFight/Dragon/Montages/AM_Dragon_Death.AM_Dragon_Death'",bLoop=False)
-    task#237 StateTreeDelayTask node=(bTaskEnabled=True,bHasTaskCompletionDelegateDispatcher=False,TransitionHandlingPriority=Normal,bConsideredForCompletion=True,bCanEditConsideredForCompletion=True,Name="") inst=(Duration=1.000000,RandomDeviation=0.000000,bRunForever=True)
+    task#249 BFStateTreeTask_PlayMontage node=(bTaskEnabled=True,bHasTaskCompletionDelegateDispatcher=False,TransitionHandlingPriority=Normal,bConsideredForCompletion=False,bCanEditConsideredForCompletion=True,Name="") inst=(Boss=None,Montage="/Script/Engine.AnimMontage'/Game/_BossFight/Dragon/Montages/AM_Dragon_Death.AM_Dragon_Death'",bLoop=False)
+    task#250 StateTreeDelayTask node=(bTaskEnabled=True,bHasTaskCompletionDelegateDispatcher=False,TransitionHandlingPriority=Normal,bConsideredForCompletion=True,bCanEditConsideredForCompletion=True,Name="") inst=(Duration=1.000000,RandomDeviation=0.000000,bRunForever=True)
 bind Left@tcond#7 <- Distance@global#0
 bind Right@tcond#7 <- Combat.AwakenDistance@global#0
 bind Actor@cond#21 <- Target@global#0
-bind Actor@cond#217 <- Target@global#0
-bind SignedAngle@cond#218 <- SignedAngle@global#0
-bind Threshold@cond#218 <- Locomotion.TurnStartAngle@global#0
-bind Actor@cond#222 <- Target@global#0
-bind bLeft@cond#223 <- bHasTarget@global#0
-bind Left@cond#224 <- Distance@global#0
-bind Right@cond#224 <- Combat.ApproachStartDistance@global#0
-bind StopDistance@task#225 <- Combat.ApproachStopDistance@global#0
-bind Actor@tcond#226 <- Target@global#0
-bind SignedAngle@tcond#227 <- SignedAngle@global#0
-bind Threshold@tcond#227 <- Locomotion.TurnStartAngle@global#0
-bind Duration@task#230 <- Combat.ReselectSeconds@global#0
-bind Duration@task#233 <- Combat.RecoverSeconds@global#0
-bind RandomDeviation@task#233 <- Combat.RecoverDeviationSeconds@global#0
+bind Actor@cond#230 <- Target@global#0
+bind SignedAngle@cond#231 <- SignedAngle@global#0
+bind Threshold@cond#231 <- Locomotion.TurnStartAngle@global#0
+bind Actor@cond#235 <- Target@global#0
+bind bLeft@cond#236 <- bHasTarget@global#0
+bind Left@cond#237 <- Distance@global#0
+bind Right@cond#237 <- Combat.ApproachStartDistance@global#0
+bind StopDistance@task#238 <- Combat.ApproachStopDistance@global#0
+bind Actor@tcond#239 <- Target@global#0
+bind SignedAngle@tcond#240 <- SignedAngle@global#0
+bind Threshold@tcond#240 <- Locomotion.TurnStartAngle@global#0
+bind Duration@task#243 <- Combat.ReselectSeconds@global#0
+bind Duration@task#246 <- Combat.RecoverSeconds@global#0
+bind RandomDeviation@task#246 <- Combat.RecoverDeviationSeconds@global#0
 bind Left@cond#24 <- Distance@global#0
 bind Left@cond#25 <- Distance@global#0
 bind SignedAngle@cond#26 <- SignedAngle@global#0
@@ -325,5 +337,10 @@ bind Left@cond#195 <- Distance@global#0
 bind SignedAngle@cond#196 <- SignedAngle@global#0
 bind Target@task#202 <- Target@global#0
 bind Left@cond#207 <- Distance@global#0
-bind Left@cond#208 <- DwellSeconds[0]@global#0
-bind Target@task#212 <- Target@global#0
+bind Left@cond#208 <- Distance@global#0
+bind SignedAngle@cond#209 <- SignedAngle@global#0
+bind Direction@cond#214 <- SignedAngle@global#0
+bind Target@task#215 <- Target@global#0
+bind Left@cond#220 <- Distance@global#0
+bind Left@cond#221 <- DwellSeconds[0]@global#0
+bind Target@task#225 <- Target@global#0

@@ -3,6 +3,7 @@
 #     widening to 14 degrees in side view.
 #   NS_Dragon_LineFlame, LineBreath (spec Q-051). Outside the mouth it is as wide as the Fab flame it replaces.
 #   NS_Dragon_BackJumpFlame, BackJumpBreath (spec Q-040). One of the seven lines of its fan. It arrives with the hit spheres.
+#   NS_Dragon_RushFlame, RushCombo (spec Q-042). A puff that starts the attack and hits nobody. It stops close in front of the mouth.
 # Run in the editor through the MCP's execute_python, which provides call_tool:
 #     exec(open(<this file>).read()); await build(call_tool, 'NS_Dragon_LineFlame')
 # A copy is made once, because its GameplayCue points at it. Every run writes all the values below again.
@@ -45,6 +46,8 @@ SHAPES = {
     'NS_Dragon_LineFlame': {'cone': 12.0, 'size': [(0.0, 0.12), (0.05, 0.2), (0.6, 1.0)]},
     'NS_Dragon_BackJumpFlame': {'cone': 12.0, 'size': [(0.0, 0.12), (0.05, 0.2), (0.6, 1.0)],
                                 'flight': {'speed': (1800.0, 3600.0), 'drag': (0.5, 1.4), 'life': 1.55}},
+    'NS_Dragon_RushFlame': {'cone': 14.0, 'size': [(0.0, 0.12), (0.2, 0.3), (0.6, 0.7)],
+                            'flight': {'speed': (900.0, 1700.0), 'drag': (3.5, 5.5), 'life': 1.0}},
 }
 # The smoke and the haze show only outside the mouth.
 SMOKE_ALPHA = [(0.0, 0.0), (0.08, 0.0), (0.3, 1.0), (1.0, 0.0)]

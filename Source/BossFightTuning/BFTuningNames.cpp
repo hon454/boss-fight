@@ -159,6 +159,7 @@ namespace BFTuningNames
 			{ TEXT("TurnRightClawSwipe"), TEXT("오른쪽으로 돌며 할퀴기") }, { TEXT("RightClawAndBiteCombo"), TEXT("할퀴고 물기 연계") }, { TEXT("RightClawSlam"), TEXT("오른 앞발 내려찍기") },
 			{ TEXT("LeftClawSlam"), TEXT("왼 앞발 내려찍기") }, { TEXT("RearingFireballs"), TEXT("일어서 화염구") }, { TEXT("FlameSweep"), TEXT("화염 훑기") },
 			{ TEXT("LineBreath"), TEXT("직선 화염 브레스") }, { TEXT("Roar"), TEXT("포효") }, { TEXT("TailSwipeDouble"), TEXT("이중 꼬리 휘두르기") }, { TEXT("BackJumpBreath"), TEXT("백점프 브레스") },
+			{ TEXT("DiveSlam"), TEXT("고속 낙하") }, { TEXT("RushCombo"), TEXT("돌진 연속 공격") },
 		};
 		FString Pattern = AssetName;
 		Pattern.RemoveFromStart(TEXT("DA_Dragon_Attack_"));

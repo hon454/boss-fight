@@ -29,6 +29,7 @@
 #include "GameFramework/PlayerController.h"
 #include "GameplayEffect.h"
 #include "StateTree.h"
+#include "Tests/BFTestStateTree.h"
 #include "Tests/BFTestWorld.h"
 #include "UI/BFResultSettings.h"
 
@@ -87,6 +88,8 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFDragonBackJumpRoomTest, "BossFight.Dragon.AI
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFDragonDiveSlamPlacesTest, "BossFight.Dragon.AI.DiveSlamHasThePlacesOfBackJumpBreath",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFDragonRushComboRoomTest, "BossFight.Dragon.AI.RushComboNeedsTheRoomOfItsClip",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFDragonIntroPendingTest, "BossFight.Dragon.AI.IntroPendingWaitsForTheAwakenEvent",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
 
@@ -107,6 +110,9 @@ namespace BFDragonAITestData
 	const FName DiveSlamFront = TEXT("DiveSlam");
 	const FName DiveSlamBelly = TEXT("DiveSlamBelly");
 	const FName JumpBack = TEXT("JumpBack");
+	const TCHAR* const RushComboAttackPath = TEXT("/Game/_BossFight/Dragon/Data/DA_Dragon_Attack_RushCombo.DA_Dragon_Attack_RushCombo");
+	const FName RushCombo = TEXT("RushCombo");
+	const FName LeapAtTarget = TEXT("LeapAtTarget");
 	constexpr float TickSeconds = 1.f / 60.f;
 	constexpr float PlayerHP = 100000.f;
 
@@ -192,39 +198,6 @@ namespace BFDragonAITestData
 	{
 		const UBFArenaBoundarySettings* Settings = LoadObject<UBFArenaBoundarySettings>(nullptr, BoundarySettingsPath);
 		return Settings->Radius - Settings->BodyMargin - Jump;
-	}
-
-	const FCompactStateTreeState* FindState(const UStateTree& Tree, FName Name, FName Parent = NAME_None)
-	{
-		return Tree.GetStates().FindByPredicate([&Tree, Name, Parent](const FCompactStateTreeState& State)
-		{
-			const FCompactStateTreeState* ParentState = Tree.GetStateFromHandle(State.Parent);
-			return State.Name == Name && (Parent.IsNone() || (ParentState && ParentState->Name == Parent));
-		});
-	}
-
-	// The enter conditions of a state with their values, as text.
-	TArray<FString> DescribeEnterConditions(const UStateTree& Tree, const FCompactStateTreeState& State)
-	{
-		TArray<FString> Conditions;
-		for (int32 Index = 0; Index < State.EnterConditionsNum; ++Index)
-		{
-			const FConstStructView Node = Tree.GetNode(State.EnterConditionsBegin + Index);
-			const FStateTreeNodeBase& Base = Node.Get<const FStateTreeNodeBase>();
-			const FConstStructView Values = Tree.GetDefaultEvaluationScopeInstanceData().GetStruct(Base.InstanceTemplateIndex.Get());
-			FString Text = Node.GetScriptStruct()->GetName();
-			for (const TCHAR* Name : { TEXT("Operator"), TEXT("bInvert") })
-			{
-				if (const FProperty* Property = Node.GetScriptStruct()->FindPropertyByName(Name))
-				{
-					Text += FString::Printf(TEXT(" %s="), Name);
-					Property->ExportTextItem_InContainer(Text, Node.GetMemory(), nullptr, nullptr, PPF_None);
-				}
-			}
-			Values.GetScriptStruct()->ExportText(Text, Values.GetMemory(), nullptr, nullptr, PPF_None, nullptr);
-			Conditions.Add(MoveTemp(Text));
-		}
-		return Conditions;
 	}
 
 	// The cooldowns that a state sets, as text.
@@ -705,10 +678,75 @@ bool FBFDragonBackJumpPickTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+bool FBFDragonRushComboRoomTest::RunTest(const FString& Parameters)
+{
+	using namespace BFDragonAITestData;
+	using namespace BFTestStateTree;
+
+	const UBFBossAttackDefinition* Attack = LoadObject<UBFBossAttackDefinition>(nullptr, RushComboAttackPath);
+	const UStateTree* Tree = LoadObject<UStateTree>(nullptr, TreePath);
+	if (!TestNotNull(TEXT("The attack loads"), Attack) || !TestNotNull(TEXT("The attack has a montage"), Attack->Montage.Get()) || !TestNotNull(TEXT("The tree loads"), Tree))
+	{
+		return false;
+	}
+	// The clip comes back before it ends, so its end does not tell how much room it needs.
+	float Farthest = 0.f;
+	for (float Time = 0.f; Time <= Attack->Montage->GetPlayLength(); Time += 1.f / 120.f)
+	{
+		// The mesh looks along its Y.
+		Farthest = FMath::Max(Farthest, static_cast<float>(Attack->Montage->ExtractRootMotionFromTrackRange(0.f, Time, FAnimExtractContext()).GetTranslation().Y));
+	}
+	AddInfo(FString::Printf(TEXT("The clip goes %.1f cm ahead"), Farthest));
+	const FCompactStateTreeState* State = FindState(*Tree, LeapAtTarget, RushCombo);
+	if (!TestTrue(TEXT("RushCombo tests its room and nothing else"), State && State->EnterConditionsNum == 1))
+	{
+		return false;
+	}
+	const FBFStateTreeCanReachInArenaInstanceData* Room = GetEnterCondition(*Tree, *State, 0).Values.GetPtr<const FBFStateTreeCanReachInArenaInstanceData>();
+	if (!TestNotNull(TEXT("RushCombo tests the arena's boundary"), Room))
+	{
+		return false;
+	}
+	TestEqual(TEXT("RushCombo tests the farthest place of its clip"), Room->Distance, Farthest, 5.f);
+
+	// The dragon turns to the player before it leaps, so only the player's direction counts, not the way the dragon looks.
+	constexpr float PlayerDistance = 2850.f;
+	constexpr float PlayerAngle = 25.f;
+	constexpr float BlockSeconds = 60.f;
+	constexpr float Tolerance = 25.f;
+	for (const float Side : { 1.f, -1.f })
+	{
+		for (const bool bRoom : { true, false })
+		{
+			FBFTestWorld World;
+			FDragonAIScene Scene;
+			const FVector Way = FRotator(0.f, Side * PlayerAngle, 0.f).Vector();
+			// The boundary's centre is behind the dragon on the player's line: this line has the least room of all directions.
+			const FVector Center = -Way * CenterAheadForJump(Room->Distance + (bRoom ? Tolerance : -Tolerance));
+			if (!SpawnBoundary(*this, World, Center) || !SpawnPlayer(*this, World, Way * PlayerDistance, Scene) || !SpawnDragon(*this, World, Scene))
+			{
+				return false;
+			}
+			// The other patterns that reach this far.
+			UBFTagCooldownEffect::Apply(*Scene.DragonASC, BFGameplayTags::Cooldown_Dragon_LineBreath, BlockSeconds);
+			UBFTagCooldownEffect::Apply(*Scene.DragonASC, BFGameplayTags::Cooldown_Dragon_RearingFireballs, BlockSeconds);
+			if (!StartAwake(*this, World, Scene))
+			{
+				return false;
+			}
+			TestEqual(FString::Printf(TEXT("A leap at a player at %.0f degrees that ends %.0f cm %s the edge (in %s)"), Side * PlayerAngle, Tolerance, bRoom ? TEXT("inside") : TEXT("outside"),
+				*Scene.States()), Scene.IsIn(RushCombo), bRoom);
+			Scene.Tree->StopLogic(TEXT("Test end"));
+		}
+	}
+	return true;
+}
+
 // Spec Q-043 AC1: nothing about a place tells which of the two attacks comes.
 bool FBFDragonDiveSlamPlacesTest::RunTest(const FString& Parameters)
 {
 	using namespace BFDragonAITestData;
+	using namespace BFTestStateTree;
 
 	const UStateTree* Tree = LoadObject<UStateTree>(nullptr, TreePath);
 	if (!TestNotNull(TEXT("The tree loads"), Tree))
@@ -735,6 +773,7 @@ bool FBFDragonDiveSlamPlacesTest::RunTest(const FString& Parameters)
 bool FBFDragonBackJumpCooldownTest::RunTest(const FString& Parameters)
 {
 	using namespace BFDragonAITestData;
+	using namespace BFTestStateTree;
 
 	constexpr float Cooldown = 15.f;
 	constexpr float BlockSeconds = 120.f;
@@ -847,6 +886,7 @@ bool FBFDragonBackJumpBlockedTest::RunTest(const FString& Parameters)
 bool FBFDragonBackJumpRoomTest::RunTest(const FString& Parameters)
 {
 	using namespace BFDragonAITestData;
+	using namespace BFTestStateTree;
 
 	const UBFBossAttackDefinition* Attack = LoadObject<UBFBossAttackDefinition>(nullptr, BackJumpAttackPath);
 	const UBFBossAttackDefinition* Dive = LoadObject<UBFBossAttackDefinition>(nullptr, DiveSlamAttackPath);
@@ -866,9 +906,7 @@ bool FBFDragonBackJumpRoomTest::RunTest(const FString& Parameters)
 		{
 			continue;
 		}
-		const FConstStructView Node = Tree->GetNode(State->EnterConditionsBegin);
-		const FConstStructView Values = Tree->GetDefaultEvaluationScopeInstanceData().GetStruct(Node.Get<const FStateTreeNodeBase>().InstanceTemplateIndex.Get());
-		if (const FBFStateTreeCanReachInArenaInstanceData* Room = Values.GetPtr<const FBFStateTreeCanReachInArenaInstanceData>();
+		if (const FBFStateTreeCanReachInArenaInstanceData* Room = GetEnterCondition(*Tree, *State, 0).Values.GetPtr<const FBFStateTreeCanReachInArenaInstanceData>();
 			TestNotNull(FString::Printf(TEXT("%s tests the arena's boundary"), *Pattern.ToString()), Room))
 		{
 			TestEqual(FString::Printf(TEXT("%s tests the way that the clip goes before the dive"), *Pattern.ToString()), Room->Distance, static_cast<float>(DiveTravel.Size2D()), 1.f);

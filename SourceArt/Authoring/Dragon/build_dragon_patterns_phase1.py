@@ -833,6 +833,59 @@ DIVE_PATHS = ['/Montages/AM_Dragon_DiveSlam', '/Data/DA_Dragon_DiveSlamHit', '/D
 def save_dive_slam():
     return {p: EAL.save_asset(D + p, only_if_is_dirty=False) for p in DIVE_PATHS}
 
+# --- RushCombo (spec Q-042): a leap at a far player with three claws, the right, the left and the right forepaw, and a half turn.
+# The clip is v11A. Times are its frames at 24 a second.
+RUSH_FRAME = 1 / 24.0
+# The dragon turns toward the player until the leap. The clip's own turn starts at this frame. Tracking past it cancels the first degrees of
+# that turn, and the whole way ends up beside the clip's (measured in PIE: 0.7 m with a lock two frames later).
+RUSH_LOCK, RUSH_TRACKING = 38 * RUSH_FRAME, 30.0
+# Each window runs while the forepaw's underside is lower than a player's head, one frame early.
+RUSH_WINDOWS = [(55 * RUSH_FRAME, 61 * RUSH_FRAME), (70 * RUSH_FRAME, 77 * RUSH_FRAME), (98 * RUSH_FRAME, 108 * RUSH_FRAME)]
+# The body still turns with the third claw until this frame, and settles back after it.
+RUSH_FOLLOW_THROUGH = 113 * RUSH_FRAME
+RUSH_HIT = ('DA_Dragon_RushComboHit', 0.20, unreal.BFHitGrade.STAGGER, 35.0)
+# The flame that starts the attack: a sign, without damage. It pours while the mouth is open, and its last fire dies before the mouth closes.
+RUSH_FLAME = (19 * RUSH_FRAME, 35 * RUSH_FRAME)
+RUSH_FLAME_SYSTEM = '/Game/_BossFight/Dragon/FX/NS_Dragon_RushFlame'
+RUSH_FLAME_LIFETIME = 0.4
+RUSH_CUE = 'GameplayCue.Dragon.RushCombo'
+# The forearm and the hand, fitted to the skinned mesh of the clip: below a player's head the surfaces are at most 0.3 m apart. The user wants a hit
+# only where the visible forepaw touches (2026-12-24), so these are not CLAW_SHAPES, whose sphere is 2 m wide.
+# (bone, start, radius, end), both ends in the space of the right forepaw's bone.
+RUSH_PAW = [('Lowerarm', (-32, 5, 15), 62.0, (-55, -42, 32)), ('Lowerarm', (-25, 25, 15), 50.0, (-110, 10, -15)), ('Lowerarm', (-65, -35, 5), 55.0, (-215, -10, -5)),
+            ('Hand', (-55, -60, 10), 44.0, (-50, 10, 0)), ('Hand', (-65, -45, -65), 40.0, (-50, -25, -25)), ('Carpals', (10, 5, 10), 40.0, (-30, -15, 0)),
+            ('Carpals', (5, -20, -25), 28.0, (-60, -20, -45)), ('MetaCarpals', (-35, 0, 35), 35.0, (-30, 5, 15)), ('MetaCarpals', (-20, 0, -30), 32.0, (-40, 0, -35)),
+            ('Index_01', (-20, -10, -10), 20.0, (-115, 15, 5)), ('Middle_01', (5, -10, 0), 14.0, (-120, 10, 5)), ('Thumb_01', (0, 5, 0), 13.0, (-120, 10, 5))]
+
+def rush_paw(side):
+    # The left forepaw's bones are the right ones mirrored: every offset changes its sign.
+    k = 1.0 if side == 'r' else -1.0
+    return [shape('%s_%s' % (bone, side), radius, '%s_%s' % (bone, side), tuple(k * v for v in start), tuple(k * v for v in end)) for bone, start, radius, end in RUSH_PAW]
+
+def rush_combo():
+    seq = EAL.load_asset(base.RUSH_COMBO_CLIP)
+    m, _, length = segment_montage('AM_Dragon_RushCombo', [('RushCombo', seq, 1.0)])
+    set_sections(m, ['Default'], [0.0], ['None'])
+    swipe = EAL.load_asset(D + '/Montages/AM_Dragon_RightClawSwipe')
+    for k in ('blend_in', 'blend_out', 'blend_out_trigger_time', 'enable_auto_blend_out'):
+        m.set_editor_property(k, swipe.get_editor_property(k))
+    hit_windows(m, RUSH_WINDOWS)
+    cue_track(m, actives=[(RUSH_FLAME[0], RUSH_FLAME[1], RUSH_CUE)])
+    down = math.radians(BACK_JUMP_FLAME_DOWN)
+    cue_notify('GC_Dragon_RushCombo', unreal.BFGameplayCueNotify_Looping, RUSH_CUE,
+               lambda cue: looping(cue, particle(RUSH_FLAME_SYSTEM, BACK_JUMP_BONE, True), {'Lifetime': RUSH_FLAME_LIFETIME}, location=BACK_JUMP_ORIGIN,
+                                   rotation=unreal.MathLibrary.make_rot_from_x(unreal.Vector(math.cos(down), math.sin(down), 0.0))))
+    n, f, g, c = RUSH_HIT
+    h = hit(n, f, g, c)
+    right, left = rush_paw('r'), rush_paw('l')
+    a = attack('DA_Dragon_Attack_RushCombo', m, h, right, tracking=(RUSH_TRACKING, RUSH_WINDOWS[0][0] - RUSH_LOCK), follow_through=RUSH_FOLLOW_THROUGH, window_shapes=[right, left, right])
+    return {'montage': m.get_path_name(), 'length': length, 'windows': RUSH_WINDOWS, 'attack': a.get_path_name()}
+
+RUSH_PATHS = ['/Montages/AM_Dragon_RushCombo', '/Data/DA_Dragon_RushComboHit', '/Data/DA_Dragon_Attack_RushCombo', '/Cues/GC_Dragon_RushCombo']
+
+def save_rush_combo():
+    return {p: EAL.save_asset(D + p, only_if_is_dirty=False) for p in RUSH_PATHS}
+
 # --- GameplayCues (AC8, AC9, AC10). Effects are Fab Niagara systems used as they are; the cue assets set placement and user
 # parameters. Sizes measured in impl-1/fx:
 #   breath flame NS_Dragon_LineFlame and sweep flame NS_Dragon_SweepFlame (build_dragon_throat_flame_fx.py), changed copies of
@@ -914,7 +967,7 @@ def projectile_component():
 
 def build():
     res = {}
-    for step in (muzzle, combo, slam, roar, fireballs, breath, flame_sweep, back_jump_breath, dive_slam, cues, follow_through, projectile_component, shield_fire_guard):
+    for step in (muzzle, combo, slam, roar, fireballs, breath, flame_sweep, back_jump_breath, dive_slam, rush_combo, cues, follow_through, projectile_component, shield_fire_guard):
         res[step.__name__] = step()
     os.makedirs(os.path.dirname(OUT), exist_ok=True)
     with open(OUT, 'w', encoding='utf-8') as fh:
@@ -930,7 +983,7 @@ PATHS = ['/Montages/AM_Dragon_RightClawAndBiteCombo', '/Montages/AM_Dragon_Right
          '/Data/DA_Dragon_Attack_RearingFireballs', '/Data/DA_Dragon_Attack_LineBreath', '/Data/DA_Dragon_Attack_FlameSweep', '/Data/DA_Dragon_Attack_RightClawSwipe', '/Data/DA_Dragon_Attack_LeftClawSwipe',
          '/Data/DA_Dragon_Attack_TailSwipeDouble',
          '/Cues/GC_Dragon_Roar', '/Cues/GC_Dragon_Breath', '/Cues/GC_Dragon_FlameSweep', '/Cues/GC_Dragon_Fireball', '/Cues/GC_Dragon_FireballExplosion', '/BP_Dragon'] + \
-        ['/Animations/AS_Dragon_' + n + '_RootMotion' for n in COPIES] + BACK_JUMP_PATHS + DIVE_PATHS
+        ['/Animations/AS_Dragon_' + n + '_RootMotion' for n in COPIES] + BACK_JUMP_PATHS + DIVE_PATHS + RUSH_PATHS
 
 def save_all():
     out = {p: EAL.save_asset(D + p, only_if_is_dirty=False) for p in PATHS}
