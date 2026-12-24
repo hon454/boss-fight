@@ -28,6 +28,11 @@ namespace BFBossLocomotionRules
 		return MontagePosition >= LockPosition - UE_KINDA_SMALL_NUMBER;
 	}
 
+	bool ShouldTrack(float MontagePosition, float StartPosition)
+	{
+		return MontagePosition >= StartPosition - UE_KINDA_SMALL_NUMBER;
+	}
+
 	float AimedFacingYaw(const FVector& Location, const FVector& Target, float AimYawDegrees)
 	{
 		return FRotator::NormalizeAxis(SignedYawToTarget(Location, 0.f, Target) - AimYawDegrees);

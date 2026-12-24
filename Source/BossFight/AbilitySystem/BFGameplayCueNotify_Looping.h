@@ -16,6 +16,12 @@ public:
 	UPROPERTY(EditDefaultsOnly, Category = "Niagara")
 	TMap<FName, float> NiagaraFloatParameters;
 
+	// The float user parameter that gets where the target was at the start of the cue's notify: cm ahead of where it is now, so below 0 for
+	// a target that moves forward. The cue comes on with the first frame past that start, so without this the place of a burst depends on
+	// the frame rate.
+	UPROPERTY(EditDefaultsOnly, Category = "Niagara")
+	FName StartAheadParameter;
+
 	// The removal takes the particles that still live with it. Without this they live out their lifetimes.
 	UPROPERTY(EditDefaultsOnly, Category = "Niagara")
 	bool bParticlesEndAtOnce = false;
@@ -43,4 +49,8 @@ public:
 protected:
 	virtual bool WhileActive_Implementation(AActor* Target, const FGameplayCueParameters& Parameters) override;
 	virtual bool OnRemove_Implementation(AActor* Target, const FGameplayCueParameters& Parameters) override;
+
+private:
+	// SecondsSinceStart is how long before the end of this frame's movement the notify started.
+	void SetStartAhead(const AActor& Target, float SecondsSinceStart);
 };

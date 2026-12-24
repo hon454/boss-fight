@@ -1,6 +1,8 @@
 #include "AbilitySystem/BFGameplayCueNotify_Looping.h"
 
 #include "Boss/BFBossProjectileRules.h"
+#include "Components/SkeletalMeshComponent.h"
+#include "GameFramework/Actor.h"
 #include "NiagaraComponent.h"
 
 bool ABFGameplayCueNotify_Looping::WhileActive_Implementation(AActor* Target, const FGameplayCueParameters& Parameters)
@@ -24,7 +26,36 @@ bool ABFGameplayCueNotify_Looping::WhileActive_Implementation(AActor* Target, co
 			}
 		}
 	}
+	if (Target && !StartAheadParameter.IsNone())
+	{
+		SetStartAhead(*Target, Parameters.RawMagnitude);
+		// The notify may come before the target moves in this frame, when it still has the velocity of the frame before.
+		if (USkeletalMeshComponent* Mesh = Target->FindComponentByClass<USkeletalMeshComponent>())
+		{
+			const TSharedRef<FDelegateHandle> Handle = MakeShared<FDelegateHandle>();
+			*Handle = Mesh->RegisterOnBoneTransformsFinalizedDelegate(FOnBoneTransformsFinalizedMultiCast::FDelegate::CreateWeakLambda(this,
+				[this, Mesh, Target, Handle, Seconds = Parameters.RawMagnitude]()
+				{
+					SetStartAhead(*Target, Seconds);
+					// A copy, because this frees the captures.
+					const FDelegateHandle Own = *Handle;
+					Mesh->UnregisterOnBoneTransformsFinalizedDelegate(Own);
+				}));
+		}
+	}
 	return bResult;
+}
+
+void ABFGameplayCueNotify_Looping::SetStartAhead(const AActor& Target, float SecondsSinceStart)
+{
+	const float Ahead = -SecondsSinceStart * static_cast<float>(Target.GetVelocity().Dot(Target.GetActorForwardVector()));
+	for (UFXSystemComponent* Component : LoopingSpawnResults.FxSystemComponents)
+	{
+		if (Component)
+		{
+			Component->SetFloatParameter(FName(*(TEXT("User.") + StartAheadParameter.ToString())), Ahead);
+		}
+	}
 }
 
 bool ABFGameplayCueNotify_Looping::OnRemove_Implementation(AActor* Target, const FGameplayCueParameters& Parameters)

@@ -49,7 +49,8 @@ void UBFHitSweepComponent::SetWeapon(USkeletalMeshComponent* InWeaponMesh, const
 	}
 }
 
-void UBFHitSweepComponent::SetBoneShapes(USkeletalMeshComponent* InBodyMesh, TConstArrayView<FBFBoneSweepShape> InShapes, TConstArrayView<FBFBoneSweepShapeList> InWindowShapes)
+void UBFHitSweepComponent::SetBoneShapes(USkeletalMeshComponent* InBodyMesh, TConstArrayView<FBFBoneSweepShape> InShapes, TConstArrayView<FBFBoneSweepShapeList> InWindowShapes,
+	const FBFShockwave& InShockwave)
 {
 	UnbindPoseMesh();
 	WeaponMesh = nullptr;
@@ -58,6 +59,7 @@ void UBFHitSweepComponent::SetBoneShapes(USkeletalMeshComponent* InBodyMesh, TCo
 	DefaultBoneShapes = InShapes;
 	WindowBoneShapes = InWindowShapes;
 	WindowShapeBaseSerial = HitWindowSerial;
+	Shockwave = InShockwave;
 	ApplyBoneShapes(DefaultBoneShapes);
 	BindPoseMesh();
 }
@@ -121,6 +123,7 @@ void UBFHitSweepComponent::SetSubdivision(float InSubdivisionDistance, int32 InM
 void UBFHitSweepComponent::BeginHitWindow(const UAnimMontage* Montage, float WindowStart, float WindowEnd)
 {
 	HitActors.Reset();
+	ShockwavePlace.Reset();
 	LastHitWindowSweeps.Reset();
 	++HitWindowSerial;
 	if (IsBoneMode() && !WindowBoneShapes.IsEmpty())
@@ -263,7 +266,20 @@ void UBFHitSweepComponent::SweepBetween(const FSample& Previous, const FSample& 
 {
 	if (IsBoneMode())
 	{
-		SweepBonesBetween(Previous, Current);
+		// The blows come in the order of their times: the body until the shockwave starts, the shockwave, then the rest of the body's way.
+		const float ShockwaveStart = Shockwave.IsSet() ? Shockwave.StartTime : UE_BIG_NUMBER;
+		if (Previous.Position < ShockwaveStart)
+		{
+			SweepBonesBetween(Previous, Current, FFloatInterval(Previous.Position, FMath::Min(Current.Position, ShockwaveStart)));
+		}
+		if (ActiveWindow && Current.Position >= ShockwaveStart)
+		{
+			SweepShockwave(Previous, Current);
+		}
+		if (ActiveWindow && Current.Position >= ShockwaveStart)
+		{
+			SweepBonesBetween(Previous, Current, FFloatInterval(FMath::Max(Previous.Position, ShockwaveStart), Current.Position));
+		}
 		return;
 	}
 	const TOptional<FFloatInterval> Interval = BFHitDetectionRules::ClipToHitWindow(Previous.Position, Current.Position, ActiveWindow->Start, ActiveWindow->End);
@@ -306,28 +322,9 @@ void UBFHitSweepComponent::SweepBetween(const FSample& Previous, const FSample& 
 		GFrameCounter, GetWorld()->GetTimeSeconds(), Previous.Position, Current.Position, Interval->Min, Interval->Max, Steps.Num(), bFollowClip ? 1 : 0, RawGap, ResidualDrift);
 
 	const FCollisionShape Capsule = FCollisionShape::MakeCapsule(Shape.Radius, BFHitDetectionRules::GetCapsuleHalfHeight(Shape));
-	FCollisionQueryParams Params(SCENE_QUERY_STAT(BFHitSweep), false, GetOwner());
 	for (const FBFHitSweepStep& Step : Steps)
 	{
-		TArray<FHitResult> Hits;
-		GetWorld()->SweepMultiByChannel(Hits, Step.Start, Step.End, Step.Rotation, BFCollisionChannels::HitDetection, Capsule, Params);
-		const TArray<FHitResult> NewHits = BFHitDetectionRules::SelectNewHits(Hits, HitActors, GetOwner());
-
-		FBFHitSweepRecord& Record = LastHitWindowSweeps.AddDefaulted_GetRef();
-		Record.Start = Step.Start;
-		Record.End = Step.End;
-		Record.Rotation = Step.Rotation.Rotator();
-		Record.Radius = Capsule.GetCapsuleRadius();
-		Record.HalfHeight = Capsule.GetCapsuleHalfHeight();
-		Record.StartPosition = Step.StartPosition;
-		Record.EndPosition = Step.EndPosition;
-		Record.Frame = static_cast<int64>(GFrameCounter);
-		for (const FHitResult& Hit : NewHits)
-		{
-			HitActors.Add(Hit.GetActor());
-			Record.HitActors.Add(Hit.GetActor());
-			Record.HitPoints.Add(Hit.ImpactPoint);
-		}
+		const TArray<FHitResult> NewHits = SweepCapsule(Step.Start, Step.End, Step.Rotation, Capsule, FFloatInterval(Step.StartPosition, Step.EndPosition));
 		for (const FHitResult& Hit : NewHits)
 		{
 			HandleNewHit(Hit);
@@ -339,7 +336,56 @@ void UBFHitSweepComponent::SweepBetween(const FSample& Previous, const FSample& 
 	}
 }
 
-void UBFHitSweepComponent::HandleNewHit(const FHitResult& Hit)
+TArray<FHitResult> UBFHitSweepComponent::SweepCapsule(const FVector& Start, const FVector& End, const FQuat& Rotation, const FCollisionShape& Capsule, const FFloatInterval& Positions)
+{
+	FCollisionQueryParams Params(SCENE_QUERY_STAT(BFHitSweep), false, GetOwner());
+	TArray<FHitResult> Hits;
+	GetWorld()->SweepMultiByChannel(Hits, Start, End, Rotation, BFCollisionChannels::HitDetection, Capsule, Params);
+	const TArray<FHitResult> NewHits = BFHitDetectionRules::SelectNewHits(Hits, HitActors, GetOwner());
+
+	FBFHitSweepRecord& Record = LastHitWindowSweeps.AddDefaulted_GetRef();
+	Record.Start = Start;
+	Record.End = End;
+	Record.Rotation = Rotation.Rotator();
+	Record.Radius = Capsule.GetCapsuleRadius();
+	Record.HalfHeight = Capsule.GetCapsuleHalfHeight();
+	Record.StartPosition = Positions.Min;
+	Record.EndPosition = Positions.Max;
+	Record.Frame = static_cast<int64>(GFrameCounter);
+	for (const FHitResult& Hit : NewHits)
+	{
+		HitActors.Add(Hit.GetActor());
+		Record.HitActors.Add(Hit.GetActor());
+		Record.HitPoints.Add(Hit.ImpactPoint);
+	}
+	return NewHits;
+}
+
+void UBFHitSweepComponent::SweepShockwave(const FSample& Previous, const FSample& Current)
+{
+	const TOptional<FFloatInterval> Interval = BFHitDetectionRules::ClipToHitWindow(Previous.Position, Current.Position, FMath::Max(ActiveWindow->Start, Shockwave.StartTime),
+		FMath::Min(ActiveWindow->End, Shockwave.StartTime + Shockwave.Duration));
+	if (!Interval)
+	{
+		return;
+	}
+	if (!ShockwavePlace)
+	{
+		const float Span = Current.Position - Previous.Position;
+		const float Alpha = Span > UE_KINDA_SMALL_NUMBER ? FMath::Clamp((Shockwave.StartTime - Previous.Position) / Span, 0.f, 1.f) : 1.f;
+		ShockwavePlace = FMath::Lerp(Previous.Mesh.GetLocation(), Current.Mesh.GetLocation(), Alpha);
+		UE_LOG(LogBossFight, Log, TEXT("BFHitSweep shockwave radius=%.1f place=%s start=%.4f position=%.4f frame=%llu time=%.4f"), Shockwave.Radius, *ShockwavePlace->ToCompactString(),
+			Shockwave.StartTime, Current.Position, GFrameCounter, GetWorld()->GetTimeSeconds());
+	}
+	const FVector Middle = *ShockwavePlace;
+	for (const FHitResult& Hit : SweepCapsule(Middle, Middle, FQuat::Identity, FCollisionShape::MakeCapsule(Shockwave.Radius, Shockwave.Radius), *Interval))
+	{
+		UE_LOG(LogBossFight, Log, TEXT("BFHitSweep shockwave hit actor=%s distance=%.1f"), *GetNameSafe(Hit.GetActor()), FVector::Dist2D(Middle, Hit.GetActor()->GetActorLocation()));
+		HandleNewHit(Hit, true);
+	}
+}
+
+void UBFHitSweepComponent::HandleNewHit(const FHitResult& Hit, bool bShockwave)
 {
 	AActor* Owner = GetOwner();
 	UE_LOG(LogBossFight, Log, TEXT("BFHitSweep hit actor=%s bone=%s frame=%llu time=%.4f point=%s"), *GetNameSafe(Hit.GetActor()), *Hit.BoneName.ToString(), GFrameCounter, GetWorld()->GetTimeSeconds(),
@@ -350,6 +396,10 @@ void UBFHitSweepComponent::HandleNewHit(const FHitResult& Hit)
 	Payload.Instigator = Owner;
 	Payload.Target = Hit.GetActor();
 	Payload.TargetData.Add(new FGameplayAbilityTargetData_SingleTargetHit(Hit));
+	if (bShockwave)
+	{
+		Payload.InstigatorTags.AddTag(BFGameplayTags::Hit_Shockwave);
+	}
 	UAbilitySystemBlueprintLibrary::SendGameplayEventToActor(Owner, BFGameplayTags::Event_Hit, Payload);
 }
 
@@ -402,9 +452,9 @@ TOptional<TArray<FBFBoneSweepSegment>> UBFHitSweepComponent::SampleClipSegments(
 	return GetBoneSegments([&ComponentSpace, &Mesh](int32 MeshBone) { const FTransform* Found = ComponentSpace.Find(MeshBone); return (Found ? *Found : FTransform::Identity) * Mesh; });
 }
 
-void UBFHitSweepComponent::SweepBonesBetween(const FSample& Previous, const FSample& Current)
+void UBFHitSweepComponent::SweepBonesBetween(const FSample& Previous, const FSample& Current, const FFloatInterval& Positions)
 {
-	const TOptional<FFloatInterval> Interval = BFHitDetectionRules::ClipToHitWindow(Previous.Position, Current.Position, ActiveWindow->Start, ActiveWindow->End);
+	const TOptional<FFloatInterval> Interval = BFHitDetectionRules::ClipToHitWindow(Positions.Min, Positions.Max, ActiveWindow->Start, ActiveWindow->End);
 	const UAnimMontage* Montage = ActiveWindow->Montage.Get();
 	if (!Interval || !Montage || Current.Segments.Num() != BoneShapes.Num() || Previous.Segments.Num() != BoneShapes.Num())
 	{
@@ -457,29 +507,10 @@ void UBFHitSweepComponent::SweepBonesBetween(const FSample& Previous, const FSam
 	UE_LOG(LogBossFight, Log, TEXT("BFHitSweep bones frame=%llu time=%.4f previous=%.4f current=%.4f interval=%.4f-%.4f shapes=%d steps=%d follow_clip=%d residual=%.2f"),
 		GFrameCounter, GetWorld()->GetTimeSeconds(), Previous.Position, Current.Position, Interval->Min, Interval->Max, BoneShapes.Num(), Steps.Num(), bFollowClip ? 1 : 0, MaxResidual);
 
-	FCollisionQueryParams Params(SCENE_QUERY_STAT(BFHitSweep), false, GetOwner());
 	for (const FBFBoneSweepStep& Step : Steps)
 	{
 		const FCollisionShape Capsule = FCollisionShape::MakeCapsule(Step.Radius, Step.HalfHeight);
-		TArray<FHitResult> Hits;
-		GetWorld()->SweepMultiByChannel(Hits, Step.Start, Step.End, Step.Rotation, BFCollisionChannels::HitDetection, Capsule, Params);
-		const TArray<FHitResult> NewHits = BFHitDetectionRules::SelectNewHits(Hits, HitActors, GetOwner());
-
-		FBFHitSweepRecord& Record = LastHitWindowSweeps.AddDefaulted_GetRef();
-		Record.Start = Step.Start;
-		Record.End = Step.End;
-		Record.Rotation = Step.Rotation.Rotator();
-		Record.Radius = Step.Radius;
-		Record.HalfHeight = Step.HalfHeight;
-		Record.StartPosition = Step.StartPosition;
-		Record.EndPosition = Step.EndPosition;
-		Record.Frame = static_cast<int64>(GFrameCounter);
-		for (const FHitResult& Hit : NewHits)
-		{
-			HitActors.Add(Hit.GetActor());
-			Record.HitActors.Add(Hit.GetActor());
-			Record.HitPoints.Add(Hit.ImpactPoint);
-		}
+		const TArray<FHitResult> NewHits = SweepCapsule(Step.Start, Step.End, Step.Rotation, Capsule, FFloatInterval(Step.StartPosition, Step.EndPosition));
 		for (const FHitResult& Hit : NewHits)
 		{
 			UE_LOG(LogBossFight, Log, TEXT("BFHitSweep bone hit shape=%d bone=%s position=%.4f-%.4f"), Step.ShapeIndex, *BoneShapes[Step.ShapeIndex].Bone.ToString(), Step.StartPosition, Step.EndPosition);

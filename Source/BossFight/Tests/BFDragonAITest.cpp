@@ -14,6 +14,8 @@
 #include "Animation/AnimSequence.h"
 #include "Arena/BFArenaBoundary.h"
 #include "Arena/BFArenaBoundarySettings.h"
+#include "Boss/AI/BFBossStateTreeConditions.h"
+#include "Boss/AI/BFBossStateTreeTasks.h"
 #include "Boss/BFBossAttackDefinition.h"
 #include "Boss/BFBossCombatComponent.h"
 #include "Boss/BFBossCombatSettings.h"
@@ -26,6 +28,7 @@
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/PlayerController.h"
 #include "GameplayEffect.h"
+#include "StateTree.h"
 #include "Tests/BFTestWorld.h"
 #include "UI/BFResultSettings.h"
 
@@ -74,13 +77,15 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFDragonTurningClawFacingTest, "BossFight.Drag
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFDragonSideNoTurnTest, "BossFight.Dragon.AI.SideAttacksInsteadOfTurning",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFDragonBackJumpPickTest, "BossFight.Dragon.AI.FrontAndBellyPickBackJumpBreath",
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFDragonBackJumpPickTest, "BossFight.Dragon.AI.FrontAndBellyPickAJumpBack",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFDragonBackJumpCooldownTest, "BossFight.Dragon.AI.BackJumpBreathSharesOneCooldown",
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFDragonBackJumpCooldownTest, "BossFight.Dragon.AI.JumpsBackShareOneCooldown",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFDragonBackJumpBlockedTest, "BossFight.Dragon.AI.BlockedBackJumpPicksAnother",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFDragonBackJumpRoomTest, "BossFight.Dragon.AI.BackJumpNeedsTheRoomOfItsClip",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFDragonDiveSlamPlacesTest, "BossFight.Dragon.AI.DiveSlamHasThePlacesOfBackJumpBreath",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFDragonIntroPendingTest, "BossFight.Dragon.AI.IntroPendingWaitsForTheAwakenEvent",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
@@ -96,7 +101,12 @@ namespace BFDragonAITestData
 	const TCHAR* const BoundarySettingsPath = TEXT("/Game/_BossFight/Maps/DA_Arena_Boundary.DA_Arena_Boundary");
 	const TCHAR* const BackJumpAttackPath = TEXT("/Game/_BossFight/Dragon/Data/DA_Dragon_Attack_BackJumpBreath.DA_Dragon_Attack_BackJumpBreath");
 	const FName BackJumpFront = TEXT("BackJumpBreath");
+	const TCHAR* const DiveSlamAttackPath = TEXT("/Game/_BossFight/Dragon/Data/DA_Dragon_Attack_DiveSlam.DA_Dragon_Attack_DiveSlam");
+	const TCHAR* const TreePath = TEXT("/Game/_BossFight/Dragon/AI/ST_Dragon.ST_Dragon");
 	const FName BackJumpBelly = TEXT("BackJumpBreathBelly");
+	const FName DiveSlamFront = TEXT("DiveSlam");
+	const FName DiveSlamBelly = TEXT("DiveSlamBelly");
+	const FName JumpBack = TEXT("JumpBack");
 	constexpr float TickSeconds = 1.f / 60.f;
 	constexpr float PlayerHP = 100000.f;
 
@@ -108,6 +118,10 @@ namespace BFDragonAITestData
 		UStateTreeAIComponent* Tree = nullptr;
 
 		bool IsIn(FName State) const { return Tree->GetActiveStateNames().Contains(State); }
+		// The tree picks one of the two attacks of a place at random.
+		bool JumpsBackFromFront() const { return IsIn(BackJumpFront) || IsIn(DiveSlamFront); }
+		bool JumpsBackFromBelly() const { return IsIn(BackJumpBelly) || IsIn(DiveSlamBelly); }
+		bool JumpsBack() const { return JumpsBackFromFront() || JumpsBackFromBelly(); }
 		FString States() const { return FString::JoinBy(Tree->GetActiveStateNames(), TEXT("/"), [](FName Name) { return Name.ToString(); }); }
 	};
 
@@ -178,6 +192,56 @@ namespace BFDragonAITestData
 	{
 		const UBFArenaBoundarySettings* Settings = LoadObject<UBFArenaBoundarySettings>(nullptr, BoundarySettingsPath);
 		return Settings->Radius - Settings->BodyMargin - Jump;
+	}
+
+	const FCompactStateTreeState* FindState(const UStateTree& Tree, FName Name, FName Parent = NAME_None)
+	{
+		return Tree.GetStates().FindByPredicate([&Tree, Name, Parent](const FCompactStateTreeState& State)
+		{
+			const FCompactStateTreeState* ParentState = Tree.GetStateFromHandle(State.Parent);
+			return State.Name == Name && (Parent.IsNone() || (ParentState && ParentState->Name == Parent));
+		});
+	}
+
+	// The enter conditions of a state with their values, as text.
+	TArray<FString> DescribeEnterConditions(const UStateTree& Tree, const FCompactStateTreeState& State)
+	{
+		TArray<FString> Conditions;
+		for (int32 Index = 0; Index < State.EnterConditionsNum; ++Index)
+		{
+			const FConstStructView Node = Tree.GetNode(State.EnterConditionsBegin + Index);
+			const FStateTreeNodeBase& Base = Node.Get<const FStateTreeNodeBase>();
+			const FConstStructView Values = Tree.GetDefaultEvaluationScopeInstanceData().GetStruct(Base.InstanceTemplateIndex.Get());
+			FString Text = Node.GetScriptStruct()->GetName();
+			for (const TCHAR* Name : { TEXT("Operator"), TEXT("bInvert") })
+			{
+				if (const FProperty* Property = Node.GetScriptStruct()->FindPropertyByName(Name))
+				{
+					Text += FString::Printf(TEXT(" %s="), Name);
+					Property->ExportTextItem_InContainer(Text, Node.GetMemory(), nullptr, nullptr, PPF_None);
+				}
+			}
+			Values.GetScriptStruct()->ExportText(Text, Values.GetMemory(), nullptr, nullptr, PPF_None, nullptr);
+			Conditions.Add(MoveTemp(Text));
+		}
+		return Conditions;
+	}
+
+	// The cooldowns that a state sets, as text.
+	TArray<FString> DescribeCooldowns(const UStateTree& Tree, const FCompactStateTreeState& State)
+	{
+		TArray<FString> Cooldowns;
+		for (int32 Index = 0; Index < State.TasksNum; ++Index)
+		{
+			const FConstStructView Node = Tree.GetNode(State.TasksBegin + Index);
+			if (const FBFStateTreeTask_SetTagCooldown* Task = Node.GetPtr<const FBFStateTreeTask_SetTagCooldown>())
+			{
+				const FBFStateTreeSetTagCooldownInstanceData& Values =
+					Tree.GetDefaultInstanceData().GetStruct(Task->InstanceTemplateIndex.Get()).Get<const FBFStateTreeSetTagCooldownInstanceData>();
+				Cooldowns.Add(FString::Printf(TEXT("%s %.2f s enabled=%d"), *Values.Tag.ToString(), Values.Seconds, Task->bTaskEnabled));
+			}
+		}
+		return Cooldowns;
 	}
 
 	void Tick(FBFTestWorld& World)
@@ -594,18 +658,24 @@ bool FBFDragonBackJumpPickTest::RunTest(const FString& Parameters)
 {
 	using namespace BFDragonAITestData;
 
+	enum class EPlace : uint8
+	{
+		None,
+		Front,
+		Belly
+	};
 	struct FCase
 	{
 		float Distance;
 		float Angle;
-		// None: neither of the two.
-		FName State;
+		EPlace Place;
 	};
+	using enum EPlace;
 	const FCase Cases[] = {
-		{ 100.f, 0.f, BackJumpFront }, { 940.f, 0.f, BackJumpFront }, { 940.f, 59.f, BackJumpFront }, { 940.f, -59.f, BackJumpFront }, { 390.f, 59.f, BackJumpFront },
-		{ 960.f, 0.f, NAME_None }, { 960.f, 59.f, NAME_None }, { 500.f, 61.f, NAME_None }, { 500.f, -61.f, NAME_None },
-		{ 390.f, 61.f, BackJumpBelly }, { 390.f, -61.f, BackJumpBelly }, { 390.f, 90.f, BackJumpBelly }, { 390.f, -90.f, BackJumpBelly }, { 390.f, 180.f, BackJumpBelly },
-		{ 410.f, 90.f, NAME_None }, { 410.f, 180.f, NAME_None }
+		{ 100.f, 0.f, Front }, { 940.f, 0.f, Front }, { 940.f, 59.f, Front }, { 940.f, -59.f, Front }, { 390.f, 59.f, Front },
+		{ 960.f, 0.f, None }, { 960.f, 59.f, None }, { 500.f, 61.f, None }, { 500.f, -61.f, None },
+		{ 390.f, 61.f, Belly }, { 390.f, -61.f, Belly }, { 390.f, 90.f, Belly }, { 390.f, -90.f, Belly }, { 390.f, 180.f, Belly },
+		{ 410.f, 90.f, None }, { 410.f, 180.f, None }
 	};
 	constexpr float BlockSeconds = 60.f;
 	for (const FCase& Case : Cases)
@@ -627,15 +697,41 @@ bool FBFDragonBackJumpPickTest::RunTest(const FString& Parameters)
 		{
 			return false;
 		}
-		const FName Picked = Scene.IsIn(BackJumpFront) ? BackJumpFront : Scene.IsIn(BackJumpBelly) ? BackJumpBelly : FName(NAME_None);
-		TestEqual(FString::Printf(TEXT("The jump back for a player %.0f cm away at %.0f degrees (in %s)"), Case.Distance, Case.Angle, *Scene.States()), Picked, Case.State);
-		TestEqual(TEXT("A picked jump runs its attack"), Scene.DragonASC->HasMatchingGameplayTag(BFGameplayTags::State_Attack) && Picked != NAME_None, Picked != NAME_None);
+		const EPlace Picked = Scene.JumpsBackFromFront() ? Front : Scene.JumpsBackFromBelly() ? Belly : None;
+		TestTrue(FString::Printf(TEXT("The jump back for a player %.0f cm away at %.0f degrees (in %s)"), Case.Distance, Case.Angle, *Scene.States()), Picked == Case.Place);
+		TestEqual(TEXT("A picked jump runs its attack"), Scene.DragonASC->HasMatchingGameplayTag(BFGameplayTags::State_Attack) && Picked != None, Picked != None);
 		Scene.Tree->StopLogic(TEXT("Test end"));
 	}
 	return true;
 }
 
-// Spec Q-040 AC1: after either jump both wait 15 s, also for a player who changes places between them.
+// Spec Q-043 AC1: nothing about a place tells which of the two attacks comes.
+bool FBFDragonDiveSlamPlacesTest::RunTest(const FString& Parameters)
+{
+	using namespace BFDragonAITestData;
+
+	const UStateTree* Tree = LoadObject<UStateTree>(nullptr, TreePath);
+	if (!TestNotNull(TEXT("The tree loads"), Tree))
+	{
+		return false;
+	}
+	for (const TPair<FName, FName>& Pair : { TPair<FName, FName>(DiveSlamFront, BackJumpFront), TPair<FName, FName>(DiveSlamBelly, BackJumpBelly) })
+	{
+		const FCompactStateTreeState* Dive = FindState(*Tree, Pair.Key);
+		const FCompactStateTreeState* Fire = FindState(*Tree, Pair.Value);
+		if (!TestTrue(FString::Printf(TEXT("%s and %s are in the tree"), *Pair.Key.ToString(), *Pair.Value.ToString()), Dive && Fire))
+		{
+			continue;
+		}
+		const TArray<FString> DiveConditions = DescribeEnterConditions(*Tree, *Dive);
+		TestTrue(TEXT("The place has conditions"), DiveConditions.Num() >= 3);
+		TestEqual(FString::Printf(TEXT("%s has the conditions of %s"), *Pair.Key.ToString(), *Pair.Value.ToString()), FString::Join(DiveConditions, TEXT("\n")),
+			FString::Join(DescribeEnterConditions(*Tree, *Fire), TEXT("\n")));
+	}
+	return true;
+}
+
+// Spec Q-040 AC1, Q-043 AC1: after any jump back all of them wait 15 s, also for a player who changes places between them.
 bool FBFDragonBackJumpCooldownTest::RunTest(const FString& Parameters)
 {
 	using namespace BFDragonAITestData;
@@ -644,6 +740,31 @@ bool FBFDragonBackJumpCooldownTest::RunTest(const FString& Parameters)
 	constexpr float BlockSeconds = 120.f;
 	constexpr float PlaceSeconds = 1.f;
 	constexpr float LateSeconds = 4.f;
+
+	// The runs below may never start with a dive, so what each jump sets is read from the tree.
+	const UStateTree* Tree = LoadObject<UStateTree>(nullptr, TreePath);
+	if (!TestNotNull(TEXT("The tree loads"), Tree))
+	{
+		return false;
+	}
+	const FString Shared = FString::Printf(TEXT("%s %.2f s enabled=1"), *BFGameplayTags::Cooldown_Dragon_BackJump.GetTag().ToString(), Cooldown);
+	TArray<FString> FireCooldowns;
+	for (const FName Place : { BackJumpFront, BackJumpBelly, DiveSlamFront, DiveSlamBelly })
+	{
+		const FCompactStateTreeState* Jump = FindState(*Tree, JumpBack, Place);
+		if (!TestTrue(FString::Printf(TEXT("%s has a jump"), *Place.ToString()), Jump != nullptr))
+		{
+			continue;
+		}
+		const TArray<FString> Cooldowns = DescribeCooldowns(*Tree, *Jump);
+		if (Place == BackJumpFront)
+		{
+			FireCooldowns = Cooldowns;
+			TestTrue(FString::Printf(TEXT("The jump sets the shared cooldown (%s)"), *FString::Join(Cooldowns, TEXT(", "))), Cooldowns.Contains(Shared));
+		}
+		TestEqual(FString::Printf(TEXT("The cooldowns that the jump of %s sets"), *Place.ToString()), FString::Join(Cooldowns, TEXT(", ")), FString::Join(FireCooldowns, TEXT(", ")));
+	}
+
 	for (const bool bFrontFirst : { true, false })
 	{
 		const FVector Front(600.f, 0.f, 0.f);
@@ -663,18 +784,18 @@ bool FBFDragonBackJumpCooldownTest::RunTest(const FString& Parameters)
 		{
 			return false;
 		}
-		const FName FirstState = bFrontFirst ? BackJumpFront : BackJumpBelly;
-		if (!TestTrue(FString::Printf(TEXT("The dragon jumps back first (in %s)"), *Scene.States()), Scene.IsIn(FirstState)))
+		if (!TestTrue(FString::Printf(TEXT("The dragon jumps back first (in %s)"), *Scene.States()), bFrontFirst ? Scene.JumpsBackFromFront() : Scene.JumpsBackFromBelly()))
 		{
 			return false;
 		}
+		const FString FirstStates = Scene.States();
 		TestFalse(TEXT("The cooldown does not start with the attack"), Scene.DragonASC->HasMatchingGameplayTag(BFGameplayTags::Cooldown_Dragon_BackJump));
-		const float JumpSeconds = TickWhileIn(World, Scene, FirstState, 10.f);
+		const float JumpSeconds = TickWhileIn(World, Scene, JumpBack, 10.f);
 		TestTrue(FString::Printf(TEXT("The finished jump goes to Recover (in %s after %.2f s)"), *Scene.States(), JumpSeconds), Scene.IsIn(TEXT("Recover")));
 
 		// Back at the middle every frame, so there is always room behind.
 		float Seconds = 0.f;
-		while (!Scene.IsIn(BackJumpFront) && !Scene.IsIn(BackJumpBelly) && Seconds < Cooldown + LateSeconds)
+		while (!Scene.JumpsBack() && Seconds < Cooldown + LateSeconds)
 		{
 			const bool bSecondPlace = FMath::Fmod(Seconds, 2.f * PlaceSeconds) < PlaceSeconds;
 			Scene.Dragon->SetActorLocationAndRotation(FVector::ZeroVector, FRotator::ZeroRotator);
@@ -682,7 +803,7 @@ bool FBFDragonBackJumpCooldownTest::RunTest(const FString& Parameters)
 			Tick(World);
 			Seconds += TickSeconds;
 		}
-		AddInfo(FString::Printf(TEXT("%s first: the next jump came %.2f s after the first one ended (in %s)"), *FirstState.ToString(), Seconds, *Scene.States()));
+		AddInfo(FString::Printf(TEXT("%s first: the next jump came %.2f s after the first one ended (in %s)"), *FirstStates, Seconds, *Scene.States()));
 		TestTrue(FString::Printf(TEXT("No jump for 15 s, then one again (%.2f s, in %s)"), Seconds, *Scene.States()), Seconds >= Cooldown - 2.f * TickSeconds && Seconds < Cooldown + LateSeconds);
 		Scene.Tree->StopLogic(TEXT("Test end"));
 	}
@@ -728,9 +849,31 @@ bool FBFDragonBackJumpRoomTest::RunTest(const FString& Parameters)
 	using namespace BFDragonAITestData;
 
 	const UBFBossAttackDefinition* Attack = LoadObject<UBFBossAttackDefinition>(nullptr, BackJumpAttackPath);
-	if (!TestNotNull(TEXT("The attack loads"), Attack) || !TestNotNull(TEXT("The attack has a montage"), Attack->Montage.Get()))
+	const UBFBossAttackDefinition* Dive = LoadObject<UBFBossAttackDefinition>(nullptr, DiveSlamAttackPath);
+	const UStateTree* Tree = LoadObject<UStateTree>(nullptr, TreePath);
+	if (!TestNotNull(TEXT("The attack loads"), Attack) || !TestNotNull(TEXT("The attack has a montage"), Attack->Montage.Get()) || !TestNotNull(TEXT("The dive loads"), Dive)
+		|| !TestNotNull(TEXT("The dive has a montage"), Dive->Montage.Get()) || !TestNotNull(TEXT("The tree loads"), Tree))
 	{
 		return false;
+	}
+	// The dive's edge has no room for a test in the world: where the dive has room the fire has it too, and the tree picks one at random.
+	const FVector DiveTravel = Dive->Montage->ExtractRootMotionFromTrackRange(0.f, Dive->Montage->GetAnimCompositeSection(Dive->Montage->GetSectionIndex(TEXT("End"))).GetTime(),
+		FAnimExtractContext()).GetTranslation();
+	for (const FName Pattern : { DiveSlamFront, DiveSlamBelly })
+	{
+		const FCompactStateTreeState* State = FindState(*Tree, JumpBack, Pattern);
+		if (!TestTrue(FString::Printf(TEXT("%s tests its room and nothing else"), *Pattern.ToString()), State && State->EnterConditionsNum == 1))
+		{
+			continue;
+		}
+		const FConstStructView Node = Tree->GetNode(State->EnterConditionsBegin);
+		const FConstStructView Values = Tree->GetDefaultEvaluationScopeInstanceData().GetStruct(Node.Get<const FStateTreeNodeBase>().InstanceTemplateIndex.Get());
+		if (const FBFStateTreeCanReachInArenaInstanceData* Room = Values.GetPtr<const FBFStateTreeCanReachInArenaInstanceData>();
+			TestNotNull(FString::Printf(TEXT("%s tests the arena's boundary"), *Pattern.ToString()), Room))
+		{
+			TestEqual(FString::Printf(TEXT("%s tests the way that the clip goes before the dive"), *Pattern.ToString()), Room->Distance, static_cast<float>(DiveTravel.Size2D()), 1.f);
+			TestEqual(FString::Printf(TEXT("%s tests the way behind"), *Pattern.ToString()), Room->Direction, 180.f);
+		}
 	}
 	const FVector Travel = Attack->Montage->ExtractRootMotionFromTrackRange(0.f, Attack->Montage->GetPlayLength(), FAnimExtractContext()).GetTranslation();
 	const float Jump = Travel.Size2D();
@@ -748,7 +891,7 @@ bool FBFDragonBackJumpRoomTest::RunTest(const FString& Parameters)
 				return false;
 			}
 			TestEqual(FString::Printf(TEXT("A jump that lands %.0f cm %s the edge, player at %s (in %s)"), Tolerance, bRoom ? TEXT("inside") : TEXT("outside"), *PlayerLocation.ToCompactString(), *Scene.States()),
-				Scene.IsIn(BackJumpFront) || Scene.IsIn(BackJumpBelly), bRoom);
+				Scene.JumpsBack(), bRoom);
 			Scene.Tree->StopLogic(TEXT("Test end"));
 		}
 	}

@@ -23,6 +23,9 @@ public:
 
 	bool CanReach(const FVector& Start, const FVector& Direction, float Distance) const;
 
+	// How far the root of the boss can go before it comes within Margin of the ring that stops it. No limit in a world without a boundary.
+	static float GetBossRoom(const UWorld* World, const FVector& Start, const FVector& Direction, float Margin);
+
 	const UBFArenaBoundarySettings* GetSettings() const { return Settings; }
 	void SetSettings(const UBFArenaBoundarySettings* InSettings) { Settings = InSettings; }
 	void RebuildRings();

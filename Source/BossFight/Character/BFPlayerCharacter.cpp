@@ -548,7 +548,7 @@ void ABFPlayerCharacter::UpdateGuardRequest()
 	}
 }
 
-bool ABFPlayerCharacter::IsGuardingAgainst(const AActor* Attacker) const
+bool ABFPlayerCharacter::IsGuardingAgainst(const AActor* Attacker, bool bFromAnySide) const
 {
 	if (!Attacker || !DamageReactionSettings)
 	{
@@ -557,7 +557,7 @@ bool ABFPlayerCharacter::IsGuardingAgainst(const AActor* Attacker) const
 	FGameplayTagContainer OwnedTags;
 	GetBFAbilitySystemComponent()->GetOwnedGameplayTags(OwnedTags);
 	const float Angle = BFHitReactionRules::GetHitFromAngle(GetActorLocation(), GetActorRotation().Yaw, Attacker->GetActorLocation());
-	return BFGuardRules::IsGuarding(OwnedTags, BFGameplayTags::State_Guard, Angle, DamageReactionSettings->GuardHalfAngle);
+	return BFGuardRules::IsGuarding(OwnedTags, BFGameplayTags::State_Guard, bFromAnySide ? 0.f : Angle, DamageReactionSettings->GuardHalfAngle);
 }
 
 void ABFPlayerCharacter::HandleGuardedHit(const UBFAttackDefinition& Attack, AActor* Attacker)

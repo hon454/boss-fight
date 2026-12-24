@@ -86,6 +86,21 @@ bool ABFArenaBoundary::CanReach(const FVector& Start, const FVector& Direction, 
 	return Settings && BFArenaBoundaryRules::CanReach(GetActorLocation(), Settings->Radius, Settings->BodyMargin, Start, Direction, Distance);
 }
 
+float ABFArenaBoundary::GetBossRoom(const UWorld* World, const FVector& Start, const FVector& Direction, float Margin)
+{
+	if (World)
+	{
+		for (TActorIterator<ABFArenaBoundary> It(World); It; ++It)
+		{
+			if (It->Settings)
+			{
+				return BFArenaBoundaryRules::GetRoom(It->GetActorLocation(), It->Settings->Radius, It->Settings->BossMargin + Margin, Start, Direction);
+			}
+		}
+	}
+	return TNumericLimits<float>::Max();
+}
+
 void ABFArenaBoundary::RebuildRings()
 {
 	const auto Rebuild = [this](UInstancedStaticMeshComponent& Ring, float Radius, float Height)

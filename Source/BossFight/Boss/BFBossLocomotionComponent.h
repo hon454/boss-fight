@@ -1,5 +1,6 @@
 #pragma once
 
+#include "Boss/BFBossDive.h"
 #include "Components/ActorComponent.h"
 #include "BFBossLocomotionComponent.generated.h"
 
@@ -43,8 +44,12 @@ public:
 	// TrackingRate comes from the attack; 0 keeps the boss from turning toward the target. HitTrackingRate is the turn rate
 	// after the facing locks; 0 holds the locked facing.
 	void BeginAttackTracking(const AActor* Target, float AimYawDegrees, float TrackingRate, float HitTrackingRate = 0.f);
-	// Locks the facing once Montage reaches LockPosition (montage seconds). Checked every tick while tracking.
-	void SetFacingLockPosition(const UAnimMontage* Montage, float LockPosition);
+	// Holds the facing until Montage reaches TrackingStart and locks it once Montage reaches LockPosition (montage seconds). Checked every
+	// tick while tracking.
+	void SetFacingLockPosition(const UAnimMontage* Montage, float LockPosition, float TrackingStart = 0.f);
+	// Moves the boss onto the tracked target through the motion warping windows of the montage that locks the facing. The way follows the
+	// target until the facing locks.
+	void BeginDive(const FBFBossDive& InDive);
 	void LockFacing();
 	void EndAttackTracking();
 	bool IsFacingLocked() const { return bFacingLocked; }
@@ -80,13 +85,18 @@ private:
 	void StopWalk();
 	bool StartTurn(const AActor* Target);
 	void UpdateTurnWarp();
+	void UpdateDiveWarp();
+	void EndDive();
 
 	bool bFacingLocked = false;
+	float TrackingRate = 0.f;
 	float HitTrackingRate = 0.f;
 	TWeakObjectPtr<const AActor> TrackedTarget;
 	float TrackedAimYaw = 0.f;
 	TWeakObjectPtr<const UAnimMontage> LockMontage;
 	float LockPosition = -1.f;
+	float TrackingStart = 0.f;
+	FBFBossDive Dive;
 	TWeakObjectPtr<const AActor> TurnTarget;
 	TWeakObjectPtr<const UAnimMontage> TurnMontage;
 	float TurnStartYaw = 0.f;

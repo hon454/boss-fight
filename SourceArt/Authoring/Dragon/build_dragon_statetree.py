@@ -92,19 +92,23 @@ PATTERNS = [
     # other claw cannot answer at once. From 60 degrees the dragon ended 75 degrees past the player and swung back with the other claw.
     ('TurnLeftClawSwipe', 800.0, 1000.0, 75.0, 135.0, 1.0, 3.0, 0.0),
     ('TurnRightClawSwipe', 800.0, 1000.0, 75.0, 135.0, 1.0, 3.0, 0.0),
-    # A jump back with a fan of fire (Q-040), for a player close in front and, as a state of its own, one under the belly. ATTACKS, COOLDOWNS,
-    # ABOVE_MIN_ANGLE and MOVES below complete the rows.
-    ('BackJumpBreath', 0.0, 950.0, 0.0, 60.0, 15.0, 1.0, 0.0),
-    ('BackJumpBreathBelly', 0.0, 400.0, 60.0, 180.0, 15.0, 1.0, 0.0),
+    # A jump back with a fan of fire (Q-040) or into a dive onto the player (Q-043), for a player close in front and, as states of their own,
+    # one under the belly. The two attacks have the same places and one cooldown, so only the jump itself tells which one comes. Together
+    # they weigh 1.0, as much as a slam. ATTACKS, COOLDOWNS, ABOVE_MIN_ANGLE and MOVES below complete the rows.
+    ('BackJumpBreath', 0.0, 950.0, 0.0, 60.0, 15.0, 0.7, 0.0),
+    ('BackJumpBreathBelly', 0.0, 400.0, 60.0, 180.0, 15.0, 0.7, 0.0),
+    ('DiveSlam', 0.0, 950.0, 0.0, 60.0, 15.0, 0.3, 0.0),
+    ('DiveSlamBelly', 0.0, 400.0, 60.0, 180.0, 15.0, 0.3, 0.0),
 ]
-# States whose attack or cooldown tag is not their own name. The two jumps wait for each other: Q-043's drop will share the tag too.
-ATTACKS = {'BackJumpBreathBelly': 'BackJumpBreath'}
-COOLDOWNS = {'BackJumpBreath': 'BackJump', 'BackJumpBreathBelly': 'BackJump'}
+# States whose attack or cooldown tag is not their own name. The attacks that jump back wait for each other.
+ATTACKS = {'BackJumpBreathBelly': 'BackJumpBreath', 'DiveSlamBelly': 'DiveSlam'}
+COOLDOWNS = {name: 'BackJump' for name in ('BackJumpBreath', 'BackJumpBreathBelly', 'DiveSlam', 'DiveSlamBelly')}
 # The minimum angle itself is not in these ranges: it belongs to the state in front.
-ABOVE_MIN_ANGLE = {'BackJumpBreathBelly'}
+ABOVE_MIN_ANGLE = {'BackJumpBreathBelly', 'DiveSlamBelly'}
 # Attacks that need room for their root motion: direction from the facing (degrees), distance (cm). The distance is the clip's own
-# (BossFight.Dragon.AI.BackJumpNeedsTheRoomOfItsClip compares them).
-MOVES = {'BackJumpBreath': (180.0, 2450.0)}
+# (BossFight.Dragon.AI.BackJumpNeedsTheRoomOfItsClip compares them). For DiveSlam it is the jump alone: where the dive ends depends on where the
+# player goes in the seconds after the choice, so the attack shortens its own slide.
+MOVES = {'BackJumpBreath': (180.0, 2450.0), 'DiveSlam': (180.0, 3000.0)}
 # Patterns for a player on one side of the dragon only: -1 is its left (SignedAngle below 0), 1 its right. The others take both sides.
 SIDES = {'TurnLeftClawSwipe': -1, 'TurnRightClawSwipe': 1, 'FlameSweep': 1}
 # Closer minimum distances for a part of the row's angles: (min distance, |angle| min, |angle| max), from the hit map measured in PIE every

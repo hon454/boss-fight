@@ -1,6 +1,7 @@
 #include "AbilitySystem/BFAnimNotify_GameplayCue.h"
 
 #include "BossFight.h"
+#include "Animation/AnimNotifyLibrary.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Engine/World.h"
 #include "GameFramework/Actor.h"
@@ -52,7 +53,9 @@ void UBFAnimNotifyState_GameplayCue::NotifyBegin(USkeletalMeshComponent* MeshCom
 	}
 	UE_LOG(LogBossFight, Log, TEXT("BFCue add tag=%s owner=%s animation=%s duration=%.3f frame=%llu time=%.4f"), *CueTag.ToString(), *GetNameSafe(MeshComp->GetOwner()), *GetNameSafe(Animation),
 		TotalDuration, GFrameCounter, MeshComp->GetWorld()->GetTimeSeconds());
-	UGameplayCueManager::AddGameplayCue_NonReplicated(MeshComp->GetOwner(), CueTag, MakeParameters(MeshComp));
+	FGameplayCueParameters Parameters = MakeParameters(MeshComp);
+	Parameters.RawMagnitude = UAnimNotifyLibrary::GetCurrentAnimationNotifyStateTime(EventReference);
+	UGameplayCueManager::AddGameplayCue_NonReplicated(MeshComp->GetOwner(), CueTag, Parameters);
 }
 
 void UBFAnimNotifyState_GameplayCue::NotifyEnd(USkeletalMeshComponent* MeshComp, UAnimSequenceBase* Animation, const FAnimNotifyEventReference& EventReference)

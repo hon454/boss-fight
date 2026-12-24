@@ -119,7 +119,7 @@ USceneComponent* ABFCharacterBase::GetHitShakeComponent() const
 	return GetMesh();
 }
 
-bool ABFCharacterBase::IsGuardingAgainst(const AActor* Attacker) const
+bool ABFCharacterBase::IsGuardingAgainst(const AActor* Attacker, bool bFromAnySide) const
 {
 	return false;
 }

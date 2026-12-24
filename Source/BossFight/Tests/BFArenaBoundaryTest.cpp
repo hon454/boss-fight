@@ -21,6 +21,8 @@
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFArenaCanReachTest, "BossFight.Arena.CanReach",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFArenaRoomTest, "BossFight.Arena.Room",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFArenaCanReachFollowsRadiusTest, "BossFight.Arena.CanReachFollowsRadius",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFArenaWallFollowsRadiusTest, "BossFight.Arena.WallFollowsRadius",
@@ -111,6 +113,35 @@ bool FBFArenaCanReachTest::RunTest(const FString& Parameters)
 	TestFalse(TEXT("A vertical direction"), CanReach(Center, FVector::UpVector, 100.f));
 	TestFalse(TEXT("A negative distance"), CanReach(Center, Forward, -100.f));
 	TestFalse(TEXT("A margin wider than the radius"), CanReach(Center, Forward, 0.f, 5100.f));
+	return true;
+}
+
+bool FBFArenaRoomTest::RunTest(const FString& Parameters)
+{
+	using namespace BFArenaBoundaryTestData;
+
+	const auto Room = [](const FVector& Start, const FVector& Direction, float Margin = BossMargin)
+	{
+		return BFArenaBoundaryRules::GetRoom(Center, Radius, Margin, Start, Direction);
+	};
+	const FVector Forward = FVector::ForwardVector;
+	const FVector Right = FVector::RightVector;
+
+	TestEqual(TEXT("From the centre to the ring"), Room(Center, Forward), 4100.f, 0.1f);
+	TestEqual(TEXT("From 30 m outward"), Room(Center + Forward * 3000.f, Forward), 1100.f, 0.1f);
+	TestEqual(TEXT("From 30 m inward, across the circle"), Room(Center + Forward * 3000.f, -Forward), 7100.f, 0.1f);
+	TestEqual(TEXT("From 9 m to the side, along the chord"), Room(Center + Right * 900.f, Forward), 4000.f, 0.1f);
+	TestEqual(TEXT("From outside the ring, inward and out on the other side"), Room(Center + Forward * 4500.f, -Forward), 8600.f, 0.1f);
+	TestEqual(TEXT("From outside the ring, outward"), Room(Center + Forward * 4500.f, Forward), 0.f);
+	TestEqual(TEXT("From outside the ring, past the circle"), Room(Center + Forward * 4500.f, Right), 0.f);
+	TestEqual(TEXT("The slope of the direction does not count"), Room(Center, FVector(1.f, 0.f, 5.f)), 4100.f, 0.1f);
+	TestEqual(TEXT("A zero direction"), Room(Center, FVector::ZeroVector), 0.f);
+	TestEqual(TEXT("A margin wider than the radius"), Room(Center, Forward, 5100.f), 0.f);
+
+	FBFTestWorld World;
+	TestTrue(TEXT("Without a boundary there is no limit"), ABFArenaBoundary::GetBossRoom(World.Get(), Center, Forward, 50.f) > 1.e6f);
+	SpawnBoundary(*World.Get(), Radius);
+	TestEqual(TEXT("The boss's room ends the margin inside the boss's ring"), ABFArenaBoundary::GetBossRoom(World.Get(), Center, Forward, 50.f), 4050.f, 0.1f);
 	return true;
 }
 

@@ -33,6 +33,20 @@ namespace BFArenaBoundaryRules
 		return FVector::DistSquared2D(Arrival, Center) <= FMath::Square(Room);
 	}
 
+	float GetRoom(const FVector& Center, float Radius, float Margin, const FVector& Start, const FVector& Direction)
+	{
+		const double Inside = Radius - Margin;
+		const FVector2D Along(Direction.GetSafeNormal2D());
+		if (Inside <= 0.0 || Along.IsZero())
+		{
+			return 0.f;
+		}
+		const FVector2D FromCenter(Start - Center);
+		const double ToMiddle = -FVector2D::DotProduct(FromCenter, Along);
+		const double HalfChordSquared = FMath::Square(Inside) - (FromCenter.SizeSquared() - FMath::Square(ToMiddle));
+		return HalfChordSquared < 0.0 ? 0.f : static_cast<float>(FMath::Max(ToMiddle + FMath::Sqrt(HalfChordSquared), 0.0));
+	}
+
 	float GetRingInnerDistance(float Radius, int32 Segments)
 	{
 		return Segments >= MinSegments ? Radius * FMath::Cos(HalfSegmentAngle(Segments)) : 0.f;

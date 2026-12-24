@@ -28,7 +28,7 @@ public:
 	virtual void PossessedBy(AController* NewController) override;
 
 	virtual USceneComponent* GetHitShakeComponent() const;
-	virtual bool IsGuardingAgainst(const AActor* Attacker) const;
+	virtual bool IsGuardingAgainst(const AActor* Attacker, bool bFromAnySide) const;
 	virtual void HandleGuardedHit(const UBFAttackDefinition& Attack, AActor* Attacker);
 
 	void FillAllVitalsToMax();

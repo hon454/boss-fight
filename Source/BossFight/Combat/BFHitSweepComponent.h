@@ -3,6 +3,7 @@
 #include "Combat/BFBoneSweepRules.h"
 #include "Combat/BFBoneSweepShape.h"
 #include "Combat/BFHitDetectionRules.h"
+#include "Combat/BFShockwave.h"
 #include "Combat/BFWeaponDefinition.h"
 #include "Components/ActorComponent.h"
 #include "UObject/ObjectKey.h"
@@ -57,7 +58,9 @@ public:
 
 	void SetWeapon(USkeletalMeshComponent* InWeaponMesh, const FBFWeaponSweepShape& InShape);
 	// WindowShapes holds one list per hit window opened after this call, in order (BFBoneSweepRules::SelectWindowShapes).
-	void SetBoneShapes(USkeletalMeshComponent* InBodyMesh, TConstArrayView<FBFBoneSweepShape> InShapes, TConstArrayView<FBFBoneSweepShapeList> InWindowShapes = {});
+	// The shockwave is swept along with the shapes and hits in the same windows.
+	void SetBoneShapes(USkeletalMeshComponent* InBodyMesh, TConstArrayView<FBFBoneSweepShape> InShapes, TConstArrayView<FBFBoneSweepShapeList> InWindowShapes = {},
+		const FBFShockwave& InShockwave = FBFShockwave());
 	void SetSubdivision(float InSubdivisionDistance, int32 InMaxSubdivisions);
 
 	void BeginHitWindow(const UAnimMontage* Montage, float WindowStart, float WindowEnd);
@@ -99,8 +102,11 @@ private:
 	void ApplyBoneShapes(TConstArrayView<FBFBoneSweepShape> InShapes);
 	TArray<FBFBoneSweepSegment> GetBoneSegments(TFunctionRef<FTransform(int32 MeshBone)> BoneTransform) const;
 	TOptional<TArray<FBFBoneSweepSegment>> SampleClipSegments(const UAnimMontage& Montage, float Position, const FTransform& Mesh) const;
-	void SweepBonesBetween(const FSample& Previous, const FSample& Current);
-	void HandleNewHit(const FHitResult& Hit);
+	// Sweeps the part of the way between the samples that lies in Positions.
+	void SweepBonesBetween(const FSample& Previous, const FSample& Current, const FFloatInterval& Positions);
+	void SweepShockwave(const FSample& Previous, const FSample& Current);
+	TArray<FHitResult> SweepCapsule(const FVector& Start, const FVector& End, const FQuat& Rotation, const FCollisionShape& Capsule, const FFloatInterval& Positions);
+	void HandleNewHit(const FHitResult& Hit, bool bShockwave = false);
 	void UnbindPoseMesh();
 
 	UPROPERTY(VisibleInstanceOnly, BlueprintReadOnly, Transient, Category = "Hit Sweep", meta = (AllowPrivateAccess = true))
@@ -123,6 +129,8 @@ private:
 	TArray<int32> BoneShapeEndIndices;
 	TArray<int32> BoneShapeChain;
 
+	FBFShockwave Shockwave;
+	TOptional<FVector> ShockwavePlace;
 	FBFWeaponSweepShape Shape;
 	float SubdivisionDistance = 0.f;
 	int32 MaxSubdivisions = 1;

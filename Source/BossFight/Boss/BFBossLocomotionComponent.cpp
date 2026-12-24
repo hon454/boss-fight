@@ -6,6 +6,8 @@
 #include "AbilitySystem/BFGameplayTags.h"
 #include "Animation/AnimInstance.h"
 #include "Animation/AnimMontage.h"
+#include "Arena/BFArenaBoundary.h"
+#include "Boss/BFBossDiveRules.h"
 #include "Boss/BFBossLocomotionRules.h"
 #include "Boss/BFBossLocomotionSettings.h"
 #include "BossFight.h"
@@ -90,11 +92,14 @@ void UBFBossLocomotionComponent::ResetForRetry()
 {
 	StopWalk();
 	bFacingLocked = false;
+	TrackingRate = 0.f;
 	HitTrackingRate = 0.f;
 	TrackedTarget.Reset();
 	TrackedAimYaw = 0.f;
 	LockMontage.Reset();
 	LockPosition = -1.f;
+	TrackingStart = 0.f;
+	EndDive();
 	UMotionWarpingComponent* MotionWarping = GetMotionWarping();
 	if (MotionWarping && Settings)
 	{
@@ -125,11 +130,19 @@ void UBFBossLocomotionComponent::TickComponent(float DeltaTime, ELevelTick TickT
 
 	if (TrackedTarget.IsValid() && !bFacingLocked && LockMontage.IsValid())
 	{
-		const UAnimInstance* AnimInstance = GetAnimInstance();
-		if (AnimInstance && AnimInstance->Montage_IsPlaying(LockMontage.Get())
-			&& BFBossLocomotionRules::ShouldLockFacing(AnimInstance->Montage_GetPosition(LockMontage.Get()), LockPosition))
+		if (IsPlaying(LockMontage.Get()))
 		{
-			LockFacing();
+			const float Position = GetAnimInstance()->Montage_GetPosition(LockMontage.Get());
+			if (BFBossLocomotionRules::ShouldTrack(Position, TrackingStart))
+			{
+				SetRotationRate(TrackingRate);
+			}
+			// Before the lock: the windows that follow it must find their targets, or the engine turns them off for good.
+			UpdateDiveWarp();
+			if (BFBossLocomotionRules::ShouldLockFacing(Position, LockPosition))
+			{
+				LockFacing();
+			}
 		}
 	}
 	if (TrackedTarget.IsValid() && (!bFacingLocked || HitTrackingRate > 0.f))
@@ -139,13 +152,23 @@ void UBFBossLocomotionComponent::TickComponent(float DeltaTime, ELevelTick TickT
 	UpdateTurnWarp();
 }
 
-void UBFBossLocomotionComponent::SetFacingLockPosition(const UAnimMontage* Montage, float InLockPosition)
+void UBFBossLocomotionComponent::SetFacingLockPosition(const UAnimMontage* Montage, float InLockPosition, float InTrackingStart)
 {
 	LockMontage = Montage;
 	LockPosition = InLockPosition;
+	TrackingStart = InTrackingStart;
+	if (!BFBossLocomotionRules::ShouldTrack(0.f, TrackingStart))
+	{
+		SetRotationRate(0.f);
+	}
 }
 
-void UBFBossLocomotionComponent::BeginAttackTracking(const AActor* Target, float AimYawDegrees, float TrackingRate, float InHitTrackingRate)
+void UBFBossLocomotionComponent::BeginDive(const FBFBossDive& InDive)
+{
+	Dive = InDive;
+}
+
+void UBFBossLocomotionComponent::BeginAttackTracking(const AActor* Target, float AimYawDegrees, float InTrackingRate, float InHitTrackingRate)
 {
 	if (IsOwnerDead())
 	{
@@ -155,8 +178,11 @@ void UBFBossLocomotionComponent::BeginAttackTracking(const AActor* Target, float
 	bFacingLocked = false;
 	LockMontage.Reset();
 	LockPosition = -1.f;
+	TrackingStart = 0.f;
+	EndDive();
 	TrackedTarget = Target;
 	TrackedAimYaw = AimYawDegrees;
+	TrackingRate = InTrackingRate;
 	HitTrackingRate = InHitTrackingRate;
 	SetAimedFocus(Target, AimYawDegrees);
 	SetRotationRate(TrackingRate);
@@ -177,10 +203,13 @@ void UBFBossLocomotionComponent::LockFacing()
 void UBFBossLocomotionComponent::EndAttackTracking()
 {
 	bFacingLocked = false;
+	TrackingRate = 0.f;
 	HitTrackingRate = 0.f;
 	TrackedTarget.Reset();
 	LockMontage.Reset();
 	LockPosition = -1.f;
+	TrackingStart = 0.f;
+	EndDive();
 	SetRotationRate(0.f);
 	UE_LOG(LogBossFight, Log, TEXT("BFBossLoco tracking end yaw=%.2f frame=%llu"), GetOwner()->GetActorRotation().Yaw, GFrameCounter);
 }
@@ -354,4 +383,49 @@ void UBFBossLocomotionComponent::UpdateTurnWarp()
 	}
 	// The facing was fixed when the turn started (TurnWarpYaw). Only the location follows the boss.
 	MotionWarping->AddOrUpdateWarpTargetFromLocationAndRotation(Settings->TurnWarpTargetName, GetOwner()->GetActorLocation(), FRotator(0.f, TurnWarpYaw, 0.f));
+}
+
+void UBFBossLocomotionComponent::UpdateDiveWarp()
+{
+	const ACharacter* Boss = Cast<ACharacter>(GetOwner());
+	UMotionWarpingComponent* MotionWarping = GetMotionWarping();
+	const AActor* Target = TrackedTarget.Get();
+	const UAnimMontage* Montage = LockMontage.Get();
+	if (!Dive.IsSet() || !Boss || !MotionWarping || !Target || !Montage)
+	{
+		return;
+	}
+	const float Position = GetAnimInstance()->Montage_GetPosition(Montage);
+	const auto TravelToEndOf = [Boss, Montage, Position](FName WarpTarget)
+	{
+		TArray<FMotionWarpingWindowData> Windows;
+		UMotionWarpingUtilities::GetMotionWarpingWindowsForWarpTargetFromAnimation(Montage, WarpTarget, Windows);
+		if (Windows.IsEmpty())
+		{
+			return 0.f;
+		}
+		const FVector Travel = UMotionWarpingUtilities::ExtractRootMotionFromAnimation(Montage, Position, Windows[0].EndTime).GetTranslation();
+		return static_cast<float>(Boss->GetBaseRotationOffset().RotateVector(Travel).X);
+	};
+	const FBFBossDiveTravel Travel{ TravelToEndOf(Dive.GlideTarget), TravelToEndOf(Dive.ImpactTarget), TravelToEndOf(Dive.StopTarget) };
+	const FVector Root = Boss->GetActorLocation();
+	const FBFBossDivePath Path = BFBossDiveRules::PlanPath(Dive, Travel, Root, Boss->GetActorForwardVector(), Target->GetActorLocation(),
+		[this](const FVector& Start, const FVector& Direction) { return ABFArenaBoundary::GetBossRoom(GetWorld(), Start, Direction, Dive.ArenaMargin); });
+	MotionWarping->AddOrUpdateWarpTargetFromLocation(Dive.GlideTarget, Path.Glide);
+	MotionWarping->AddOrUpdateWarpTargetFromLocation(Dive.ImpactTarget, Path.Impact);
+	MotionWarping->AddOrUpdateWarpTargetFromLocation(Dive.StopTarget, Path.Stop);
+	UE_CLOG(BFBossLocomotionRules::ShouldLockFacing(Position, LockPosition), LogBossFight, Log,
+		TEXT("BFBossLoco dive locked target=%s at=%s root=%s distance=%.1f glide=%s impact=%s stop=%s slide=%.1f frame=%llu time=%.4f"), *GetNameSafe(Target),
+		*Target->GetActorLocation().ToCompactString(), *Root.ToCompactString(), FVector::Dist2D(Root, Target->GetActorLocation()), *Path.Glide.ToCompactString(), *Path.Impact.ToCompactString(),
+		*Path.Stop.ToCompactString(), FVector::Dist2D(Path.Impact, Path.Stop), GFrameCounter, GetWorld()->GetTimeSeconds());
+}
+
+void UBFBossLocomotionComponent::EndDive()
+{
+	UMotionWarpingComponent* MotionWarping = GetMotionWarping();
+	if (MotionWarping && Dive.IsSet())
+	{
+		MotionWarping->RemoveWarpTargets({ Dive.GlideTarget, Dive.ImpactTarget, Dive.StopTarget });
+	}
+	Dive = FBFBossDive();
 }

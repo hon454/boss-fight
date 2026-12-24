@@ -1,6 +1,8 @@
 #pragma once
 
+#include "Boss/BFBossDive.h"
 #include "Combat/BFBoneSweepShape.h"
+#include "Combat/BFShockwave.h"
 #include "Engine/DataAsset.h"
 #include "BFBossAttackDefinition.generated.h"
 
@@ -41,6 +43,11 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Tracking", meta = (ClampMin = 0.0, Units = "deg/s"))
 	float TrackingRate = 0.f;
 
+	// When the turn toward the target starts, in montage seconds. Until then the body keeps the facing it had when the attack was chosen.
+	// Used only with a montage that has a hit window or fires projectiles.
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Tracking", meta = (ClampMin = 0.0, Units = "s"))
+	float TrackingStart = 0.f;
+
 	// How fast the boss keeps turning toward the target after the facing locks, through the hit windows. 0 holds the
 	// locked facing until the attack ends.
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Tracking", meta = (ClampMin = 0.0, Units = "deg/s"))
@@ -55,6 +62,10 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Tracking", meta = (ClampMin = 0.0, Units = "s"))
 	float FacingLockLead = 0.f;
 
+	// The way to the target's place, fixed when the facing locks. Used only with a montage that has a hit window or fires projectiles.
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Dive")
+	FBFBossDive Dive;
+
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Hit Sweep")
 	TArray<FBFBoneSweepShape> Shapes;
 
@@ -62,6 +73,9 @@ public:
 	// empty one, sweeps Shapes.
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Hit Sweep")
 	TArray<FBFBoneSweepShapeList> WindowShapes;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Hit Sweep")
+	FBFShockwave Shockwave;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Hit Sweep", meta = (ClampMin = 0.0, Units = "cm"))
 	float SweepSubdivisionDistance = 50.f;

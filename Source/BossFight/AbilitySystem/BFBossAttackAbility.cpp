@@ -76,7 +76,7 @@ void UBFBossAttackAbility::ActivateAbility(const FGameplayAbilitySpecHandle Hand
 	if (UBFHitSweepComponent* HitSweep = GetHitSweep())
 	{
 		const ACharacter* Character = Cast<ACharacter>(GetAvatarActorFromActorInfo());
-		HitSweep->SetBoneShapes(Character ? Character->GetMesh() : nullptr, CurrentAttack->Shapes, CurrentAttack->WindowShapes);
+		HitSweep->SetBoneShapes(Character ? Character->GetMesh() : nullptr, CurrentAttack->Shapes, CurrentAttack->WindowShapes, CurrentAttack->Shockwave);
 		HitSweep->SetSubdivision(CurrentAttack->SweepSubdivisionDistance, CurrentAttack->MaxSweepSubdivisions);
 		ActivationWindowSerial = HitSweep->GetHitWindowSerial();
 	}
@@ -102,7 +102,8 @@ void UBFBossAttackAbility::ActivateAbility(const FGameplayAbilitySpecHandle Hand
 			// Judged on the montage position, not a world timer, so a hitstop before the lock cannot pull it ahead of the hit window.
 			LockAt = BFBossLocomotionRules::FacingLockTime(WindowStart, CurrentAttack->FacingLockLead);
 			LockDelay = LockAt / CurrentAttack->PlayRate;
-			Locomotion->SetFacingLockPosition(CurrentAttack->Montage, LockAt);
+			Locomotion->SetFacingLockPosition(CurrentAttack->Montage, LockAt, CurrentAttack->TrackingStart);
+			Locomotion->BeginDive(CurrentAttack->Dive);
 		}
 	}
 
@@ -200,7 +201,9 @@ void UBFBossAttackAbility::OnHitEvent(FGameplayEventData Payload)
 		return;
 	}
 	const FHitResult* Hit = Payload.TargetData.Num() > 0 && Payload.TargetData.Get(0) ? Payload.TargetData.Get(0)->GetHitResult() : nullptr;
-	const EBFAttackHitResult Result = BFDamageApplication::ApplyAttackDamage(*OwnASC, *TargetASC, CurrentAttack->DamageEffect, *HitAttack, GetAbilityLevel(), Hit);
+	const bool bGuardedFromAnySide = CurrentAttack->Shockwave.bGuardedFromAnySide && Payload.InstigatorTags.HasTagExact(BFGameplayTags::Hit_Shockwave);
+	const EBFAttackHitResult Result = BFDamageApplication::ApplyAttackDamage(*OwnASC, *TargetASC, CurrentAttack->DamageEffect, *HitAttack, GetAbilityLevel(), Hit,
+		bGuardedFromAnySide);
 	UE_LOG(LogBossFight, Log, TEXT("BFBossAttack hit attack=%s target=%s window=%d window_index=%d hit_attack=%s result=%d frame=%llu time=%.4f"), *GetNameSafe(CurrentAttack),
 		*GetNameSafe(Payload.Target.Get()), WindowSerial, WindowIndex, *GetNameSafe(HitAttack), static_cast<int32>(Result), GFrameCounter, GetWorld()->GetTimeSeconds());
 	if (Result != EBFAttackHitResult::Negated)

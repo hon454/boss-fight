@@ -16,6 +16,7 @@
 #include "Character/BFDamageReactionSettings.h"
 #include "Character/BFPlayerCharacter.h"
 #include "Combat/BFAttackDefinition.h"
+#include "Combat/BFDamageApplication.h"
 #include "Combat/BFDamageRules.h"
 #include "Combat/BFShieldDefinition.h"
 #include "Components/SkeletalMeshComponent.h"
@@ -46,6 +47,8 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFGuardWaitsForReactionsTest, "BossFight.Guard
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFGuardFrontHitTest, "BossFight.Guard.FrontHitIsBlocked",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFGuardBackHitTest, "BossFight.Guard.BackHitIsNotBlocked",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFGuardAnySideTest, "BossFight.Guard.BlowGuardedFromAnySide",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFGuardIFramesTest, "BossFight.Guard.IFramesBeforeGuard",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
@@ -851,6 +854,35 @@ bool FBFGuardBackHitTest::RunTest(const FString& Parameters)
 	TestFalse(TEXT("The hit reaction ends the guard"), Fixture.Has(BFGameplayTags::State_Guard));
 	TestFalse(TEXT("No guard hit"), Fixture.Has(BFGameplayTags::State_GuardHit));
 	Fixture.LowerGuard();
+	return true;
+}
+
+// A blow that is guarded from any side does not ask where its attacker stands. It still asks for a guard.
+bool FBFGuardAnySideTest::RunTest(const FString& Parameters)
+{
+	using namespace BFGuardTestData;
+
+	for (const FVector& From : { FromFront, FVector::RightVector, -FVector::RightVector, FromBack })
+	{
+		for (const bool bGuards : { true, false })
+		{
+			FFixture Fixture;
+			if (!Fixture.Spawn(*this) || (bGuards && !Fixture.RaiseGuardAndWait(*this)))
+			{
+				return false;
+			}
+			Fixture.AimFrom(From);
+			const float HPBefore = Fixture.HP();
+			const float StaminaBefore = Fixture.Stamina();
+			const EBFAttackHitResult Result = BFDamageApplication::ApplyAttackDamage(*Fixture.Attacker->GetAbilitySystemComponent(), *Fixture.ASC, Fixture.Attacker->DamageEffect, *Fixture.Attack, 1.f,
+				nullptr, true);
+			const FString Case = FString::Printf(TEXT("%s against a blow from %s"), bGuards ? TEXT("A guard") : TEXT("No guard"), *From.ToCompactString());
+			TestTrue(Case, Result == (bGuards ? EBFAttackHitResult::Guarded : EBFAttackHitResult::Hit));
+			TestEqual(Case + TEXT(": HP lost"), HPBefore - Fixture.HP(), bGuards ? Fixture.GuardedDamage() : Fixture.UnguardedDamage(), 0.01f);
+			TestEqual(Case + TEXT(": Stamina lost"), StaminaBefore - Fixture.Stamina(), bGuards ? Fixture.Attack->GuardStaminaCost : 0.f, 0.01f);
+			Fixture.LowerGuard();
+		}
+	}
 	return true;
 }
 

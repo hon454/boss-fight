@@ -19,7 +19,8 @@ public:
 	FGameplayTag CueTag;
 };
 
-// Keeps CueTag active on the mesh owner, locally, while the notify is open, and logs its start and end.
+// Keeps CueTag active on the mesh owner, locally, while the notify is open, and logs its start and end. The cue gets the seconds that the
+// animation is past the start of the notify as its RawMagnitude.
 UCLASS(meta = (DisplayName = "BF Active Gameplay Cue"))
 class BOSSFIGHT_API UBFAnimNotifyState_GameplayCue : public UAnimNotifyState
 {

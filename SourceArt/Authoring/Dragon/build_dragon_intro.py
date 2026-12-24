@@ -191,20 +191,19 @@ def _camera_at(keys, time, montage_seconds, bones):
     return camera, unreal.MathLibrary.v_lerp(aim_of(first), aim_of(last), share)
 
 
-def _build_shake(name):
-    path = FOLDER + '/' + name
+def build_shake(folder, name, values):
+    path = folder + '/' + name
     if EAL.does_asset_exist(path):
         blueprint = EAL.load_asset(path)
     else:
         factory = unreal.BlueprintFactory()
         factory.set_editor_property('parent_class', unreal.CameraShakeBase)
-        blueprint = unreal.AssetToolsHelpers.get_asset_tools().create_asset(name, FOLDER, unreal.Blueprint, factory)
+        blueprint = unreal.AssetToolsHelpers.get_asset_tools().create_asset(name, folder, unreal.Blueprint, factory)
     shake = unreal.get_default_object(blueprint.generated_class())
     pattern = shake.get_editor_property('root_shake_pattern')
     if not isinstance(pattern, unreal.PerlinNoiseCameraShakePattern):
         pattern = unreal.new_object(unreal.PerlinNoiseCameraShakePattern, outer=shake)
         shake.set_editor_property('root_shake_pattern', pattern)
-    values = SHAKES[name]
     for key in ('rotation_amplitude_multiplier', 'rotation_frequency_multiplier', 'location_amplitude_multiplier', 'location_frequency_multiplier'):
         pattern.set_editor_property(key, 1.0)
     for key in ('duration', 'blend_in_time', 'blend_out_time'):
@@ -361,7 +360,7 @@ def _cue(seconds, cue, on_floor):
 
 
 def build(only=None):
-    res = {'shakes': {name: _build_shake(name) for name in SHAKES}}
+    res = {'shakes': {name: build_shake(FOLDER, name, values) for name, values in SHAKES.items()}}
     bones = _Bones()
     takes = []
     for take in TAKES:

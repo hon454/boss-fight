@@ -156,7 +156,7 @@ def shapes_list(shapes):
     lst.import_text('(Shapes=(%s))' % ','.join(s.export_text() for s in shapes))
     return lst
 
-def attack(name, montage, hit_attack, shapes, aim=0.0, tracking=(0.0, 0.2), hit_tracking=0.0, follow_through=0.0, window_hits=(), window_shapes=(), link=None):
+def attack(name, montage, hit_attack, shapes, aim=0.0, tracking=(0.0, 0.2), hit_tracking=0.0, follow_through=0.0, window_hits=(), window_shapes=(), link=None, tracking_start=0.0, dive='', shockwave=''):
     a = base.data_asset(unreal.BFBossAttackDefinition, D + '/Data', name)
     a.set_editor_property('montage', montage)
     a.set_editor_property('hit_attack', hit_attack)
@@ -167,6 +167,14 @@ def attack(name, montage, hit_attack, shapes, aim=0.0, tracking=(0.0, 0.2), hit_
     a.set_editor_property('tracking_rate', tracking[0])
     a.set_editor_property('facing_lock_lead', tracking[1])
     a.set_editor_property('hit_tracking_rate', hit_tracking)
+    a.set_editor_property('tracking_start', tracking_start)
+    # The fields of Dive and Shockwave are EditDefaultsOnly, as the shapes' are.
+    way = unreal.BFBossDive()
+    way.import_text('(%s)' % dive)
+    a.set_editor_property('dive', way)
+    wave = unreal.BFShockwave()
+    wave.import_text('(%s)' % shockwave)
+    a.set_editor_property('shockwave', wave)
     a.set_editor_property('follow_through_end', follow_through)
     a.set_editor_property('damage_effect', ge_class())
     frm, to, chance = link if link else ('None', 'None', 0.0)
@@ -752,6 +760,79 @@ BACK_JUMP_PATHS = ['/Montages/AM_Dragon_BackJumpBreath', '/Data/DA_Dragon_BackJu
 def save_back_jump_breath():
     return {p: EAL.save_asset(D + p, only_if_is_dirty=False) for p in BACK_JUMP_PATHS}
 
+# --- DiveSlam (spec Q-043). The dragon springs back as in BackJumpBreath, rises to 27 m, hangs there for no beat or one of the wings and
+# dives on the player's place, mouth first. Sections Start, Loop, End; the optional link from Start to End skips the hang, so the
+# moment of the dive cannot be learnt by heart.
+# End frames at 24 fps, measured on the clip (context/out/q043 of the spec, 2026-12-23): the head begins to fall at 3, the body is down at the
+# height of a person at 16, it strikes at 18 and the slide stops at 37. The body slows to 12 m/s at 33.
+DIVE_FRAME = 1 / 24.0
+DIVE_LOCK, DIVE_GLIDE_END, DIVE_IMPACT, DIVE_STOP = 3 * DIVE_FRAME, 14 * DIVE_FRAME, 18 * DIVE_FRAME, 37 * DIVE_FRAME
+DIVE_HIT_WINDOW = (16 * DIVE_FRAME, 33 * DIVE_FRAME)
+# The turn starts when the jump has made 27.9 m of its 30 m, so the dragon lands where the tree's move check looked.
+DIVE_TRACKING_START, DIVE_TRACKING = 2.5, 90.0
+# The root stands this far short of the player as the mouth strikes (measured on the clip). The dive reaches players 22 to 58 m from the root.
+DIVE_REACH, DIVE_DISTANCE, DIVE_GLIDE_SHARE = 1270.0, (2200.0, 5800.0), 0.8
+# The slide ends this far inside the ring that stops the dragon. Its capsule takes 34 cm of it.
+DIVE_ARENA_MARGIN = 50.0
+DIVE_FOLLOW_THROUGH = 38 * DIVE_FRAME
+# The head and neck, the trunk and both forelegs. The bars from the chest to the forepaws close the gaps beside the trunk. They follow the leg's
+# bones: one straight bar left the bent leg and hit a player 2.4 m away from the body. The widest gap at a hit is 1.5 m (user, 2026-12-24).
+DIVE_SHAPES = [('Neck_02', 150.0, 'Head'), ('Jaw', 200.0), ('Pelvis', 140.0, 'Spine_03'), ('MetaCarpals_l', 200.0), ('MetaCarpals_r', 200.0)]
+DIVE_SHAPES += [(bone + side, 150.0, end) for side in ('_l', '_r') for bone, end in (('Carpals', 'Lowerarm' + side), ('Lowerarm', 'Upperarm' + side), ('Upperarm', 'Spine_03'))]
+# The strike also hits the ground around the root, so a player who runs in under the dragon is hit too (user, 2026-12-24). The dive passes over a
+# player closer than DIVE_DISTANCE, so at the strike the root is 9.3 m past the place where it locked. A player who was right under it then and
+# sprints away behind it (6.5 m/s) is 13.4 m behind the root. The radius is the smallest that reaches this player, also at 30 fps.
+DIVE_WAVE_RADIUS, DIVE_WAVE_SECONDS = 1350.0, 0.1
+DIVE_HIT = ('DA_Dragon_DiveSlamHit', 0.30, unreal.BFHitGrade.LARGE_BLOW, 50.0)
+# The dust and the camera shake: build_dragon_dive_fx.py.
+DIVE_CUE = 'GameplayCue.Dragon.DiveSlam'
+# One root motion warp for each part of the way: (target name, start, end) in End's seconds. The attack sets the three targets.
+DIVE_WARPS = [('BossDiveGlide', DIVE_LOCK, DIVE_GLIDE_END), ('BossDiveImpact', DIVE_GLIDE_END, DIVE_IMPACT), ('BossDiveStop', DIVE_IMPACT, DIVE_STOP)]
+
+def location_warps(m, warps):
+    # Each window moves the root to its target over the ground. The clip keeps its heights and its turns.
+    reset_track(m, 'MotionWarping')
+    for name, start, end in warps:
+        state = unreal.AnimationLibrary.add_animation_notify_state_event(m, 'MotionWarping', start, end - start, unreal.AnimNotifyState_MotionWarping)
+        mod = unreal.new_object(unreal.RootMotionModifier_SkewWarp, outer=state)
+        mod.set_editor_property('warp_target_name', name)
+        mod.set_editor_property('warp_translation', True)
+        mod.set_editor_property('ignore_z_axis', True)
+        mod.set_editor_property('warp_rotation', False)
+        mod.set_editor_property('subtract_remaining_root_motion', False)
+        state.set_editor_property('root_motion_modifier', mod)
+
+def dive_slam_montage():
+    clips = [EAL.load_asset(D + p) for p in base.DIVE_SLAM_PATHS]
+    names = list(base.DIVE_SLAM_PARTS)
+    m, starts, length = segment_montage('AM_Dragon_DiveSlam', [(n, c, 1.0) for n, c in zip(names, clips)])
+    set_sections(m, names, starts, ['Loop', 'End', 'None'])
+    swipe = EAL.load_asset(D + '/Montages/AM_Dragon_RightClawSwipe')
+    for k in ('blend_in', 'blend_out', 'blend_out_trigger_time', 'enable_auto_blend_out'):
+        m.set_editor_property(k, swipe.get_editor_property(k))
+    end = starts[2]
+    hit_windows(m, [(end + DIVE_HIT_WINDOW[0], end + DIVE_HIT_WINDOW[1])])
+    location_warps(m, [(name, end + a, end + b) for name, a, b in DIVE_WARPS])
+    cue_track(m, actives=[(end + DIVE_IMPACT, end + DIVE_STOP, DIVE_CUE)])
+    return m, starts, length
+
+def dive_slam():
+    m, starts, length = dive_slam_montage()
+    n, f, g, c = DIVE_HIT
+    h = hit(n, f, g, c)
+    glide, impact, stop = (name for name, _, _ in DIVE_WARPS)
+    way = 'GlideTarget="%s",ImpactTarget="%s",StopTarget="%s",ImpactReach=%f,GlideShare=%f,MinDistance=%f,MaxDistance=%f,ArenaMargin=%f' % (
+        glide, impact, stop, DIVE_REACH, DIVE_GLIDE_SHARE, DIVE_DISTANCE[0], DIVE_DISTANCE[1], DIVE_ARENA_MARGIN)
+    wave = 'StartTime=%f,Duration=%f,Radius=%f,bGuardedFromAnySide=True' % (starts[2] + DIVE_IMPACT, DIVE_WAVE_SECONDS, DIVE_WAVE_RADIUS)
+    a = attack('DA_Dragon_Attack_DiveSlam', m, h, [shape(*s) for s in DIVE_SHAPES], tracking=(DIVE_TRACKING, DIVE_HIT_WINDOW[0] - DIVE_LOCK), follow_through=starts[2] + DIVE_FOLLOW_THROUGH,
+               link=('Start', 'End', 0.5), tracking_start=DIVE_TRACKING_START, dive=way, shockwave=wave)
+    return {'montage': m.get_path_name(), 'sections': starts, 'length': length, 'attack': a.get_path_name()}
+
+DIVE_PATHS = ['/Montages/AM_Dragon_DiveSlam', '/Data/DA_Dragon_DiveSlamHit', '/Data/DA_Dragon_Attack_DiveSlam']
+
+def save_dive_slam():
+    return {p: EAL.save_asset(D + p, only_if_is_dirty=False) for p in DIVE_PATHS}
+
 # --- GameplayCues (AC8, AC9, AC10). Effects are Fab Niagara systems used as they are; the cue assets set placement and user
 # parameters. Sizes measured in impl-1/fx:
 #   breath flame NS_Dragon_LineFlame and sweep flame NS_Dragon_SweepFlame (build_dragon_throat_flame_fx.py), changed copies of
@@ -833,7 +914,7 @@ def projectile_component():
 
 def build():
     res = {}
-    for step in (muzzle, combo, slam, roar, fireballs, breath, flame_sweep, back_jump_breath, cues, follow_through, projectile_component, shield_fire_guard):
+    for step in (muzzle, combo, slam, roar, fireballs, breath, flame_sweep, back_jump_breath, dive_slam, cues, follow_through, projectile_component, shield_fire_guard):
         res[step.__name__] = step()
     os.makedirs(os.path.dirname(OUT), exist_ok=True)
     with open(OUT, 'w', encoding='utf-8') as fh:
@@ -849,7 +930,7 @@ PATHS = ['/Montages/AM_Dragon_RightClawAndBiteCombo', '/Montages/AM_Dragon_Right
          '/Data/DA_Dragon_Attack_RearingFireballs', '/Data/DA_Dragon_Attack_LineBreath', '/Data/DA_Dragon_Attack_FlameSweep', '/Data/DA_Dragon_Attack_RightClawSwipe', '/Data/DA_Dragon_Attack_LeftClawSwipe',
          '/Data/DA_Dragon_Attack_TailSwipeDouble',
          '/Cues/GC_Dragon_Roar', '/Cues/GC_Dragon_Breath', '/Cues/GC_Dragon_FlameSweep', '/Cues/GC_Dragon_Fireball', '/Cues/GC_Dragon_FireballExplosion', '/BP_Dragon'] + \
-        ['/Animations/AS_Dragon_' + n + '_RootMotion' for n in COPIES] + BACK_JUMP_PATHS
+        ['/Animations/AS_Dragon_' + n + '_RootMotion' for n in COPIES] + BACK_JUMP_PATHS + DIVE_PATHS
 
 def save_all():
     out = {p: EAL.save_asset(D + p, only_if_is_dirty=False) for p in PATHS}

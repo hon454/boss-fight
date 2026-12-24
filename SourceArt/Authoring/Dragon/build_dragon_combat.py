@@ -302,6 +302,7 @@ def build():
     res['left_claw_slam'] = left_claw_slam()
     res['turning_claws'] = turning_claws()
     res['back_jump_breath'] = import_back_jump_breath()
+    res['dive_slam'] = import_dive_slam()
 
     # The double tail swipe (v27, now v30 b) is the attack behind the dragon.
     # Start values: see SWIPE_* above (spec 2026-12-11-boss-attack-minimum, questions 37-41).
@@ -659,13 +660,33 @@ def import_back_jump_breath():
 def save_back_jump_breath_clip():
     return EAL.save_asset(BACK_JUMP_BREATH_CLIP, only_if_is_dirty=False)
 
+# Dive slam v10 (spec Q-043): the user confirmed it on 2026-12-23. The Root goes 30 m straight back in Start, holds in Loop and goes 49 m
+# forward in End. It does not turn. The FBX files stay outside the repository. The montage and the attack are in
+# build_dragon_patterns_phase1.py. Root Lock stays on the import's reference pose: the three clips' roots start where the clip before
+# ended, and only the reference pose takes that out of the mesh.
+DIVE_SLAM_FBX = 'G:/BossFightShared/Clips/Dragon/DiveSlam/fbx/AS_Dragon_DiveSlam_%s_v10.fbx'
+DIVE_SLAM_PARTS = ('Start', 'Loop', 'End')
+DIVE_SLAM_PATHS = ['/Animations/AS_Dragon_DiveSlam_' + part for part in DIVE_SLAM_PARTS]
+
+def import_dive_slam():
+    out = {}
+    for part in DIVE_SLAM_PARTS:
+        seq = import_animation(DIVE_SLAM_FBX % part, 'AS_Dragon_DiveSlam_' + part)
+        first, last = (unreal.AnimationLibrary.get_bone_pose_for_time(seq, 'Root', t, False) for t in (0.0, seq.get_play_length()))
+        out[part] = {'length_s': seq.get_play_length(), 'root_lock': str(seq.get_editor_property('root_motion_root_lock')),
+                     'root_first': str(first.translation), 'root_last': str(last.translation), 'root_last_rotation': str(last.rotation.rotator())}
+    return out
+
+def save_dive_slam_clips():
+    return {p: EAL.save_asset(D + p, only_if_is_dirty=False) for p in DIVE_SLAM_PATHS}
+
 PATHS = ['/Animations/AS_Dragon_RightClawSwipe_RootMotion', '/Animations/AS_Dragon_RightClawSlam_RootMotion', '/Montages/AM_Dragon_RightClawSwipe', '/Montages/AM_Dragon_RightClawSlam',
          '/Data/DA_Dragon_RightClawSwipeHit', '/Data/DA_Dragon_RightClawSlamHit', '/Data/DA_Dragon_Attack_RightClawSwipe', '/Data/DA_Dragon_Attack_RightClawSlam',
          '/Animations/AS_Dragon_LeftClawSwipe', '/Montages/AM_Dragon_LeftClawSwipe', '/Data/DA_Dragon_LeftClawSwipeHit', '/Data/DA_Dragon_Attack_LeftClawSwipe',
          '/Animations/AS_Dragon_LeftClawSlam', '/Montages/AM_Dragon_LeftClawSlam', '/Data/DA_Dragon_LeftClawSlamHit', '/Data/DA_Dragon_Attack_LeftClawSlam',
          '/Animations/AS_Dragon_TailSwipeDouble', '/Montages/AM_Dragon_TailSwipeDouble', '/Data/DA_Dragon_TailSwipeDoubleHit', '/Data/DA_Dragon_TailSwipeDoubleHit2', '/Data/DA_Dragon_Attack_TailSwipeDouble',
          '/Montages/AM_Dragon_Turn90L', '/Montages/AM_Dragon_Turn90R', '/Animations/AS_Dragon_Turn45L', '/Animations/AS_Dragon_Turn45R',
-         '/Montages/AM_Dragon_Turn45L', '/Montages/AM_Dragon_Turn45R', '/Data/DA_Dragon_Locomotion', '/Data/DA_Dragon_Combat', '/Data/DA_Dragon_LockOnPoints', '/BP_Dragon', '/Animations/AS_Dragon_BackJumpBreath'] + TURN_CLAW_PATHS
+         '/Montages/AM_Dragon_Turn45L', '/Montages/AM_Dragon_Turn45R', '/Data/DA_Dragon_Locomotion', '/Data/DA_Dragon_Combat', '/Data/DA_Dragon_LockOnPoints', '/BP_Dragon', '/Animations/AS_Dragon_BackJumpBreath'] + TURN_CLAW_PATHS + DIVE_SLAM_PATHS
 
 def save_all():
     return {p: EAL.save_asset(D + p, only_if_is_dirty=False) for p in PATHS}

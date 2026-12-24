@@ -35,7 +35,7 @@ public:
 
 	virtual void NotifyControllerChanged() override;
 	virtual void Tick(float DeltaSeconds) override;
-	virtual bool IsGuardingAgainst(const AActor* Attacker) const override;
+	virtual bool IsGuardingAgainst(const AActor* Attacker, bool bFromAnySide) const override;
 	virtual void HandleGuardedHit(const UBFAttackDefinition& Attack, AActor* Attacker) override;
 
 	FVector2D GetMoveInput() const { return MoveInput; }

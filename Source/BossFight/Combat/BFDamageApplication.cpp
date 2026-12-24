@@ -11,12 +11,12 @@
 namespace BFDamageApplication
 {
 	EBFAttackHitResult ApplyAttackDamage(UAbilitySystemComponent& SourceASC, UAbilitySystemComponent& TargetASC, TSubclassOf<UGameplayEffect> DamageEffect,
-		const UBFAttackDefinition& Attack, float Level, const FHitResult* Hit)
+		const UBFAttackDefinition& Attack, float Level, const FHitResult* Hit, bool bGuardedFromAnySide)
 	{
 		const bool bNegated = BFDamageRules::IsDamageNegatedByState(TargetASC.GetOwnedGameplayTags());
 		AActor* Attacker = SourceASC.GetAvatarActor();
 		ABFCharacterBase* Target = Cast<ABFCharacterBase>(TargetASC.GetAvatarActor());
-		const bool bGuarded = !bNegated && Target && Target->IsGuardingAgainst(Attacker);
+		const bool bGuarded = !bNegated && Target && Target->IsGuardingAgainst(Attacker, bGuardedFromAnySide);
 
 		if (DamageEffect)
 		{

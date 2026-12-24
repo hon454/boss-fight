@@ -42,6 +42,10 @@ bool FBFBossLocomotionRulesTest::RunTest(const FString& Parameters)
 		TestTrue(TEXT("With a hitstop the lock comes later in world time"), WorldSeconds > 1.0f + 0.04f);
 	}
 
+	TestTrue(TEXT("Without a start time an attack tracks from its first frame"), ShouldTrack(0.f, 0.f));
+	TestFalse(TEXT("Tracking waits for its start"), ShouldTrack(2.49f, 2.5f));
+	TestTrue(TEXT("Tracking runs from its start on"), ShouldTrack(2.5f, 2.5f));
+
 	const float Facing = AimedFacingYaw(FVector::ZeroVector, FVector(100.f, 0.f, 0.f), -27.5f);
 	TestEqual(TEXT("An aim of -27.5 faces 27.5 to the right of the target"), Facing, 27.5f, 0.01f);
 	TestEqual(TEXT("Facing that yaw puts the target at the aim angle"), SignedYawToTarget(FVector::ZeroVector, Facing, FVector(100.f, 0.f, 0.f)), -27.5f, 0.01f);
