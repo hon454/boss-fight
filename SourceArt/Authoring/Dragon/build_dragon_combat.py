@@ -600,7 +600,9 @@ def measure_left_claw_slam(out=LEFT_SLAM_MEASURE):
 def save_left_claw_slam():
     return {p: EAL.save_asset(D + p, only_if_is_dirty=False) for p in LEFT_SLAM_PATHS}
 
-# Turning claws (spec Q-035), authored in Blender: the user confirmed left v16 and right v6. The FBX files stay outside the repository.
+# Turning claws (spec Q-035), authored in Blender: the user confirmed left v16 and right v8 (spec Q-071: v6 with the left hind leg made
+# again; the paw and the Root move as in v6). From 1.1 to 2.2 s the hips also rise up to 55 cm over v6, and the tail, the waist and the
+# right thigh (up to 10.6 degrees) follow. The FBX files stay outside the repository.
 # The clip's Root turns the dragon 135 degrees toward the player, so the wind-up and the hit window track nothing (TRACKING). A player on
 # the left is swiped with the right forepaw and one on the right with the left forepaw. Damage, grade, guard cost and shapes are
 # RightClawSwipe's, on hit attacks of their own (Q-045 tunes the damage).
@@ -609,7 +611,7 @@ def save_left_claw_slam():
 TURN_CLAWS = {
     'TurnLeftClawSwipe': {'fbx': 'G:/BossFightShared/Clips/Dragon/TurnLeftClawSwipe/fbx/AS_Dragon_TurnLeftClawSwipe_v16.fbx', 'paw': 'r',
                           'window': (1.85, 2.15), 'follow_through': 2.40},
-    'TurnRightClawSwipe': {'fbx': 'G:/BossFightShared/Clips/Dragon/TurnRightClawSwipe/fbx/AS_Dragon_TurnRightClawSwipe_v6.fbx', 'paw': 'l',
+    'TurnRightClawSwipe': {'fbx': 'G:/BossFightShared/Clips/Dragon/TurnRightClawSwipe/fbx/AS_Dragon_TurnRightClawSwipe_v8.fbx', 'paw': 'l',
                            'window': (1.85, 2.15), 'follow_through': 2.40},
 }
 TURN_CLAW_DAMAGE_FRACTION = 0.2
