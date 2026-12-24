@@ -5,7 +5,7 @@
 #   result = await build_player_hud(call_tool)
 # The widget tree is made again on every run so a rerun gives the same tree and the same bindings.
 # Layout follows the HP bar of the Dark Fantasy UI WBP_UI_Battle: the frame T_UI_Battle_BarFrameL is 500x20 and the fill
-# sits inside it 19 px from the left and right, 6 px from the top and 5 px from the bottom: the opaque rim of the frame
+# sits inside it 19 px from the left and right, 6 px from the top and 4 px from the bottom (5 px left a see-through line under it): the opaque rim of the frame
 # texture ends at column 18 and starts again at column 481, so the fill meets the rim with no gap. The frame is a
 # Box brush with 21/500 side margins so its end caps keep their size when the bar length changes. The frame sits below
 # the fills. The delayed fill is drawn under the HP fill in a plain colour.
@@ -127,7 +127,7 @@ SQUARE_FRAME_POSITION = (48.0, 24.0)
 SQUARE_FRAME_SIZE = (89.0, 94.0)  # the texture is 94x99
 BAR_POSITION = (142.0, 48.0)
 FRAME_SIDE_MARGIN = 21.0 / 500.0
-FILL_PADDING = (19.0, 6.0, 19.0, 5.0)
+FILL_PADDING = (19.0, 6.0, 19.0, 4.0)
 # Linear colour of the delayed fill: the mustard yellow (2026-12-11). First try (0.3208, 0.2251, 0.0237) drew 12% darker in PIE (the frame shading sits over the fill), so it is raised by 1.3x.
 DELAYED_FILL_COLOR = (0.417, 0.293, 0.031, 1.0)
 FP_BAR_POSITION = (142.0, 66.0)
@@ -460,6 +460,7 @@ async def _build_tree(call_tool, widget):
     fills_slot.set_editor_property('padding', unreal.Margin(*FILL_PADDING))
 
     _style_progress_bar(_obj(delayed), None, DELAYED_FILL_COLOR)
+    _solid_fill(_obj(delayed), DELAYED_FILL_COLOR)
     _fill_both(_obj(delayed, 'slot'))
     _style_progress_bar(_obj(hp), unreal.load_asset(FILL_MATERIAL), (1.0, 1.0, 1.0, 1.0))
     _fill_both(_obj(hp, 'slot'))
@@ -511,6 +512,7 @@ async def _build_stamina_bar(call_tool, widget, root):
     _fill_both(fills_slot)
     fills_slot.set_editor_property('padding', unreal.Margin(*FILL_PADDING))
     _style_progress_bar(_obj(delayed), None, DELAYED_FILL_COLOR)
+    _solid_fill(_obj(delayed), DELAYED_FILL_COLOR)
     _fill_both(_obj(delayed, 'slot'))
     _style_progress_bar(_obj(stamina), _find_or_create_stamina_fill(), (1.0, 1.0, 1.0, 1.0))
     _fill_both(_obj(stamina, 'slot'))

@@ -435,6 +435,9 @@ void ABFPlayerCharacter::Respawn()
 
 	const FTransform RespawnTransform = FindRespawnTransform();
 	TeleportTo(RespawnTransform.GetLocation(), RespawnTransform.Rotator(), false, true);
+	// The engine resets the cloth only on a move over TeleportDistanceThreshold. A player who died closer to the entrance stands up in one frame,
+	// and the kept cape would whip after the body.
+	GetMesh()->ForceClothNextUpdateTeleportAndReset();
 	GetCharacterMovement()->StopMovementImmediately();
 	if (Controller)
 	{
