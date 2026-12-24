@@ -17,15 +17,18 @@
 #include "Character/BFPlayerCharacter.h"
 #include "Combat/BFAttackDefinition.h"
 #include "Combat/BFDamageApplication.h"
+#include "Combat/BFLockOnComponent.h"
 #include "Combat/BFWeaponDefinition.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/Level.h"
 #include "Engine/World.h"
 #include "GameFramework/CharacterMovementComponent.h"
+#include "GameFramework/PlayerController.h"
 #include "GameplayEffect.h"
 #include "Tests/BFTestAttackRules.h"
 #include "Tests/BFTestHitSweepActor.h"
+#include "Tests/BFTestLockOnTarget.h"
 #include "Tests/BFTestMontageWindows.h"
 #include "Tests/BFTestStaminaCheat.h"
 #include "Tests/BFTestWorld.h"
@@ -1720,6 +1723,172 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFIFramesSmallBlowMontageStopTest, "BossFight.
 bool FBFIFramesSmallBlowMontageStopTest::RunTest(const FString& Parameters)
 {
 	return RunSmallBlowIFramesExit(*this, TEXT("SmallBlowEndedByMontageStop"), 30, EIFramesExit::MontageStop);
+}
+
+namespace BFMontageWindowLifecycleTestData
+{
+	constexpr float FollowUpStartTolerance = 0.03f;
+	constexpr float LockOnTargetDistance = 1500.f;
+	constexpr float LockOnRollOffsetDegrees = 30.f;
+	constexpr float MoveReleaseSeconds = 0.5f;
+	constexpr float YawTolerance = 0.01f;
+
+	struct FAction
+	{
+		FGameplayTag InputTag;
+		FGameplayTag StateTag;
+	};
+
+	enum class EPressTime : uint8
+	{
+		AfterStart,
+		BeforeMontageEnd,
+	};
+
+	struct FFollowUpCase
+	{
+		const TCHAR* Name;
+		FAction First;
+		FAction Next;
+		EPressTime PressTime;
+		float PressSeconds;
+		// Set: the press is held and the next action starts here. Unset: the first montage is blending out and the next action starts in the frame of the press.
+		TOptional<float> HeldUntilSeconds;
+		bool bLockedOn = false;
+	};
+
+	const TArray<FFollowUpCase>& GetFollowUpCases()
+	{
+		static const FAction DodgeRoll = { BFGameplayTags::InputTag_Dodge_DodgeRoll, BFGameplayTags::State_Dodge };
+		static const FAction Backstep = { BFGameplayTags::InputTag_Dodge_Backstep, BFGameplayTags::State_Dodge };
+		static const FAction LightAttack = { BFGameplayTags::InputTag_Attack_Light, BFGameplayTags::State_Attack };
+		static const TArray<FFollowUpCase> Cases = {
+			{ TEXT("roll_end_attack"), DodgeRoll, LightAttack, EPressTime::AfterStart, 0.95f, {} },
+			{ TEXT("backstep_end_attack"), Backstep, LightAttack, EPressTime::AfterStart, 1.05f, {} },
+			{ TEXT("lockon_roll_end_attack"), DodgeRoll, LightAttack, EPressTime::BeforeMontageEnd, 0.13f, {}, true },
+			{ TEXT("backstep_held_attack"), Backstep, LightAttack, EPressTime::AfterStart, 0.333f, 0.55f },
+		};
+		return Cases;
+	}
+
+	bool LockOnToTarget(FFixture& Fixture)
+	{
+		APlayerController* Controller = Fixture.World.Spawn<APlayerController>();
+		ABFTestLockOnTarget* Target = ABFTestLockOnTarget::SpawnTestTarget(Fixture.World.Get(), nullptr, FTransform(FVector(LockOnTargetDistance, 0.f, 0.f)), { NAME_None });
+		if (!Fixture.Test->TestNotNull(FString::Printf(TEXT("%s: the player controller spawns"), *Fixture.Path), Controller)
+			|| !Fixture.Test->TestNotNull(FString::Printf(TEXT("%s: the lock-on target spawns"), *Fixture.Path), Target))
+		{
+			return false;
+		}
+		Controller->SetAsLocalPlayerController();
+		Controller->Possess(Fixture.Player);
+		Fixture.Tick();
+		Fixture.Player->GetLockOn()->ToggleLockOn();
+		return Fixture.Test->TestTrue(FString::Printf(TEXT("%s: the player locks on"), *Fixture.Path), Fixture.Player->GetLockOn()->GetTarget() == Target);
+	}
+
+	float GetYawFrom(const FFixture& Fixture, float Yaw)
+	{
+		return FMath::Abs(FMath::FindDeltaAngleDegrees(Yaw, static_cast<float>(Fixture.Player->GetActorRotation().Yaw)));
+	}
+
+	void ExpectAttackLeavesRollYaw(FFixture& Fixture, float RollYaw)
+	{
+		int32 FramesTowardRoll = 0;
+		float FromRoll = GetYawFrom(Fixture, RollYaw);
+		while (Fixture.Has(BFGameplayTags::State_Attack) && Fixture.Frame < MaxTailFrames)
+		{
+			Fixture.Tick();
+			const float NewFromRoll = GetYawFrom(Fixture, RollYaw);
+			FramesTowardRoll += NewFromRoll < FromRoll - YawTolerance ? 1 : 0;
+			FromRoll = NewFromRoll;
+		}
+		const TOptional<float> TargetYaw = Fixture.Player->GetLockOn()->GetFacingYaw();
+		Fixture.Test->TestEqual(FString::Printf(TEXT("%s: the body never turns back to the roll direction during the attack"), *Fixture.Path), FramesTowardRoll, 0);
+		if (Fixture.Test->TestTrue(FString::Printf(TEXT("%s: the player is still locked on"), *Fixture.Path), TargetYaw.IsSet()))
+		{
+			Fixture.Test->TestTrue(FString::Printf(TEXT("%s: the attack turns to the target (%.2f from the target, %.2f from the roll direction)"), *Fixture.Path,
+				GetYawFrom(Fixture, TargetYaw.GetValue()), FromRoll), GetYawFrom(Fixture, TargetYaw.GetValue()) < FromRoll);
+		}
+	}
+
+	bool RunFollowUp(FAutomationTestBase& Test, const FFollowUpCase& Case)
+	{
+		FFixture Fixture;
+		if (!Fixture.Spawn(Test, Case.Name) || (Case.bLockedOn && !LockOnToTarget(Fixture)))
+		{
+			return false;
+		}
+		if (Case.bLockedOn)
+		{
+			const float Offset = FMath::DegreesToRadians(LockOnRollOffsetDegrees);
+			Fixture.Player->ApplyMoveInput(FVector2D(FMath::Sin(Offset), FMath::Cos(Offset)));
+		}
+		const float RollYaw = Fixture.Player->GetMoveInputWorldDirection().Rotation().Yaw;
+
+		const int32 FirstFrame = Fixture.Frame;
+		PressInFrame(Fixture, Case.First.InputTag);
+		const UAnimMontage* FirstMontage = ActiveMontage(Fixture);
+		if (!Test.TestTrue(FString::Printf(TEXT("%s: the first action starts"), Case.Name), FirstMontage && Fixture.Has(Case.First.StateTag)))
+		{
+			return false;
+		}
+		const int32 FirstInstance = Fixture.GetAnimInstance()->GetActiveInstanceForMontage(FirstMontage)->GetInstanceID();
+		const float PressSeconds = Case.PressTime == EPressTime::AfterStart ? Case.PressSeconds : FirstMontage->GetPlayLength() - Case.PressSeconds;
+		const int32 PressFrame = FirstFrame + FramesIn(PressSeconds, TickSeconds);
+		while (Fixture.Frame < PressFrame)
+		{
+			if (Fixture.Frame == FirstFrame + FramesIn(MoveReleaseSeconds, TickSeconds))
+			{
+				Fixture.Player->ApplyMoveInput(FVector2D::ZeroVector);
+			}
+			Fixture.Tick();
+		}
+
+		Test.TestTrue(FString::Printf(TEXT("%s: the first action is still on at the press"), Case.Name), Fixture.Has(Case.First.StateTag));
+		if (Case.bLockedOn)
+		{
+			Test.TestEqual(FString::Printf(TEXT("%s: the roll has turned the body to its direction"), Case.Name), GetYawFrom(Fixture, RollYaw), 0.f, YawTolerance);
+		}
+		if (!Case.HeldUntilSeconds.IsSet())
+		{
+			const FAnimMontageInstance* Instance = Fixture.GetAnimInstance()->GetMontageInstanceForID(FirstInstance);
+			Test.TestTrue(FString::Printf(TEXT("%s: the first montage is blending out at the press"), Case.Name), Instance && Instance->IsStopped());
+		}
+
+		PressInFrame(Fixture, Case.Next.InputTag);
+		if (Case.HeldUntilSeconds.IsSet())
+		{
+			TickUntil(Fixture, [&Case](const FFixture& Running) { return Running.Has(Case.Next.StateTag); });
+		}
+		if (Test.TestTrue(FString::Printf(TEXT("%s: the next action starts"), Case.Name), Fixture.Has(Case.Next.StateTag)))
+		{
+			Test.TestFalse(FString::Printf(TEXT("%s: %s is gone in the frame the next action starts"), Case.Name, *Case.First.StateTag.ToString()), Fixture.Has(Case.First.StateTag));
+			const float StartSeconds = (Fixture.Frame - 1 - FirstFrame) * TickSeconds;
+			Test.AddInfo(FString::Printf(TEXT("%s: pressed at %.3f s, the next action starts at %.3f s"), Case.Name, (PressFrame - FirstFrame) * TickSeconds, StartSeconds));
+			if (Case.HeldUntilSeconds.IsSet())
+			{
+				Test.TestEqual(FString::Printf(TEXT("%s: the held press starts at the cancel window"), Case.Name), StartSeconds, Case.HeldUntilSeconds.GetValue(), FollowUpStartTolerance);
+			}
+			if (Case.bLockedOn)
+			{
+				ExpectAttackLeavesRollYaw(Fixture, RollYaw);
+			}
+		}
+		Fixture.Run({}, Fixture.Frame);
+		Fixture.Finish(2);
+		return true;
+	}
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFFollowUpTest, "BossFight.MontageWindows.FollowUp", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+bool FBFFollowUpTest::RunTest(const FString& Parameters)
+{
+	for (const FFollowUpCase& Case : GetFollowUpCases())
+	{
+		RunFollowUp(*this, Case);
+	}
+	return true;
 }
 
 #undef BF_FLASK_PLAYBACK_TEST

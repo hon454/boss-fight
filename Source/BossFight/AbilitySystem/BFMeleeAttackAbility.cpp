@@ -19,6 +19,8 @@ UBFMeleeAttackAbility::UBFMeleeAttackAbility()
 {
 	ActivationOwnedTags.AddTag(BFGameplayTags::State_Attack);
 	CancelAbilitiesWithTag.AddTag(BFGameplayTags::Ability_Player_Movement_Sprint);
+	CancelAbilitiesWithTag.AddTag(BFGameplayTags::Ability_Player_Dodge_DodgeRoll);
+	CancelAbilitiesWithTag.AddTag(BFGameplayTags::Ability_Player_Dodge_Backstep);
 	CancelAbilitiesWithTag.AddTag(BFGameplayTags::Ability_Player_Reaction_HitReact);
 	CancelAbilitiesWithTag.AddTag(BFGameplayTags::Ability_Player_Guard);
 	CancelAbilitiesWithTag.AddTag(BFGameplayTags::Ability_Player_Reaction_GuardHit);
