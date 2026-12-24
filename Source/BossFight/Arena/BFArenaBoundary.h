@@ -25,10 +25,9 @@ public:
 
 	const UBFArenaBoundarySettings* GetSettings() const { return Settings; }
 	void SetSettings(const UBFArenaBoundarySettings* InSettings) { Settings = InSettings; }
-
-private:
 	void RebuildRings();
 
+private:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Boundary", meta = (AllowPrivateAccess = "true"))
 	TObjectPtr<const UBFArenaBoundarySettings> Settings;
 

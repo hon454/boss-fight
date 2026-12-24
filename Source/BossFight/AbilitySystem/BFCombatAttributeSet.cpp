@@ -38,6 +38,9 @@ void UBFCombatAttributeSet::PostAttributeChange(const FGameplayAttribute& Attrib
 bool UBFCombatAttributeSet::PreGameplayEffectExecute(FGameplayEffectModCallbackData& Data)
 {
 	HPBeforeEffect = GetHP();
+#if !UE_BUILD_SHIPPING
+	LimitHPLoss(Data.EvaluatedData);
+#endif
 	return Super::PreGameplayEffectExecute(Data);
 }
 
@@ -57,6 +60,17 @@ void UBFCombatAttributeSet::PostGameplayEffectExecute(const FGameplayEffectModCa
 	{
 		UE_LOG(LogBossFight, Log, TEXT("BFHP guarded owner=%s old=%.2f new=%.2f causer=%s frame=%llu"), *GetNameSafe(GetOwningActor()), OldHP, NewHP, *GetNameSafe(Context.GetEffectCauser()), GFrameCounter);
 	}
+#if !UE_BUILD_SHIPPING
+	if (LossKeptOff > 0.f)
+	{
+		UE_LOG(LogBossFight, Log, TEXT("BFHP protected owner=%s old=%.2f new=%.2f kept_off=%.2f guarded=%d frame=%llu"), *GetNameSafe(GetOwningActor()), OldHP, NewHP, LossKeptOff, bGuarded ? 1 : 0, GFrameCounter);
+		if (!bGuarded)
+		{
+			OnDamaged.Broadcast(Context, OldHP - NewHP + LossKeptOff);
+		}
+		return;
+	}
+#endif
 	switch (bGuarded ? BFDamageRules::ClassifyGuardedHPChange(OldHP, NewHP) : BFDamageRules::ClassifyHPChange(OldHP, NewHP))
 	{
 	case EBFHPChange::Damaged:
@@ -71,6 +85,22 @@ void UBFCombatAttributeSet::PostGameplayEffectExecute(const FGameplayEffectModCa
 		break;
 	}
 }
+
+#if !UE_BUILD_SHIPPING
+// Before the effect changes the HP: put back afterwards, the HP bar would drop and rise, and a killing blow would have killed.
+void UBFCombatAttributeSet::LimitHPLoss(FGameplayModifierEvaluatedData& EvaluatedData)
+{
+	LossKeptOff = 0.f;
+	if (HPProtection == EBFHPProtection::None || EvaluatedData.Attribute != GetHPAttribute() || EvaluatedData.ModifierOp != EGameplayModOp::AddBase || HPBeforeEffect <= 0.f)
+	{
+		return;
+	}
+	const float Loss = FMath::Max(-EvaluatedData.Magnitude, 0.f);
+	const float Allowed = HPProtection == EBFHPProtection::KeepHP ? 0.f : FMath::Max(HPBeforeEffect - 1.f, 0.f);
+	LossKeptOff = FMath::Max(Loss - Allowed, 0.f);
+	EvaluatedData.Magnitude += LossKeptOff;
+}
+#endif
 
 void UBFCombatAttributeSet::ClampAttribute(const FGameplayAttribute& Attribute, float& NewValue) const
 {

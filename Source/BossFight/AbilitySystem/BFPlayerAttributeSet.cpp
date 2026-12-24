@@ -49,5 +49,11 @@ void UBFPlayerAttributeSet::ClampAttribute(const FGameplayAttribute& Attribute, 
 	else if (Attribute == GetFlaskChargesAttribute())
 	{
 		NewValue = ClampToRange(NewValue, GetMaxFlaskCharges());
+#if !UE_BUILD_SHIPPING
+		if (bFlaskChargesKept)
+		{
+			NewValue = FMath::Max(NewValue, FMath::Min(GetFlaskCharges(), GetMaxFlaskCharges()));
+		}
+#endif
 	}
 }

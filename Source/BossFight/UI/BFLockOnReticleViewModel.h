@@ -24,6 +24,8 @@ class BOSSFIGHT_API UBFLockOnReticleViewModel : public UMVVMViewModelBase
 
 public:
 	void Initialize(const UBFLockOnReticleSettings* InSettings);
+	// Takes the size and the look from the settings again.
+	void ApplySettings();
 	void Advance(float DeltaSeconds, const TOptional<FVector>& LockedPointLocation);
 	void Place(const TOptional<FVector2D>& ScreenPixels, const FVector2D& ViewportPixels, float ViewportScale);
 

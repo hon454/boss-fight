@@ -57,6 +57,11 @@ public:
 	void SetFlaskFilled(bool bFilled);
 	bool IsFlaskFilled() const { return bFlaskFilled; }
 	void Respawn();
+	// Copy the values of the settings into the parts that keep their own. BeginPlay calls them, and so does whoever changes the settings
+	// in play. A new weapon shape drops the sweep in progress.
+	void ApplyCombatSettings();
+	void ApplyWeaponDefinition();
+	void ApplyShieldDefinition();
 	// Lets go of every button and stick, as if the player had, without what a release would start: the guard drops, the sprint and the walk
 	// end, and a buffered input is dropped. The ability that runs goes on to its end.
 	void LetGoOfInput();

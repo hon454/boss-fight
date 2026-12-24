@@ -7,6 +7,13 @@ struct FGameplayEffectContextHandle;
 
 DECLARE_MULTICAST_DELEGATE_TwoParams(FBFHPLoweredDelegate, const FGameplayEffectContextHandle& /*Context*/, float /*Damage*/);
 
+enum class EBFHPProtection : uint8
+{
+	None,
+	KeepAboveZero,
+	KeepHP
+};
+
 UCLASS()
 class BOSSFIGHT_API UBFCombatAttributeSet : public UBFAttributeSet
 {
@@ -29,6 +36,11 @@ public:
 	virtual void PostAttributeChange(const FGameplayAttribute& Attribute, float OldValue, float NewValue) override;
 	virtual bool PreGameplayEffectExecute(FGameplayEffectModCallbackData& Data) override;
 	virtual void PostGameplayEffectExecute(const FGameplayEffectModCallbackData& Data) override;
+
+#if !UE_BUILD_SHIPPING
+	// For the cheats. The hits still land, with their reactions and sounds.
+	void SetHPProtection(EBFHPProtection Protection) { HPProtection = Protection; }
+#endif
 
 	FBFHPLoweredDelegate OnDamaged;
 	FBFHPLoweredDelegate OnOutOfHP;
@@ -61,4 +73,11 @@ private:
 	FGameplayAttributeData GuardedDamageNegationFire;
 
 	float HPBeforeEffect = 0.f;
+
+#if !UE_BUILD_SHIPPING
+	void LimitHPLoss(FGameplayModifierEvaluatedData& EvaluatedData);
+
+	EBFHPProtection HPProtection = EBFHPProtection::None;
+	float LossKeptOff = 0.f;
+#endif
 };

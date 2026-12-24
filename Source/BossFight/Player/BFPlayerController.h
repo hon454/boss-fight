@@ -7,6 +7,12 @@ class FBFCursorMoveFilter;
 class FBFHeldKeyInputProcessor;
 class UInputAction;
 
+enum class EBFInputHoldReason : uint8
+{
+	Intro,
+	Tuning
+};
+
 UCLASS()
 class BOSSFIGHT_API ABFPlayerController : public APlayerController
 {
@@ -23,8 +29,9 @@ public:
 	void KeepHeldButtonsInert(const UInputAction* LiveAction = nullptr);
 
 	// Held, the pawn hears no input and lets go of the buttons it had: what it does now runs out, and it stands still. The HUD still hears
-	// its own keys. Released, the buttons held through it stay inert and the stick goes on, as after a retry.
-	void SetPawnInputHeld(bool bHeld);
+	// its own keys. Released, the buttons held through it stay inert and the stick goes on, as after a retry. The pawn hears its input
+	// again when no reason is left, in whatever order they come and go.
+	void SetPawnInputHeld(EBFInputHoldReason Reason, bool bHeld);
 
 	// For the tests: the key is kept inert.
 	bool IsKeyKeptInert(const FKey& Key) const;
@@ -38,4 +45,5 @@ private:
 	TSharedPtr<FBFHeldKeyInputProcessor> HeldKeys;
 	TSharedPtr<FBFCursorMoveFilter> CursorMoves;
 	FDelegateHandle ActivationHandle;
+	TSet<EBFInputHoldReason> InputHoldReasons;
 };

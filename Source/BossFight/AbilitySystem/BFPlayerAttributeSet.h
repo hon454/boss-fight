@@ -17,6 +17,11 @@ public:
 	virtual void FillVitalsToMax() override;
 	void SetActiveStaminaFloor(float Floor) { ActiveStaminaFloor = FMath::Min(Floor, 0.f); }
 
+#if !UE_BUILD_SHIPPING
+	// For the cheats: a drink heals and spends no charge.
+	void SetFlaskChargesKept(bool bKept) { bFlaskChargesKept = bKept; }
+#endif
+
 	virtual void PreAttributeBaseChange(const FGameplayAttribute& Attribute, float& NewValue) const override;
 	virtual void PreAttributeChange(const FGameplayAttribute& Attribute, float& NewValue) override;
 	virtual void PostAttributeChange(const FGameplayAttribute& Attribute, float OldValue, float NewValue) override;
@@ -25,6 +30,9 @@ private:
 	void ClampAttribute(const FGameplayAttribute& Attribute, float& NewValue) const;
 
 	float ActiveStaminaFloor = 0.f;
+#if !UE_BUILD_SHIPPING
+	bool bFlaskChargesKept = false;
+#endif
 
 	UPROPERTY(BlueprintReadOnly, Category = "Player", meta = (AllowPrivateAccess = true))
 	FGameplayAttributeData Stamina;

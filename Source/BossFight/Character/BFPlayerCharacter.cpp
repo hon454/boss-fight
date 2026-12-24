@@ -109,23 +109,39 @@ void ABFPlayerCharacter::BeginPlay()
 	ASC->RegisterGameplayTagEvent(BFGameplayTags::State_FlaskVisible, EGameplayTagEventType::NewOrRemoved).AddUObject(this, &ThisClass::OnFlaskVisibleTagChanged);
 	InitializeFlaskMesh();
 	StartTransform = GetActorTransform();
+	ApplyCombatSettings();
+	ApplyWeaponDefinition();
+	ApplyShieldDefinition();
+	GrantWeaponAbilities();
+}
+
+void ABFPlayerCharacter::ApplyCombatSettings()
+{
 	if (CombatSettings)
 	{
 		GetBFAbilitySystemComponent()->SetInputBufferSeconds(CombatSettings->InputBufferSeconds);
 		GetBFAbilitySystemComponent()->SetStaminaCostWaivedByDefault(CombatSettings->bWaiveStaminaCost);
 		HitSweep->SetSubdivision(CombatSettings->SweepSubdivisionDistance, CombatSettings->MaxSweepSubdivisions);
 	}
+}
+
+void ABFPlayerCharacter::ApplyWeaponDefinition()
+{
 	if (WeaponDefinition)
 	{
 		HitSweep->SetWeapon(WeaponMesh, WeaponDefinition->SweepShape);
 		SwordTrail->SetWeapon(WeaponMesh, WeaponDefinition->SweepShape, WeaponDefinition->Trail);
 	}
+}
+
+void ABFPlayerCharacter::ApplyShieldDefinition()
+{
 	if (ShieldDefinition)
 	{
+		UBFAbilitySystemComponent* ASC = GetBFAbilitySystemComponent();
 		ASC->SetNumericAttributeBase(UBFCombatAttributeSet::GetGuardedDamageNegationPhysicalAttribute(), ShieldDefinition->GuardedDamageNegationPhysical);
 		ASC->SetNumericAttributeBase(UBFCombatAttributeSet::GetGuardedDamageNegationFireAttribute(), ShieldDefinition->GuardedDamageNegationFire);
 	}
-	GrantWeaponAbilities();
 }
 
 void ABFPlayerCharacter::EndPlay(const EEndPlayReason::Type EndPlayReason)

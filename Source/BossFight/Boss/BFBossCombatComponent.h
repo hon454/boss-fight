@@ -26,9 +26,17 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Boss")
 	bool IsEngaged() const;
 
+#if !UE_BUILD_SHIPPING
+	// For the cheats that stop the tree in the middle of the fight.
+	void SetEngagedWithoutTree(bool bEngaged) { bEngagedWithoutTree = bEngaged; }
+#endif
+
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat")
 	TObjectPtr<const UBFBossCombatSettings> Settings;
 
 protected:
 	virtual void BeginPlay() override;
+
+private:
+	bool bEngagedWithoutTree = false;
 };

@@ -13,10 +13,12 @@
 
 namespace
 {
+#if !UE_BUILD_SHIPPING
 	TAutoConsoleVariable<int32> CVarWaiveStaminaCost(
 		TEXT("bf.Cheat.WaiveStaminaCost"),
 		-1,
 		TEXT("Stamina cost cheat. -1 follows bWaiveStaminaCost of DA_Combat, 0 spends Stamina, 1 spends none."));
+#endif
 }
 
 void FBFInputBufferTickFunction::ExecuteTick(float DeltaTime, ELevelTick TickType, ENamedThreads::Type CurrentThread, const FGraphEventRef& MyCompletionGraphEvent)
@@ -289,7 +291,11 @@ bool UBFAbilitySystemComponent::IsMontageWindowOpen(int32 MontageInstanceID, con
 
 bool UBFAbilitySystemComponent::IsStaminaCostWaived() const
 {
+#if UE_BUILD_SHIPPING
+	return bStaminaCostWaivedByDefault;
+#else
 	return BFStaminaRules::IsCostWaived(CVarWaiveStaminaCost.GetValueOnGameThread(), bStaminaCostWaivedByDefault);
+#endif
 }
 
 double UBFAbilitySystemComponent::GetBufferedInputSecondsLeft() const

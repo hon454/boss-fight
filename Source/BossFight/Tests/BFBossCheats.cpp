@@ -11,7 +11,6 @@
 #include "BossFight.h"
 #include "Character/BFBossCharacter.h"
 #include "Components/SkeletalMeshComponent.h"
-#include "Components/StateTreeAIComponent.h"
 #include "Engine/Engine.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
@@ -22,7 +21,6 @@ namespace
 	const TCHAR* MontageUsage = TEXT("bf.Cheat.BossMontage <montage object path> [play_rate]. off stops every montage on the boss.");
 	const TCHAR* LookAtUsage = TEXT("bf.Cheat.BossLookAt on|off|<look-at settings object path>.");
 	const TCHAR* PatternUsage = TEXT("bf.Cheat.BossPattern <pattern name>. Starts the attack of the pattern through the boss attack ability against the player, as the StateTree does. The attack is DA_Dragon_Attack_<pattern name>.");
-	const TCHAR* AIUsage = TEXT("bf.Cheat.BossAI on|off. Starts or stops the boss StateTree.");
 	const TCHAR* TurnUsage = TEXT("bf.Cheat.BossTurn. Turns the boss in place toward the player once, as the StateTree task does. Stop the tree first with bf.Cheat.BossAI off.");
 
 	UWorld* FindGameWorld(UWorld* World)
@@ -140,29 +138,6 @@ namespace
 			}
 			const bool bStarted = Combat->StartAttack(Target, Attack);
 			UE_LOG(LogBossFight, Log, TEXT("BFBossPattern cheat boss=%s attack=%s started=%d"), *Boss->GetName(), *Attack->GetName(), bStarted ? 1 : 0);
-		}));
-
-	FAutoConsoleCommandWithWorldAndArgs BossAICommand(
-		TEXT("bf.Cheat.BossAI"),
-		AIUsage,
-		FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
-		{
-			ABFBossCharacter* Boss = FindBoss(World);
-			UStateTreeAIComponent* Tree = Boss ? Boss->GetStateTreeAI() : nullptr;
-			if (!Tree || Args.Num() < 1 || (Args[0] != TEXT("on") && Args[0] != TEXT("off")))
-			{
-				UE_LOG(LogBossFight, Warning, TEXT("BFBossAI cheat needs a boss with a StateTree in a running game world. %s"), AIUsage);
-				return;
-			}
-			if (Args[0] == TEXT("on"))
-			{
-				Tree->StartLogic();
-			}
-			else
-			{
-				Tree->StopLogic(TEXT("Cheat"));
-			}
-			UE_LOG(LogBossFight, Log, TEXT("BFBossAI cheat boss=%s arg=%s running=%d"), *Boss->GetName(), *Args[0], Tree->IsRunning() ? 1 : 0);
 		}));
 
 	FAutoConsoleCommandWithWorld BossTurnCommand(

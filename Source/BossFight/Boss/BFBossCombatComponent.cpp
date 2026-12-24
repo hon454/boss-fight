@@ -68,5 +68,9 @@ bool UBFBossCombatComponent::IsEngaged() const
 	static const FName DormantState(TEXT("Dormant"));
 	const ABFBossCharacter* Boss = Cast<ABFBossCharacter>(GetOwner());
 	const UStateTreeAIComponent* Tree = Boss ? Boss->GetStateTreeAI() : nullptr;
+	if (Tree && !Tree->IsRunning() && bEngagedWithoutTree)
+	{
+		return true;
+	}
 	return Tree && Tree->IsRunning() && !Tree->GetActiveStateNames().Contains(DormantState);
 }

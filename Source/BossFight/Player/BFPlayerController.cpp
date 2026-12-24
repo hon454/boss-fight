@@ -85,10 +85,23 @@ void ABFPlayerController::KeepHeldButtonsInert(const UInputAction* LiveAction)
 		*FString::JoinBy(HeldKeys->GetKeys().GetInertKeys(), TEXT(", "), NameOf), ButtonKeys.Num(), *FString::JoinBy(PressedAgain, TEXT(", "), NameOf));
 }
 
-void ABFPlayerController::SetPawnInputHeld(bool bHeld)
+void ABFPlayerController::SetPawnInputHeld(EBFInputHoldReason Reason, bool bHeld)
 {
 	ABFPlayerCharacter* PlayerCharacter = Cast<ABFPlayerCharacter>(GetPawn());
 	if (!PlayerCharacter)
+	{
+		return;
+	}
+	const bool bWasHeld = !InputHoldReasons.IsEmpty();
+	if (bHeld)
+	{
+		InputHoldReasons.Add(Reason);
+	}
+	else
+	{
+		InputHoldReasons.Remove(Reason);
+	}
+	if (bWasHeld == !InputHoldReasons.IsEmpty())
 	{
 		return;
 	}

@@ -448,7 +448,7 @@ void UBFIntroSubsystem::HoldPlayer(bool bHold)
 	}
 	if (ABFPlayerController* PlayerController = Cast<ABFPlayerController>(Player->GetController()))
 	{
-		PlayerController->SetPawnInputHeld(bHold);
+		PlayerController->SetPawnInputHeld(EBFInputHoldReason::Intro, bHold);
 	}
 }
 

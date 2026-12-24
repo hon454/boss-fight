@@ -18,6 +18,8 @@ public:
 	void Bind(UAbilitySystemComponent* InAbilitySystem, const FGameplayAttribute& InCurrentAttribute, const FGameplayAttribute& InMaxAttribute, const UBFHealthBarSettings* InSettings);
 	void Unbind();
 	void Tick(float DeltaSeconds);
+	// Takes the length and the height from the settings again.
+	void ApplySettings() { Refresh(false); }
 
 	float GetFillPercent() const { return FillPercent; }
 	float GetDelayedFillPercent() const { return DelayedFillPercent; }

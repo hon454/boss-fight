@@ -17,6 +17,11 @@ void UBFLockOnReticleViewModel::Initialize(const UBFLockOnReticleSettings* InSet
 	Settings = InSettings;
 	State = FBFLockOnReticleState();
 	UE_MVVM_SET_PROPERTY_VALUE(bVisible, false);
+	ApplySettings();
+}
+
+void UBFLockOnReticleViewModel::ApplySettings()
+{
 	if (!Settings)
 	{
 		return;
@@ -26,7 +31,11 @@ void UBFLockOnReticleViewModel::Initialize(const UBFLockOnReticleSettings* InSet
 	{
 		return;
 	}
-	UMaterialInstanceDynamic* Instance = UMaterialInstanceDynamic::Create(Settings->Material, this);
+	UMaterialInstanceDynamic* Instance = Cast<UMaterialInstanceDynamic>(Material);
+	if (!Instance || Instance->Parent != Settings->Material)
+	{
+		Instance = UMaterialInstanceDynamic::Create(Settings->Material, this);
+	}
 	Instance->SetScalarParameterValue(BFLockOnReticleMaterial::CoreRatio, Settings->HaloDiameter > 0.f ? Settings->CoreDiameter / Settings->HaloDiameter : 0.f);
 	Instance->SetScalarParameterValue(BFLockOnReticleMaterial::CoreEdgeSoftness, Settings->CoreEdgeSoftness);
 	Instance->SetScalarParameterValue(BFLockOnReticleMaterial::HaloOpacity, Settings->HaloOpacity);
