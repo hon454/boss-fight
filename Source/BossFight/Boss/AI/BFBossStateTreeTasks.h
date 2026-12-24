@@ -125,6 +125,34 @@ struct FBFStateTreeTask_SetTagCooldown : public FStateTreeTaskCommonBase
 };
 
 USTRUCT()
+struct FBFStateTreeGrantTagInstanceData
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, Category = "Context")
+	TObjectPtr<AActor> Actor;
+
+	UPROPERTY(EditAnywhere, Category = "Parameter", meta = (Categories = "State"))
+	FGameplayTag Tag;
+};
+
+// Keeps the tag on the actor while the state is active, so that code reads the tag and not the state's name. It never completes the
+// state. As the state's first task the tag is on before the other tasks start and goes after they have ended.
+USTRUCT(meta = (DisplayName = "Grant Tag", Category = "Boss"))
+struct FBFStateTreeTask_GrantTag : public FStateTreeTaskCommonBase
+{
+	GENERATED_BODY()
+
+	using FInstanceDataType = FBFStateTreeGrantTagInstanceData;
+
+	FBFStateTreeTask_GrantTag();
+
+	virtual const UStruct* GetInstanceDataType() const override { return FInstanceDataType::StaticStruct(); }
+	virtual EStateTreeRunStatus EnterState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const override;
+	virtual void ExitState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const override;
+};
+
+USTRUCT()
 struct FBFStateTreeApproachTargetInstanceData
 {
 	GENERATED_BODY()

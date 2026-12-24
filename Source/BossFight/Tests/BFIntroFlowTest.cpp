@@ -32,6 +32,7 @@
 #include "Player/BFPlayerController.h"
 #include "Sections/MovieSceneCameraCutSection.h"
 #include "Sections/MovieSceneCameraShakeSection.h"
+#include "Tests/BFTestBossAwakening.h"
 #include "Tests/BFTestWorld.h"
 #include "Tracks/MovieSceneCameraCutTrack.h"
 #include "Tracks/MovieSceneCameraShakeTrack.h"
@@ -74,7 +75,7 @@ namespace BFIntroFlowTestData
 	const FString PlayerHasEverything(TEXT("input=1 hidden=0 camera=0 fade=0 darkness=0.00"));
 	// As the fight lights up, however the intro came to its end.
 	const FString PlayerAtTheEnd(TEXT("input=1 hidden=0 camera=0 fade=1 darkness=1.00"));
-	const FString DragonAtTheEnd(TEXT("states=Root/Awaken at=V(0) yaw=0 montage=AM_Dragon_Equip tags=[]"));
+	const FString DragonAtTheEnd(TEXT("states=Root/Awaken at=V(0) yaw=0 montage=AM_Dragon_Equip tags=[State.Awaken]"));
 	constexpr float TickSeconds = 1.f / 60.f;
 	// Two frames.
 	constexpr float TimeTolerance = 2.f * TickSeconds + 0.001f;
@@ -136,6 +137,7 @@ namespace BFIntroFlowTestData
 		UStateTreeAIComponent* Tree = nullptr;
 		UAbilitySystemComponent* DragonASC = nullptr;
 		UBFIntroSubsystem* Intro = nullptr;
+		int32 StateTagMismatches = 0;
 
 		bool IsIn(FName State) const { return Tree->GetActiveStateNames().Contains(State); }
 		FString States() const { return FString::JoinBy(Tree->GetActiveStateNames(), TEXT("/"), [](FName Name) { return Name.ToString(); }); }
@@ -146,6 +148,7 @@ namespace BFIntroFlowTestData
 		{
 			++GFrameCounter;
 			World.Get()->Tick(LEVELTICK_All, TickSeconds);
+			StateTagMismatches += !Dragon || BFTestBossAwakening::DoStateTagsMatchTheTree(*Dragon) ? 0 : 1;
 		}
 
 		float TickWhile(TFunctionRef<bool()> Goes, float MaxSeconds = MaxIntroSeconds)
@@ -357,6 +360,7 @@ namespace BFIntroFlowTestData
 		Test.TestTrue(FString::Printf(TEXT("%s: the take's camera is gone (%s)"), *Case, *Scene.DescribePlayer()), !Scene.Intro->GetCamera()->IsActive());
 		Test.TestEqual(Case + TEXT(": the player's end"), Scene.DescribePlayer(), PlayerAtTheEnd);
 		Test.TestEqual(Case + TEXT(": the dragon's end"), Scene.DescribeDragon(), DragonAtTheEnd);
+		Test.TestEqual(Case + TEXT(": frames in which a state tag is missing, doubled or left over"), Scene.StateTagMismatches, 0);
 		ExpectNothingOfTheRoar(Test, Scene, Case);
 	}
 
@@ -392,6 +396,7 @@ namespace BFIntroFlowTestData
 		Test.TestTrue(FString::Printf(TEXT("%s: it plays to its end (montage to %.2f s, %.2f s after the fight lit up)"), *Case, LastAwaken, Awake), LastAwaken > 11.f);
 		Test.TestTrue(FString::Printf(TEXT("%s: the fight follows (in %s)"), *Case, *Scene.States()), Scene.IsIn(Phase1));
 		Test.TestTrue(Case + TEXT(": the roar is on cooldown then"), Scene.DragonHas(BFGameplayTags::Cooldown_Dragon_Roar));
+		Test.TestEqual(Case + TEXT(": frames in which a state tag is missing, doubled or left over"), Scene.StateTagMismatches, 0);
 	}
 
 	// A time in the intro: a phase, and how long after its start.
@@ -953,6 +958,7 @@ bool FBFIntroRetryBeforeTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("The player has the control and the view in every frame of the awakening"), IntroFrames, 0);
 	TestEqual(TEXT("The roar without an intro has none of the intro's effects, in frames"), RoarFrames, 0);
 	TestTrue(FString::Printf(TEXT("The awakening plays to its end (%.2f s, montage to %.2f s)"), Seconds, LastPosition), Seconds > 11.f && LastPosition > 11.f);
+	TestEqual(TEXT("Frames in which a state tag is missing, doubled or left over"), Scene.StateTagMismatches, 0);
 	TestTrue(FString::Printf(TEXT("The fight follows (in %s)"), *Scene.States()), Scene.IsIn(Phase1));
 	Scene.Tree->StopLogic(TEXT("Test end"));
 	return true;
@@ -996,6 +1002,8 @@ bool FBFIntroRetryDuringTest::RunTest(const FString& Parameters)
 		TestEqual(FString::Printf(TEXT("%s: the player has everything back"), Moment.Name), Scene.DescribePlayer(), PlayerHasEverything);
 		TestFalse(FString::Printf(TEXT("%s: the dragon has no tag of the intro"), Moment.Name),
 			Scene.DragonHas(BFGameplayTags::State_IntroPending));
+		TestTrue(FString::Printf(TEXT("%s: State.Dormant is on once and State.Awaken is off"), Moment.Name),
+			Scene.IsIn(Dormant) && BFTestBossAwakening::DoStateTagsMatchTheTree(*Scene.Dragon));
 		ExpectNothingOfTheRoar(*this, Scene, Moment.Name);
 		Scene.MovePlayer(FarDistance);
 		Scene.TickFor(1.f);
@@ -1006,6 +1014,7 @@ bool FBFIntroRetryDuringTest::RunTest(const FString& Parameters)
 		Scene.Tick();
 		TestTrue(FString::Printf(TEXT("%s: near, it wakes without an intro (in %s)"), Moment.Name, *Scene.States()), Scene.IsIn(Awaken) && Scene.Intro->GetPhase() == EBFIntroPhase::Done);
 		TestEqual(FString::Printf(TEXT("%s: the speed of the awakening after the retry"), Moment.Name), Scene.AwakenRate(), 1.f);
+		TestEqual(FString::Printf(TEXT("%s: frames in which a state tag is missing, doubled or left over"), Moment.Name), Scene.StateTagMismatches, 0);
 		TestTrue(FString::Printf(TEXT("%s: the awakening after the retry plays from its start (%.3f s)"), Moment.Name, Scene.AwakenSeconds()),
 			Scene.AwakenSeconds() >= 0.f && Scene.AwakenSeconds() < TimeTolerance);
 		// The dragon that met the player in the take roars again, now without the take.

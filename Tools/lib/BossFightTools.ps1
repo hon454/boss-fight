@@ -179,6 +179,15 @@ function Get-BFEditorFileChanges {
     return @(Invoke-BFGit -Repo $Repo -GitArgs (@('diff', '--name-only', $From, $To, '--') + $script:BFEditorPaths))
 }
 
+function Get-BFShippingChanges {
+    # Files a branch changed since it left $Target that can break the Shipping compile: Source/ and BossFight.uproject,
+    # without documents. Run-Tests.ps1 compiles Shipping when there are any, and Merge-Item.ps1 then asks for that result.
+    param([string]$Repo, [string]$Target, [string]$Head)
+    $base = @(Invoke-BFGit -Repo $Repo -GitArgs @('merge-base', "refs/heads/$Target", $Head))[0]
+    return @(Invoke-BFGit -Repo $Repo -GitArgs @('diff', '--name-only', '--no-renames', $base, $Head, '--', 'Source', 'BossFight.uproject') |
+        Where-Object { -not $_.EndsWith('.md') })
+}
+
 function Get-BFProjectlessEditors {
     # Unreal Editor processes with no .uproject on the command line (opened from the project browser).
     # Get-BFEditorProcesses cannot tell which project they have open.

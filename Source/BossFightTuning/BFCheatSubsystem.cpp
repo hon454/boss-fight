@@ -382,7 +382,7 @@ void UBFCheatSubsystem::UpdateBossTree()
 	if (bSkipsAwakening)
 	{
 		const UAnimInstance* AnimInstance = Boss->GetMesh()->GetAnimInstance();
-		const UAnimMontage* Montage = Boss->IsInState(TEXT("Awaken")) && AnimInstance ? AnimInstance->GetCurrentActiveMontage() : nullptr;
+		const UAnimMontage* Montage = Boss->IsInState(BFGameplayTags::State_Awaken) && AnimInstance ? AnimInstance->GetCurrentActiveMontage() : nullptr;
 		if (Montage)
 		{
 			Boss->PlayAwakenFrom(FMath::Max(Montage->GetPlayLength() - Montage->GetDefaultBlendOutTime() - 0.05f, 0.f), 1.f);

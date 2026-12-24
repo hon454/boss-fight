@@ -11,12 +11,13 @@
 #   global task  Boss Target Info -> Target, bHasTarget, Distance, SignedAngle, Combat (DA_Dragon_Combat), Locomotion (DA_Dragon_Locomotion),
 #                DwellSeconds (how long the target has stayed within each of DwellDistances)
 #   Root                      OnEvent(Event.Death, High) -> Dead
-#   |- Dormant  Enter: not Has Owned Tag(State.Dead). task: Play Montage(AM_Dragon_Stand, loop)
+#   |- Dormant  Enter: not Has Owned Tag(State.Dead). tasks: Grant Tag(State.Dormant), Play Montage(AM_Dragon_Stand, loop)
 #   |           OnTick: Float Compare(Distance <= Combat.AwakenDistance), not Has Owned Tag(State.IntroPending) -> Awaken
 #   |           OnEvent(Event.Damaged): not Has Owned Tag(State.IntroPending) -> Awaken
 #   |           OnEvent(Event.Awaken) -> Awaken: the intro wakes the dragon at the cut that shows it
-#   |- Awaken   Enter: not Has Owned Tag(State.Dead). tasks: Play Montage(AM_Dragon_Equip), Set Tag Cooldown(Cooldown.Dragon.Roar, the
-#   |           roar's cooldown in PATTERNS: the clip has a roar of its own), Set Tag Cooldown(NO_ATTACK_TAG, NO_ATTACK_SECONDS).
+#   |- Awaken   Enter: not Has Owned Tag(State.Dead). tasks: Grant Tag(State.Awaken), Play Montage(AM_Dragon_Equip), Set Tag
+#   |           Cooldown(Cooldown.Dragon.Roar, the roar's cooldown in PATTERNS: the clip has a roar of its own), Set Tag
+#   |           Cooldown(NO_ATTACK_TAG, NO_ATTACK_SECONDS).
 #   |           OnStateCompleted -> Phase1
 #   |           Every condition to wake up is on a transition of Dormant. The intro moves this montage and sets its speed
 #   |- Phase1  Enter: not Has Owned Tag(State.Dead). OnStateCompleted -> Phase1
@@ -44,6 +45,8 @@
 #   |  |            OnTick: Absolute Angle Compare(SignedAngle >= TurnStartAngle) -> Turn
 #   |  |- Wait      task: Delay(Combat.ReselectSeconds)
 #   |  |- Recover   task: Delay(Combat.RecoverSeconds, RecoverDeviationSeconds). Below Wait, so only a pattern's transition reaches it
+#   C++ reads the two states by their tags (ABFBossCharacter::IsInState), never by name. Grant Tag is the first task: a task that fails to
+#   start keeps the later ones from starting.
 #   Without a target Distance is endlessly large and SignedAngle is 0, so only Wait can enter. With a dead target only Wait can enter too.
 #   No state above Attack has that condition: a pattern that runs when the target dies must reach its end.
 #   |- Dead    tasks: Play Montage(AM_Dragon_Death, not considered for completion), Delay(run forever). The montage stops on its last
@@ -347,10 +350,14 @@ def build():
     def cooldown_task(state, tag, seconds):
         _set_instance(st, state.add_task(F(BOSS + 'BFStateTreeTask_SetTagCooldown')), tag=_tag(tag), seconds=seconds)
 
+    def grant_tag(state, tag):
+        _set_instance(st, state.add_task(F(BOSS + 'BFStateTreeTask_GrantTag')), tag=_tag(tag))
+
     dormant = living_state('Dormant')
     awaken = living_state('Awaken')
     phase1 = living_state('Phase1')
 
+    grant_tag(dormant, 'State.Dormant')
     play_montage(dormant, 'Stand', loop=True)
     near = dormant.add_transition(T.ON_TICK, TT.GOTO_STATE, awaken, _tag(''))
     within = dormant.add_transition_condition(near, fcmp)
@@ -362,6 +369,7 @@ def build():
     tag_condition(dormant.add_transition_condition(hurt, has_tag), 'State.IntroPending', invert=True)
     dormant.add_transition(T.ON_EVENT, TT.GOTO_STATE, awaken, _tag('Event.Awaken'))
 
+    grant_tag(awaken, 'State.Awaken')
     play_montage(awaken, 'Equip')
     cooldown_task(awaken, 'Cooldown.Dragon.Roar', ROAR_COOLDOWN)
     cooldown_task(awaken, NO_ATTACK_TAG, NO_ATTACK_SECONDS)

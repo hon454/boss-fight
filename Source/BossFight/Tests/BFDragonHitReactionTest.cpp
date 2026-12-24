@@ -1356,14 +1356,14 @@ bool FBFDragonHitReactionNoneTest::RunTest(const FString& Parameters)
 		ABFBossCharacter* Dragon = Herd.Dragons[0];
 		const UBFBossAnimInstance* Struck = FHerd::Anim(Dragon);
 		int32 EntranceHits = 0;
-		for (int32 Frame = 0; Frame < 60 && !Dragon->IsInState(TEXT("Awaken")); ++Frame)
+		for (int32 Frame = 0; Frame < 60 && !Dragon->IsInState(BFGameplayTags::State_Awaken); ++Frame)
 		{
-			EntranceHits += Dragon->IsInState(TEXT("Dormant")) ? 1 : 0;
+			EntranceHits += Dragon->IsInState(BFGameplayTags::State_Dormant) ? 1 : 0;
 			Herd.Hit(0, Head, 3);
 			TestFalse(TEXT("A sleeping dragon does not flinch"), Struck->IsHitReacting());
 			Herd.Tick();
 		}
-		TestTrue(TEXT("The dragon awakens"), Dragon->IsInState(TEXT("Awaken")));
+		TestTrue(TEXT("The dragon awakens"), Dragon->IsInState(BFGameplayTags::State_Awaken));
 		Herd.Tick(30);
 		Herd.Hit(0, Head, 3);
 		TestFalse(TEXT("An awakening dragon does not flinch"), Struck->IsHitReacting());
@@ -1418,11 +1418,11 @@ bool FBFDragonHitReactionChoiceTest::RunTest(const FString& Parameters)
 		Tree->StartLogic();
 		FTreeRandom::Seed(*Tree, Seed);
 		int32 Entrance = 0;
-		for (; Entrance < MaxEntranceFrames && !Dragon->IsInState(TEXT("Phase1")); ++Entrance)
+		for (; Entrance < MaxEntranceFrames && !Tree->GetActiveStateNames().Contains(TEXT("Phase1")); ++Entrance)
 		{
 			Step(Entrance);
 		}
-		if (!TestTrue(TEXT("The dragon reaches Phase1"), Dragon->IsInState(TEXT("Phase1"))))
+		if (!TestTrue(TEXT("The dragon reaches Phase1"), Tree->GetActiveStateNames().Contains(TEXT("Phase1"))))
 		{
 			return false;
 		}

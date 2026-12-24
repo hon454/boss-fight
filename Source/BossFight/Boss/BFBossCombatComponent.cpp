@@ -64,13 +64,11 @@ bool UBFBossCombatComponent::IsDead() const
 
 bool UBFBossCombatComponent::IsEngaged() const
 {
-	// The state the dragon's tree starts in (ST_Dragon, build_dragon_statetree.py).
-	static const FName DormantState(TEXT("Dormant"));
 	const ABFBossCharacter* Boss = Cast<ABFBossCharacter>(GetOwner());
 	const UStateTreeAIComponent* Tree = Boss ? Boss->GetStateTreeAI() : nullptr;
-	if (Tree && !Tree->IsRunning() && bEngagedWithoutTree)
+	if (!Tree)
 	{
-		return true;
+		return false;
 	}
-	return Tree && Tree->IsRunning() && !Tree->GetActiveStateNames().Contains(DormantState);
+	return Tree->IsRunning() ? !Boss->IsInState(BFGameplayTags::State_Dormant) : bEngagedWithoutTree;
 }

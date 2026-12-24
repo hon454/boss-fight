@@ -146,6 +146,34 @@ void FBFStateTreeTask_SetTagCooldown::StateCompleted(FStateTreeExecutionContext&
 	}
 }
 
+FBFStateTreeTask_GrantTag::FBFStateTreeTask_GrantTag()
+{
+	bShouldCallTick = false;
+#if WITH_EDITORONLY_DATA
+	bConsideredForCompletion = false;
+	bCanEditConsideredForCompletion = false;
+#endif
+}
+
+EStateTreeRunStatus FBFStateTreeTask_GrantTag::EnterState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const
+{
+	const FInstanceDataType& InstanceData = Context.GetInstanceData(*this);
+	if (UAbilitySystemComponent* ASC = UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(InstanceData.Actor))
+	{
+		ASC->AddLooseGameplayTag(InstanceData.Tag);
+	}
+	return EStateTreeRunStatus::Running;
+}
+
+void FBFStateTreeTask_GrantTag::ExitState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const
+{
+	const FInstanceDataType& InstanceData = Context.GetInstanceData(*this);
+	if (UAbilitySystemComponent* ASC = UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(InstanceData.Actor))
+	{
+		ASC->RemoveLooseGameplayTag(InstanceData.Tag);
+	}
+}
+
 EStateTreeRunStatus FBFStateTreeTask_ApproachTarget::Tick(FStateTreeExecutionContext& Context, const float DeltaTime) const
 {
 	const FInstanceDataType& InstanceData = Context.GetInstanceData(*this);

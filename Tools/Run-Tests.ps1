@@ -1,20 +1,22 @@
 <#
 .SYNOPSIS
-  Builds a worktree's editor target and runs its automation tests from the command line. Writes a record that
-  Merge-Item.ps1 reads.
+  Builds a worktree's editor target, compiles the Shipping game when the branch changed code, and runs the automation
+  tests from the command line. Writes a record that Merge-Item.ps1 reads.
 
 .DESCRIPTION
   -Worktree names the worktree by folder name (BossFightWorkTree1) or path. The main workspace works too.
   1. Refuses (exit 2) while an editor has that worktree's .uproject open: close it first. Never closes it.
   2. Unless -SkipBuild, builds the editor target with Tools\Build-Editor.ps1 (exit 1 when the build fails).
-  3. Runs: UnrealEditor-Cmd.exe <uproject> -ExecCmds="Automation RunTests <Filter>;Quit" -unattended -nullrhi -nosplash
+  3. In a full run, when the branch changed Source/ or BossFight.uproject since it left -TargetBranch (documents do not
+     count), compiles the game target for Shipping. No packaging. A failure ends the run (exit 1) before the tests.
+  4. Runs: UnrealEditor-Cmd.exe <uproject> -ExecCmds="Automation RunTests <Filter>;Quit" -unattended -nullrhi -nosplash
      -nopause -abslog=<log> (docs/developing/code-standards/testing.md, the section on running automation tests from the command line).
-  4. Reads the log: "Found N automation tests" and one "Test Completed. Result={...}" line per test.
-  5. Writes <worktree>\context\test-results\<HEAD hash>.json for a full run: the default filter, with the build, on a
+  5. Reads the log: "Found N automation tests" and one "Test Completed. Result={...}" line per test.
+  6. Writes <worktree>\context\test-results\<HEAD hash>.json for a full run: the default filter, with the build, on a
      clean worktree. Any other run writes <HEAD hash>-<time>-partial.json, so the full record of the commit stays.
      The record: worktree, branch, head, clean (no tracked changes and no
      untracked files under Source, Content, Config, Plugins), filter, found, passed, failed, failedTests, exitCode,
-     build, log, started, finished, success.
+     build, shipping (required, ran, exitCode, seconds), log, started, finished, success.
   success is true only when found > 0, every found test passed, none failed, the editor exited with 0 and did not
   time out. Exit 0 on success, 1 otherwise (Found 0, a failure, a missing line, a timeout). Merge-Item.ps1 reads
   only the record of a full run.
@@ -30,6 +32,7 @@ param(
     [string]$Filter = 'BossFight',
     [switch]$SkipBuild,
     [string]$MainWorkspace,
+    [string]$TargetBranch = 'main',
     [string]$EngineRoot,
     [int]$TimeoutMinutes = 60
 )
@@ -69,12 +72,15 @@ $log = Join-Path $outDir ("{0}-{1}.log" -f $head, $stamp)
 $stdout = Join-Path $outDir ("{0}-{1}.stdout.txt" -f $head, $stamp)
 $full = ($Filter -ceq 'BossFight' -and -not $SkipBuild -and $clean)
 $recFile = Join-Path $outDir $(if ($full) { "{0}.json" -f $head } else { "{0}-{1}-partial.json" -f $head, $stamp })
+$shippingChanges = @()
+if ($full) { $shippingChanges = @(Get-BFShippingChanges -Repo $wt.Path -Target $TargetBranch -Head $head) }
 $started = Get-Date
 
 $rec = [ordered]@{
     worktree = $wt.Name; path = $wt.Path; branch = $branch; head = $head; clean = $clean; filter = $Filter
     found = $null; passed = 0; failed = 0; failedTests = @(); exitCode = $null; timedOut = $false
     build = [ordered]@{ ran = (-not $SkipBuild); exitCode = $null }
+    shipping = [ordered]@{ required = ($shippingChanges.Count -gt 0); ran = $false; exitCode = $null; seconds = $null }
     log = $log; started = $started.ToString('s'); finished = $null; success = $false; reason = $null
 }
 function Save-Record([string]$Reason) {
@@ -85,16 +91,30 @@ function Save-Record([string]$Reason) {
 }
 
 # Build.
+$hostExe = (Get-Process -Id $PID).Path
+$bargs = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $PSScriptRoot 'Build-Editor.ps1'), '-Workspace', $wt.Path)
+if ($EngineRoot) { $bargs += @('-EngineRoot', $EngineRoot) }
 if (-not $SkipBuild) {
-    $hostExe = (Get-Process -Id $PID).Path
-    $buildScript = Join-Path $PSScriptRoot 'Build-Editor.ps1'
-    $bargs = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $buildScript, '-Workspace', $wt.Path)
-    if ($EngineRoot) { $bargs += @('-EngineRoot', $EngineRoot) }
     & $hostExe @bargs
     $rec.build.exitCode = $LASTEXITCODE
     if ($LASTEXITCODE -ne 0) {
         Save-Record ("build failed with exit code {0}" -f $LASTEXITCODE)
         Exit-BF ("The build failed (exit {0}). No tests ran." -f $LASTEXITCODE) 1
+    }
+    Test-EditorOpen
+}
+
+# Compile Shipping.
+if ($rec.shipping.required) {
+    Write-Host ("Shipping: the branch changed {0} file(s) in Source/ or BossFight.uproject since {1}" -f $shippingChanges.Count, $TargetBranch)
+    $shippingStarted = Get-Date
+    & $hostExe @bargs -Target BossFight -Configuration Shipping
+    $rec.shipping.ran = $true
+    $rec.shipping.exitCode = $LASTEXITCODE
+    $rec.shipping.seconds = [int]((Get-Date) - $shippingStarted).TotalSeconds
+    if ($rec.shipping.exitCode -ne 0) {
+        Save-Record ("the Shipping compile failed with exit code {0}" -f $rec.shipping.exitCode)
+        Exit-BF ("The Shipping compile failed (exit {0}). No tests ran." -f $rec.shipping.exitCode) 1
     }
     Test-EditorOpen
 }

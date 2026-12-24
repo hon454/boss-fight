@@ -24,6 +24,8 @@
      built the editor target (not -SkipBuild) with exit 0, at least one test was found, none failed, and every
      found test passed. The record's filter is printed. A filter other
      than -RequiredFilter (BossFight) fails the check.
+     When the branch changed Source/ or BossFight.uproject (documents do not count), the record must also hold a
+     Shipping compile that ended with exit 0.
   10. The squash would apply cleanly: git merge-tree finds no conflict, and the main workspace has no local
      change or untracked file at a path the squash writes.
   After the squash commit the script checks that main's tree equals the branch's tree, apart from the
@@ -174,10 +176,19 @@ try {
                 if ((Get-BFProp $rec 'success') -ne $true) { $why += 'the record is not a success' }
                 $build = Get-BFProp $rec 'build'
                 if ((Get-BFProp $build 'ran') -ne $true -or (Get-BFProp $build 'exitCode') -ne 0) { $why += 'the run did not build the editor target first (-SkipBuild, or the build failed)' }
+                $shippingChanges = @(Get-BFShippingChanges -Repo $MainWorkspace -Target $TargetBranch -Head $tip)
+                if ($shippingChanges.Count -gt 0) {
+                    $shipping = Get-BFProp $rec 'shipping'
+                    if ((Get-BFProp $shipping 'ran') -ne $true) { $why += ("the branch changes code ({0}) and the record has no Shipping compile" -f (($shippingChanges | Select-Object -First 3) -join ', ')) }
+                    elseif ((Get-BFProp $shipping 'exitCode') -ne 0) { $why += ("the Shipping compile failed (exit {0})" -f (Get-BFProp $shipping 'exitCode')) }
+                }
                 $filter = Get-BFProp $rec 'filter'
                 if ($filter -cne $RequiredFilter) { $why += ("its filter is '{0}', not '{1}'" -f $filter, $RequiredFilter) }
                 if ($why.Count -gt 0) { Add-Problem ("test record {0} does not pass: {1}" -f $recFile, ($why -join '; ')) }
-                else { Add-Pass ("tests passed at {0}: filter '{1}', {2} of {3} ({4})" -f $tip.Substring(0, 9), $filter, $passed, $found, (Get-BFProp $rec 'finished')) }
+                else {
+                    Add-Pass ("tests passed at {0}: filter '{1}', {2} of {3} ({4})" -f $tip.Substring(0, 9), $filter, $passed, $found, (Get-BFProp $rec 'finished'))
+                    if ($shippingChanges.Count -gt 0) { Add-Pass 'the Shipping game compiled' } else { Add-Pass 'the branch changes no code, so it needs no Shipping compile' }
+                }
             }
         }
     }

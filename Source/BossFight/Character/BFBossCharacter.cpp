@@ -138,10 +138,15 @@ void ABFBossCharacter::ResetForRetry()
 
 	FGameplayTagContainer OwnedTags;
 	ASC->GetOwnedGameplayTags(OwnedTags);
+	FString States(TEXT("none"));
+#if WITH_GAMEPLAY_DEBUGGER
+	if (StateTreeAI)
+	{
+		States = FString::JoinBy(StateTreeAI->GetActiveStateNames(), TEXT("/"), [](FName Name) { return Name.ToString(); });
+	}
+#endif
 	UE_LOG(LogBossFight, Log, TEXT("BFBoss reset location=%s yaw=%.2f hp=%.2f tags=%s states=%s time=%.4f frame=%llu"), *GetActorLocation().ToCompactString(), GetActorRotation().Yaw,
-		CombatAttributes->GetHP(), *OwnedTags.ToStringSimple(),
-		StateTreeAI ? *FString::JoinBy(StateTreeAI->GetActiveStateNames(), TEXT("/"), [](FName Name) { return Name.ToString(); }) : TEXT("none"), GetWorld()->GetTimeSeconds(),
-		GFrameCounter);
+		CombatAttributes->GetHP(), *OwnedTags.ToStringSimple(), *States, GetWorld()->GetTimeSeconds(), GFrameCounter);
 }
 
 void ABFBossCharacter::RequestAwaken() const
@@ -149,21 +154,21 @@ void ABFBossCharacter::RequestAwaken() const
 	SendStateTreeEvent(BFGameplayTags::Event_Awaken);
 }
 
-bool ABFBossCharacter::IsInState(FName StateName) const
+bool ABFBossCharacter::IsInState(const FGameplayTag& StateTag) const
 {
 	const UStateTreeAIComponent* StateTreeAI = GetStateTreeAI();
-	return StateTreeAI && StateTreeAI->IsRunning() && StateTreeAI->GetActiveStateNames().Contains(StateName);
+	return StateTreeAI && StateTreeAI->IsRunning() && GetAbilitySystemComponent()->HasMatchingGameplayTag(StateTag);
 }
 
-UAnimMontage* ABFBossCharacter::GetMontageIn(FName StateName) const
+UAnimMontage* ABFBossCharacter::GetMontageIn(const FGameplayTag& StateTag) const
 {
 	const UAnimInstance* AnimInstance = GetMesh()->GetAnimInstance();
-	return AnimInstance && IsInState(StateName) ? AnimInstance->GetCurrentActiveMontage() : nullptr;
+	return AnimInstance && IsInState(StateTag) ? AnimInstance->GetCurrentActiveMontage() : nullptr;
 }
 
 bool ABFBossCharacter::PlayAwakenFrom(float MontageSeconds, float PlayRate)
 {
-	const UAnimMontage* Montage = GetMontageIn(TEXT("Awaken"));
+	const UAnimMontage* Montage = GetMontageIn(BFGameplayTags::State_Awaken);
 	if (!Montage)
 	{
 		return false;
@@ -175,7 +180,7 @@ bool ABFBossCharacter::PlayAwakenFrom(float MontageSeconds, float PlayRate)
 
 void ABFBossCharacter::SetAwakenPlayRate(float PlayRate)
 {
-	if (const UAnimMontage* Montage = GetMontageIn(TEXT("Awaken")))
+	if (const UAnimMontage* Montage = GetMontageIn(BFGameplayTags::State_Awaken))
 	{
 		GetMesh()->GetAnimInstance()->Montage_SetPlayRate(Montage, PlayRate);
 	}
@@ -183,7 +188,7 @@ void ABFBossCharacter::SetAwakenPlayRate(float PlayRate)
 
 bool ABFBossCharacter::PlaySleepToEndIn(float Seconds)
 {
-	const UAnimMontage* Montage = GetMontageIn(TEXT("Dormant"));
+	const UAnimMontage* Montage = GetMontageIn(BFGameplayTags::State_Dormant);
 	if (!Montage)
 	{
 		return false;
@@ -224,7 +229,7 @@ void ABFBossCharacter::Flinch(const FGameplayEffectContextHandle& Context) const
 	const UBFAttackDefinition* Attack = Cast<UBFAttackDefinition>(Context.GetSourceObject());
 	UBFBossAnimInstance* AnimInstance = GetBossAnimInstance();
 	// The entrance plays as it was made: a hit wakes the sleeping boss and does not bend it.
-	if (!HitReaction || !Hit || !Attack || !AnimInstance || IsInState(TEXT("Dormant")) || IsInState(TEXT("Awaken")))
+	if (!HitReaction || !Hit || !Attack || !AnimInstance || IsInState(BFGameplayTags::State_Dormant) || IsInState(BFGameplayTags::State_Awaken))
 	{
 		return;
 	}

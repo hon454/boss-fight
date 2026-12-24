@@ -86,6 +86,7 @@ namespace BFFightFlowTestData
 		UAbilitySystemComponent* DragonASC = nullptr;
 		APawn* Player = nullptr;
 		UBFFightFlowSubsystem* Flow = nullptr;
+		int32 StateTagMismatches = 0;
 
 		bool IsIn(FName State) const { return Tree->GetActiveStateNames().Contains(State); }
 		FString States() const { return Join(Tree->GetActiveStateNames()); }
@@ -95,6 +96,7 @@ namespace BFFightFlowTestData
 		{
 			++GFrameCounter;
 			World.Get()->Tick(LEVELTICK_All, TickSeconds);
+			StateTagMismatches += !Dragon || BFTestBossAwakening::DoStateTagsMatchTheTree(*Dragon) ? 0 : 1;
 		}
 
 		void TickFor(float Seconds)
@@ -292,6 +294,7 @@ namespace BFFightFlowTestData
 		Test.TestTrue(What(TEXT("The AI has no focus")), Controller && !Controller->GetFocusActor() && !FAISystem::IsValidLocation(Controller->GetFocalPoint()));
 		Test.TestTrue(What(*FString::Printf(TEXT("The tree is Dormant (in %s)"), *Scene.States())), Scene.IsIn(TEXT("Dormant")));
 		Test.TestFalse(What(TEXT("The dragon is not engaged")), Dragon.GetCombat()->IsEngaged());
+		Test.TestTrue(What(TEXT("State.Dormant is on once and State.Awaken is off")), BFTestBossAwakening::DoStateTagsMatchTheTree(Dragon));
 		const UBFBossProjectileComponent* Projectiles = Dragon.FindComponentByClass<UBFBossProjectileComponent>();
 		Test.TestEqual(What(TEXT("No projectile is left")), Projectiles ? Projectiles->GetLiveProjectileCount() : 0, 0);
 		const UBFHitSweepComponent* HitSweep = Dragon.FindComponentByClass<UBFHitSweepComponent>();
@@ -648,6 +651,13 @@ bool FBFRetryAwakensAgainTest::RunTest(const FString& Parameters)
 	Scene.Tick();
 	Scene.Tick();
 	TestTrue(FString::Printf(TEXT("Retry 3: the close player wakes the dragon (in %s)"), *Scene.States()), Scene.IsIn(TEXT("Awaken")));
+
+	Scene.Flow->StartRetry();
+	ExpectDragonReset(*this, Scene, TEXT("Retry 4, during the awakening"));
+	StayClose();
+	Scene.Tick();
+	Scene.Tick();
+	TestTrue(FString::Printf(TEXT("Retry 4: the close player wakes the dragon (in %s)"), *Scene.States()), Scene.IsIn(TEXT("Awaken")));
 	for (float Seconds = 0.f; Scene.IsIn(TEXT("Awaken")) && Seconds < AwakenMaxSeconds; Seconds += TickSeconds)
 	{
 		StayClose();
@@ -662,9 +672,10 @@ bool FBFRetryAwakensAgainTest::RunTest(const FString& Parameters)
 		Scene.Tick();
 		RoarSeconds += TickSeconds;
 	}
-	TestTrue(FString::Printf(TEXT("Retry 3: the awake dragon roars after %.1f s without an attack and not before (%.2f s, in %s)"), NoAttackSeconds, RoarSeconds, *Scene.States()),
+	TestTrue(FString::Printf(TEXT("Retry 4: the awake dragon roars after %.1f s without an attack and not before (%.2f s, in %s)"), NoAttackSeconds, RoarSeconds, *Scene.States()),
 		Scene.IsIn(TEXT("RoarWhenIdle")) && RoarSeconds >= NoAttackSeconds - 2.f * TickSeconds);
 	TestTrue(TEXT("The fighting dragon is engaged"), Scene.Dragon->GetCombat()->IsEngaged());
+	TestEqual(TEXT("Frames in which a state tag is missing, doubled or left over"), Scene.StateTagMismatches, 0);
 	Scene.Tree->StopLogic(TEXT("Test end"));
 	// Its health bar goes. Only the review stand-in (SetEngagedWithoutTree) keeps it, and that is off here.
 	TestFalse(TEXT("A dragon whose tree does not run is not engaged"), Scene.Dragon->GetCombat()->IsEngaged());

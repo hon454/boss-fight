@@ -23,10 +23,6 @@
 
 namespace BFIntroData
 {
-	// States of ST_Dragon (build_dragon_statetree.py).
-	const FName DormantState(TEXT("Dormant"));
-	const FName AwakenState(TEXT("Awaken"));
-
 	const TCHAR* ToString(EBFIntroPhase Phase)
 	{
 		switch (Phase)
@@ -174,7 +170,7 @@ void UBFIntroSubsystem::Tick(float DeltaTime)
 	case EBFIntroPhase::Black:
 	{
 		SettleBoss();
-		const bool bReady = bResumed && Boss->IsInState(BFIntroData::AwakenState);
+		const bool bReady = bResumed && Boss->IsInState(BFGameplayTags::State_Awaken);
 		if (BFIntroRules::ShouldReveal(PhaseSeconds, Settings->BlackSeconds, Settings->MaxBlackSeconds, bReady))
 		{
 			if (!bReady)
@@ -209,7 +205,7 @@ void UBFIntroSubsystem::UpdateWaiting()
 	}
 	FBFIntroStartQuery Query;
 	Query.bBossDead = IsBossDead();
-	Query.bBossDormant = Boss->IsInState(BFIntroData::DormantState);
+	Query.bBossDormant = Boss->IsInState(BFGameplayTags::State_Dormant);
 	Query.bPlayerDead = IsPlayerDead();
 	Query.bBossDamaged = bBossDamaged;
 	Query.Distance = Boss->GetLocomotion()->GetDistanceTo(Player);
@@ -361,11 +357,11 @@ void UBFIntroSubsystem::SettleBoss()
 	{
 		return;
 	}
-	if (Boss->IsInState(BFIntroData::DormantState))
+	if (Boss->IsInState(BFGameplayTags::State_Dormant))
 	{
 		Boss->RequestAwaken();
 	}
-	else if (Boss->IsInState(BFIntroData::AwakenState))
+	else if (Boss->IsInState(BFGameplayTags::State_Awaken))
 	{
 		const float MontageSeconds = BFIntroRules::ResumeAwakenFrom(Settings->ResumeAwakenAtSeconds, PhaseSeconds, Settings->BlackSeconds);
 		bResumed = Boss->PlayAwakenFrom(MontageSeconds, 1.f);

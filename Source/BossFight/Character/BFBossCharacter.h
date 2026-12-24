@@ -52,7 +52,8 @@ public:
 	// Moves the sleep's montage so that it ends after the time, on the awakening's first pose. False when the boss is not asleep.
 	bool PlaySleepToEndIn(float Seconds);
 	void SetEyes(float OpenAlpha, const FRotator& Look) const;
-	bool IsInState(FName StateName) const;
+	// True while the tree runs in a state that grants the tag (Grant Tag task).
+	bool IsInState(const FGameplayTag& StateTag) const;
 	// Tells the hit reaction which parts the attack needs to be still, and when.
 	void PrepareHitReaction(const UBFBossAttackDefinition& Attack) const;
 
@@ -72,7 +73,7 @@ private:
 	UBFBossAnimInstance* GetBossAnimInstance() const;
 	void Flinch(const FGameplayEffectContextHandle& Context) const;
 	// The montage of the boss's state. Null when the boss is not in the state or plays nothing.
-	UAnimMontage* GetMontageIn(FName StateName) const;
+	UAnimMontage* GetMontageIn(const FGameplayTag& StateTag) const;
 	// Does nothing while the tree does not run: the engine warns about an event sent to a stopped tree.
 	void SendStateTreeEvent(const FGameplayTag& EventTag) const;
 
