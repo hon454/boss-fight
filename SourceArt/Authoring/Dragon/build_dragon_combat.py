@@ -1,5 +1,5 @@
 # Builds the dragon combat data for the overnight attack/AI stages.
-import unreal, json, os
+import functools, json, os, unreal
 AT = unreal.AssetToolsHelpers.get_asset_tools()
 EAL = unreal.EditorAssetLibrary
 D = '/Game/_BossFight/Dragon'
@@ -16,7 +16,26 @@ PLAYER_NEGATION = 0.1
 PLAYER_INIT, DRAGON_INIT = '/Game/_BossFight/Player/Data/GE_Player_InitAttributes', D + '/Data/GE_Dragon_InitAttributes'
 CHECKED = [(PLAYER_INIT, 'MaxHP', 671.3333740234375), (PLAYER_INIT, 'DamageNegationPhysical', 0.1), (DRAGON_INIT, 'AttackPower', 150.0)]
 
+_damage_writers = 0  # How many @writes_damage functions are running.
+
+def writes_damage(function):
+    # Every function that writes a boss damage carries this, here and in build_dragon_patterns_phase1.py: it runs check_reference() before the
+    # function touches an asset. mult() refuses to count outside such a function, so an attack that leaves it out fails when it is run alone.
+    @functools.wraps(function)
+    def checked(*args, **kwargs):
+        global _damage_writers
+        if not _damage_writers:
+            check_reference()
+        _damage_writers += 1
+        try:
+            return function(*args, **kwargs)
+        finally:
+            _damage_writers -= 1
+    return checked
+
 def mult(frac):
+    if not _damage_writers:
+        raise RuntimeError('mult() was called outside a @writes_damage function. Put @writes_damage on the function that builds the attack.')
     return PLAYER_MAX_HP * frac / (DRAGON_ATTACK_POWER * (1.0 - PLAYER_NEGATION))
 
 def init_value(effect, attribute):
@@ -26,7 +45,7 @@ def init_value(effect, attribute):
     raise RuntimeError('%s does not set %s' % (effect, attribute))
 
 def check_reference():
-    # The first step of build() here and in build_dragon_patterns_phase1.py: stops before an asset is written.
+    # writes_damage() calls it: stops before an asset is written.
     held = [(effect, attribute, checked, init_value(effect, attribute)) for effect, attribute, checked in CHECKED]
     changed = ['  %s %s: checked %s, the asset holds %s' % (effect.split('/')[-1], attribute, checked, value)
                for effect, attribute, checked, value in held if abs(value - checked) > 1e-4]
@@ -84,9 +103,10 @@ SWIPE_DAMAGE_FRACTIONS = (0.15, 0.25)  # first swing, second swing
 SWIPE_AIM_YAW = 180.0
 
 # Wind-up tracking per attack (boss attack spec, question 36: C). It used to be one shared value on DA_Dragon_Locomotion.
-#   claw: 30 deg/s and lock 0.2 s before the first window (morning questions 19 and 20). The RightClawSlam (Skill4 copy) keeps the same.
+#   claw: 30 deg/s and lock 0.2 s before the first window (morning questions 19 and 20). RightClawSlam's is in slam() of
+#   build_dragon_patterns_phase1.py, with the rest of its attack.
 #   double tail swipe and turning claws: tracking off. The clip's own root rotation still plays. The lock lead has no effect while the rate is 0.
-TRACKING = {'DA_Dragon_Attack_RightClawSwipe': (30.0, 0.2), 'DA_Dragon_Attack_LeftClawSwipe': (30.0, 0.2), 'DA_Dragon_Attack_RightClawSlam': (30.0, 0.2), 'DA_Dragon_Attack_LeftClawSlam': (30.0, 0.2), 'DA_Dragon_Attack_TailSwipeDouble': (0.0, 0.2),
+TRACKING = {'DA_Dragon_Attack_RightClawSwipe': (30.0, 0.2), 'DA_Dragon_Attack_LeftClawSwipe': (30.0, 0.2), 'DA_Dragon_Attack_LeftClawSlam': (30.0, 0.2), 'DA_Dragon_Attack_TailSwipeDouble': (0.0, 0.2),
             'DA_Dragon_Attack_TurnLeftClawSwipe': (0.0, 0.2), 'DA_Dragon_Attack_TurnRightClawSwipe': (0.0, 0.2)}
 
 # Tail shapes of the double tail swipe (question 37: C). tail_03-tail_07 are still the Skill4 copy's values.
@@ -272,12 +292,12 @@ def shape(bone, radius, end_bone='None', offset=(0, 0, 0), end_offset=(0, 0, 0))
     s.import_text('(Bone="%s",Offset=(X=%f,Y=%f,Z=%f),EndBone="%s",EndOffset=(X=%f,Y=%f,Z=%f),Radius=%f)' % ((bone,) + tuple(offset) + (end_bone,) + tuple(end_offset) + (radius,)))
     return s
 
+@writes_damage
 def build():
-    check_reference()
     res = {}
     # Asset names follow the clip names the user confirmed on 2026-12-11 (glossary): Skill2_1_Single is RightClawSwipe, Skill4 is
-    # RightClawSlam. The RightClawSlam assets are only created here, because left_claw_slam() and tracking() read them. Their hit window,
-    # shapes, aim yaw and damage are in slam() of build_dragon_patterns_phase1.py.
+    # RightClawSlam. Only the clip and the montage of RightClawSlam are created here, because left_claw_slam() reads the montage's blends. Its
+    # hit window, hit attack and attack are in slam() of build_dragon_patterns_phase1.py.
     claw_seq = copy_seq('/Game/_BossFight/Dragon/Trial/Pattern/AS_Dragon_Skill2_1_Single_RootMotion', 'AS_Dragon_RightClawSwipe_RootMotion')
     slam_seq = copy_seq('/Game/_BossFight/Dragon/Trial/Pattern/AS_Dragon_Skill4_RootMotion', 'AS_Dragon_RightClawSlam_RootMotion')
     claw_m = montage_windows(claw_seq, 'AM_Dragon_RightClawSwipe', [(1.2, 1.6)])
@@ -286,7 +306,6 @@ def build():
     claw_hit = data_asset(unreal.BFAttackDefinition, D + '/Data', 'DA_Dragon_RightClawSwipeHit')
     claw_hit.set_editor_property('attack_multiplier', mult(0.2))
     hit_feel(claw_hit)
-    slam_hit = data_asset(unreal.BFAttackDefinition, D + '/Data', 'DA_Dragon_RightClawSlamHit')
 
     ge = unreal.load_asset('/Game/_BossFight/Shared/GE_Damage')
     ge_class = ge.generated_class() if hasattr(ge, 'generated_class') else ge
@@ -297,10 +316,6 @@ def build():
     claw.set_editor_property('shapes', [shape('Lowerarm_r', 115.0, 'Carpals_r'), shape('MetaCarpals_r', 200.0)])
     claw.set_editor_property('hit_attack', claw_hit)
     claw.set_editor_property('damage_effect', ge_class)
-    slam = data_asset(unreal.BFBossAttackDefinition, D + '/Data', 'DA_Dragon_Attack_RightClawSlam')
-    slam.set_editor_property('montage', slam_m)
-    slam.set_editor_property('hit_attack', slam_hit)
-    slam.set_editor_property('damage_effect', ge_class)
 
     res['left_claw_swipe'] = left_claw_swipe()
     res['left_claw_slam'] = left_claw_slam()
@@ -407,9 +422,10 @@ LEFT_CLAW_SHAPES = [('Lowerarm_l', 115.0, 'Carpals_l'), ('MetaCarpals_l', 200.0)
 LEFT_CLAW_DAMAGE_FRACTION = 0.2
 LEFT_CLAW_MEASURE = os.path.join(OUT_DIR, 'left_claw_swipe_measure.json')
 
+@writes_damage
 def left_claw_swipe():
-    # Imports the clip and builds its montage, hit attack and attack (AC1-AC3). Tracking and follow-through come from TRACKING here
-    # and FOLLOW_THROUGH in build_dragon_patterns_phase1.py, which are set again below so this step stands on its own.
+    # Imports the clip and builds its montage, hit attack and attack (AC1-AC3). Tracking comes from TRACKING. The follow-through is
+    # not set here: FOLLOW_THROUGH in build_dragon_patterns_phase1.py is its only writer.
     seq = import_animation(LEFT_CLAW_FBX, 'AS_Dragon_LeftClawSwipe')
     m = montage_windows(seq, 'AM_Dragon_LeftClawSwipe', [LEFT_CLAW_WINDOW])
     right = EAL.load_asset(D + '/Montages/AM_Dragon_RightClawSwipe')
@@ -428,7 +444,6 @@ def left_claw_swipe():
     a.set_editor_property('tracking_rate', rate)
     a.set_editor_property('facing_lock_lead', lead)
     right_attack = EAL.load_asset(D + '/Data/DA_Dragon_Attack_RightClawSwipe')
-    a.set_editor_property('follow_through_end', right_attack.get_editor_property('follow_through_end'))
     return {'sequence': seq.get_path_name(), 'montage': m.get_path_name(),
             'notifies': [e.export_text() for e in unreal.AnimationLibrary.get_animation_notify_events(m)],
             'hit': {k: str(hit.get_editor_property(k)) for k in ('attack_multiplier', 'hit_grade', 'guard_stamina_cost', 'guard_hit_size', 'weight')},
@@ -502,6 +517,7 @@ LEFT_SLAM_AIM = -7.0
 LEFT_SLAM_MEASURE = os.path.join(OUT_DIR, 'left_claw_slam_measure.json')
 LEFT_SLAM_PATHS = ['/Animations/AS_Dragon_LeftClawSlam', '/Montages/AM_Dragon_LeftClawSlam', '/Data/DA_Dragon_LeftClawSlamHit', '/Data/DA_Dragon_Attack_LeftClawSlam']
 
+@writes_damage
 def left_claw_slam():
     # Imports the clip and builds its montage, hit attack and attack (AC1-AC3). Blend values come from the right slam's montage.
     seq = import_animation(LEFT_SLAM_FBX, 'AS_Dragon_LeftClawSlam')
@@ -525,16 +541,12 @@ def left_claw_slam():
     a.set_editor_property('follow_through_end', LEFT_SLAM_FOLLOW_THROUGH)
     keys = ('tracking_rate', 'facing_lock_lead', 'hit_tracking_rate', 'follow_through_end', 'aim_yaw_degrees', 'play_rate')
     hit_keys = ('attack_multiplier', 'hit_grade', 'guard_stamina_cost', 'guard_hit_size', 'weight')
-    right_attack = EAL.load_asset(D + '/Data/DA_Dragon_Attack_RightClawSlam')
     return {'sequence': seq.get_path_name(), 'length_s': seq.get_play_length(), 'montage': m.get_path_name(), 'montage_length_s': m.get_play_length(),
             'notifies': [e.export_text() for e in unreal.AnimationLibrary.get_animation_notify_events(m)],
             'blend': {k: str(m.get_editor_property(k)) for k in ('blend_in', 'blend_out', 'blend_out_trigger_time', 'enable_auto_blend_out')},
             'hit': {k: str(hit.get_editor_property(k)) for k in hit_keys},
             'attack': {k: str(a.get_editor_property(k)) for k in keys},
-            'shapes': [x.export_text() for x in a.get_editor_property('shapes')],
-            'right_attack': {k: str(right_attack.get_editor_property(k)) for k in keys},
-            'right_shapes': [x.export_text() for x in right_attack.get_editor_property('shapes')],
-            'right_hit': {k: str(right_attack.get_editor_property('hit_attack').get_editor_property(k)) for k in hit_keys}}
+            'shapes': [x.export_text() for x in a.get_editor_property('shapes')]}
 
 def measure_left_claw_slam(out=LEFT_SLAM_MEASURE):
     # AC1-AC3 measurements: length, bone tracks, the first and last poses against BattleReady's first pose, the slamming paw's height and
@@ -619,9 +631,11 @@ TURN_CLAWS = {
 }
 TURN_CLAW_DAMAGE_FRACTION = 0.2
 
+@writes_damage
 def turning_claws():
     return {name: turning_claw(name, v) for name, v in TURN_CLAWS.items()}
 
+@writes_damage
 def turning_claw(name, v):
     seq = import_animation(v['fbx'], 'AS_Dragon_' + name)
     m = montage_windows(seq, 'AM_Dragon_' + name, [v['window']])
@@ -700,7 +714,7 @@ def save_rush_combo_clip():
     return EAL.save_asset(RUSH_COMBO_CLIP, only_if_is_dirty=False)
 
 PATHS = ['/Animations/AS_Dragon_RightClawSwipe_RootMotion', '/Animations/AS_Dragon_RightClawSlam_RootMotion', '/Montages/AM_Dragon_RightClawSwipe', '/Montages/AM_Dragon_RightClawSlam',
-         '/Data/DA_Dragon_RightClawSwipeHit', '/Data/DA_Dragon_RightClawSlamHit', '/Data/DA_Dragon_Attack_RightClawSwipe', '/Data/DA_Dragon_Attack_RightClawSlam',
+         '/Data/DA_Dragon_RightClawSwipeHit', '/Data/DA_Dragon_Attack_RightClawSwipe',
          '/Animations/AS_Dragon_LeftClawSwipe', '/Montages/AM_Dragon_LeftClawSwipe', '/Data/DA_Dragon_LeftClawSwipeHit', '/Data/DA_Dragon_Attack_LeftClawSwipe',
          '/Animations/AS_Dragon_LeftClawSlam', '/Montages/AM_Dragon_LeftClawSlam', '/Data/DA_Dragon_LeftClawSlamHit', '/Data/DA_Dragon_Attack_LeftClawSlam',
          '/Animations/AS_Dragon_TailSwipeDouble', '/Montages/AM_Dragon_TailSwipeDouble', '/Data/DA_Dragon_TailSwipeDoubleHit', '/Data/DA_Dragon_TailSwipeDoubleHit2', '/Data/DA_Dragon_Attack_TailSwipeDouble',

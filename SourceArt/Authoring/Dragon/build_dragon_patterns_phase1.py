@@ -1,11 +1,11 @@
 # Builds the dragon phase 1 patterns of spec 2026-12-12-dragon-phase1-patterns: clip copies, montages, attack and hit data,
 # projectile data and GameplayCue notifies. The distances, angles, cooldowns and weights of the patterns are in
-# build_dragon_statetree.py. Run in the editor's Python:
-#   exec(open('<workspace>/SourceArt/Authoring/Dragon/build_dragon_patterns_phase1.py').read()); build(); save_all()
+# build_dragon_statetree.py. Run in the editor's Python (Tools\Editor.ps1 python):
+#   g = {}; exec(open(unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_dir()) + 'SourceArt/Authoring/Dragon/build_dragon_patterns_phase1.py', encoding='utf-8').read(), g); g['build'](); g['save_all']()
 # build_dragon_combat.py built the first two attacks. Its build() re-imports FBX files from outside the repository, so this script
 # does not call it. It reuses only its helpers.
 import importlib, json, math, os, sys, unreal
-HERE = os.path.dirname(os.path.abspath(__file__)) if '__file__' in globals() else os.path.join(os.getcwd(), 'SourceArt/Authoring/Dragon')
+HERE = unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_dir()) + 'SourceArt/Authoring/Dragon'
 if HERE not in sys.path:
     sys.path.insert(0, HERE)
 import build_dragon_combat as base
@@ -19,6 +19,7 @@ FAB = '/Game/Fab/UltimateDragonBoss/Animations/AS_Dragon_'
 OUT = os.path.join(unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_dir()), 'context', 'out', 'build_dragon_patterns_phase1',
                    'build_patterns.json')
 mult = base.mult
+writes_damage = base.writes_damage
 shape = base.shape
 
 # Clip copies with root motion on (glossary names). The Fab sequences are not changed. Rows in asset-provenance.md.
@@ -138,8 +139,9 @@ def tag_of(name):
     return t
 
 def hit(name, frac, grade, guard_cost=None, damage_type=None):
+    multiplier = mult(frac)  # First, so that a caller without @writes_damage stops before the asset is made.
     h = base.data_asset(unreal.BFAttackDefinition, D + '/Data', name)
-    h.set_editor_property('attack_multiplier', mult(frac))
+    h.set_editor_property('attack_multiplier', multiplier)
     h.set_editor_property('hit_grade', grade)
     if guard_cost is not None:
         h.set_editor_property('guard_stamina_cost', guard_cost)
@@ -209,6 +211,7 @@ COMBO_HIT_TRACKING = 30.0
 COMBO_HITS = [('DA_Dragon_RightClawAndBiteComboHit', 0.12, unreal.BFHitGrade.STAGGER, 30.0),
               ('DA_Dragon_RightClawAndBiteComboHit2', 0.22, unreal.BFHitGrade.SMALL_BLOW, 45.0)]
 
+@writes_damage
 def combo():
     claw_seq = copy_clip('RightClawAndBiteCombo_1')
     bite_seq = copy_clip('RightClawAndBiteCombo_2')
@@ -231,6 +234,7 @@ SLAM_FOLLOW_THROUGH = 2.30
 SLAM_AIM = 7.0
 SLAM_HIT = ('DA_Dragon_RightClawSlamHit', 0.30, unreal.BFHitGrade.LARGE_BLOW, 50.0)
 
+@writes_damage
 def slam():
     m = EAL.load_asset(D + '/Montages/AM_Dragon_RightClawSlam')
     hit_windows(m, SLAM_WINDOWS)
@@ -268,6 +272,7 @@ ROAR_FOLLOW_THROUGH = 1.60
 ROAR_RADIUS = 1500.0  # Q9, a sphere on Root at ground height
 ROAR_HIT = ('DA_Dragon_RoarHit', 0.10, unreal.BFHitGrade.LARGE_BLOW, 80.0)
 
+@writes_damage
 def roar():
     seq = copy_clip('RearingRoar')
     m, starts, length = segment_montage('AM_Dragon_Roar', [('Roar', seq, ROAR_RATE)])
@@ -445,6 +450,7 @@ def fireball_look_at(loop):
     # head swinging after it.
     return look_at_settings('DA_Dragon_LookAt_Fireball', FIRE_LOOK_AT, FIRE_MOUTH['lower_jaw_bone'], jaw_opening_at(loop, FIRE_LAUNCH))
 
+@writes_damage
 def fireballs():
     start = copy_clip('RearingFireballs_Start')
     loop = copy_clip('RearingFireballs_Loop')
@@ -583,6 +589,7 @@ def open_mouth(part, jaw_weight, neck_weight):
         controller.close_bracket(False)
     return copy
 
+@writes_damage
 def breath():
     windup = EAL.load_asset(FAB + COPIES['LineBreath_Start']).get_play_length()
     start = open_mouth('LineBreath_Start', lambda t: smooth(t - windup, *BREATH_JAW_OPENS), lambda t: smooth(t - windup, *BREATH_NECK_RISES))
@@ -675,6 +682,7 @@ def split_segments(m, seq, parts):
         return begin + (clip_time - start) / rate
     return to_montage
 
+@writes_damage
 def flame_sweep():
     seq = copy_clip('FlameSweep')
     m, _, _ = segment_montage('AM_Dragon_FlameSweep', [('FlameSweep', seq, 1.0)])
@@ -721,6 +729,7 @@ BACK_JUMP_MIN_HIT_INTERVAL = 3.0
 BACK_JUMP_HIT = ('DA_Dragon_BackJumpBreathHit', 0.15, unreal.BFHitGrade.SMALL_BLOW, 40.0)
 BACK_JUMP_CUE = 'GameplayCue.Dragon.BackJumpBreath'
 
+@writes_damage
 def back_jump_breath():
     seq = EAL.load_asset(base.BACK_JUMP_BREATH_CLIP)
     m, _, length = segment_montage('AM_Dragon_BackJumpBreath', [('BackJumpBreath', seq, 1.0)])
@@ -808,6 +817,7 @@ def dive_slam_montage():
     cue_track(m, actives=[(end + DIVE_IMPACT, end + DIVE_STOP, DIVE_CUE)])
     return m, starts, length
 
+@writes_damage
 def dive_slam():
     m, starts, length = dive_slam_montage()
     n, f, g, c = DIVE_HIT
@@ -854,6 +864,7 @@ def rush_paw(side):
     k = 1.0 if side == 'r' else -1.0
     return [shape('%s_%s' % (bone, side), radius, '%s_%s' % (bone, side), tuple(k * v for v in start), tuple(k * v for v in end)) for bone, start, radius, end in RUSH_PAW]
 
+@writes_damage
 def rush_combo():
     seq = EAL.load_asset(base.RUSH_COMBO_CLIP)
     m, _, length = segment_montage('AM_Dragon_RushCombo', [('RushCombo', seq, 1.0)])
@@ -957,8 +968,8 @@ def projectile_component():
     unreal.BlueprintEditorLibrary.compile_blueprint(bp)
     return 'added'
 
+@writes_damage
 def build():
-    base.check_reference()
     res = {}
     for step in (muzzle, combo, slam, roar, fireballs, breath, flame_sweep, back_jump_breath, dive_slam, rush_combo, cues, follow_through, projectile_component):
         res[step.__name__] = step()
