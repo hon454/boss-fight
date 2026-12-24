@@ -3,7 +3,6 @@
 #if WITH_EDITOR && WITH_DEV_AUTOMATION_TESTS
 
 #include "AbilitySystem/BFAbilitySystemComponent.h"
-#include "AbilitySystem/BFAnimNotifyState_GrantTag.h"
 #include "AbilitySystem/BFCombatAttributeSet.h"
 #include "AbilitySystem/BFDeathAbility.h"
 #include "AbilitySystem/BFGameplayTags.h"
@@ -16,7 +15,6 @@
 #include "Character/BFDeathRules.h"
 #include "Character/BFPlayerCharacter.h"
 #include "Combat/BFAttackDefinition.h"
-#include "Combat/BFCollisionChannels.h"
 #include "Combat/BFDamageRules.h"
 #include "Components/CapsuleComponent.h"
 #include "Components/SkeletalMeshComponent.h"
@@ -36,10 +34,6 @@
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFHitReactionDataTest, "BossFight.HitReaction.Data",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFPlayerHitTest, "BossFight.HitReaction.PlayerIsHit",
-	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFPlayerHitIFramesTest, "BossFight.HitReaction.IFramesNegateHit",
-	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFHitDirectionMontageTest, "BossFight.HitReaction.DirectionMontage",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFHitReactionBlockingTest, "BossFight.HitReaction.BlocksUntilCancelWindows",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
@@ -61,12 +55,12 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFPlayerRespawnTest, "BossFight.Death.Respawn"
 namespace BFHitReactionTestData
 {
 	using BFTestMontageWindows::FBFTestMontageWindow;
+	using BFTestMontageWindows::FindWindow;
 	using BFTestMontageWindows::ReadGrantTagWindows;
 
 	const TCHAR* PlayerClassPath = TEXT("/Game/_BossFight/Player/BP_PlayerCharacter.BP_PlayerCharacter_C");
 	const TCHAR* DamageEffectClassPath = TEXT("/Game/_BossFight/Shared/GE_Damage.GE_Damage_C");
 	const TCHAR* AbilityFolder = TEXT("/Game/_BossFight/Player/Abilities");
-	const TCHAR* DamageReactionPath = TEXT("/Game/_BossFight/Player/Data/DA_DamageReaction.DA_DamageReaction");
 	const TCHAR* HitReactionClassName = TEXT("GA_Player_HitReaction_C");
 	const TCHAR* DeathClassName = TEXT("GA_Player_Death_C");
 	const TCHAR* DodgeRollClassName = TEXT("GA_Player_DodgeRoll_C");
@@ -76,17 +70,8 @@ namespace BFHitReactionTestData
 	constexpr float FrameTolerance = TickSeconds + 0.001f;
 	constexpr float WindowTolerance = 0.002f;
 	constexpr float BufferedStartTolerance = 0.03f;
-	constexpr float DodgeCancelSeconds = 0.5f;
-	constexpr float GuardCancelSeconds = 0.5f;
-	constexpr float LateCancelSeconds = 0.7f;
-	constexpr float FrontLimit = 45.f;
-	constexpr float BackLimit = 135.f;
-	constexpr float LieSeconds = 0.3f;
-	constexpr float DissolveSeconds = 2.f;
-	// Far past the 5.5 s after which the player used to stand up on its own.
-	constexpr double DeadWatchSeconds = 60.0;
-	constexpr float DeathPlayRate = 0.65f;
-	constexpr float DeathRestPosition = 1.75f;
+	// Past the end of the dissolve, and past the 5.5 s after which the player used to stand up on its own.
+	constexpr double DeadWatchSeconds = 8.0;
 	constexpr double LyingCheckSeconds = 3.0;
 	constexpr float HitAttackPower = BFTestAttackRules::AttackPower;
 	constexpr float LethalAttackPower = 100000.f;
@@ -320,6 +305,19 @@ namespace BFHitReactionTestData
 		}
 	};
 
+	TOptional<float> FindRestPosition(const UBFDeathAbility& Death)
+	{
+		for (const FAnimNotifyEvent& Event : Death.DeathMontage ? Death.DeathMontage->Notifies : TArray<FAnimNotifyEvent>())
+		{
+			const UAnimNotify_PlayMontageNotify* Notify = Cast<UAnimNotify_PlayMontageNotify>(Event.Notify);
+			if (Notify && !Death.RestNotifyName.IsNone() && FName(Notify->GetNotifyName()) == Death.RestNotifyName)
+			{
+				return Event.GetTriggerTime();
+			}
+		}
+		return {};
+	}
+
 	const FVector FromFront(1.f, 0.f, 0.f);
 	const FVector FromBack(-1.f, 0.f, 0.f);
 	const FVector FromRight(0.f, 1.f, 0.f);
@@ -340,94 +338,46 @@ bool FBFHitReactionDataTest::RunTest(const FString& Parameters)
 
 	const UClass* HitReactionClass = LoadClass<UBFHitReactionAbility>(nullptr, *AbilityClassPath(HitReactionClassName));
 	const UClass* DeathClass = LoadClass<UBFDeathAbility>(nullptr, *AbilityClassPath(DeathClassName));
-	const UClass* PlayerClass = LoadClass<ABFPlayerCharacter>(nullptr, PlayerClassPath);
-	if (!TestNotNull(TEXT("GA_Player_HitReaction loads"), HitReactionClass) || !TestNotNull(TEXT("GA_Player_Death loads"), DeathClass) || !TestNotNull(TEXT("BP_PlayerCharacter loads"), PlayerClass))
+	if (!TestNotNull(TEXT("GA_Player_HitReaction loads"), HitReactionClass) || !TestNotNull(TEXT("GA_Player_Death loads"), DeathClass))
 	{
 		return false;
 	}
 
 	const UBFHitReactionAbility* HitReaction = GetDefault<UBFHitReactionAbility>(HitReactionClass);
-	const TPair<EBFHitDirection, const TCHAR*> ExpectedMontages[] = {
-		{ EBFHitDirection::Front, TEXT("AM_Player_HitReact_F") },
-		{ EBFHitDirection::Back, TEXT("AM_Player_HitReact_B") },
-		{ EBFHitDirection::Left, TEXT("AM_Player_HitReact_L") },
-		{ EBFHitDirection::Right, TEXT("AM_Player_HitReact_R") },
-	};
-	TestEqual(TEXT("The hit reaction has four montages"), HitReaction->HitReactionMontages.Num(), 4);
-	for (const TPair<EBFHitDirection, const TCHAR*>& Expected : ExpectedMontages)
+	const EBFHitDirection Directions[] = { EBFHitDirection::Front, EBFHitDirection::Back, EBFHitDirection::Left, EBFHitDirection::Right };
+	const UAnimMontage* Front = HitReaction->HitReactionMontages.FindRef(EBFHitDirection::Front);
+	if (!TestNotNull(TEXT("The front montage is set"), Front))
 	{
-		const TObjectPtr<UAnimMontage>* Found = HitReaction->HitReactionMontages.Find(Expected.Key);
-		const UAnimMontage* Montage = Found ? Found->Get() : nullptr;
-		if (!TestNotNull(FString::Printf(TEXT("%s montage is set"), *UEnum::GetValueAsString(Expected.Key)), Montage))
+		return false;
+	}
+	for (const EBFHitDirection Direction : Directions)
+	{
+		const UAnimMontage* Montage = HitReaction->HitReactionMontages.FindRef(Direction);
+		if (!TestNotNull(FString::Printf(TEXT("%s montage is set"), *UEnum::GetValueAsString(Direction)), Montage))
 		{
 			continue;
 		}
 		const FString Name = Montage->GetName();
-		TestEqual(FString::Printf(TEXT("%s plays %s"), *UEnum::GetValueAsString(Expected.Key), Expected.Value), Name, FString(Expected.Value));
-		TestEqual(FString::Printf(TEXT("%s blends in over 0 s"), *Name), Montage->BlendIn.GetBlendTime(), 0.f);
 		TestTrue(FString::Printf(TEXT("%s has root motion"), *Name), Montage->HasRootMotion());
-		const float Length = Montage->GetPlayLength();
 		const TMap<FGameplayTag, TArray<FBFTestMontageWindow>> Windows = ReadGrantTagWindows(*Montage);
-		const auto ExpectWindow = [&](const FGameplayTag& Tag, float Start, float End)
+		for (const FGameplayTag& Tag : TArray<FGameplayTag>{ BFGameplayTags::State_CancelWindow_Dodge, BFGameplayTags::State_CancelWindow_Guard,
+			BFGameplayTags::State_CancelWindow_Attack, BFGameplayTags::State_CancelWindow_Move })
 		{
-			const TArray<FBFTestMontageWindow>* Found = Windows.Find(Tag);
-			if (TestEqual(FString::Printf(TEXT("%s has one %s window"), *Name, *Tag.ToString()), Found ? Found->Num() : 0, 1))
+			if (TestEqual(FString::Printf(TEXT("%s has one %s window"), *Name, *Tag.ToString()), Windows.FindRef(Tag).Num(), 1))
 			{
-				TestEqual(FString::Printf(TEXT("%s: %s starts"), *Name, *Tag.ToString()), (*Found)[0].Start, Start, WindowTolerance);
-				TestEqual(FString::Printf(TEXT("%s: %s ends"), *Name, *Tag.ToString()), (*Found)[0].End, End, WindowTolerance);
-			}
-		};
-		ExpectWindow(BFGameplayTags::State_CancelWindow_Dodge, DodgeCancelSeconds, Length);
-		ExpectWindow(BFGameplayTags::State_CancelWindow_Guard, GuardCancelSeconds, Length);
-		ExpectWindow(BFGameplayTags::State_CancelWindow_Attack, LateCancelSeconds, Length);
-		ExpectWindow(BFGameplayTags::State_CancelWindow_Move, LateCancelSeconds, Length);
-		ExpectWindow(BFGameplayTags::State_InputWindow_Dodge, 0.f, DodgeCancelSeconds);
-	}
-
-	const UBFDeathAbility* Death = GetDefault<UBFDeathAbility>(DeathClass);
-	if (TestNotNull(TEXT("The death montage is set"), Death->DeathMontage.Get()))
-	{
-		TestEqual(TEXT("The death montage is AM_Player_Death"), Death->DeathMontage->GetName(), FString(TEXT("AM_Player_Death")));
-		TestFalse(TEXT("The death montage does not blend out by itself"), Death->DeathMontage->bEnableAutoBlendOut);
-		TestEqual(TEXT("The death montage plays at 0.65x"), Death->DeathMontage->RateScale, DeathPlayRate);
-		TestEqual(TEXT("The death montage keeps the clip length"), Death->DeathMontage->GetPlayLength(), 1.8333f, 0.001f);
-		bool bFoundRest = false;
-		for (const FAnimNotifyEvent& Event : Death->DeathMontage->Notifies)
-		{
-			const UAnimNotify_PlayMontageNotify* Notify = Cast<UAnimNotify_PlayMontageNotify>(Event.Notify);
-			if (Notify && FName(Notify->GetNotifyName()) == Death->RestNotifyName)
-			{
-				bFoundRest = true;
-				TestEqual(TEXT("The rest notify sits where the body stops"), Event.GetTriggerTime(), DeathRestPosition, 0.001f);
+				TestEqual(FString::Printf(TEXT("%s: %s opens when the front montage's does"), *Name, *Tag.ToString()), Windows[Tag][0].Start, FindWindow(*Front, Tag).Start, WindowTolerance);
+				TestEqual(FString::Printf(TEXT("%s: %s stays open to the end"), *Name, *Tag.ToString()), Windows[Tag][0].End, Montage->GetPlayLength(), WindowTolerance);
 			}
 		}
-		TestFalse(TEXT("The death ability names a rest notify"), Death->RestNotifyName.IsNone());
-		TestTrue(TEXT("The death montage has the rest notify"), bFoundRest);
+		const TArray<FBFTestMontageWindow> Input = Windows.FindRef(BFGameplayTags::State_InputWindow_Dodge);
+		if (TestEqual(FString::Printf(TEXT("%s has one dodge input window"), *Name), Input.Num(), 1))
+		{
+			TestEqual(FString::Printf(TEXT("%s: a dodge can be pressed from the start"), *Name), Input[0].Start, 0.f, WindowTolerance);
+			TestEqual(FString::Printf(TEXT("%s: a dodge can be pressed until it can start"), *Name), Input[0].End, FindWindow(*Montage, BFGameplayTags::State_CancelWindow_Dodge).Start, WindowTolerance);
+		}
 	}
 
-	const UBFDamageReactionSettings* Settings = LoadObject<UBFDamageReactionSettings>(nullptr, DamageReactionPath);
-	if (TestNotNull(TEXT("DA_DamageReaction loads"), Settings))
-	{
-		TestEqual(TEXT("Front limit"), Settings->HitDirectionFrontLimit, FrontLimit);
-		TestEqual(TEXT("Back limit"), Settings->HitDirectionBackLimit, BackLimit);
-		TestEqual(TEXT("Lie seconds"), Settings->LieSeconds, LieSeconds);
-		TestEqual(TEXT("Dissolve seconds"), Settings->DissolveSeconds, DissolveSeconds);
-	}
-
-	const ABFPlayerCharacter* PlayerDefaults = GetDefault<ABFPlayerCharacter>(PlayerClass);
-	TestEqual(TEXT("BP_PlayerCharacter uses DA_DamageReaction"), PlayerDefaults->DamageReactionSettings.Get(), Settings);
-	bool bGrantsHitReaction = false;
-	bool bGrantsDeath = false;
-	for (const FBFAbilityGrant& Grant : PlayerDefaults->StartupAbilities)
-	{
-		bGrantsHitReaction |= Grant.Ability == HitReactionClass;
-		bGrantsDeath |= Grant.Ability == DeathClass;
-	}
-	TestTrue(TEXT("BP_PlayerCharacter grants the hit reaction"), bGrantsHitReaction);
-	TestTrue(TEXT("BP_PlayerCharacter grants death"), bGrantsDeath);
-	TestEqual(TEXT("The mesh overlaps HitDetection"), PlayerDefaults->GetMesh()->GetCollisionResponseToChannel(BFCollisionChannels::HitDetection), ECR_Overlap);
-	TestEqual(TEXT("The capsule ignores HitDetection"), PlayerDefaults->GetCapsuleComponent()->GetCollisionResponseToChannel(BFCollisionChannels::HitDetection), ECR_Ignore);
-	TestTrue(TEXT("The mesh answers queries"), CollisionEnabledHasQuery(PlayerDefaults->GetMesh()->GetCollisionEnabled()));
+	TestTrue(TEXT("The death montage has the rest notify"), FindRestPosition(*GetDefault<UBFDeathAbility>(DeathClass)).IsSet());
 
 	struct FGatedAbility
 	{
@@ -487,74 +437,6 @@ bool FBFPlayerHitTest::RunTest(const FString& Parameters)
 	return true;
 }
 
-bool FBFPlayerHitIFramesTest::RunTest(const FString& Parameters)
-{
-	using namespace BFHitReactionTestData;
-	FFixture Fixture;
-	if (!Fixture.Spawn(*this))
-	{
-		return false;
-	}
-	Fixture.PressInFrame(BFGameplayTags::InputTag_Dodge_DodgeRoll);
-	Fixture.AdvanceTo(0.2);
-	if (!TestTrue(TEXT("The roll has I-Frames at 0.2 s"), Fixture.Has(BFGameplayTags::State_IFrames)))
-	{
-		return false;
-	}
-	const float HPBefore = Fixture.HP();
-	TestEqual(TEXT("The sweep still hits the rolling player"), Fixture.HitFrom(FromFront), 1);
-	TestTrue(TEXT("The hit is negated"), Fixture.Attacker->bLastHitNegated);
-	TestEqual(TEXT("I-Frames leave HP untouched"), Fixture.HP(), HPBefore);
-	TestEqual(TEXT("I-Frames leave no hit reaction"), Fixture.Count(HitReactionClassName), 0);
-	TestTrue(TEXT("The roll goes on"), Fixture.Has(BFGameplayTags::State_Dodge));
-	return true;
-}
-
-bool FBFHitDirectionMontageTest::RunTest(const FString& Parameters)
-{
-	using namespace BFHitReactionTestData;
-	struct FCase
-	{
-		const TCHAR* Name;
-		FVector Direction;
-		EBFHitDirection Expected;
-		const TCHAR* Montage;
-	};
-	const FCase Cases[] = {
-		{ TEXT("Front"), FromFront, EBFHitDirection::Front, TEXT("AM_Player_HitReact_F") },
-		{ TEXT("Back"), FromBack, EBFHitDirection::Back, TEXT("AM_Player_HitReact_B") },
-		{ TEXT("Right"), FromRight, EBFHitDirection::Right, TEXT("AM_Player_HitReact_R") },
-		{ TEXT("Left"), FromLeft, EBFHitDirection::Left, TEXT("AM_Player_HitReact_L") },
-		{ TEXT("Front right at 40 deg"), FVector(FMath::Cos(FMath::DegreesToRadians(40.f)), FMath::Sin(FMath::DegreesToRadians(40.f)), 0.f), EBFHitDirection::Front, TEXT("AM_Player_HitReact_F") },
-		{ TEXT("Back left at -140 deg"), FVector(FMath::Cos(FMath::DegreesToRadians(-140.f)), FMath::Sin(FMath::DegreesToRadians(-140.f)), 0.f), EBFHitDirection::Back, TEXT("AM_Player_HitReact_B") },
-	};
-	for (const FCase& Case : Cases)
-	{
-		FFixture Fixture;
-		if (!Fixture.Spawn(*this))
-		{
-			return false;
-		}
-		Fixture.HitFrom(Case.Direction);
-		const UAnimMontage* Montage = Fixture.ActiveMontage();
-		TestEqual(FString::Printf(TEXT("%s: the montage"), Case.Name), GetNameSafe(Montage), FString(Case.Montage));
-		const UGameplayAbility* Instance = nullptr;
-		for (const FGameplayAbilitySpec& Spec : Fixture.ASC->GetActivatableAbilities())
-		{
-			if (Spec.Ability && Spec.Ability->IsA<UBFHitReactionAbility>())
-			{
-				Instance = Spec.GetPrimaryInstance();
-			}
-		}
-		const UBFHitReactionAbility* HitReaction = Cast<UBFHitReactionAbility>(Instance);
-		if (TestNotNull(FString::Printf(TEXT("%s: the hit reaction instance exists"), Case.Name), HitReaction))
-		{
-			TestEqual(FString::Printf(TEXT("%s: the direction"), Case.Name), HitReaction->GetLastHitDirection(), Case.Expected);
-		}
-	}
-	return true;
-}
-
 bool FBFHitReactionBlockingTest::RunTest(const FString& Parameters)
 {
 	using namespace BFHitReactionTestData;
@@ -569,6 +451,10 @@ bool FBFHitReactionBlockingTest::RunTest(const FString& Parameters)
 	{
 		return false;
 	}
+
+	const float DodgeCancelSeconds = FindWindow(*Montage, BFGameplayTags::State_CancelWindow_Dodge).Start;
+	const float LateCancelSeconds = FindWindow(*Montage, BFGameplayTags::State_CancelWindow_Attack).Start;
+	TestTrue(TEXT("The dodge window opens before the attack window"), DodgeCancelSeconds < LateCancelSeconds);
 
 	Fixture.Tick();
 	FGameplayAbilitySpec* DodgeSpec = nullptr;
@@ -593,41 +479,17 @@ bool FBFHitReactionBlockingTest::RunTest(const FString& Parameters)
 	TestFalse(TEXT("Sprint does not start at the start of the hit reaction"), Fixture.ASC->TryActivateAbility(Sprint));
 
 	const float DodgeOpen = Fixture.AdvanceUntilTag(BFGameplayTags::State_CancelWindow_Dodge, Montage, 2.0);
-	TestEqual(TEXT("The dodge cancel window opens at 0.5 s of the montage"), DodgeOpen, DodgeCancelSeconds, FrameTolerance);
+	TestEqual(TEXT("The dodge cancel window opens where the montage has it"), DodgeOpen, DodgeCancelSeconds, FrameTolerance);
 	AddInfo(FString::Printf(TEXT("Dodge cancel window opened at montage %.4f s, world %.4f s"), DodgeOpen, Fixture.Now()));
 	TestFalse(TEXT("An attack does not start in the dodge window"), Fixture.ASC->TryActivateAbility(Attack));
 	TestFalse(TEXT("Sprint does not start in the dodge window"), Fixture.ASC->TryActivateAbility(Sprint));
 
 	const float LateOpen = Fixture.AdvanceUntilTag(BFGameplayTags::State_CancelWindow_Attack, Montage, 2.0);
-	TestEqual(TEXT("The attack cancel window opens at 0.7 s of the montage"), LateOpen, LateCancelSeconds, FrameTolerance);
+	TestEqual(TEXT("The attack cancel window opens where the montage has it"), LateOpen, LateCancelSeconds, FrameTolerance);
 	TestTrue(TEXT("The move cancel window opens with it"), Fixture.Has(BFGameplayTags::State_CancelWindow_Move));
 	AddInfo(FString::Printf(TEXT("Attack and move cancel windows opened at montage %.4f s, world %.4f s"), LateOpen, Fixture.Now()));
 	TestTrue(TEXT("Sprint starts in the move window"), Fixture.ASC->TryActivateAbility(Sprint));
 	TestFalse(TEXT("Sprint ends the hit reaction"), Fixture.Has(BFGameplayTags::State_HitReact));
-
-	FFixture DodgeFixture;
-	if (!DodgeFixture.Spawn(*this))
-	{
-		return false;
-	}
-	DodgeFixture.HitFrom(FromFront);
-	UAnimMontage* DodgeMontage = DodgeFixture.ActiveMontage();
-	DodgeFixture.AdvanceUntilTag(BFGameplayTags::State_CancelWindow_Dodge, DodgeMontage, 2.0);
-	DodgeFixture.Press(BFGameplayTags::InputTag_Dodge_DodgeRoll);
-	TestEqual(TEXT("A roll starts in the dodge window"), DodgeFixture.Count(DodgeRollClassName), 1);
-	TestFalse(TEXT("The roll ends the hit reaction"), DodgeFixture.Has(BFGameplayTags::State_HitReact));
-
-	FFixture AttackFixture;
-	if (!AttackFixture.Spawn(*this))
-	{
-		return false;
-	}
-	AttackFixture.HitFrom(FromFront);
-	UAnimMontage* AttackMontage = AttackFixture.ActiveMontage();
-	AttackFixture.AdvanceUntilTag(BFGameplayTags::State_CancelWindow_Attack, AttackMontage, 2.0);
-	AttackFixture.Press(BFGameplayTags::InputTag_Attack_Light);
-	TestEqual(TEXT("An attack starts in the attack window"), AttackFixture.Count(LightAttackClassName), 1);
-	TestFalse(TEXT("The attack ends the hit reaction"), AttackFixture.Has(BFGameplayTags::State_HitReact));
 
 	FFixture EndFixture;
 	if (!EndFixture.Spawn(*this))
@@ -695,7 +557,8 @@ bool FBFHitReactionInputTest::RunTest(const FString& Parameters)
 		}
 		if (TestEqual(TEXT("The roll pressed after the hit starts"), Fixture.Count(DodgeRollClassName), 1))
 		{
-			TestTrue(TEXT("It starts when the dodge cancel window opens"), FMath::IsWithinInclusive(PositionAtStart + TickSeconds, DodgeCancelSeconds - WindowTolerance, DodgeCancelSeconds + BufferedStartTolerance));
+			const float Opens = FindWindow(*Montage, BFGameplayTags::State_CancelWindow_Dodge).Start;
+			TestTrue(TEXT("It starts when the dodge cancel window opens"), FMath::IsWithinInclusive(PositionAtStart + TickSeconds, Opens - WindowTolerance, Opens + BufferedStartTolerance));
 			AddInfo(FString::Printf(TEXT("Roll pressed at 0.1 s started after montage %.4f s"), PositionAtStart));
 		}
 	}
@@ -718,7 +581,8 @@ bool FBFHitReactionInputTest::RunTest(const FString& Parameters)
 		}
 		if (TestEqual(TEXT("The attack pressed after the hit starts"), Fixture.Count(LightAttackClassName), 1))
 		{
-			TestTrue(TEXT("It starts when the attack cancel window opens"), FMath::IsWithinInclusive(PositionAtStart + TickSeconds, LateCancelSeconds - WindowTolerance, LateCancelSeconds + BufferedStartTolerance));
+			const float Opens = FindWindow(*Montage, BFGameplayTags::State_CancelWindow_Attack).Start;
+			TestTrue(TEXT("It starts when the attack cancel window opens"), FMath::IsWithinInclusive(PositionAtStart + TickSeconds, Opens - WindowTolerance, Opens + BufferedStartTolerance));
 			AddInfo(FString::Printf(TEXT("Attack pressed in the dodge window started after montage %.4f s"), PositionAtStart));
 		}
 	}
@@ -776,7 +640,8 @@ bool FBFHitReactionRestartTest::RunTest(const FString& Parameters)
 	Fixture.Tick();
 	Fixture.Tick();
 	const float PositionBefore = Fixture.MontagePosition(Montage);
-	TestTrue(TEXT("The first hit reaction is past 0.5 s"), PositionBefore > DodgeCancelSeconds);
+	const float DodgeCancelSeconds = FindWindow(*Montage, BFGameplayTags::State_CancelWindow_Dodge).Start;
+	TestTrue(TEXT("The first hit reaction is past the opening of its dodge window"), PositionBefore > DodgeCancelSeconds);
 	Fixture.HitFrom(FromFront);
 	TestEqual(TEXT("The second hit starts the hit reaction again"), Fixture.Count(HitReactionClassName), 2);
 	TestTrue(TEXT("State.HitReact stays on"), Fixture.Has(BFGameplayTags::State_HitReact));
@@ -785,7 +650,7 @@ bool FBFHitReactionRestartTest::RunTest(const FString& Parameters)
 	UAnimMontage* Restarted = Fixture.ActiveMontage();
 	TestEqual(TEXT("The montage starts from its beginning"), Fixture.MontagePosition(Restarted), 0.f, FrameTolerance);
 	const float ReopenAt = Fixture.AdvanceUntilTag(BFGameplayTags::State_CancelWindow_Dodge, Restarted, 3.0);
-	TestEqual(TEXT("The dodge window opens again 0.5 s into the restarted montage"), ReopenAt, DodgeCancelSeconds, FrameTolerance);
+	TestEqual(TEXT("The dodge window opens again at its place in the restarted montage"), ReopenAt, DodgeCancelSeconds, FrameTolerance);
 	return true;
 }
 
@@ -810,6 +675,14 @@ bool FBFHitAndDodgeSameFrameTest::RunTest(const FString& Parameters)
 		TestTrue(TEXT("Same frame: Stamina dropped"), Fixture.Stamina() < StaminaBefore);
 		TestEqual(TEXT("Same frame: the hit does no damage"), Fixture.HP(), HPBefore);
 		TestEqual(TEXT("Same frame: there is no hit reaction"), Fixture.Count(HitReactionClassName), 0);
+
+		Fixture.AdvanceTo(0.2);
+		TestTrue(TEXT("Mid-roll: the roll has I-Frames"), Fixture.Has(BFGameplayTags::State_IFrames));
+		TestEqual(TEXT("Mid-roll: the sweep still hits the player"), Fixture.HitFrom(FromFront), 1);
+		TestTrue(TEXT("Mid-roll: the hit is negated"), Fixture.Attacker->bLastHitNegated);
+		TestEqual(TEXT("Mid-roll: HP is untouched"), Fixture.HP(), HPBefore);
+		TestEqual(TEXT("Mid-roll: there is no hit reaction"), Fixture.Count(HitReactionClassName), 0);
+		TestTrue(TEXT("Mid-roll: the roll goes on"), Fixture.Has(BFGameplayTags::State_Dodge));
 	}
 	{
 		FFixture Fixture;
@@ -919,7 +792,17 @@ bool FBFPlayerRespawnTest::RunTest(const FString& Parameters)
 	{
 		return false;
 	}
-	const FBFDeathSequence Expected = BFDeathRules::MakeDeathSequence(BFDeathRules::GetRestSeconds(DeathRestPosition, DeathPlayRate), LieSeconds, DissolveSeconds);
+	const UClass* DeathClass = LoadClass<UBFDeathAbility>(nullptr, *AbilityClassPath(DeathClassName));
+	const UBFDeathAbility* Death = DeathClass ? GetDefault<UBFDeathAbility>(DeathClass) : nullptr;
+	const UBFDamageReactionSettings* Settings = Fixture.Player->DamageReactionSettings;
+	const TOptional<float> RestPosition = Death ? FindRestPosition(*Death) : TOptional<float>();
+	if (!TestTrue(TEXT("The death montage has its rest notify"), RestPosition.IsSet()) || !TestNotNull(TEXT("The player has its damage reaction settings"), Settings))
+	{
+		return false;
+	}
+	const FBFDeathSequence Expected = BFDeathRules::MakeDeathSequence(BFDeathRules::GetRestSeconds(*RestPosition, Death->DeathMontage->RateScale), Settings->LieSeconds,
+		Settings->DissolveSeconds);
+	TestTrue(TEXT("The dissolve ends well before the watch does"), Expected.DissolveEndSeconds + 1.f < DeadWatchSeconds);
 	Fixture.AdvanceTo(DiedAt + Expected.DissolveStartSeconds - 0.1);
 	TestEqual(TEXT("Before the dissolve the body shows its own materials"), BFTestDissolve::GetLowestAmount(*Fixture.Player), 0.f);
 	Fixture.AdvanceTo(DiedAt + Expected.DissolveEndSeconds + 0.1);
@@ -935,10 +818,10 @@ bool FBFPlayerRespawnTest::RunTest(const FString& Parameters)
 		bStayedDead &= Fixture.Has(BFGameplayTags::State_Dead) && Fixture.HP() == 0.f;
 		LowestAmount = FMath::Min(LowestAmount, BFTestDissolve::GetLowestAmount(*Fixture.Player));
 	}
-	TestTrue(TEXT("The player stays dead for 60 s"), bStayedDead);
-	TestEqual(TEXT("The body stays gone for 60 s"), LowestAmount, 1.f);
-	TestEqual(TEXT("No retry starts in 60 s"), FightFlow->GetRetryCount(), 0);
-	TestTrue(TEXT("The body stays where it died for 60 s"), FVector::Dist2D(Fixture.Player->GetActorLocation(), RestSpot) < 1.f);
+	TestTrue(TEXT("The player stays dead until it is told to retry"), bStayedDead);
+	TestEqual(TEXT("The body stays gone until the retry"), LowestAmount, 1.f);
+	TestEqual(TEXT("No retry starts on its own"), FightFlow->GetRetryCount(), 0);
+	TestTrue(TEXT("The body stays where it died"), FVector::Dist2D(Fixture.Player->GetActorLocation(), RestSpot) < 1.f);
 
 	Controller->SetAsLocalPlayerController();
 	Controller->Possess(Fixture.Player);

@@ -52,7 +52,6 @@ void UBFHitReactionAbility::ActivateAbility(const FGameplayAbilitySpecHandle Han
 	const FBFHitGradeReaction Reaction = BFHitReactionRules::SelectGradeReaction(
 		BFHitReactionRules::GetHitGrade(TriggerEventData ? TriggerEventData->ContextHandle.GetSourceObject() : nullptr), HitDirection);
 	LastHitGrade = Reaction.Grade;
-	LastHitDirection = Reaction.Direction;
 	if (Reaction.bTurnToAttacker && Avatar && Attacker)
 	{
 		const float Yaw = BFHitReactionRules::GetYawToward(Avatar->GetActorLocation(), Attacker->GetActorLocation(), Avatar->GetActorRotation().Yaw);
@@ -60,7 +59,7 @@ void UBFHitReactionAbility::ActivateAbility(const FGameplayAbilitySpecHandle Han
 	}
 	UAnimMontage* Montage = FindMontage(Reaction.Grade, Reaction.Direction);
 	UE_LOG(LogBossFight, Log, TEXT("BFHitReact activated ability=%s attacker=%s grade=%s hit_direction=%s direction=%s turned=%d yaw=%.2f montage=%s damage=%.2f frame=%llu time=%.4f"),
-		*GetName(), *GetNameSafe(Attacker), *UEnum::GetValueAsString(Reaction.Grade), *UEnum::GetValueAsString(HitDirection), *UEnum::GetValueAsString(LastHitDirection),
+		*GetName(), *GetNameSafe(Attacker), *UEnum::GetValueAsString(Reaction.Grade), *UEnum::GetValueAsString(HitDirection), *UEnum::GetValueAsString(Reaction.Direction),
 		Reaction.bTurnToAttacker && Avatar && Attacker ? 1 : 0, Avatar ? Avatar->GetActorRotation().Yaw : 0.f, *GetNameSafe(Montage),
 		TriggerEventData ? TriggerEventData->EventMagnitude : 0.f, GFrameCounter, Avatar ? Avatar->GetWorld()->GetTimeSeconds() : 0.0);
 

@@ -10,12 +10,14 @@
   3. Runs: UnrealEditor-Cmd.exe <uproject> -ExecCmds="Automation RunTests <Filter>;Quit" -unattended -nullrhi -nosplash
      -nopause -abslog=<log> (docs/developing/code-standards/testing.md, the section on running automation tests from the command line).
   4. Reads the log: "Found N automation tests" and one "Test Completed. Result={...}" line per test.
-  5. Writes <worktree>\context\test-results\<HEAD hash>.json: worktree, branch, head, clean (no tracked changes and no
+  5. Writes <worktree>\context\test-results\<HEAD hash>.json for a full run: the default filter, with the build, on a
+     clean worktree. Any other run writes <HEAD hash>-<time>-partial.json, so the full record of the commit stays.
+     The record: worktree, branch, head, clean (no tracked changes and no
      untracked files under Source, Content, Config, Plugins), filter, found, passed, failed, failedTests, exitCode,
      build, log, started, finished, success.
   success is true only when found > 0, every found test passed, none failed, the editor exited with 0 and did not
-  time out. Exit 0 on success, 1 otherwise (Found 0, a failure, a missing line, a timeout). Merge-Item.ps1 also
-  requires clean = true and the default filter.
+  time out. Exit 0 on success, 1 otherwise (Found 0, a failure, a missing line, a timeout). Merge-Item.ps1 reads
+  only the record of a full run.
 
 .EXAMPLE
   powershell -NoProfile -ExecutionPolicy Bypass -File Tools\Run-Tests.ps1 -Worktree BossFightWorkTree1
@@ -58,14 +60,15 @@ $tracked = @(Invoke-BFGit -Repo $wt.Path -GitArgs @('status', '--porcelain', '--
 $untracked = @(Invoke-BFGit -Repo $wt.Path -GitArgs (@('status', '--porcelain', '--untracked-files=all', '--') + $guarded) | Where-Object { $_.StartsWith('?? ') })
 $clean = ($tracked.Count -eq 0 -and $untracked.Count -eq 0)
 Write-Host ("Worktree {0}  branch {1}  HEAD {2}" -f $wt.Path, $(if ($branch) { $branch } else { '(detached)' }), $head.Substring(0, 9))
-if (-not $clean) { Write-Warning ("The worktree has uncommitted changes ({0} tracked, {1} untracked under Source/Content/Config/Plugins). The record says clean=false and Merge-Item.ps1 will not accept it." -f $tracked.Count, $untracked.Count) }
+if (-not $clean) { Write-Warning ("The worktree has uncommitted changes ({0} tracked, {1} untracked under Source/Content/Config/Plugins). The record goes to a -partial file, which Merge-Item.ps1 does not read." -f $tracked.Count, $untracked.Count) }
 
 $outDir = Join-Path $wt.Path 'context\test-results'
 New-Item -ItemType Directory -Force -Path $outDir | Out-Null
 $stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
 $log = Join-Path $outDir ("{0}-{1}.log" -f $head, $stamp)
 $stdout = Join-Path $outDir ("{0}-{1}.stdout.txt" -f $head, $stamp)
-$recFile = Join-Path $outDir ("{0}.json" -f $head)
+$full = ($Filter -ceq 'BossFight' -and -not $SkipBuild -and $clean)
+$recFile = Join-Path $outDir $(if ($full) { "{0}.json" -f $head } else { "{0}-{1}-partial.json" -f $head, $stamp })
 $started = Get-Date
 
 $rec = [ordered]@{

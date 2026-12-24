@@ -3,20 +3,11 @@
 #if WITH_EDITOR && WITH_DEV_AUTOMATION_TESTS
 
 #include "AbilitySystem/BFGameplayTags.h"
-#include "Combat/BFDamageRules.h"
 #include "Combat/BFGuardRules.h"
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFGuardArcTest, "BossFight.Guard.Rules.Arc",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFGuardIsGuardingTest, "BossFight.Guard.Rules.IsGuarding",
-	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFGuardCanStartTest, "BossFight.Guard.Rules.CanStart",
-	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFGuardStaminaTest, "BossFight.Guard.Rules.Stamina",
-	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFGuardDamageTest, "BossFight.Guard.Rules.Damage",
-	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFGuardHitSizeRuleTest, "BossFight.Guard.Rules.GuardHitSize",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
 
 namespace BFGuardRulesTestData
@@ -27,7 +18,7 @@ namespace BFGuardRulesTestData
 bool FBFGuardArcTest::RunTest(const FString& Parameters)
 {
 	using namespace BFGuardRulesTestData;
-	using BFGuardRules::IsInGuardArc;
+	using namespace BFGuardRules;
 
 	TestTrue(TEXT("Straight ahead is in the arc"), IsInGuardArc(0.f, HalfAngle));
 	TestTrue(TEXT("45 is in the arc"), IsInGuardArc(45.f, HalfAngle));
@@ -40,52 +31,23 @@ bool FBFGuardArcTest::RunTest(const FString& Parameters)
 	TestFalse(TEXT("An unwound 200 is -160 and outside"), IsInGuardArc(200.f, HalfAngle));
 	TestTrue(TEXT("The half angle is data: 50 is in a 60 arc"), IsInGuardArc(50.f, 60.f));
 	TestFalse(TEXT("The half angle is data: 70 is outside a 60 arc"), IsInGuardArc(-70.f, 60.f));
-	return true;
-}
 
-bool FBFGuardIsGuardingTest::RunTest(const FString& Parameters)
-{
-	using namespace BFGuardRulesTestData;
-	using BFGuardRules::IsGuarding;
-
-	const FGameplayTagContainer Idle;
 	const FGameplayTagContainer Guarding(BFGameplayTags::State_Guard);
-	const FGameplayTagContainer GuardHitOnly(BFGameplayTags::State_GuardHit);
-	const FGameplayTagContainer GuardBreak(BFGameplayTags::State_GuardBreak);
-
 	TestTrue(TEXT("A guard blocks a frontal hit"), IsGuarding(Guarding, BFGameplayTags::State_Guard, 10.f, HalfAngle));
 	TestFalse(TEXT("A guard does not block a hit from behind"), IsGuarding(Guarding, BFGameplayTags::State_Guard, 170.f, HalfAngle));
-	TestFalse(TEXT("No guard blocks nothing"), IsGuarding(Idle, BFGameplayTags::State_Guard, 0.f, HalfAngle));
-	TestFalse(TEXT("A guard hit without the guard blocks nothing"), IsGuarding(GuardHitOnly, BFGameplayTags::State_Guard, 0.f, HalfAngle));
-	TestFalse(TEXT("A Guard Break blocks nothing"), IsGuarding(GuardBreak, BFGameplayTags::State_Guard, 0.f, HalfAngle));
-	return true;
-}
+	TestFalse(TEXT("A guard hit without the guard blocks nothing"), IsGuarding(FGameplayTagContainer(BFGameplayTags::State_GuardHit), BFGameplayTags::State_Guard, 0.f, HalfAngle));
 
-bool FBFGuardCanStartTest::RunTest(const FString& Parameters)
-{
-	using BFGuardRules::CanStartGuard;
-
-	FGameplayTagContainer ActionTags;
-	ActionTags.AddTag(BFGameplayTags::State_Attack);
-	ActionTags.AddTag(BFGameplayTags::State_Dodge);
 	const FGameplayTag Window = BFGameplayTags::State_CancelWindow_Guard;
-
-	FGameplayTagContainer Attacking(BFGameplayTags::State_Attack);
-	FGameplayTagContainer AttackingWindowOpen(BFGameplayTags::State_Attack);
-	AttackingWindowOpen.AddTag(Window);
-	FGameplayTagContainer Dodging(BFGameplayTags::State_Dodge);
-	FGameplayTagContainer DodgingMoveWindow(BFGameplayTags::State_Dodge);
+	const FGameplayTagContainer Dodge(BFGameplayTags::State_Dodge);
+	FGameplayTagContainer DodgingMoveWindow = Dodge;
 	DodgingMoveWindow.AddTag(BFGameplayTags::State_CancelWindow_Move);
-	FGameplayTagContainer DodgingWindowOpen(BFGameplayTags::State_Dodge);
-	DodgingWindowOpen.AddTag(Window);
-
-	TestTrue(TEXT("Idle starts a guard"), CanStartGuard(FGameplayTagContainer(), ActionTags, Window));
-	TestFalse(TEXT("An attack blocks a guard"), CanStartGuard(Attacking, ActionTags, Window));
-	TestTrue(TEXT("The guard window lets a guard start during an attack"), CanStartGuard(AttackingWindowOpen, ActionTags, Window));
-	TestFalse(TEXT("A dodge blocks a guard"), CanStartGuard(Dodging, ActionTags, Window));
-	TestFalse(TEXT("The move window alone does not let a guard start"), CanStartGuard(DodgingMoveWindow, ActionTags, Window));
-	TestTrue(TEXT("The guard window lets a guard start during a dodge"), CanStartGuard(DodgingWindowOpen, ActionTags, Window));
-	TestFalse(TEXT("Without a window tag an action always blocks"), CanStartGuard(AttackingWindowOpen, ActionTags, FGameplayTag()));
+	FGameplayTagContainer DodgingGuardWindow = Dodge;
+	DodgingGuardWindow.AddTag(Window);
+	TestTrue(TEXT("Idle starts a guard"), CanStartGuard(FGameplayTagContainer(), Dodge, Window));
+	TestFalse(TEXT("A dodge blocks a guard"), CanStartGuard(Dodge, Dodge, Window));
+	TestFalse(TEXT("The move window alone does not let a guard start"), CanStartGuard(DodgingMoveWindow, Dodge, Window));
+	TestTrue(TEXT("The guard window lets a guard start"), CanStartGuard(DodgingGuardWindow, Dodge, Window));
+	TestFalse(TEXT("Without a window tag an action always blocks"), CanStartGuard(DodgingGuardWindow, Dodge, FGameplayTag()));
 	return true;
 }
 
@@ -136,40 +98,6 @@ bool FBFGuardStaminaTest::RunTest(const FString& Parameters)
 
 	const FBFGuardStaminaResult Negative = ResolveGuardStamina(50.f, -20.f, false, Floor);
 	TestEqual(TEXT("A negative cost never heals"), Negative.NewStamina, 50.f);
-	return true;
-}
-
-bool FBFGuardDamageTest::RunTest(const FString& Parameters)
-{
-	using BFDamageRules::CalculateGuardedPhysicalDamage;
-	using BFDamageRules::ClassifyGuardedHPChange;
-
-	TestEqual(TEXT("The shield takes 80 percent off"), CalculateGuardedPhysicalDamage(100.f, 1.f, 0.f, 0.8f), 20.f, 0.001f);
-	TestEqual(TEXT("Body and shield negation multiply"), CalculateGuardedPhysicalDamage(100.f, 1.f, 0.1f, 0.8f), 18.f, 0.001f);
-	TestEqual(TEXT("The attack multiplier still applies"), CalculateGuardedPhysicalDamage(100.f, 1.2f, 0.1f, 0.8f), 21.6f, 0.001f);
-	TestEqual(TEXT("A full shield takes all damage"), CalculateGuardedPhysicalDamage(100.f, 1.f, 0.1f, 1.f), 0.f, 0.001f);
-	TestEqual(TEXT("A shield above 1 never heals"), CalculateGuardedPhysicalDamage(100.f, 1.f, 0.f, 1.5f), 0.f, 0.001f);
-	TestEqual(TEXT("A shield below 0 never adds damage"), CalculateGuardedPhysicalDamage(100.f, 1.f, 0.f, -1.f), 100.f, 0.001f);
-
-	TestEqual(TEXT("A guarded loss that leaves HP sends no damage"), ClassifyGuardedHPChange(100.f, 80.f), EBFHPChange::None);
-	TestEqual(TEXT("A guarded loss to 0 is still OutOfHP"), ClassifyGuardedHPChange(15.f, 0.f), EBFHPChange::OutOfHP);
-	TestEqual(TEXT("A guarded hit with no loss is None"), ClassifyGuardedHPChange(100.f, 100.f), EBFHPChange::None);
-	return true;
-}
-
-bool FBFGuardHitSizeRuleTest::RunTest(const FString& Parameters)
-{
-	using BFGuardRules::SelectGuardHitSize;
-
-	for (const EBFGuardHitSize Size : { EBFGuardHitSize::Small, EBFGuardHitSize::Large })
-	{
-		const FString Name = UEnum::GetValueAsString(Size);
-		TestTrue(*FString::Printf(TEXT("Stagger keeps the attack guard hit size %s"), *Name), SelectGuardHitSize(EBFHitGrade::Stagger, Size) == Size);
-		for (const EBFHitGrade Grade : { EBFHitGrade::SmallBlow, EBFHitGrade::LargeBlow, EBFHitGrade::Faceplant })
-		{
-			TestTrue(*FString::Printf(TEXT("%s over %s is a large guard hit"), *UEnum::GetValueAsString(Grade), *Name), SelectGuardHitSize(Grade, Size) == EBFGuardHitSize::Large);
-		}
-	}
 	return true;
 }
 

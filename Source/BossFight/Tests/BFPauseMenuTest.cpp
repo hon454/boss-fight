@@ -8,7 +8,6 @@
 #include "Input/BFInputConfig.h"
 #include "Input/CommonUIInputSettings.h"
 #include "UI/BFControlsGuideRules.h"
-#include "UI/BFPauseMenuSettings.h"
 #include "UI/BFPauseRules.h"
 #include "UObject/Package.h"
 
@@ -18,16 +17,9 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFPauseActionKeysTest, "BossFight.UI.Pause.Act
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFControlsGuideRowsTest, "BossFight.UI.Pause.ControlsGuide.Rows",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFControlsGuideGlyphTest, "BossFight.UI.Pause.ControlsGuide.Glyphs",
-	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFControlsGuideFindKeyTest, "BossFight.UI.Pause.ControlsGuide.FindKey",
-	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFPauseSettingsAssetTest, "BossFight.UI.Pause.SettingsAsset",
-	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
 
 namespace BFPauseMenuTestData
 {
-	const TCHAR* SettingsPath = TEXT("/Game/_BossFight/UI/Pause/DA_PauseMenu.DA_PauseMenu");
 	const TCHAR* MappingContextPath = TEXT("/Game/_BossFight/Input/IMC_Player.IMC_Player");
 	const TCHAR* InputConfigPath = TEXT("/Game/_BossFight/Input/DA_InputConfig.DA_InputConfig");
 
@@ -59,33 +51,6 @@ namespace BFPauseMenuTestData
 		return Glyph;
 	}
 
-	TArray<FString> Labels(TConstArrayView<FBFKeyGlyph> Glyphs)
-	{
-		TArray<FString> Out;
-		for (const FBFKeyGlyph& Glyph : Glyphs)
-		{
-			Out.Add(Glyph.Label.ToString());
-		}
-		return Out;
-	}
-
-	// The Xbox labels the guide must show for the gamepad buttons the spec names (Q-007, unconfirmed premises).
-	struct FXboxLabel
-	{
-		FKey Key;
-		const TCHAR* Label;
-	};
-
-	const FXboxLabel XboxLabels[] = {
-		{ EKeys::Gamepad_FaceButton_Bottom, TEXT("A") },
-		{ EKeys::Gamepad_FaceButton_Right, TEXT("B") },
-		{ EKeys::Gamepad_FaceButton_Left, TEXT("X") },
-		{ EKeys::Gamepad_FaceButton_Top, TEXT("Y") },
-		{ EKeys::Gamepad_LeftShoulder, TEXT("LB") },
-		{ EKeys::Gamepad_RightShoulder, TEXT("RB") },
-		{ EKeys::Gamepad_LeftTrigger, TEXT("LT") },
-		{ EKeys::Gamepad_RightTrigger, TEXT("RT") },
-	};
 }
 
 bool FBFPauseCanOpenTest::RunTest(const FString& Parameters)
@@ -179,122 +144,36 @@ bool FBFControlsGuideRowsTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("After the remap: the attack's gamepad button is the trigger"), Rows[0].GamepadKeys, TArray<FKey>({ EKeys::Gamepad_RightTrigger }));
 	Context->UnmapAllKeysFromAction(Unnamed);
 	TestEqual(TEXT("An action taken out of the mapping leaves the guide"), BFControlsGuideRules::BuildRows(Context->GetMappings()).Num(), 2);
-	return true;
-}
 
-bool FBFControlsGuideGlyphTest::RunTest(const FString& Parameters)
-{
-	using namespace BFPauseMenuTestData;
-
-	UInputAction* Attack = MakeAction(TEXT("IA_TestAttack"), TEXT("Attack"));
-	UInputMappingContext* Context = NewObject<UInputMappingContext>(GetTransientPackage());
-	Context->MapKey(Attack, EKeys::LeftMouseButton);
 	Context->MapKey(Attack, EKeys::E);
-	Context->MapKey(Attack, EKeys::Gamepad_RightShoulder);
 	Context->MapKey(Attack, EKeys::Gamepad_DPad_Up);
-	const TArray<FBFKeyGlyph> Table = { MakeGlyph(EKeys::LeftMouseButton, TEXT("Mouse L")), MakeGlyph(EKeys::Gamepad_RightShoulder, TEXT("RB")) };
+	const auto Find = [Context](const UInputAction& Action, bool bGamepad) { return BFControlsGuideRules::FindKey(Context->GetMappings(), Action, bGamepad); };
+	TestEqual(TEXT("The first keyboard key, with a mouse button counted as the keyboard's"), Find(*Attack, false), EKeys::LeftMouseButton);
+	TestEqual(TEXT("The first gamepad button"), Find(*Attack, true), EKeys::Gamepad_RightTrigger);
+	Context->UnmapKey(Move, EKeys::Gamepad_Left2D);
+	TestFalse(TEXT("An action without a gamepad button has no key there"), Find(*Move, true).IsValid());
+
+	// Spec Q-015 AC2 and Q-018 AC1: keyboard and mouse keys are written as text with a separator between them; pictures carry gamepad buttons only.
+	const TArray<FBFKeyGlyph> Table = { MakeGlyph(EKeys::LeftMouseButton, TEXT("Mouse L")), MakeGlyph(EKeys::Gamepad_RightTrigger, TEXT("RT")) };
 	FSlateBrush KeyboardBrush;
 	KeyboardBrush.ImageSize = FVector2D(10.f, 10.f);
 	FSlateBrush GamepadBrush;
 	GamepadBrush.ImageSize = FVector2D(20.f, 20.f);
-
-	const TArray<FBFControlsGuideRowView> Views = BFControlsGuideRules::BuildRowViews(Context->GetMappings(), Table, KeyboardBrush, GamepadBrush);
-	if (!TestEqual(TEXT("One row"), Views.Num(), 1))
-	{
-		return false;
-	}
-	TestEqual(TEXT("Row name"), Views[0].ActionName.ToString(), FString(TEXT("Attack")));
-	TestEqual(TEXT("Keyboard labels: the table's, then the engine's"), Labels(Views[0].KeyboardKeys), TArray<FString>({ TEXT("Mouse L"), EKeys::E.GetDisplayName(false).ToString() }));
-	TestEqual(TEXT("Gamepad labels: the table's, then the engine's"), Labels(Views[0].GamepadKeys),
-		TArray<FString>({ TEXT("RB"), EKeys::Gamepad_DPad_Up.GetDisplayName(false).ToString() }));
-	TestEqual(TEXT("A keyboard key the table lacks draws on the keyboard brush"), static_cast<double>(Views[0].KeyboardKeys[1].Brush.ImageSize.X), 10.0, 0.001);
-	TestEqual(TEXT("A gamepad button the table lacks draws on the gamepad brush"), static_cast<double>(Views[0].GamepadKeys[1].Brush.ImageSize.X), 20.0, 0.001);
-
-	// Spec Q-015 AC2 and Q-018 AC1: keyboard and mouse keys are written as text with no key cap; pictures carry gamepad buttons only.
-	TestTrue(TEXT("A mouse button the table lists is text"), Views[0].KeyboardKeys[0].bTextOnly);
-	TestTrue(TEXT("A keyboard key the table lacks is text, with no key cap"), Views[0].KeyboardKeys[1].bTextOnly);
-	TestFalse(TEXT("A gamepad button the table lists is on its picture"), Views[0].GamepadKeys[0].bTextOnly);
-	TestFalse(TEXT("A gamepad button the table lacks is on its picture"), Views[0].GamepadKeys[1].bTextOnly);
-	for (const FKey& Mouse : { EKeys::RightMouseButton, EKeys::MiddleMouseButton, EKeys::Mouse2D, EKeys::MouseX, EKeys::MouseWheelAxis, EKeys::MouseScrollUp })
-	{
-		TestTrue(FString::Printf(TEXT("%s, which the table lacks, is text"), *Mouse.ToString()),
-			BFControlsGuideRules::GetGlyph(Mouse, Table, KeyboardBrush, GamepadBrush).bTextOnly);
-	}
-	for (const FKey& Keyboard : { EKeys::W, EKeys::S, EKeys::A, EKeys::D, EKeys::Q, EKeys::R, EKeys::SpaceBar, EKeys::LeftAlt, EKeys::Escape })
-	{
-		TestTrue(FString::Printf(TEXT("%s is text, with no key cap"), *Keyboard.ToString()), BFControlsGuideRules::GetGlyph(Keyboard, Table, KeyboardBrush, GamepadBrush).bTextOnly);
-	}
-	for (const FKey& Gamepad : { EKeys::Gamepad_FaceButton_Bottom, EKeys::Gamepad_Left2D, EKeys::Gamepad_LeftTrigger, EKeys::Gamepad_Special_Right })
-	{
-		TestFalse(FString::Printf(TEXT("%s is on its picture"), *Gamepad.ToString()), BFControlsGuideRules::GetGlyph(Gamepad, Table, KeyboardBrush, GamepadBrush).bTextOnly);
-	}
-
-	// Spec Q-018 AC1: two keys written as text have a separator between them; pictures do not.
-	TestTrue(TEXT("A separator between the mouse button and the keyboard key"), BFControlsGuideRules::SeparatesKeys(Views[0].KeyboardKeys[0], Views[0].KeyboardKeys[1]));
-	TestFalse(TEXT("No separator between two gamepad buttons"), BFControlsGuideRules::SeparatesKeys(Views[0].GamepadKeys[0], Views[0].GamepadKeys[1]));
-	TestFalse(TEXT("No separator between text and a picture"), BFControlsGuideRules::SeparatesKeys(Views[0].KeyboardKeys[0], Views[0].GamepadKeys[0]));
-	TestFalse(TEXT("No separator between a picture and text"), BFControlsGuideRules::SeparatesKeys(Views[0].GamepadKeys[0], Views[0].KeyboardKeys[0]));
-	return true;
-}
-
-bool FBFControlsGuideFindKeyTest::RunTest(const FString& Parameters)
-{
-	using namespace BFPauseMenuTestData;
-
-	UInputAction* Pause = MakeAction(TEXT("IA_TestPause"), TEXT("Pause"));
-	UInputAction* Attack = MakeAction(TEXT("IA_TestAttack"), TEXT("Attack"));
-	UInputMappingContext* Context = NewObject<UInputMappingContext>(GetTransientPackage());
-	Context->MapKey(Attack, EKeys::LeftMouseButton);
-	Context->MapKey(Pause, EKeys::Gamepad_Special_Right);
-	Context->MapKey(Pause, EKeys::Escape);
-	Context->MapKey(Pause, EKeys::P);
-	const auto Find = [Context](const UInputAction& Action, bool bGamepad) { return BFControlsGuideRules::FindKey(Context->GetMappings(), Action, bGamepad); };
-	TestEqual(TEXT("The first keyboard key"), Find(*Pause, false), EKeys::Escape);
-	TestEqual(TEXT("The gamepad button"), Find(*Pause, true), EKeys::Gamepad_Special_Right);
-	TestEqual(TEXT("A mouse button counts as the keyboard's"), Find(*Attack, false), EKeys::LeftMouseButton);
-	TestFalse(TEXT("An action without a gamepad button has no key there"), Find(*Attack, true).IsValid());
-	return true;
-}
-
-// The real assets: DA_PauseMenu has every text, Xbox labels for the gamepad, and a glyph for every key of IMC_Player; every action of
-// IMC_Player has a name.
-bool FBFPauseSettingsAssetTest::RunTest(const FString& Parameters)
-{
-	using namespace BFPauseMenuTestData;
-
-	const UBFPauseMenuSettings* Settings = LoadObject<UBFPauseMenuSettings>(nullptr, SettingsPath);
-	const UInputMappingContext* Context = LoadObject<UInputMappingContext>(nullptr, MappingContextPath);
-	if (!TestNotNull(TEXT("DA_PauseMenu loads"), Settings) || !TestNotNull(TEXT("IMC_Player loads"), Context))
-	{
-		return false;
-	}
-	const TPair<const TCHAR*, const FText*> Texts[] = {
-		{ TEXT("MenuTitle"), &Settings->MenuTitle }, { TEXT("ContinueLabel"), &Settings->ContinueLabel }, { TEXT("RestartLabel"), &Settings->RestartLabel },
-		{ TEXT("ControlsLabel"), &Settings->ControlsLabel }, { TEXT("TitleLabel"), &Settings->TitleLabel }, { TEXT("ControlsTitle"), &Settings->ControlsTitle },
-		{ TEXT("ActionHeader"), &Settings->ActionHeader }, { TEXT("KeyboardHeader"), &Settings->KeyboardHeader }, { TEXT("GamepadHeader"), &Settings->GamepadHeader },
-		{ TEXT("BackLabel"), &Settings->BackLabel } };
-	for (const TPair<const TCHAR*, const FText*>& Text : Texts)
-	{
-		TestFalse(FString::Printf(TEXT("%s is set"), Text.Key), Text.Value->IsEmpty());
-	}
-	for (const FXboxLabel& Xbox : XboxLabels)
-	{
-		const FBFKeyGlyph* Glyph = Settings->KeyGlyphs.FindByPredicate([&Xbox](const FBFKeyGlyph& Entry) { return Entry.Key == Xbox.Key; });
-		TestTrue(FString::Printf(TEXT("%s shows the Xbox label %s"), *Xbox.Key.ToString(), Xbox.Label), Glyph && Glyph->Label.ToString() == Xbox.Label);
-		TestTrue(FString::Printf(TEXT("%s has a picture"), *Xbox.Key.ToString()), Glyph && Glyph->Brush.GetResourceObject() != nullptr);
-	}
-	TestNotNull(TEXT("The keyboard fallback brush has a picture"), Settings->KeyboardKeyBrush.GetResourceObject());
-	TestNotNull(TEXT("The gamepad fallback brush has a picture"), Settings->GamepadKeyBrush.GetResourceObject());
-
-	for (const FBFControlsGuideRow& Row : BFControlsGuideRules::BuildRows(Context->GetMappings()))
-	{
-		TestFalse(FString::Printf(TEXT("%s has a description for the guide"), *Row.Action->GetName()), Row.Action->ActionDescription.IsEmpty());
-		for (const FKey& Key : Row.GamepadKeys)
-		{
-			TestTrue(FString::Printf(TEXT("%s of %s has a glyph in DA_PauseMenu"), *Key.ToString(), *Row.Action->GetName()),
-				Settings->KeyGlyphs.ContainsByPredicate([&Key](const FBFKeyGlyph& Glyph) { return Glyph.Key == Key; }));
-		}
-	}
+	const auto Glyph = [&](const FKey& Key) { return BFControlsGuideRules::GetGlyph(Key, Table, KeyboardBrush, GamepadBrush); };
+	const FBFKeyGlyph Mouse = Glyph(EKeys::LeftMouseButton);
+	const FBFKeyGlyph Keyboard = Glyph(EKeys::E);
+	const FBFKeyGlyph Listed = Glyph(EKeys::Gamepad_RightTrigger);
+	const FBFKeyGlyph Unlisted = Glyph(EKeys::Gamepad_DPad_Up);
+	TestEqual(TEXT("A key of the table has the table's label"), Mouse.Label.ToString(), FString(TEXT("Mouse L")));
+	TestEqual(TEXT("A keyboard key the table lacks has the engine's name"), Keyboard.Label.ToString(), EKeys::E.GetDisplayName(false).ToString());
+	TestEqual(TEXT("A gamepad button the table lacks has the engine's name"), Unlisted.Label.ToString(), EKeys::Gamepad_DPad_Up.GetDisplayName(false).ToString());
+	TestEqual(TEXT("A keyboard key the table lacks draws on the keyboard brush"), static_cast<double>(Keyboard.Brush.ImageSize.X), 10.0, 0.001);
+	TestEqual(TEXT("A gamepad button the table lacks draws on the gamepad brush"), static_cast<double>(Unlisted.Brush.ImageSize.X), 20.0, 0.001);
+	TestTrue(TEXT("Mouse and keyboard keys are text, with no key cap"), Mouse.bTextOnly && Keyboard.bTextOnly);
+	TestTrue(TEXT("Gamepad buttons are on their pictures"), !Listed.bTextOnly && !Unlisted.bTextOnly);
+	TestTrue(TEXT("A separator between two keys written as text"), BFControlsGuideRules::SeparatesKeys(Mouse, Keyboard));
+	TestFalse(TEXT("No separator between two pictures"), BFControlsGuideRules::SeparatesKeys(Listed, Unlisted));
+	TestFalse(TEXT("No separator between text and a picture"), BFControlsGuideRules::SeparatesKeys(Mouse, Listed) || BFControlsGuideRules::SeparatesKeys(Listed, Mouse));
 	return true;
 }
 

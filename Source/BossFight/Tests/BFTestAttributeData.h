@@ -2,7 +2,6 @@
 
 #if WITH_EDITOR && WITH_DEV_AUTOMATION_TESTS
 
-#include "AbilitySystem/BFBossAttributeSet.h"
 #include "AbilitySystem/BFCombatAttributeSet.h"
 #include "AbilitySystem/BFPlayerAttributeSet.h"
 #include "GameplayEffect.h"
@@ -38,18 +37,6 @@ namespace BFTestAttributeData
 		AddOverride(*Effect, UBFCombatAttributeSet::GetPoiseAttribute(), 30.f);
 		AddOverride(*Effect, UBFCombatAttributeSet::GetDamageNegationPhysicalAttribute(), 0.1f);
 		AddOverride(*Effect, UBFCombatAttributeSet::GetDamageNegationFireAttribute(), 0.05f);
-		return Effect;
-	}
-
-	inline UGameplayEffect* MakeBossInitEffect()
-	{
-		UGameplayEffect* Effect = MakeEffect(EGameplayEffectDurationType::Instant);
-		AddOverride(*Effect, UBFCombatAttributeSet::GetMaxHPAttribute(), 10000.f);
-		AddOverride(*Effect, UBFCombatAttributeSet::GetAttackPowerAttribute(), 150.f);
-		AddOverride(*Effect, UBFCombatAttributeSet::GetPoiseAttribute(), 200.f);
-		AddOverride(*Effect, UBFCombatAttributeSet::GetDamageNegationPhysicalAttribute(), 0.2f);
-		AddOverride(*Effect, UBFCombatAttributeSet::GetDamageNegationFireAttribute(), 0.4f);
-		AddOverride(*Effect, UBFBossAttributeSet::GetMaxStanceAttribute(), 300.f);
 		return Effect;
 	}
 

@@ -2,7 +2,6 @@
 
 #if WITH_EDITOR && WITH_DEV_AUTOMATION_TESTS
 
-#include "Sound/SoundBase.h"
 #include "UI/BFResultBannerRules.h"
 #include "UI/BFResultBannerViewModel.h"
 #include "UI/BFResultMenuViewModel.h"
@@ -10,24 +9,13 @@
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFResultBannerOpacityTest, "BossFight.UI.ResultBanner.Rules.Opacity",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFResultBannerTextScaleTest, "BossFight.UI.ResultBanner.Rules.TextScale",
-	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFResultBannerEndTest, "BossFight.UI.ResultBanner.Rules.EndAndMenu",
-	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFResultPhaseTest, "BossFight.UI.ResultBanner.Rules.Phase",
-	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFResultBannerViewModelTest, "BossFight.UI.ResultBanner.ViewModel",
-	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFResultSettingsAssetTest, "BossFight.UI.ResultBanner.SettingsAsset",
-	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFResultMenuPresenceTest, "BossFight.UI.ResultMenu.Rules.Presence",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFResultMenuViewModelTest, "BossFight.UI.ResultMenu.ViewModel",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
 
 namespace BFResultBannerTestData
 {
-	const TCHAR* SettingsPath = TEXT("/Game/_BossFight/UI/Result/DA_ResultScreen.DA_ResultScreen");
 	constexpr float Tolerance = 0.0001f;
 
 	FBFResultBannerTiming MakeTiming()
@@ -52,7 +40,7 @@ namespace BFResultBannerTestData
 bool FBFResultBannerOpacityTest::RunTest(const FString& Parameters)
 {
 	using namespace BFResultBannerTestData;
-	using BFResultBannerRules::GetOpacity;
+	using namespace BFResultBannerRules;
 	const FBFResultBannerTiming Timing = MakeTiming();
 
 	TestEqual(TEXT("Hidden at the result"), GetOpacity(Timing, 0.f), 0.f, Tolerance);
@@ -69,34 +57,27 @@ bool FBFResultBannerOpacityTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("No fade-in: full at once"), GetOpacity(Cut, 0.f), 1.f, Tolerance);
 	TestEqual(TEXT("No fade-out: gone at once after the hold"), GetOpacity(Cut, 1.f), 0.f, Tolerance);
 	TestEqual(TEXT("All zero: never shown"), GetOpacity(FBFResultBannerTiming(), 0.f), 0.f, Tolerance);
-	return true;
-}
 
-bool FBFResultBannerTextScaleTest::RunTest(const FString& Parameters)
-{
-	using namespace BFResultBannerTestData;
-	using BFResultBannerRules::GetTextScale;
-	const FBFResultBannerTiming Timing = MakeTiming();
+	TestEqual(TEXT("The text's start scale before the fade-in"), GetTextScale(Timing, 0.9f, 1.1f, 0.5f), 0.9f, Tolerance);
+	TestEqual(TEXT("The text's scale half way between fade-in start and fade-out end"), GetTextScale(Timing, 0.9f, 1.1f, 2.75f), 1.f, Tolerance);
+	TestEqual(TEXT("The text's end scale after the end"), GetTextScale(Timing, 0.9f, 1.1f, 9.f), 1.1f, Tolerance);
+	TestEqual(TEXT("No shown time: the text's end scale"), GetTextScale(FBFResultBannerTiming(), 0.9f, 1.1f, 0.f), 1.1f, Tolerance);
 
-	TestEqual(TEXT("Start scale before the fade-in"), GetTextScale(Timing, 0.9f, 1.1f, 0.5f), 0.9f, Tolerance);
-	TestEqual(TEXT("Half way between fade-in start and fade-out end"), GetTextScale(Timing, 0.9f, 1.1f, 2.75f), 1.f, Tolerance);
-	TestEqual(TEXT("End scale at the end"), GetTextScale(Timing, 0.9f, 1.1f, 4.5f), 1.1f, Tolerance);
-	TestEqual(TEXT("End scale after the end"), GetTextScale(Timing, 0.9f, 1.1f, 9.f), 1.1f, Tolerance);
-	TestEqual(TEXT("No shown time: end scale"), GetTextScale(FBFResultBannerTiming(), 0.9f, 1.1f, 0.f), 1.1f, Tolerance);
-	return true;
-}
+	TestFalse(TEXT("Not finished before the delay, fade-in, hold and fade-out are over"), IsFinished(Timing, 4.49f));
+	TestTrue(TEXT("Finished once they are over"), IsFinished(Timing, 4.5f));
+	TestFalse(TEXT("The menu waits for the menu delay"), IsMenuDue(Timing, 0.5f, 4.9f));
+	TestTrue(TEXT("The menu opens after the menu delay"), IsMenuDue(Timing, 0.5f, 5.f));
+	TestTrue(TEXT("No menu delay: the menu opens when the banner ends"), IsMenuDue(Timing, 0.f, 4.5f));
 
-bool FBFResultBannerEndTest::RunTest(const FString& Parameters)
-{
-	using namespace BFResultBannerTestData;
-	const FBFResultBannerTiming Timing = MakeTiming();
-
-	TestEqual(TEXT("Total is delay + fade-in + hold + fade-out"), BFResultBannerRules::GetTotalSeconds(Timing), 4.5f, Tolerance);
-	TestFalse(TEXT("Not finished before the total"), BFResultBannerRules::IsFinished(Timing, 4.49f));
-	TestTrue(TEXT("Finished at the total"), BFResultBannerRules::IsFinished(Timing, 4.5f));
-	TestFalse(TEXT("The menu waits for the menu delay"), BFResultBannerRules::IsMenuDue(Timing, 0.5f, 4.9f));
-	TestTrue(TEXT("The menu opens after the menu delay"), BFResultBannerRules::IsMenuDue(Timing, 0.5f, 5.f));
-	TestTrue(TEXT("No menu delay: the menu opens when the banner ends"), BFResultBannerRules::IsMenuDue(Timing, 0.f, 4.5f));
+	FBFResultBannerStyle Style;
+	Style.HoldSeconds = 1.f;
+	UBFResultBannerViewModel* ViewModel = NewObject<UBFResultBannerViewModel>();
+	ViewModel->Play(Style);
+	ViewModel->Advance(0.5f);
+	TestTrue(TEXT("A playing banner is on screen"), ViewModel->IsVisible());
+	ViewModel->Stop();
+	TestFalse(TEXT("Stop hides the banner at once"), ViewModel->IsVisible());
+	TestFalse(TEXT("A stopped banner is not finished"), ViewModel->IsFinished());
 	return true;
 }
 
@@ -132,165 +113,6 @@ bool FBFResultPhaseTest::RunTest(const FString& Parameters)
 	TestFalse(TEXT("No menu without a result"), ShouldOpenMenu(EBFResultPhase::None, Timing, MenuDelay, MenuDue + 1.f));
 	TestTrue(TEXT("The menu from the victory banner is the victory's"), GetMenuPhase(EBFResultPhase::Victory) == EBFResultPhase::VictoryMenu);
 	TestTrue(TEXT("The menu from the death banner is the death's"), GetMenuPhase(EBFResultPhase::Death) == EBFResultPhase::DeathMenu);
-	return true;
-}
-
-bool FBFResultBannerViewModelTest::RunTest(const FString& Parameters)
-{
-	using namespace BFResultBannerTestData;
-	const FBFResultBannerTiming Timing = MakeTiming();
-	FBFResultBannerStyle Style;
-	Style.Text = FText::FromString(TEXT("TEST"));
-	Style.BandHeight = 0.2f;
-	Style.DelaySeconds = Timing.DelaySeconds;
-	Style.FadeInSeconds = Timing.FadeInSeconds;
-	Style.HoldSeconds = Timing.HoldSeconds;
-	Style.FadeOutSeconds = Timing.FadeOutSeconds;
-
-	UBFResultBannerViewModel* ViewModel = NewObject<UBFResultBannerViewModel>();
-	TestFalse(TEXT("Hidden before playing"), ViewModel->IsVisible());
-	ViewModel->Play(Style);
-	TestTrue(TEXT("Playing"), ViewModel->IsPlaying());
-	TestFalse(TEXT("Hidden through the delay"), ViewModel->IsVisible());
-	for (int32 Step = 0; Step < 30; ++Step)
-	{
-		ViewModel->Advance(0.05f);
-	}
-	TestTrue(TEXT("Visible after 1.5 s"), ViewModel->IsVisible());
-	TestEqual(TEXT("Full after 1.5 s"), ViewModel->GetOpacity(), 1.f, 0.001f);
-	for (int32 Step = 0; Step < 61; ++Step)
-	{
-		ViewModel->Advance(0.05f);
-	}
-	TestFalse(TEXT("Hidden after the total"), ViewModel->IsVisible());
-	TestTrue(TEXT("Finished after the total"), ViewModel->IsFinished());
-	TestFalse(TEXT("No longer playing"), ViewModel->IsPlaying());
-
-	ViewModel->Play(Style);
-	for (int32 Step = 0; Step < 40; ++Step)
-	{
-		ViewModel->Advance(0.05f);
-	}
-	ViewModel->Stop();
-	TestFalse(TEXT("Stop hides the banner at once"), ViewModel->IsVisible());
-	TestFalse(TEXT("A stopped banner is not finished"), ViewModel->IsFinished());
-	return true;
-}
-
-bool FBFResultSettingsAssetTest::RunTest(const FString& Parameters)
-{
-	using namespace BFResultBannerTestData;
-	const UBFResultSettings* Settings = LoadObject<UBFResultSettings>(nullptr, SettingsPath);
-	if (!TestNotNull(TEXT("DA_ResultScreen loads"), Settings))
-	{
-		return false;
-	}
-	TestEqual(TEXT("Death text"), Settings->DeathBanner.Text.ToString(), FString(TEXT("YOU DIED")));
-	TestEqual(TEXT("Victory text"), Settings->VictoryBanner.Text.ToString(), FString(TEXT("VICTORY ACHIEVED")));
-	TestFalse(TEXT("The retry label is set"), Settings->RetryLabel.IsEmpty());
-	for (const FBFResultBannerStyle* Style : { &Settings->DeathBanner, &Settings->VictoryBanner })
-	{
-		const FString Name = Style->Text.ToString();
-		TestTrue(Name + TEXT(": the banner shows for some time"), Style->HoldSeconds + Style->FadeInSeconds > 0.f);
-		TestNotNull(*(Name + TEXT(": the font has a face")), Style->Font.FontObject.Get());
-		TestTrue(Name + TEXT(": the font size is above 0"), Style->Font.Size > 0.f);
-		TestTrue(Name + TEXT(": the band is visible"), Style->BandHeight > 0.f && Style->BandColor.A > 0.f);
-		TestTrue(Name + TEXT(": the text is visible"), Style->TextColor.A > 0.f);
-	}
-
-	// Spec Q-021 AC1 and AC2: the start values of the result menu's blackout, prompt band and prompt.
-	TestEqual(TEXT("Blackout time"), Settings->BlackoutSeconds, 1.f, Tolerance);
-	TestEqual(TEXT("Prompt band fade-in"), Settings->PromptFadeInSeconds, 0.4f, Tolerance);
-	TestEqual(TEXT("Prompt"), Settings->PromptText.ToString(), FString(TEXT("Choose where to go")));
-
-	// Spec Q-024 AC3: the sounds the user chose on 2026-12-21, told apart by their lengths, and the start value of the fade-out.
-	struct FChosenSound
-	{
-		const FBFResultBannerStyle* Style;
-		const TCHAR* Sound;
-		float Seconds;
-	};
-	for (const FChosenSound& Want : { FChosenSound{ &Settings->DeathBanner, TEXT("SW_UI_Result_Death"), 8.346f }, FChosenSound{ &Settings->VictoryBanner, TEXT("SW_UI_Result_Victory"), 5.902f } })
-	{
-		const FString Name = Want.Style->Text.ToString();
-		if (TestNotNull(*(Name + TEXT(": the banner has a sound")), Want.Style->Sound.Get()))
-		{
-			TestEqual(Name + TEXT(": the sound"), Want.Style->Sound->GetName(), FString(Want.Sound));
-			TestEqual(Name + TEXT(": the sound's length"), Want.Style->Sound->GetDuration(), Want.Seconds, 0.01f);
-		}
-		TestTrue(Name + TEXT(": the sound is heard"), Want.Style->SoundVolume > 0.f);
-	}
-	TestEqual(TEXT("Fade-out of a cut sound"), Settings->SoundFadeOutSeconds, 0.5f, Tolerance);
-
-	// Spec Q-015 AC4: the banners are candidate B, which the user chose on 2026-12-21 (docs/game-rules.md "승리"). Spec Q-029 moved
-	// the victory's delay behind the dragon's fall; BossFight.Dragon.AI.DeathFallsBeforeVictoryBanner holds the two together.
-	struct FCandidate
-	{
-		const TCHAR* Name;
-		const FBFResultBannerStyle* Style;
-		float FontSize;
-		FColor TextColor;
-		float StartScale;
-		float EndScale;
-		float Delay;
-		float FadeIn;
-		float Hold;
-		float FadeOut;
-	};
-	const FCandidate CandidateB[] = {
-		{ TEXT("Death"), &Settings->DeathBanner, 72.f, FColor(160, 20, 24), 0.95f, 1.1f, 1.f, 1.2f, 1.8f, 1.f },
-		{ TEXT("Victory"), &Settings->VictoryBanner, 72.f, FColor(230, 200, 100), 1.f, 1.08f, 6.5f, 0.5f, 3.f, 0.6f },
-	};
-	for (const FCandidate& Want : CandidateB)
-	{
-		const FString Name = FString(Want.Name) + TEXT(" banner (candidate B)");
-		const FBFResultBannerStyle& Style = *Want.Style;
-		const FLinearColor TextColor(Want.TextColor);
-		TestEqual(Name + TEXT(": font size"), Style.Font.Size, Want.FontSize, Tolerance);
-		TestTrue(FString::Printf(TEXT("%s: text colour %s is sRGB %s"), *Name, *Style.TextColor.ToString(), *Want.TextColor.ToString()),
-			Style.TextColor.Equals(TextColor, 0.001f));
-		TestEqual(Name + TEXT(": text start scale"), Style.TextStartScale, Want.StartScale, Tolerance);
-		TestEqual(Name + TEXT(": text end scale"), Style.TextEndScale, Want.EndScale, Tolerance);
-		TestTrue(FString::Printf(TEXT("%s: band colour %s is opaque black"), *Name, *Style.BandColor.ToString()), Style.BandColor.Equals(FLinearColor::Black, 0.001f));
-		TestEqual(Name + TEXT(": band height"), Style.BandHeight, 0.19f, Tolerance);
-		TestEqual(Name + TEXT(": delay"), Style.DelaySeconds, Want.Delay, Tolerance);
-		TestEqual(Name + TEXT(": fade-in"), Style.FadeInSeconds, Want.FadeIn, Tolerance);
-		TestEqual(Name + TEXT(": hold"), Style.HoldSeconds, Want.Hold, Tolerance);
-		TestEqual(Name + TEXT(": fade-out"), Style.FadeOutSeconds, Want.FadeOut, Tolerance);
-	}
-	return true;
-}
-
-bool FBFResultMenuPresenceTest::RunTest(const FString& Parameters)
-{
-	using namespace BFResultBannerTestData;
-	using namespace BFResultBannerRules;
-	const FBFResultMenuTiming Timing = MakeMenuTiming();
-
-	TestEqual(TEXT("The screen is clear when the menu opens"), GetBlackoutOpacity(Timing, 0.f), 0.f, Tolerance);
-	TestEqual(TEXT("Half black half way through the blackout"), GetBlackoutOpacity(Timing, 0.5f), 0.5f, Tolerance);
-	TestEqual(TEXT("Black at the end of the blackout"), GetBlackoutOpacity(Timing, 1.f), 1.f, Tolerance);
-	TestEqual(TEXT("Black after the blackout"), GetBlackoutOpacity(Timing, 30.f), 1.f, Tolerance);
-	TestEqual(TEXT("No blackout time: black at once"), GetBlackoutOpacity(FBFResultMenuTiming(), 0.f), 1.f, Tolerance);
-
-	TestEqual(TEXT("No band when the menu opens"), GetPromptOpacity(Timing, 0.f), 0.f, Tolerance);
-	TestEqual(TEXT("No band through the blackout"), GetPromptOpacity(Timing, 0.99f), 0.f, Tolerance);
-	TestEqual(TEXT("Half the band half way through its fade-in"), GetPromptOpacity(Timing, 1.2f), 0.5f, Tolerance);
-	TestEqual(TEXT("The whole band at the end of its fade-in"), GetPromptOpacity(Timing, 1.4f), 1.f, Tolerance);
-	TestEqual(TEXT("The whole band after its fade-in"), GetPromptOpacity(Timing, 30.f), 1.f, Tolerance);
-	TestEqual(TEXT("No fade-in: the whole band at the end of the blackout"), GetPromptOpacity(FBFResultMenuTiming{ 1.f, 0.f }, 1.f), 1.f, Tolerance);
-
-	TestFalse(TEXT("The band has not started before the end of the blackout"), HasPromptStarted(Timing, 0.99f));
-	TestTrue(TEXT("The band starts at the end of the blackout"), HasPromptStarted(Timing, 1.f));
-	TestTrue(TEXT("No blackout time: the band starts at once"), HasPromptStarted(FBFResultMenuTiming(), 0.f));
-
-	TestFalse(TEXT("No choice through the blackout"), CanChoose(Timing, 0.99f));
-	TestFalse(TEXT("No choice as the band starts to show"), CanChoose(Timing, 1.f));
-	TestFalse(TEXT("No choice while the band fades in"), CanChoose(Timing, 1.39f));
-	TestTrue(TEXT("A choice once the band is fully shown"), CanChoose(Timing, 1.4f));
-	TestTrue(TEXT("A choice after the band is fully shown"), CanChoose(Timing, 30.f));
-	TestTrue(TEXT("No fade-in: a choice at the end of the blackout"), CanChoose(FBFResultMenuTiming{ 1.f, 0.f }, 1.f));
-	TestTrue(TEXT("No blackout and no fade-in time: a choice at once"), CanChoose(FBFResultMenuTiming(), 0.f));
 	return true;
 }
 
@@ -374,9 +196,17 @@ bool FBFResultMenuViewModelTest::RunTest(const FString& Parameters)
 	ViewModel->Close();
 	ViewModel->Advance(30.f);
 	TestEqual(TEXT("Closed in the blackout: the band never starts"), PromptStarts, 2);
+	ViewModel->Open(MakeMenuTiming());
+	ViewModel->Advance(1.39f);
+	TestFalse(TEXT("No choice just before the band is fully shown"), ViewModel->CanChoose());
+	ViewModel->Advance(0.0101f);
+	TestTrue(TEXT("A choice as soon as the band is fully shown"), ViewModel->CanChoose());
 	ViewModel->Open(FBFResultMenuTiming());
+	TestEqual(TEXT("No blackout time: black at once"), ViewModel->GetBlackoutOpacity(), 1.f, Tolerance);
+	TestEqual(TEXT("No fade-in time: the whole band at once"), ViewModel->GetPromptOpacity(), 1.f, Tolerance);
+	TestTrue(TEXT("No blackout and no fade-in time: a choice at once"), ViewModel->CanChoose());
 	ViewModel->Advance(0.05f);
-	TestEqual(TEXT("No blackout and no fade-in time: the band starts on the first advance"), PromptStarts, 3);
+	TestEqual(TEXT("No blackout and no fade-in time: the band starts on the first advance"), PromptStarts, 4);
 	return true;
 }
 

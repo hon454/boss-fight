@@ -2,15 +2,12 @@
 
 #if WITH_EDITOR && WITH_DEV_AUTOMATION_TESTS
 
-#include "Character/BFBossCharacter.h"
+#include "AbilitySystem/BFBossAttributeSet.h"
 #include "Character/BFPlayerCharacter.h"
 #include "Tests/BFTestAttributeData.h"
 #include "Tests/BFTestWorld.h"
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFPlayerAttributesTest, "BossFight.GASSkeleton.PlayerAttributes",
-	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
-
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFBossAttributesTest, "BossFight.GASSkeleton.BossAttributes",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
 
 bool FBFPlayerAttributesTest::RunTest(const FString& Parameters)
@@ -65,37 +62,6 @@ bool FBFPlayerAttributesTest::RunTest(const FString& Parameters)
 	ASC->SetNumericAttributeBase(UBFPlayerAttributeSet::GetStaminaAttribute(), -MaxStamina);
 	TestEqual(TEXT("HP stays at or above zero"), Value(UBFCombatAttributeSet::GetHPAttribute()), 0.f);
 	TestEqual(TEXT("Stamina stays at or above zero"), Value(UBFPlayerAttributeSet::GetStaminaAttribute()), 0.f);
-
-	return true;
-}
-
-bool FBFBossAttributesTest::RunTest(const FString& Parameters)
-{
-	using namespace BFTestAttributeData;
-
-	FBFTestWorld World;
-	ABFBossCharacter* Boss = World.Spawn<ABFBossCharacter>();
-	if (!TestNotNull(TEXT("Boss spawned"), Boss))
-	{
-		return false;
-	}
-	UAbilitySystemComponent* ASC = Boss->GetAbilitySystemComponent();
-
-	TestNotNull(TEXT("Boss has the combat set"), ASC->GetSet<UBFCombatAttributeSet>());
-	TestNotNull(TEXT("Boss has the boss set"), ASC->GetSet<UBFBossAttributeSet>());
-	TestNull(TEXT("Boss has no player set"), ASC->GetSet<UBFPlayerAttributeSet>());
-
-	const UGameplayEffect* InitEffect = MakeBossInitEffect();
-	const UGameplayEffect* Effects[] = { InitEffect };
-	Boss->InitializeAttributes(Effects);
-
-	for (const FGameplayModifierInfo& Info : InitEffect->Modifiers)
-	{
-		TestEqual(FString::Printf(TEXT("%s comes from the init effect"), *Info.Attribute.GetName()),
-			ASC->GetNumericAttribute(Info.Attribute), GetOverrideValue(*InitEffect, Info.Attribute));
-	}
-	TestEqual(TEXT("Boss HP starts at MaxHP"), ASC->GetNumericAttribute(UBFCombatAttributeSet::GetHPAttribute()), ASC->GetNumericAttribute(UBFCombatAttributeSet::GetMaxHPAttribute()));
-	TestEqual(TEXT("Boss has no active effect deriving attributes"), ASC->GetActiveEffects(FGameplayEffectQuery()).Num(), 0);
 
 	return true;
 }

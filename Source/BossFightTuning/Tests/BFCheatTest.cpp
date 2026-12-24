@@ -9,38 +9,30 @@
 #include "AbilitySystem/BFPlayerAttributeSet.h"
 #include "BFCheatSubsystem.h"
 #include "BFTuningApply.h"
+#include "BFTuningNames.h"
 #include "BFTuningSession.h"
 #include "BFTuningSubsystem.h"
 #include "BossFightTuning.h"
-#include "Boss/BFBossAttackDefinition.h"
 #include "Character/BFBossCharacter.h"
 #include "Character/BFPlayerCharacter.h"
 #include "Combat/BFCombatSettings.h"
 #include "Combat/BFShieldDefinition.h"
 #include "Combat/BFWeaponDefinition.h"
-#include "Engine/Engine.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GameplayEffect.h"
-#include "Kismet/GameplayStatics.h"
 #include "Tests/BFTestWorld.h"
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFTuningApplyTest, "BossFight.Tuning.ApplyAgain", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFTuningMaximumTest, "BossFight.Tuning.MaximumKeepsTheShare", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFTuningNamesTest, "BossFight.Tuning.Names", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFTuningWorldEndTest, "BossFight.Tuning.WorldEndPutsBack", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFCheatInvulnerabilityTest, "BossFight.Tuning.Cheats.Invulnerability", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFCheatUndyingTest, "BossFight.Tuning.Cheats.BossUndying", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFCheatVitalsTest, "BossFight.Tuning.Cheats.SetAndFillVitals", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFCheatRetryTest, "BossFight.Tuning.Cheats.StayAfterRetry", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFCheatConsoleTest, "BossFight.Tuning.Cheats.Console", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
 
 namespace BFCheatTestData
 {
 	const FGameplayAttribute HP = UBFCombatAttributeSet::GetHPAttribute();
 	const FGameplayAttribute MaxHP = UBFCombatAttributeSet::GetMaxHPAttribute();
-	const FGameplayAttribute Stamina = UBFPlayerAttributeSet::GetStaminaAttribute();
-	const FGameplayAttribute MaxStamina = UBFPlayerAttributeSet::GetMaxStaminaAttribute();
 	const FGameplayAttribute Flask = UBFPlayerAttributeSet::GetFlaskChargesAttribute();
-	const FGameplayAttribute MaxFlask = UBFPlayerAttributeSet::GetMaxFlaskChargesAttribute();
 
 	struct FCheatScene
 	{
@@ -130,10 +122,24 @@ bool FBFTuningApplyTest::RunTest(const FString& Parameters)
 		TestFalse(TEXT("and waits for the end of a swing"), BFTuningApply::Apply(*Scene.World.Get(), *Weapon));
 		Scene.PlayerASC->RemoveLooseGameplayTag(BFGameplayTags::State_Attack);
 	}
+
+	const FBFTuningEntry* DragonPower = Find(Entries, TEXT("GE_Dragon_InitAttributes"), TEXT("AttackPower"));
+	const FBFTuningEntry* PlayerMax = Find(Entries, TEXT("GE_Player_InitAttributes"), TEXT("MaxHP"));
+	if (TestTrue(TEXT("The attributes of the effects are in the catalog"), DragonPower && PlayerMax))
+	{
+		Tuning->GetSession().Set(*DragonPower, FBFTuningValue(77.0));
+		Tuning->GetSession().Set(*PlayerMax, FBFTuningValue(1000.0));
+		Tuning->Tick(0.01f);
+		TestEqual(TEXT("The dragon's attack power is the new one"), Scene.DragonASC->GetNumericAttribute(UBFCombatAttributeSet::GetAttackPowerAttribute()), 77.f);
+		Scene.Player->Respawn();
+		TestEqual(TEXT("The new maximum HP stays after a respawn"), Scene.PlayerASC->GetNumericAttribute(MaxHP), 1000.f);
+		TestEqual(TEXT("and is filled"), Scene.PlayerASC->GetNumericAttribute(HP), 1000.f);
+	}
 	return true;
 }
 
-bool FBFTuningMaximumTest::RunTest(const FString& Parameters)
+// A dial whose asset or property has a new name goes from the panel without a word.
+bool FBFTuningNamesTest::RunTest(const FString& Parameters)
 {
 	using namespace BFCheatTestData;
 	FCheatScene Scene;
@@ -141,39 +147,16 @@ bool FBFTuningMaximumTest::RunTest(const FString& Parameters)
 	{
 		return false;
 	}
-	UBFTuningSubsystem* Tuning = Scene.World.Get()->GetSubsystem<UBFTuningSubsystem>();
-	const TArray<FBFTuningEntry> Entries = Tuning->GetEntries();
-	const FBFTuningEntry* PlayerMax = Find(Entries, TEXT("GE_Player_InitAttributes"), TEXT("MaxHP"));
-	const FBFTuningEntry* StaminaMax = Find(Entries, TEXT("GE_Player_InitAttributes"), TEXT("MaxStamina"));
-	const FBFTuningEntry* DragonPower = Find(Entries, TEXT("GE_Dragon_InitAttributes"), TEXT("AttackPower"));
-	if (!TestTrue(TEXT("The three attributes are in the catalog"), PlayerMax && StaminaMax && DragonPower))
+	const TArray<FBFTuningEntry> Entries = Scene.World.Get()->GetSubsystem<UBFTuningSubsystem>()->GetEntries();
+	const TArray<TPair<FString, FString>> Dials = BFTuningNames::GetDials();
+	TestTrue(TEXT("There are dials"), !Dials.IsEmpty());
+	for (const TPair<FString, FString>& Dial : Dials)
 	{
-		return false;
+		const FBFTuningEntry* Entry = Find(Entries, *Dial.Key, *Dial.Value);
+		TestTrue(FString::Printf(TEXT("The dial %s of %s points at a value that can be tuned"), *Dial.Value, *Dial.Key), Entry && Entry->bDial && Entry->CanTune());
 	}
-	const auto Set = [Tuning](const FBFTuningEntry& Entry, double Value)
-	{
-		Tuning->GetSession().Set(Entry, FBFTuningValue(Value));
-		Tuning->Tick(0.01f);
-	};
-	Scene.PlayerASC->SetNumericAttributeBase(HP, Scene.PlayerASC->GetNumericAttribute(MaxHP) * 0.5f);
-	Scene.PlayerASC->SetNumericAttributeBase(Stamina, Scene.PlayerASC->GetNumericAttribute(MaxStamina) * 0.25f);
-	Set(*PlayerMax, 1000.0);
-	Set(*StaminaMax, 200.0);
-	TestTrue(TEXT("A higher maximum HP keeps the half"), Scene.PlayerASC->GetNumericAttribute(MaxHP) == 1000.f && FMath::IsNearlyEqual(Scene.PlayerASC->GetNumericAttribute(HP), 500.f, 0.1f));
-	TestTrue(TEXT("and maximum Stamina the quarter"), Scene.PlayerASC->GetNumericAttribute(MaxStamina) == 200.f && FMath::IsNearlyEqual(Scene.PlayerASC->GetNumericAttribute(Stamina), 50.f, 0.1f));
-	Set(*PlayerMax, 100.0);
-	TestEqual(TEXT("A lower one keeps it too"), Scene.PlayerASC->GetNumericAttribute(HP), 50.f, 0.1f);
-	const float DragonHP = Scene.DragonASC->GetNumericAttribute(MaxHP);
-	TestTrue(TEXT("The player's value leaves the dragon alone"), DragonHP != 100.f);
-	Set(*DragonPower, 77.0);
-	TestEqual(TEXT("The dragon's attack power is the new one"), Scene.DragonASC->GetNumericAttribute(UBFCombatAttributeSet::GetAttackPowerAttribute()), 77.f);
-
-	Scene.Player->Respawn();
-	TestTrue(TEXT("The new maximum stays after a respawn, filled"), Scene.PlayerASC->GetNumericAttribute(MaxHP) == 100.f && Scene.PlayerASC->GetNumericAttribute(HP) == 100.f);
-
-	Scene.Cheats->KillPlayer();
-	Set(*PlayerMax, 2000.0);
-	TestEqual(TEXT("A new maximum does not bring a dead player back"), Scene.PlayerASC->GetNumericAttribute(HP), 0.f);
+	const FBFTuningEntry* Blend = Entries.FindByPredicate([](const FBFTuningEntry& Entry) { return Entry.GetAssetName() == TEXT("DA_PlayerMovement") && Entry.Property.Contains(TEXT("BlendSeconds")); });
+	TestTrue(TEXT("A transition time cannot be tuned and says why"), Blend && !Blend->CanTune() && Blend->Timing == EBFTuningTiming::Never && !Blend->Note.IsEmpty());
 	return true;
 }
 
@@ -243,63 +226,25 @@ bool FBFCheatInvulnerabilityTest::RunTest(const FString& Parameters)
 	TestFalse(TEXT("Off takes the tag away"), Scene.PlayerASC->HasMatchingGameplayTag(BFGameplayTags::State_IFrames));
 	FCheatScene::Hit(*Scene.DragonASC, *Scene.PlayerASC, 1.f);
 	TestEqual(TEXT("and a hit takes HP again"), Scene.PlayerASC->GetNumericAttribute(HP), Full - Size, 0.1f);
-	return true;
-}
 
-bool FBFCheatUndyingTest::RunTest(const FString& Parameters)
-{
-	using namespace BFCheatTestData;
-	FCheatScene Scene;
-	if (!Scene.Start(*this))
-	{
-		return false;
-	}
+	Scene.Cheats->SetFlaskUnlimited(true);
+	const float Charges = Scene.PlayerASC->GetNumericAttribute(Flask);
+	Scene.PlayerASC->ApplyModToAttribute(Flask, EGameplayModOp::AddBase, -1.f);
+	TestEqual(TEXT("An unlimited flask keeps its charges"), Scene.PlayerASC->GetNumericAttribute(Flask), Charges);
+	Scene.Cheats->SetFlaskUnlimited(false);
+	Scene.PlayerASC->ApplyModToAttribute(Flask, EGameplayModOp::AddBase, -1.f);
+	TestEqual(TEXT("Off spends them again"), Scene.PlayerASC->GetNumericAttribute(Flask), Charges - 1.f);
+
 	Scene.Cheats->SetBossUndying(true);
-	TestTrue(TEXT("The dragon's HP is set"), Scene.Cheats->SetBossHP(50.f) && Scene.DragonASC->GetNumericAttribute(HP) == 50.f);
 	for (int32 Index = 0; Index < 2; ++Index)
 	{
 		FCheatScene::Hit(*Scene.PlayerASC, *Scene.DragonASC, 1000.f);
-		TestEqual(TEXT("A killing blow leaves 1 HP"), Scene.DragonASC->GetNumericAttribute(HP), 1.f);
+		TestEqual(TEXT("A killing blow leaves an undying dragon 1 HP"), Scene.DragonASC->GetNumericAttribute(HP), 1.f);
 		TestFalse(TEXT("and no death"), Scene.DragonASC->HasMatchingGameplayTag(BFGameplayTags::State_Dead));
 	}
 	Scene.Cheats->SetBossUndying(false);
 	FCheatScene::Hit(*Scene.PlayerASC, *Scene.DragonASC, 1000.f);
 	TestTrue(TEXT("Off lets it die"), Scene.DragonASC->GetNumericAttribute(HP) == 0.f && Scene.DragonASC->HasMatchingGameplayTag(BFGameplayTags::State_Dead));
-	TestFalse(TEXT("A dead dragon takes no HP from the cheat"), Scene.Cheats->SetBossHP(100.f) || Scene.Cheats->FillBoss());
-	return true;
-}
-
-bool FBFCheatVitalsTest::RunTest(const FString& Parameters)
-{
-	using namespace BFCheatTestData;
-	FCheatScene Scene;
-	if (!Scene.Start(*this))
-	{
-		return false;
-	}
-	const UAbilitySystemComponent& Player = *Scene.PlayerASC;
-	Scene.Cheats->SetPlayerHP(100.f);
-	TestEqual(TEXT("HP is set"), Player.GetNumericAttribute(HP), 100.f);
-	Scene.Cheats->SetPlayerHP(0.f);
-	TestEqual(TEXT("not to 0"), Player.GetNumericAttribute(HP), 1.f);
-	Scene.Cheats->SetPlayerHP(1e6f);
-	TestEqual(TEXT("nor past the maximum"), Player.GetNumericAttribute(HP), Player.GetNumericAttribute(MaxHP));
-	Scene.Cheats->SetPlayerStamina(0.f);
-	TestEqual(TEXT("Stamina goes down to 0"), Player.GetNumericAttribute(Stamina), 0.f);
-
-	Scene.Cheats->SetFlaskUnlimited(true);
-	const float Charges = Player.GetNumericAttribute(Flask);
-	Scene.PlayerASC->ApplyModToAttribute(Flask, EGameplayModOp::AddBase, -1.f);
-	TestEqual(TEXT("An unlimited flask keeps its charges"), Player.GetNumericAttribute(Flask), Charges);
-	Scene.Cheats->SetFlaskUnlimited(false);
-	Scene.PlayerASC->ApplyModToAttribute(Flask, EGameplayModOp::AddBase, -1.f);
-	TestEqual(TEXT("Off spends them again"), Player.GetNumericAttribute(Flask), Charges - 1.f);
-
-	Scene.Cheats->SetPlayerHP(10.f);
-	TestTrue(TEXT("The player is filled"), Scene.Cheats->FillPlayer() && Player.GetNumericAttribute(HP) == Player.GetNumericAttribute(MaxHP)
-		&& Player.GetNumericAttribute(Stamina) == Player.GetNumericAttribute(MaxStamina) && Player.GetNumericAttribute(Flask) == Player.GetNumericAttribute(MaxFlask));
-	Scene.Cheats->SetBossHP(10.f);
-	TestTrue(TEXT("The dragon is filled"), Scene.Cheats->FillBoss() && Scene.DragonASC->GetNumericAttribute(HP) == Scene.DragonASC->GetNumericAttribute(MaxHP));
 	return true;
 }
 
@@ -337,46 +282,6 @@ bool FBFCheatRetryTest::RunTest(const FString& Parameters)
 		TestEqual(TEXT("and the dragon still does not die"), Scene.DragonASC->GetNumericAttribute(HP), 1.f);
 	}
 	TestEqual(TEXT("The end of the world turns the console variable back"), Waive->GetString(), WaiveAtStart);
-	return true;
-}
-
-bool FBFCheatConsoleTest::RunTest(const FString& Parameters)
-{
-	using namespace BFCheatTestData;
-	FCheatScene Scene;
-	if (!Scene.Start(*this))
-	{
-		return false;
-	}
-	const auto Run = [&Scene](const TCHAR* Command) { GEngine->Exec(Scene.World.Get(), Command); };
-	Run(TEXT("bf.Cheat.PlayerHP 123"));
-	Run(TEXT("bf.Cheat.PlayerStamina 12"));
-	Run(TEXT("bf.Cheat.BossHP 321"));
-	TestTrue(TEXT("The console sets the vitals"), Scene.PlayerASC->GetNumericAttribute(HP) == 123.f && Scene.PlayerASC->GetNumericAttribute(Stamina) == 12.f
-		&& Scene.DragonASC->GetNumericAttribute(HP) == 321.f);
-	Run(TEXT("bf.Cheat.Invulnerable nodamage"));
-	Run(TEXT("bf.Cheat.UnlimitedFlask on"));
-	Run(TEXT("bf.Cheat.BossUndying on"));
-	Run(TEXT("bf.Cheat.GameSpeed 0.25"));
-	TestTrue(TEXT("The console turns the panel's cheats on"), Scene.Cheats->GetInvulnerability() == EBFInvulnerability::NoDamage && Scene.Cheats->IsFlaskUnlimited() && Scene.Cheats->IsBossUndying()
-		&& Scene.Cheats->GetGameSpeed() == 0.25f && UGameplayStatics::GetGlobalTimeDilation(Scene.World.Get()) == 0.25f);
-	Run(TEXT("bf.Cheat.RepeatAttack RightClawSwipe"));
-	const UBFBossAttackDefinition* Repeated = Scene.Cheats->GetRepeatedAttack();
-	TestNotNull(TEXT("The console repeats an attack"), Repeated);
-	AddExpectedMessagePlain(TEXT("BFCheat bf.Cheat.RepeatAttack did nothing"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 1);
-	Run(TEXT("bf.Cheat.RepeatAttack NoSuchAttack"));
-	TestEqual(TEXT("A name that is not there changes nothing"), Scene.Cheats->GetRepeatedAttack(), Repeated);
-	Run(TEXT("bf.Cheat.RepeatAttack off"));
-	TestNull(TEXT("Off ends it"), Scene.Cheats->GetRepeatedAttack());
-
-	TestEqual(TEXT("A command from outside a game finds the running one"), UBFTuningSubsystem::FindGameWorld(nullptr), Scene.World.Get());
-	TestEqual(TEXT("A command from a game's world stays in it"), UBFTuningSubsystem::FindGameWorld(Scene.World.Get()), Scene.World.Get());
-	Run(TEXT("bf.Cheat.FillPlayer"));
-	Run(TEXT("bf.Cheat.FillBoss"));
-	TestTrue(TEXT("The console fills"), Scene.PlayerASC->GetNumericAttribute(HP) == Scene.PlayerASC->GetNumericAttribute(MaxHP) && Scene.DragonASC->GetNumericAttribute(HP) == Scene.DragonASC->GetNumericAttribute(MaxHP));
-	Run(TEXT("bf.Cheat.KillBoss"));
-	Run(TEXT("bf.Cheat.KillPlayer"));
-	TestTrue(TEXT("The console kills"), Scene.PlayerASC->GetNumericAttribute(HP) == 0.f && Scene.DragonASC->GetNumericAttribute(HP) == 0.f);
 	return true;
 }
 

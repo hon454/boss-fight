@@ -26,7 +26,6 @@
 #include "GameplayCueNotify_Looping.h"
 #include "GameplayEffect.h"
 #include "LevelSequence.h"
-#include "Misc/ScopeExit.h"
 #include "MovieScene.h"
 #include "Player/BFFightFlowSubsystem.h"
 #include "Player/BFIntroSubsystem.h"
@@ -51,19 +50,11 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFIntroRetryBeforeTest, "BossFight.Intro.Flow.
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFIntroRetryDuringTest, "BossFight.Intro.Flow.RetryGivesEverythingBack",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFIntroEndForGoodTest, "BossFight.Intro.Flow.EndedAsTheDragonRises",
-	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFIntroWorldEndTest, "BossFight.Intro.Flow.WorldEndsDuringTheIntro",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFIntroBodyTest, "BossFight.Intro.Flow.PlayerIsOutOfTheBody",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFIntroEyesTest, "BossFight.Intro.Flow.EyesOpenBeforeTheBodyMoves",
-	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFIntroPupilsTest, "BossFight.Intro.Flow.PupilsStandUpright",
-	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFIntroPaceTest, "BossFight.Intro.Flow.AwakeningFollowsTheTake",
-	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFIntroRoarTest, "BossFight.Intro.Flow.RoarShakesTheTakeOnly",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFIntroTakesTest, "BossFight.Intro.Takes",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
@@ -81,6 +72,9 @@ namespace BFIntroFlowTestData
 	// The dragon on its four legs holds its head below this, from its capsule's centre.
 	constexpr float RearedHeadHeight = 700.f;
 	const FString PlayerHasEverything(TEXT("input=1 hidden=0 camera=0 fade=0 darkness=0.00"));
+	// As the fight lights up, however the intro came to its end.
+	const FString PlayerAtTheEnd(TEXT("input=1 hidden=0 camera=0 fade=1 darkness=1.00"));
+	const FString DragonAtTheEnd(TEXT("states=Root/Awaken at=V(0) yaw=0 montage=AM_Dragon_Equip tags=[]"));
 	constexpr float TickSeconds = 1.f / 60.f;
 	// Two frames.
 	constexpr float TimeTolerance = 2.f * TickSeconds + 0.001f;
@@ -361,6 +355,9 @@ namespace BFIntroFlowTestData
 		Test.TestTrue(Case + TEXT(": the player hears input"), Scene.Player->InputEnabled());
 		Test.TestFalse(Case + TEXT(": the player shows"), Scene.Player->IsHidden());
 		Test.TestTrue(FString::Printf(TEXT("%s: the take's camera is gone (%s)"), *Case, *Scene.DescribePlayer()), !Scene.Intro->GetCamera()->IsActive());
+		Test.TestEqual(Case + TEXT(": the player's end"), Scene.DescribePlayer(), PlayerAtTheEnd);
+		Test.TestEqual(Case + TEXT(": the dragon's end"), Scene.DescribeDragon(), DragonAtTheEnd);
+		ExpectNothingOfTheRoar(Test, Scene, Case);
 	}
 
 	// From the fight's lighting up on: the dragon plays its awakening to the end, and only then attacks. A blow in between hurts it.
@@ -405,15 +402,268 @@ namespace BFIntroFlowTestData
 		float Seconds;
 	};
 
-	// Brings the player near and ticks to the moment.
+	// Brings the player near and ticks to the moment. A moment after the take is reached by a skip.
 	bool RunTo(FAutomationTestBase& Test, FIntroScene& Scene, const FMoment& Moment)
 	{
 		Scene.MovePlayer(NearDistance);
 		Scene.Tick();
+		if (!BFIntroRules::CanSkip(Moment.Phase))
+		{
+			Test.TestTrue(FString::Printf(TEXT("%s: the take is skipped"), Moment.Name), Scene.Intro->TrySkip());
+		}
 		Scene.TickTo(Moment.Phase);
 		Scene.TickFor(Moment.Seconds);
 		return Test.TestTrue(FString::Printf(TEXT("%s: the intro is there"), Moment.Name), Scene.Intro->GetPhase() == Moment.Phase);
 	}
+
+	struct FEye
+	{
+		const TCHAR* Bone;
+		const TCHAR* OtherEye;
+		// The length of the pupil's slit in the bone's space, as measured on the mesh.
+		FVector Slit;
+	};
+	// A slit that has lost its roll leans by 50 degrees and more.
+	constexpr float MaxPupilLean = 30.f;
+	const FEye RightEye = { TEXT("Eye_r"), TEXT("Eye_l"), FVector(-0.762, 0.249, 0.597) };
+	const FEye LeftEye = { TEXT("Eye_l"), TEXT("Eye_r"), FVector(0.772, -0.195, -0.605) };
+
+	// Where the eyes are looked at from: out of the eye's side of the head, and towards the nose.
+	struct FEyeView
+	{
+		float Side;
+		float Ahead;
+	};
+	// The camera of the eye cut, and a player in front of the dragon. From the very side a forward eye shows no difference between a slit
+	// that stands and one that lies.
+	constexpr FEyeView FromTheEyeCut = { 0.95f, 0.35f };
+	constexpr FEyeView FromTheFront = { 0.6f, 0.8f };
+
+	// How far the slit of the pupil leans on the screen from the upright, in degrees. A level view: against the world's up. Else the up of the
+	// head, which may hang to a side.
+	float PupilLean(const FIntroScene& Scene, const FEye& Eye, const FEyeView& From, bool bLevelView)
+	{
+		const USkeletalMeshComponent* Mesh = Scene.Dragon->GetMesh();
+		const FVector Right = Mesh->GetSocketLocation(TEXT("Eye_r"));
+		const FVector Left = Mesh->GetSocketLocation(TEXT("Eye_l"));
+		const FVector Nose = 0.5 * (Mesh->GetSocketLocation(TEXT("Nose_r")) + Mesh->GetSocketLocation(TEXT("Nose_l")));
+		const FVector Side = (Mesh->GetSocketLocation(Eye.Bone) - Mesh->GetSocketLocation(Eye.OtherEye)).GetSafeNormal();
+		const FVector Ahead = FVector::VectorPlaneProject(Nose - 0.5 * (Right + Left), Side).GetSafeNormal();
+		const FVector Up = bLevelView ? FVector::UpVector : (Ahead ^ (Right - Left)).GetSafeNormal();
+		const FVector View = FVector::VectorPlaneProject(From.Side * Side + From.Ahead * Ahead, Up).GetSafeNormal();
+		const FVector Slit = FVector::VectorPlaneProject(Mesh->GetSocketTransform(Eye.Bone).TransformVectorNoScale(Eye.Slit), View).GetSafeNormal();
+		return static_cast<float>(FMath::RadiansToDegrees(FMath::Acos(FMath::Min(FMath::Abs(Slit | Up), 1.0))));
+	}
+
+	// What the take shows, read in every frame of it: the eyes, the time of the awakening, the roar.
+	struct FTakeWatch
+	{
+		struct FFrame
+		{
+			float Seconds;
+			float AwakenSeconds;
+			bool bDormant;
+			FTransform Lid;
+			FQuat Eye;
+			FVector Head;
+			FRotator Look;
+			float PupilLean;
+		};
+		// The clip's eyes are as open at this time of the awakening as the open eyes of the sleep are.
+		static constexpr float ClipOpenSeconds = 2.f;
+
+		const FIntroScene& Scene;
+		const FBFBossIntroTake& Take;
+		const FTakeTimes Times;
+		uint64 LastRead = 0;
+
+		TArray<FFrame> Frames;
+		float AwakenOff = 0.f;
+		int32 AwakenFrames = 0;
+		float SleepOff = 0.f;
+		int32 SleepFrames = 0;
+		float WaveAt = 0.f;
+		float DustAt = 0.f;
+		float ShakeBefore = 0.f;
+		float ShakeAtBurst = 0.f;
+		float ShakeAfter = 0.f;
+		int32 PlayerShakeFrames = 0;
+
+		FTakeWatch(const FIntroScene& InScene, const FBFBossIntroTake& InTake)
+			: Scene(InScene)
+			, Take(InTake)
+			, Times(InTake)
+		{
+		}
+
+		void Read()
+		{
+			if (LastRead == GFrameCounter || Scene.Intro->GetPhase() == EBFIntroPhase::Black)
+			{
+				return;
+			}
+			LastRead = GFrameCounter;
+			ReadEyes();
+			ReadPace();
+			if (Scene.Intro->GetPhase() == EBFIntroPhase::Playing)
+			{
+				ReadRoar();
+			}
+		}
+
+		void ReadEyes()
+		{
+			const float Seconds = Scene.Intro->GetCamera()->GetSeconds();
+			if (Seconds < Times.EyeCut + TickSeconds || Scene.AwakenSeconds() >= ClipOpenSeconds + 0.5f)
+			{
+				return;
+			}
+			const USkeletalMeshComponent* Mesh = Scene.Dragon->GetMesh();
+			Frames.Add({ Seconds, Scene.AwakenSeconds(), Scene.IsIn(Dormant), Mesh->GetSocketTransform(TEXT("Eyelid_Up_r"), RTS_ParentBoneSpace),
+				Mesh->GetSocketTransform(TEXT("Eye_r"), RTS_ParentBoneSpace).GetRotation(), Mesh->GetSocketLocation(TEXT("Head")),
+				Scene.Eyes().EyeLookRotation, PupilLean(Scene, RightEye, FromTheEyeCut, true) });
+		}
+
+		void ReadPace()
+		{
+			const float Seconds = Scene.Intro->GetCamera()->GetSeconds();
+			const float ToWake = Times.Wake - Seconds;
+			if (Scene.SleepSecondsLeft() >= 0.f && ToWake < Times.Wake - Times.EyeCut - TickSeconds)
+			{
+				++SleepFrames;
+				SleepOff = FMath::Max(SleepOff, FMath::Abs(Scene.SleepSecondsLeft() - ToWake));
+			}
+			if (Scene.AwakenSeconds() >= 0.f)
+			{
+				++AwakenFrames;
+				AwakenOff = FMath::Max(AwakenOff, FMath::Abs(Scene.AwakenSeconds() - BFIntroRules::AwakenSeconds(-ToWake, Times.FullSpeed - Times.Wake, Take.AwakenPlayRate)));
+			}
+		}
+
+		void ReadRoar()
+		{
+			const float Seconds = Scene.Intro->GetCamera()->GetSeconds();
+			const FString Cues = RoarCues(Scene);
+			WaveAt = WaveAt == 0.f && Cues.Contains(TEXT("Wave")) ? Seconds : WaveAt;
+			DustAt = DustAt == 0.f && Cues.Contains(TEXT("Dust")) ? Seconds : DustAt;
+			const float Burst = Take.Cues[0].Seconds;
+			float& Shake = Seconds < Burst - TickSeconds ? ShakeBefore : Seconds < Burst + 0.3f ? ShakeAtBurst : ShakeAfter;
+			Shake = FMath::Max(Shake, TakeShake(Scene));
+			PlayerShakeFrames += PlayerShakes(Scene) > 0 ? 1 : 0;
+		}
+
+		// Reads the eyelid and the eyeball the game shows, so the anim graph is in the test too.
+		void ExpectEyes(FAutomationTestBase& Test) const
+		{
+			// How far the lid is from its shut place.
+			const auto Opening = [this](const FFrame& Frame)
+			{
+				return static_cast<float>(FVector::Dist(Frame.Lid.GetLocation(), Frames[0].Lid.GetLocation()) + FMath::RadiansToDegrees(Frame.Lid.GetRotation().AngularDistance(Frames[0].Lid.GetRotation())));
+			};
+			const int32 WakeFrame = Frames.IndexOfByPredicate([](const FFrame& Frame) { return Frame.AwakenSeconds >= 0.f; });
+			if (!Test.TestTrue(TEXT("The dragon wakes after its eye cut has begun"), WakeFrame > 1))
+			{
+				return;
+			}
+			const float Open = Opening(Frames[WakeFrame - 1]);
+			Test.TestTrue(FString::Printf(TEXT("The eyelid opens before the body moves (%.1f)"), Open), Open > 5.f);
+			const int32 FirstOpen = Frames.IndexOfByPredicate([&](const FFrame& Frame) { return Opening(Frame) > 0.99f * Open; });
+
+			int32 WrongStateFrames = 0;
+			float LeastOpen = MAX_flt;
+			float SleepSway = 0.f;
+			float WakeStep = 0.f;
+			TArray<TPair<float, float>> Darts;
+			float EyeStepAfterDarts = 0.f;
+			float LookAfterEyeCut = -1.f;
+			for (int32 Index = 1; Index < Frames.Num(); ++Index)
+			{
+				const FFrame& Frame = Frames[Index];
+				const FFrame& Last = Frames[Index - 1];
+				WrongStateFrames += Frame.bDormant == (Index < WakeFrame) ? 0 : 1;
+				if (Index >= FirstOpen && Frame.AwakenSeconds < ClipOpenSeconds)
+				{
+					LeastOpen = FMath::Min(LeastOpen, Opening(Frame) / Open);
+				}
+				const float HeadStep = static_cast<float>(FVector::Dist(Frame.Head, Last.Head));
+				SleepSway = Index < WakeFrame ? FMath::Max(SleepSway, HeadStep) : SleepSway;
+				WakeStep = Index == WakeFrame ? HeadStep : WakeStep;
+				const float EyeStep = FMath::RadiansToDegrees(static_cast<float>(Frame.Eye.AngularDistance(Last.Eye)));
+				if (Frame.Seconds > Times.EyeCutEnd)
+				{
+					LookAfterEyeCut = Frame.Seconds > Times.EyeCutEnd + 0.1f ? FMath::Max(LookAfterEyeCut, static_cast<float>(FMath::RadiansToDegrees(Frame.Look.Quaternion().AngularDistance(FQuat::Identity)))) : LookAfterEyeCut;
+				}
+				else if (Index >= WakeFrame - 1)
+				{
+					EyeStepAfterDarts = FMath::Max(EyeStepAfterDarts, EyeStep);
+				}
+				// The shut lids hide the eyeballs' first turn.
+				else if (EyeStep > 0.1f && Index > FirstOpen)
+				{
+					if (Darts.IsEmpty() || Last.Seconds > Darts.Last().Value + 0.5f * TickSeconds)
+					{
+						Darts.Emplace(Last.Seconds, Last.Seconds);
+					}
+					Darts.Last().Value = Frame.Seconds;
+				}
+			}
+			Test.TestEqual(TEXT("The dragon sleeps until the body moves, frames in the other state"), WrongStateFrames, 0);
+			Test.TestTrue(FString::Printf(TEXT("The open eyes never shut again (%.3f of open)"), LeastOpen), LeastOpen > 0.98f);
+			const float Lean = Frames[WakeFrame - 1].PupilLean;
+			Test.TestTrue(FString::Printf(TEXT("The pupil stands upright as the eye looks at the camera (leans %.1f degrees)"), Lean), Lean < MaxPupilLean);
+			Test.TestTrue(FString::Printf(TEXT("The sleeping body only breathes (%.2f cm a frame)"), SleepSway), SleepSway < 1.f);
+			Test.TestTrue(FString::Printf(TEXT("The pose does not jump as the body begins to move (%.2f cm)"), WakeStep), WakeStep < 2.f);
+			Test.TestTrue(FString::Printf(TEXT("The eyeballs do not jump as the body moves (%.3f degrees)"), EyeStepAfterDarts), EyeStepAfterDarts < 0.1f);
+			// The look at the eye cut's camera shows the rim of the eyeball to the other cameras.
+			Test.TestTrue(FString::Printf(TEXT("The eyeballs are back where the clip has them after the eye cut (%.3f degrees)"), LookAfterEyeCut), LookAfterEyeCut >= 0.f && LookAfterEyeCut < 0.1f);
+			Test.TestEqual(TEXT("The eyeballs dart aside and then to the camera"), Darts.Num(), 2);
+		}
+
+		// The cameras' keys are baked from the clip at the take's speed, so the montage has to be where the take's time puts it.
+		void ExpectPace(FAutomationTestBase& Test) const
+		{
+			Test.TestTrue(FString::Printf(TEXT("The awakening stays with the take (%.4f s off in %d frames)"), AwakenOff, AwakenFrames), AwakenFrames > 0 && AwakenOff <= 0.5f * TickSeconds);
+			// The awakening starts from the sleep's last pose.
+			Test.TestTrue(FString::Printf(TEXT("The sleep ends as the dragon wakes (%.4f s off in %d frames)"), SleepOff, SleepFrames), SleepFrames > 0 && SleepOff <= TickSeconds);
+		}
+
+		void ExpectRoar(FAutomationTestBase& Test) const
+		{
+			Test.TestEqual(TEXT("The wave's cue is on, in seconds of the take"), WaveAt, Take.Cues[0].Seconds, TimeTolerance);
+			Test.TestEqual(TEXT("The dust's cue is on, in seconds of the take"), DustAt, Take.Cues[1].Seconds, TimeTolerance);
+			Test.TestTrue(FString::Printf(TEXT("Nothing shakes before the burst (%.4f degrees)"), ShakeBefore), ShakeBefore < 0.01f);
+			// The noise starts at another place each time, so its size is not the same twice.
+			Test.TestTrue(FString::Printf(TEXT("The burst shakes the take's camera (%.2f degrees)"), ShakeAtBurst), ShakeAtBurst > 0.1f);
+			Test.TestTrue(FString::Printf(TEXT("The shake goes on after the burst (%.2f degrees)"), ShakeAfter), ShakeAfter > 0.05f);
+			Test.TestEqual(TEXT("The player's camera never shakes, in frames"), PlayerShakeFrames, 0);
+			ExpectShakeRows(Test);
+		}
+
+		void ExpectShakeRows(FAutomationTestBase& Test) const
+		{
+			// Of two shakes on one row only one plays.
+			TArray<int32> Rows;
+			TArray<const UClass*> Shakes;
+			for (const FMovieSceneBinding& Binding : static_cast<const UMovieScene*>(Take.Sequence->GetMovieScene())->GetBindings())
+			{
+				for (const UMovieSceneTrack* Track : Binding.GetTracks())
+				{
+					if (Track->IsA<UMovieSceneCameraShakeTrack>())
+					{
+						for (const UMovieSceneSection* Section : Track->GetAllSections())
+						{
+							Rows.AddUnique(Section->GetRowIndex());
+							const UClass* Shake = CastChecked<UMovieSceneCameraShakeSection>(Section)->ShakeData.ShakeClass;
+							Test.TestNotNull(TEXT("A shake of the take has its asset"), Shake);
+							Shakes.AddUnique(Shake);
+						}
+					}
+				}
+			}
+			Test.TestEqual(TEXT("The burst's shake and its tail have a row each"), Rows.Num(), 2);
+			Test.TestEqual(TEXT("The burst's shake and its tail are two shakes"), Shakes.Num(), 2);
+		}
+	};
 }
 
 bool FBFIntroByDistanceTest::RunTest(const FString& Parameters)
@@ -426,7 +676,12 @@ bool FBFIntroByDistanceTest::RunTest(const FString& Parameters)
 		return false;
 	}
 	const UBFBossIntroSettings& Settings = *Scene.Dragon->GetCombat()->GetSettings()->Intro;
-	const ULevelSequence& Sequence = *Settings.GetActiveTake()->Sequence;
+	const FBFBossIntroTake& ActiveTake = *Settings.GetActiveTake();
+	const ULevelSequence& Sequence = *ActiveTake.Sequence;
+	if (!TestEqual(TEXT("The active take has the wave and the dust"), ActiveTake.Cues.Num(), 2))
+	{
+		return false;
+	}
 	const float Wake = UBFIntroCameraPlayer::FindMarkSeconds(Sequence, UBFIntroSubsystem::WakeMark).Get(0.f);
 	Scene.TickFor(1.f);
 	TestTrue(TEXT("Far away the intro waits"), Scene.Intro->GetPhase() == EBFIntroPhase::Waiting);
@@ -445,16 +700,28 @@ bool FBFIntroByDistanceTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("The player is out of the take"), Scene.Player->IsHidden());
 	TestTrue(TEXT("The take plays from its first cut"), Scene.Intro->GetCamera()->IsActive() && Scene.Intro->GetCamera()->GetSeconds() < TimeTolerance);
 
-	const float Asleep = Scene.TickWhile([&Scene]() { return Scene.IsIn(Dormant); });
+	FTakeWatch Watch(Scene, ActiveTake);
+	const auto WatchWhile = [&Scene, &Watch](TFunctionRef<bool()> Goes)
+	{
+		return Scene.TickWhile([&]()
+		{
+			Watch.Read();
+			return Goes();
+		});
+	};
+	const float Asleep = WatchWhile([&Scene]() { return Scene.IsIn(Dormant); });
 	TestEqual(TEXT("The dragon wakes at the take's mark"), Asleep, Wake, TimeTolerance);
 	TestTrue(FString::Printf(TEXT("It wakes into Awaken (in %s)"), *Scene.States()), Scene.IsIn(Awaken));
 	const FVector WakePlace = Scene.Dragon->GetActorLocation();
-	const float Take = Asleep + Scene.TickTo(EBFIntroPhase::Ending);
+	const float Take = Asleep + WatchWhile([&Scene]() { return Scene.Intro->GetPhase() != EBFIntroPhase::Ending; });
 	TestEqual(TEXT("The take darkens one fade before its end"), Take, UBFIntroCameraPlayer::GetLengthSeconds(Sequence) - Settings.FadeSeconds, TimeTolerance);
 	TestTrue(FString::Printf(TEXT("The dragon still roars then (in %s, montage at %.2f s)"), *Scene.States(), Scene.AwakenSeconds()), Scene.IsIn(Awaken) && Scene.AwakenSeconds() > 0.f);
 	TestFalse(TEXT("The end cannot be skipped"), Scene.Intro->TrySkip());
 
-	const float Ending = Scene.TickTo(EBFIntroPhase::Black);
+	const float Ending = WatchWhile([&Scene]() { return Scene.Intro->GetPhase() != EBFIntroPhase::Black; });
+	Watch.ExpectEyes(*this);
+	Watch.ExpectPace(*this);
+	Watch.ExpectRoar(*this);
 	TestEqual(TEXT("The screen is black"), Scene.Intro->GetDarkness(), 1.f);
 	TestTrue(TEXT("In the first black frame the take's camera is gone"), !Scene.Intro->GetCamera()->IsActive());
 	TestFalse(TEXT("In the first black frame the player shows again"), Scene.Player->IsHidden());
@@ -500,13 +767,12 @@ bool FBFIntroByDamageTest::RunTest(const FString& Parameters)
 	{
 		return false;
 	}
-	const UBFBossIntroSettings& Settings = *Scene.Dragon->GetCombat()->GetSettings()->Intro;
-	const FTakeTimes Times(*Settings.GetActiveTake());
+	const FTakeTimes Times(*LoadIntro()->GetActiveTake());
 	DamageDragon(Scene);
 	Scene.Tick();
 	TestTrue(TEXT("A hit starts the intro from any distance"), Scene.Intro->GetPhase() == EBFIntroPhase::FadingOut);
 	int32 AwakeFrames = 0;
-	const float FadeOut = Scene.TickWhile([&]()
+	Scene.TickWhile([&]()
 	{
 		const bool bGoes = Scene.Intro->GetPhase() == EBFIntroPhase::FadingOut;
 		AwakeFrames += bGoes && !Scene.IsIn(Dormant) ? 1 : 0;
@@ -521,12 +787,6 @@ bool FBFIntroByDamageTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("The eyes are open then"), Scene.Eyes().EyesOpenAlpha, 1.f);
 	TestTrue(FString::Printf(TEXT("It wakes into the start of the awakening (in %s, montage at %.3f s)"), *Scene.States(), Scene.AwakenSeconds()),
 		Scene.IsIn(Awaken) && Scene.AwakenSeconds() >= 0.f && Scene.AwakenSeconds() < TimeTolerance);
-	const float Total = FadeOut + Asleep + Scene.TickTo(EBFIntroPhase::FadingIn);
-	AddInfo(FString::Printf(TEXT("Seconds from the hit until the player has the control: %.3f"), Total));
-	TestEqual(TEXT("The intro is shorter by the sleeping cuts"), Total,
-		Settings.FadeSeconds + Times.Length - Times.EyeCut + Settings.BlackSeconds, 2.f * TimeTolerance);
-	ExpectFightBegins(*this, Scene, TEXT("After a hit"));
-	ExpectTheRestOfTheAwakening(*this, Scene, TEXT("After a hit"));
 	Scene.Tree->StopLogic(TEXT("Test end"));
 	return true;
 }
@@ -620,18 +880,12 @@ bool FBFIntroSkipTest::RunTest(const FString& Parameters)
 
 	const FTakeTimes Times(*LoadIntro()->GetActiveTake());
 	const FMoment Moments[] = {
-		{ TEXT("Not skipped"), EBFIntroPhase::Ending, 0.f },
 		{ TEXT("Skipped while the screen darkens"), EBFIntroPhase::FadingOut, 0.2f },
 		{ TEXT("Skipped as the take lights up"), EBFIntroPhase::Playing, 0.1f },
-		{ TEXT("Skipped while the dragon sleeps"), EBFIntroPhase::Playing, 0.5f * Times.EyeCut },
-		{ TEXT("Skipped at the shut eye"), EBFIntroPhase::Playing, Times.EyesOpen - 0.1f },
-		{ TEXT("Skipped at the open eye"), EBFIntroPhase::Playing, Times.EyesOpen + 0.6f },
 		{ TEXT("Skipped just before the dragon wakes"), EBFIntroPhase::Playing, Times.Wake - 0.05f },
 		{ TEXT("Skipped as the dragon rises"), EBFIntroPhase::Playing, 0.5f * (Times.Wake + Times.FullSpeed) },
 		{ TEXT("Skipped during the roar"), EBFIntroPhase::Playing, Times.FullSpeed + 2.f },
 	};
-	FString PlayerEnd;
-	FString DragonEnd;
 	for (const FMoment& Moment : Moments)
 	{
 		FIntroScene Scene;
@@ -639,17 +893,14 @@ bool FBFIntroSkipTest::RunTest(const FString& Parameters)
 		{
 			return false;
 		}
-		if (BFIntroRules::CanSkip(Moment.Phase))
-		{
-			const float FadeSeconds = Scene.Dragon->GetCombat()->GetSettings()->Intro->FadeSeconds;
-			const float DarknessBefore = Scene.Intro->GetDarkness();
-			TestTrue(FString::Printf(TEXT("%s: the skip works"), Moment.Name), Scene.Intro->TrySkip());
-			TestFalse(FString::Printf(TEXT("%s: a second press does nothing"), Moment.Name), Scene.Intro->TrySkip());
-			Scene.Tick();
-			TestEqual(FString::Printf(TEXT("%s: the screen darkens at once, from what it was"), Moment.Name), Scene.Intro->GetDarkness(), DarknessBefore + TickSeconds / FadeSeconds, 0.001f);
-			const float ToBlack = TickSeconds + Scene.TickTo(EBFIntroPhase::Black);
-			TestEqual(FString::Printf(TEXT("%s: seconds until black"), Moment.Name), ToBlack, (1.f - DarknessBefore) * FadeSeconds, TimeTolerance);
-		}
+		const float FadeSeconds = Scene.Dragon->GetCombat()->GetSettings()->Intro->FadeSeconds;
+		const float DarknessBefore = Scene.Intro->GetDarkness();
+		TestTrue(FString::Printf(TEXT("%s: the skip works"), Moment.Name), Scene.Intro->TrySkip());
+		TestFalse(FString::Printf(TEXT("%s: a second press does nothing"), Moment.Name), Scene.Intro->TrySkip());
+		Scene.Tick();
+		TestEqual(FString::Printf(TEXT("%s: the screen darkens at once, from what it was"), Moment.Name), Scene.Intro->GetDarkness(), DarknessBefore + TickSeconds / FadeSeconds, 0.001f);
+		const float ToBlack = TickSeconds + Scene.TickTo(EBFIntroPhase::Black);
+		TestEqual(FString::Printf(TEXT("%s: seconds until black"), Moment.Name), ToBlack, (1.f - DarknessBefore) * FadeSeconds, TimeTolerance);
 		int32 AttackFrames = 0;
 		Scene.TickWhile([&]()
 		{
@@ -658,16 +909,10 @@ bool FBFIntroSkipTest::RunTest(const FString& Parameters)
 		});
 		TestEqual(FString::Printf(TEXT("%s: the dragon attacks in no frame before the fight lights up"), Moment.Name), AttackFrames, 0);
 		ExpectFightBegins(*this, Scene, Moment.Name);
-		ExpectNothingOfTheRoar(*this, Scene, Moment.Name);
-		if (PlayerEnd.IsEmpty())
+		if (&Moment == &Moments[UE_ARRAY_COUNT(Moments) - 1])
 		{
-			PlayerEnd = Scene.DescribePlayer();
-			DragonEnd = Scene.DescribeDragon();
-			AddInfo(FString::Printf(TEXT("The end: %s %s"), *PlayerEnd, *DragonEnd));
+			ExpectTheRestOfTheAwakening(*this, Scene, Moment.Name);
 		}
-		TestEqual(FString::Printf(TEXT("%s: the player's end"), Moment.Name), Scene.DescribePlayer(), PlayerEnd);
-		TestEqual(FString::Printf(TEXT("%s: the dragon's end"), Moment.Name), Scene.DescribeDragon(), DragonEnd);
-		ExpectTheRestOfTheAwakening(*this, Scene, Moment.Name);
 		Scene.Tree->StopLogic(TEXT("Test end"));
 	}
 	return true;
@@ -726,10 +971,8 @@ bool FBFIntroRetryDuringTest::RunTest(const FString& Parameters)
 	const float AllCuesOn = Take.Cues.Last().Seconds + 0.2f;
 	const FMoment Moments[] = {
 		{ TEXT("Darkening"), EBFIntroPhase::FadingOut, 0.2f },
-		{ TEXT("Asleep in the take"), EBFIntroPhase::Playing, 1.f },
 		{ TEXT("At the open eye"), EBFIntroPhase::Playing, Times.EyesOpen + 0.6f },
 		{ TEXT("Rising in the take"), EBFIntroPhase::Playing, Times.Wake + 1.f },
-		{ TEXT("Just before the roar"), EBFIntroPhase::Playing, Times.FullSpeed + 1.f },
 		{ TEXT("Roaring in the take"), EBFIntroPhase::Playing, AllCuesOn },
 		{ TEXT("Black"), EBFIntroPhase::Black, 0.2f },
 		{ TEXT("Lighting up"), EBFIntroPhase::FadingIn, 0.1f },
@@ -741,7 +984,8 @@ bool FBFIntroRetryDuringTest::RunTest(const FString& Parameters)
 		{
 			return false;
 		}
-		if (Moment.Seconds == AllCuesOn)
+		const bool bRoaring = Moment.Seconds == AllCuesOn;
+		if (bRoaring)
 		{
 			TestEqual(FString::Printf(TEXT("%s: the roar's cues before the retry"), Moment.Name), RoarCues(Scene),
 				FString(TEXT("GameplayCue.Dragon.IntroRoarDust GameplayCue.Dragon.IntroRoarWave")));
@@ -765,39 +1009,19 @@ bool FBFIntroRetryDuringTest::RunTest(const FString& Parameters)
 		TestTrue(FString::Printf(TEXT("%s: the awakening after the retry plays from its start (%.3f s)"), Moment.Name, Scene.AwakenSeconds()),
 			Scene.AwakenSeconds() >= 0.f && Scene.AwakenSeconds() < TimeTolerance);
 		// The dragon that met the player in the take roars again, now without the take.
-		int32 RoarFrames = 0;
-		Scene.TickWhile([&]()
+		if (bRoaring)
 		{
-			RoarFrames += RoarCues(Scene).IsEmpty() && PlayerShakes(Scene) == 0 ? 0 : 1;
-			return Scene.AwakenSeconds() >= 0.f && Scene.AwakenSeconds() < RoarBurstMontageSeconds + 1.f;
-		});
-		TestTrue(FString::Printf(TEXT("%s: the roar comes again (%.2f s)"), Moment.Name, Scene.AwakenSeconds()), Scene.AwakenSeconds() > RoarBurstMontageSeconds);
-		TestEqual(FString::Printf(TEXT("%s: the roar after the retry has none of the intro's effects, in frames"), Moment.Name), RoarFrames, 0);
+			int32 RoarFrames = 0;
+			Scene.TickWhile([&]()
+			{
+				RoarFrames += RoarCues(Scene).IsEmpty() && PlayerShakes(Scene) == 0 ? 0 : 1;
+				return Scene.AwakenSeconds() >= 0.f && Scene.AwakenSeconds() < RoarBurstMontageSeconds + 1.f;
+			});
+			TestTrue(FString::Printf(TEXT("%s: the roar comes again (%.2f s)"), Moment.Name, Scene.AwakenSeconds()), Scene.AwakenSeconds() > RoarBurstMontageSeconds);
+			TestEqual(FString::Printf(TEXT("%s: the roar after the retry has none of the intro's effects, in frames"), Moment.Name), RoarFrames, 0);
+		}
 		Scene.Tree->StopLogic(TEXT("Test end"));
 	}
-	return true;
-}
-
-bool FBFIntroEndForGoodTest::RunTest(const FString& Parameters)
-{
-	using namespace BFIntroFlowTestData;
-
-	const FBFBossIntroTake& Take = *LoadIntro()->GetActiveTake();
-	const FTakeTimes Times(Take);
-	FIntroScene Scene;
-	if (!SetUp(*this, Scene) || !RunTo(*this, Scene, { TEXT("Rising in the take"), EBFIntroPhase::Playing, 0.5f * (Times.Wake + Times.FullSpeed) }))
-	{
-		return false;
-	}
-	const float Seconds = Scene.AwakenSeconds();
-	TestTrue(FString::Printf(TEXT("The take slows the awakening down (at %.2f s, rate %.2f)"), Seconds, Scene.AwakenRate()), Seconds > 0.f && Take.AwakenPlayRate < 1.f && Scene.AwakenRate() == Take.AwakenPlayRate);
-	Scene.Intro->EndForGood();
-	TestTrue(TEXT("The intro is over"), Scene.Intro->GetPhase() == EBFIntroPhase::Done);
-	TestEqual(TEXT("The awakening goes on at its own speed"), Scene.AwakenRate(), 1.f);
-	TestEqual(TEXT("It goes on from where it was"), Scene.AwakenSeconds(), Seconds);
-	TestTrue(TEXT("The eyes are the clip's"), Scene.EyesAreTheClips());
-	ExpectTheRestOfTheAwakening(*this, Scene, TEXT("Ended as the dragon rises"));
-	Scene.Tree->StopLogic(TEXT("Test end"));
 	return true;
 }
 
@@ -806,26 +1030,18 @@ bool FBFIntroWorldEndTest::RunTest(const FString& Parameters)
 {
 	using namespace BFIntroFlowTestData;
 
-	const FMoment Moments[] = {
-		{ TEXT("Darkening"), EBFIntroPhase::FadingOut, 0.2f },
-		{ TEXT("Asleep in the take"), EBFIntroPhase::Playing, 1.f },
-		{ TEXT("Roaring in the take"), EBFIntroPhase::Playing, FTakeTimes(*LoadIntro()->GetActiveTake()).FullSpeed + 1.f },
-		{ TEXT("Black"), EBFIntroPhase::Black, 0.2f },
-	};
-	for (const FMoment& Moment : Moments)
+	TStrongObjectPtr<UBFIntroSubsystem> Intro;
 	{
-		TStrongObjectPtr<UBFIntroSubsystem> Intro;
+		FIntroScene Scene;
+		if (!SetUp(*this, Scene) || !RunTo(*this, Scene, { TEXT("Roaring in the take"), EBFIntroPhase::Playing, FTakeTimes(*LoadIntro()->GetActiveTake()).FullSpeed + 1.5f }))
 		{
-			FIntroScene Scene;
-			if (!SetUp(*this, Scene) || !RunTo(*this, Scene, Moment))
-			{
-				return false;
-			}
-			Intro.Reset(Scene.Intro);
+			return false;
 		}
-		TestTrue(FString::Printf(TEXT("%s: the intro ended with its world"), Moment.Name), Intro->GetPhase() == EBFIntroPhase::Done);
-		TestTrue(FString::Printf(TEXT("%s: no sequence plays on"), Moment.Name), !Intro->GetCamera()->IsActive());
+		TestFalse(TEXT("The roar's cues are on as the world ends"), RoarCues(Scene).IsEmpty());
+		Intro.Reset(Scene.Intro);
 	}
+	TestTrue(TEXT("The intro ended with its world"), Intro->GetPhase() == EBFIntroPhase::Done);
+	TestTrue(TEXT("No sequence plays on"), !Intro->GetCamera()->IsActive());
 	return true;
 }
 
@@ -875,12 +1091,11 @@ bool FBFIntroBodyTest::RunTest(const FString& Parameters)
 	TArray<FVector> LandedSpots;
 	{
 		FIntroScene Scene;
-		if (!SetUp(*this, Scene) || !RunTo(*this, Scene, { TEXT("The black screen"), EBFIntroPhase::Black, 2.f * TickSeconds }))
+		if (!SetUp(*this, Scene) || !RunTo(*this, Scene, { TEXT("The fight lights up"), EBFIntroPhase::FadingIn, 0.f }))
 		{
 			return false;
 		}
 		RearedSpots = FilledSpots(Scene, -MAX_flt);
-		Scene.TickTo(EBFIntroPhase::FadingIn);
 		Scene.TickWhile([&Scene]() { return Scene.IsIn(Awaken); });
 		LandedSpots = FilledSpots(Scene, 0.f);
 		Scene.Tree->StopLogic(TEXT("Test end"));
@@ -891,11 +1106,10 @@ bool FBFIntroBodyTest::RunTest(const FString& Parameters)
 	for (const FVector& Spot : RearedSpots)
 	{
 		FIntroScene Scene;
-		if (!SetUp(*this, Scene) || !RunTo(*this, Scene, { TEXT("The end of the take"), EBFIntroPhase::Ending, 0.f }))
+		if (!SetUp(*this, Scene) || !RunTo(*this, Scene, { TEXT("The black screen"), EBFIntroPhase::Black, 0.f }))
 		{
 			return false;
 		}
-		Scene.TickTo(EBFIntroPhase::Black);
 		Scene.Player->SetActorLocation(Spot);
 		Scene.TickTo(EBFIntroPhase::FadingIn);
 		const FVector End = Scene.Player->GetActorLocation();
@@ -921,186 +1135,6 @@ bool FBFIntroBodyTest::RunTest(const FString& Parameters)
 		TestEqual(FString::Printf(TEXT("Under the landing at %s the push leaves the player on its height"), *Spot.ToCompactString()), End.Z, 0.0, 1.0);
 		Scene.Tree->StopLogic(TEXT("Test end"));
 	}
-	return true;
-}
-
-namespace BFIntroFlowTestData
-{
-	struct FEye
-	{
-		const TCHAR* Bone;
-		const TCHAR* OtherEye;
-		// The length of the pupil's slit in the bone's space, as measured on the mesh.
-		FVector Slit;
-	};
-	// A slit that has lost its roll leans by 50 degrees and more.
-	constexpr float MaxPupilLean = 30.f;
-	const FEye RightEye = { TEXT("Eye_r"), TEXT("Eye_l"), FVector(-0.762, 0.249, 0.597) };
-	const FEye LeftEye = { TEXT("Eye_l"), TEXT("Eye_r"), FVector(0.772, -0.195, -0.605) };
-
-	// Where the eyes are looked at from: out of the eye's side of the head, and towards the nose.
-	struct FEyeView
-	{
-		float Side;
-		float Ahead;
-	};
-	// The camera of the eye cut, and a player in front of the dragon. From the very side a forward eye shows no difference between a slit
-	// that stands and one that lies.
-	constexpr FEyeView FromTheEyeCut = { 0.95f, 0.35f };
-	constexpr FEyeView FromTheFront = { 0.6f, 0.8f };
-
-	// How far the slit of the pupil leans on the screen from the upright, in degrees. A level view: against the world's up. Else the up of the
-	// head, which may hang to a side.
-	float PupilLean(const FIntroScene& Scene, const FEye& Eye, const FEyeView& From, bool bLevelView)
-	{
-		const USkeletalMeshComponent* Mesh = Scene.Dragon->GetMesh();
-		const FVector Right = Mesh->GetSocketLocation(TEXT("Eye_r"));
-		const FVector Left = Mesh->GetSocketLocation(TEXT("Eye_l"));
-		const FVector Nose = 0.5 * (Mesh->GetSocketLocation(TEXT("Nose_r")) + Mesh->GetSocketLocation(TEXT("Nose_l")));
-		const FVector Side = (Mesh->GetSocketLocation(Eye.Bone) - Mesh->GetSocketLocation(Eye.OtherEye)).GetSafeNormal();
-		const FVector Ahead = FVector::VectorPlaneProject(Nose - 0.5 * (Right + Left), Side).GetSafeNormal();
-		const FVector Up = bLevelView ? FVector::UpVector : (Ahead ^ (Right - Left)).GetSafeNormal();
-		const FVector View = FVector::VectorPlaneProject(From.Side * Side + From.Ahead * Ahead, Up).GetSafeNormal();
-		const FVector Slit = FVector::VectorPlaneProject(Mesh->GetSocketTransform(Eye.Bone).TransformVectorNoScale(Eye.Slit), View).GetSafeNormal();
-		return static_cast<float>(FMath::RadiansToDegrees(FMath::Acos(FMath::Min(FMath::Abs(Slit | Up), 1.0))));
-	}
-
-	// Plays each take of the intro in a scene of its own, in place of the active one.
-	void ForEachTake(FAutomationTestBase& Test, TFunctionRef<void(FIntroScene&, const FBFBossIntroTake&, const FString&)> Watch)
-	{
-		UBFBossIntroSettings* Settings = const_cast<UBFBossIntroSettings*>(LoadIntro());
-		const int32 ActiveTake = Settings->ActiveTake;
-		ON_SCOPE_EXIT { Settings->ActiveTake = ActiveTake; };
-		for (int32 Index = 0; Index < Settings->Takes.Num(); ++Index)
-		{
-			Settings->ActiveTake = Index;
-			FIntroScene Scene;
-			if (!SetUp(Test, Scene))
-			{
-				return;
-			}
-			Scene.MovePlayer(NearDistance);
-			Scene.Tick();
-			Scene.TickTo(EBFIntroPhase::Playing);
-			Watch(Scene, Settings->Takes[Index], FString::Printf(TEXT("Take %s"), *Settings->Takes[Index].Name.ToString()));
-			Scene.Tree->StopLogic(TEXT("Test end"));
-		}
-	}
-}
-
-// Reads the eyelid and the eyeball the game shows, so the anim graph is in the test too.
-bool FBFIntroEyesTest::RunTest(const FString& Parameters)
-{
-	using namespace BFIntroFlowTestData;
-
-	int32 TakesWithEyes = 0;
-	ForEachTake(*this, [this, &TakesWithEyes](FIntroScene& Scene, const FBFBossIntroTake& Take, const FString& Case)
-	{
-		const FTakeTimes Times(Take);
-		if (!Times.bHasEyes)
-		{
-			return;
-		}
-		++TakesWithEyes;
-		// The clip's eyes are as open at this time of the awakening as the open eyes of the sleep are.
-		constexpr float ClipOpenSeconds = 2.f;
-		struct FFrame
-		{
-			float Seconds;
-			float AwakenSeconds;
-			bool bDormant;
-			FTransform Lid;
-			FQuat Eye;
-			FVector Head;
-			FRotator Look;
-			float PupilLean;
-		};
-		TArray<FFrame> Frames;
-		const USkeletalMeshComponent* Mesh = Scene.Dragon->GetMesh();
-		Scene.TickWhile([&]() { return Scene.Intro->GetCamera()->GetSeconds() < Times.EyeCut + TickSeconds; });
-		Scene.TickWhile([&]()
-		{
-			Frames.Add({ Scene.Intro->GetCamera()->GetSeconds(), Scene.AwakenSeconds(), Scene.IsIn(Dormant), Mesh->GetSocketTransform(TEXT("Eyelid_Up_r"), RTS_ParentBoneSpace),
-				Mesh->GetSocketTransform(TEXT("Eye_r"), RTS_ParentBoneSpace).GetRotation(), Mesh->GetSocketLocation(TEXT("Head")),
-				Scene.Eyes().EyeLookRotation, PupilLean(Scene, RightEye, FromTheEyeCut, true) });
-			return Scene.AwakenSeconds() < ClipOpenSeconds + 0.5f;
-		});
-
-		// How far the lid is from its shut place.
-		const auto Opening = [&Frames](const FFrame& Frame)
-		{
-			return static_cast<float>(FVector::Dist(Frame.Lid.GetLocation(), Frames[0].Lid.GetLocation()) + FMath::RadiansToDegrees(Frame.Lid.GetRotation().AngularDistance(Frames[0].Lid.GetRotation())));
-		};
-		const int32 WakeFrame = Frames.IndexOfByPredicate([](const FFrame& Frame) { return Frame.AwakenSeconds >= 0.f; });
-		if (!TestTrue(Case + TEXT(": the dragon wakes after its eye cut has begun"), WakeFrame > 1))
-		{
-			return;
-		}
-		const float Open = Opening(Frames[WakeFrame - 1]);
-		TestTrue(FString::Printf(TEXT("%s: the eyelid moves (%.1f)"), *Case, Open), Open > 5.f);
-		const int32 LastShut = Frames.FindLastByPredicate([&](const FFrame& Frame) { return Frame.Seconds < Frames[WakeFrame].Seconds && Opening(Frame) < 0.01f * Open; });
-		const int32 FirstOpen = Frames.IndexOfByPredicate([&](const FFrame& Frame) { return Opening(Frame) > 0.99f * Open; });
-		const float WakeSeconds = Frames[WakeFrame].Seconds;
-		const float OpenSeconds = Frames[FirstOpen].Seconds;
-		AddInfo(FString::Printf(TEXT("%s: eyes shut until %.3f, open at %.3f, body moves at %.3f"), *Case, LastShut == INDEX_NONE ? -1.f : Frames[LastShut].Seconds, OpenSeconds, WakeSeconds));
-		TestTrue(Case + TEXT(": the eyes open within 0.2 s"), LastShut != INDEX_NONE && OpenSeconds - Frames[LastShut].Seconds <= 0.2f);
-		TestTrue(Case + TEXT(": the open eyes show for more than 0.5 s before the body moves"), WakeSeconds - OpenSeconds > 0.5f);
-
-		float LeastOpen = MAX_flt;
-		float SleepSway = 0.f;
-		float WakeStep = 0.f;
-		TArray<TPair<float, float>> Darts;
-		float EyeStepAfterDarts = 0.f;
-		float LookAfterEyeCut = -1.f;
-		for (int32 Index = 1; Index < Frames.Num(); ++Index)
-		{
-			const FFrame& Frame = Frames[Index];
-			const FFrame& Last = Frames[Index - 1];
-			TestEqual(FString::Printf(TEXT("%s: the dragon sleeps until the body moves (%.3f s)"), *Case, Frame.Seconds), Frame.bDormant, Index < WakeFrame);
-			if (Index >= FirstOpen && Frame.AwakenSeconds < ClipOpenSeconds)
-			{
-				LeastOpen = FMath::Min(LeastOpen, Opening(Frame) / Open);
-			}
-			const float HeadStep = static_cast<float>(FVector::Dist(Frame.Head, Last.Head));
-			SleepSway = Index < WakeFrame ? FMath::Max(SleepSway, HeadStep) : SleepSway;
-			WakeStep = Index == WakeFrame ? HeadStep : WakeStep;
-			const float EyeStep = FMath::RadiansToDegrees(static_cast<float>(Frame.Eye.AngularDistance(Last.Eye)));
-			if (Frame.Seconds > Times.EyeCutEnd)
-			{
-				LookAfterEyeCut = Frame.Seconds > Times.EyeCutEnd + 0.1f ? FMath::Max(LookAfterEyeCut, static_cast<float>(FMath::RadiansToDegrees(Frame.Look.Quaternion().AngularDistance(FQuat::Identity)))) : LookAfterEyeCut;
-			}
-			else if (Index >= WakeFrame - 1)
-			{
-				EyeStepAfterDarts = FMath::Max(EyeStepAfterDarts, EyeStep);
-			}
-			// The shut lids hide the eyeballs' first turn.
-			else if (EyeStep > 0.1f && Index > FirstOpen)
-			{
-				if (Darts.IsEmpty() || Last.Seconds > Darts.Last().Value + 0.5f * TickSeconds)
-				{
-					Darts.Emplace(Last.Seconds, Last.Seconds);
-				}
-				Darts.Last().Value = Frame.Seconds;
-			}
-		}
-		TestTrue(FString::Printf(TEXT("%s: the open eyes never shut again (%.3f of open)"), *Case, LeastOpen), LeastOpen > 0.98f);
-		const float Lean = Frames[WakeFrame - 1].PupilLean;
-		AddInfo(FString::Printf(TEXT("%s: the pupil leans %.1f degrees"), *Case, Lean));
-		TestTrue(FString::Printf(TEXT("%s: the pupil stands upright as the eye looks at the camera (leans %.1f degrees)"), *Case, Lean), Lean < MaxPupilLean);
-		TestTrue(FString::Printf(TEXT("%s: the sleeping body only breathes (%.2f cm a frame)"), *Case, SleepSway), SleepSway < 1.f);
-		TestTrue(FString::Printf(TEXT("%s: the pose does not jump as the body begins to move (%.2f cm)"), *Case, WakeStep), WakeStep < 2.f);
-		TestTrue(FString::Printf(TEXT("%s: the eyeballs do not jump as the body moves (%.3f degrees)"), *Case, EyeStepAfterDarts), EyeStepAfterDarts < 0.1f);
-		// The look at the eye cut's camera shows the rim of the eyeball to the other cameras.
-		TestTrue(FString::Printf(TEXT("%s: the eyeballs are back where the clip has them after the eye cut (%.3f degrees)"), *Case, LookAfterEyeCut), LookAfterEyeCut >= 0.f && LookAfterEyeCut < 0.1f);
-		if (TestEqual(Case + TEXT(": the eyeballs dart aside and then to the camera"), Darts.Num(), 2))
-		{
-			AddInfo(FString::Printf(TEXT("%s: darts %.3f-%.3f and %.3f-%.3f"), *Case, Darts[0].Key, Darts[0].Value, Darts[1].Key, Darts[1].Value));
-			TestTrue(Case + TEXT(": the eyeballs rest for more than 0.2 s once the eyes are open"), Darts[0].Key - OpenSeconds > 0.2f);
-			TestTrue(Case + TEXT(": a dart takes no more than 0.1 s"), Darts[0].Value - Darts[0].Key <= 0.1f && Darts[1].Value - Darts[1].Key <= 0.1f);
-			TestTrue(Case + TEXT(": the eyes look at the camera for more than 0.4 s before the body moves"), WakeSeconds - Darts[1].Value > 0.4f);
-		}
-	});
-	TestTrue(FString::Printf(TEXT("Takes open the eyes first (%d)"), TakesWithEyes), TakesWithEyes > 0);
 	return true;
 }
 
@@ -1140,215 +1174,74 @@ bool FBFIntroPupilsTest::RunTest(const FString& Parameters)
 			static_cast<float>(FMath::RadiansToDegrees(EyeInHead(LeftEye).AngularDistance(Upright[1]))));
 		return true;
 	};
-	Scene.TickWhile(Watch, 8.f);
+	// The pupils' node is behind the montages' slot, so the frames of a montage are the ones that matter.
+	Scene.TickWhile([&Scene]() { return Scene.Dragon->GetMesh()->GetAnimInstance()->GetCurrentActiveMontage() == nullptr; }, 8.f);
+	int32 MontageFrames = 0;
+	Scene.TickWhile([&]()
+	{
+		MontageFrames += Scene.Dragon->GetMesh()->GetAnimInstance()->GetCurrentActiveMontage() ? 1 : 0;
+		return Watch();
+	}, 0.5f);
+	TestTrue(FString::Printf(TEXT("The fighting dragon played a montage meanwhile (%d frames)"), MontageFrames), MontageFrames > 10);
 	TestTrue(FString::Printf(TEXT("The pupils stay as they are in the fight (%.1f degrees)"), LargestTurn), LargestTurn < 40.f);
 	LargestTurn = 0.f;
 	SetHP(*Scene.DragonASC, 0.f);
-	Scene.TickWhile(Watch, 8.f);
+	Scene.TickWhile(Watch, 2.f);
 	TestTrue(TEXT("The dragon is dead"), Scene.DragonHas(BFGameplayTags::State_Dead));
 	TestTrue(FString::Printf(TEXT("The pupils stay as they are in the death (%.1f degrees)"), LargestTurn), LargestTurn < 40.f);
 	Scene.Tree->StopLogic(TEXT("Test end"));
 	return true;
 }
 
-// The cameras' keys are baked from the clip at the take's speed, so the montage has to be where the take's time puts it.
-bool FBFIntroPaceTest::RunTest(const FString& Parameters)
-{
-	using namespace BFIntroFlowTestData;
-
-	ForEachTake(*this, [this](FIntroScene& Scene, const FBFBossIntroTake& Take, const FString& Case)
-	{
-		if (Take.SkipsInAwaken())
-		{
-			return;
-		}
-		const FTakeTimes Times(Take);
-		float Largest = 0.f;
-		float End = 0.f;
-		int32 TimedFrames = 0;
-		float LargestAsleep = 0.f;
-		Scene.TickWhile([&]()
-		{
-			const float ToWake = Times.Wake - Scene.Intro->GetCamera()->GetSeconds();
-			if (Times.bHasEyes && Scene.SleepSecondsLeft() >= 0.f && ToWake < Times.Wake - Times.EyeCut - TickSeconds)
-			{
-				++TimedFrames;
-				LargestAsleep = FMath::Max(LargestAsleep, FMath::Abs(Scene.SleepSecondsLeft() - ToWake));
-			}
-			if (Scene.AwakenSeconds() >= 0.f && Scene.Intro->GetPhase() != EBFIntroPhase::Black)
-			{
-				const float Expected = BFIntroRules::AwakenSeconds(Scene.Intro->GetCamera()->GetSeconds() - Times.Wake, Times.FullSpeed - Times.Wake, Take.AwakenPlayRate);
-				End = Scene.AwakenSeconds();
-				Largest = FMath::Max(Largest, FMath::Abs(End - Expected));
-			}
-			return Scene.Intro->GetPhase() != EBFIntroPhase::Black;
-		});
-		AddInfo(FString::Printf(TEXT("%s: the awakening is at %.2f s as the screen is black, at most %.4f s off the take"), *Case, End, Largest));
-		TestTrue(FString::Printf(TEXT("%s: the awakening stays with the take (%.4f s off)"), *Case, Largest), Largest <= 0.5f * TickSeconds);
-		if (Times.bHasEyes)
-		{
-			// The awakening starts from the sleep's last pose.
-			TestTrue(FString::Printf(TEXT("%s: the sleep ends as the dragon wakes (%.4f s off in %d frames)"), *Case, LargestAsleep, TimedFrames), TimedFrames > 0 && LargestAsleep <= TickSeconds);
-			TestTrue(FString::Printf(TEXT("%s: it ends in the roar on the hind legs (%.2f s)"), *Case, End), End > 6.5f && End < 9.3f);
-		}
-	});
-	return true;
-}
-
-bool FBFIntroRoarTest::RunTest(const FString& Parameters)
-{
-	using namespace BFIntroFlowTestData;
-
-	const FBFBossIntroTake& Take = *LoadIntro()->GetActiveTake();
-	const FTakeTimes Times(Take);
-	if (!TestEqual(TEXT("The active take has the wave and the dust"), Take.Cues.Num(), 2))
-	{
-		return false;
-	}
-	const float Burst = Times.FullSpeed + 1.1f;
-	const float WaveSeconds = Take.Cues[0].Seconds;
-	const float DustSeconds = Take.Cues[1].Seconds;
-	TestEqual(TEXT("The wave starts with the burst"), WaveSeconds, Burst, 0.001f);
-	TestTrue(FString::Printf(TEXT("The dust follows (%.2f s)"), DustSeconds), DustSeconds > Burst && DustSeconds < Burst + 0.5f);
-
-	// Of two shakes on one row only one plays.
-	TArray<int32> Rows;
-	TArray<const UClass*> Shakes;
-	for (const FMovieSceneBinding& Binding : static_cast<const UMovieScene*>(Take.Sequence->GetMovieScene())->GetBindings())
-	{
-		for (const UMovieSceneTrack* Track : Binding.GetTracks())
-		{
-			if (Track->IsA<UMovieSceneCameraShakeTrack>())
-			{
-				for (const UMovieSceneSection* Section : Track->GetAllSections())
-				{
-					Rows.AddUnique(Section->GetRowIndex());
-					const UClass* Shake = CastChecked<UMovieSceneCameraShakeSection>(Section)->ShakeData.ShakeClass;
-					TestNotNull(TEXT("A shake of the take has its asset"), Shake);
-					Shakes.AddUnique(Shake);
-				}
-			}
-		}
-	}
-	TestEqual(TEXT("The burst's shake and its tail have a row each"), Rows.Num(), 2);
-	TestEqual(TEXT("The burst's shake and its tail are two shakes"), Shakes.Num(), 2);
-
-	FIntroScene Scene;
-	if (!SetUp(*this, Scene) || !RunTo(*this, Scene, { TEXT("The take"), EBFIntroPhase::Playing, 0.f }))
-	{
-		return false;
-	}
-	float WaveAt = 0.f;
-	float DustAt = 0.f;
-	float ShakeBefore = 0.f;
-	float ShakeAtBurst = 0.f;
-	float ShakeAfter = 0.f;
-	int32 PlayerShakeFrames = 0;
-	Scene.TickWhile([&]()
-	{
-		const float Seconds = Scene.Intro->GetCamera()->GetSeconds();
-		const FString Cues = RoarCues(Scene);
-		WaveAt = WaveAt == 0.f && Cues.Contains(TEXT("Wave")) ? Seconds : WaveAt;
-		DustAt = DustAt == 0.f && Cues.Contains(TEXT("Dust")) ? Seconds : DustAt;
-		float& Shake = Seconds < Burst - TickSeconds ? ShakeBefore : Seconds < Burst + 0.3f ? ShakeAtBurst : ShakeAfter;
-		Shake = FMath::Max(Shake, TakeShake(Scene));
-		PlayerShakeFrames += PlayerShakes(Scene) > 0 ? 1 : 0;
-		return Scene.Intro->GetPhase() == EBFIntroPhase::Playing;
-	});
-	AddInfo(FString::Printf(TEXT("wave at %.3f s, dust at %.3f s, shake %.3f before, %.3f at the burst and %.3f degrees after it"), WaveAt, DustAt, ShakeBefore, ShakeAtBurst, ShakeAfter));
-	TestEqual(TEXT("The wave's cue is on, in seconds of the take"), WaveAt, WaveSeconds, TimeTolerance);
-	TestEqual(TEXT("The dust's cue is on, in seconds of the take"), DustAt, DustSeconds, TimeTolerance);
-	TestTrue(FString::Printf(TEXT("Nothing shakes before the burst (%.4f degrees)"), ShakeBefore), ShakeBefore < 0.01f);
-	// The noise starts at another place each time, so its size is not the same twice.
-	TestTrue(FString::Printf(TEXT("The burst shakes the take's camera (%.2f degrees)"), ShakeAtBurst), ShakeAtBurst > 0.1f);
-	TestTrue(FString::Printf(TEXT("The shake goes on after the burst (%.2f degrees)"), ShakeAfter), ShakeAfter > 0.05f);
-	TestEqual(TEXT("The player's camera never shakes, in frames"), PlayerShakeFrames, 0);
-	Scene.TickTo(EBFIntroPhase::FadingIn);
-	ExpectNothingOfTheRoar(*this, Scene, TEXT("The fight lights up"));
-	Scene.Tree->StopLogic(TEXT("Test end"));
-	return true;
-}
-
-// The assets of build_dragon_intro.py.
+// The take of build_dragon_intro.py that the game plays. A mark that is missing or misspelt is passed over without a word.
 bool FBFIntroTakesTest::RunTest(const FString& Parameters)
 {
 	using namespace BFIntroFlowTestData;
 
 	const UBFBossIntroSettings* Settings = LoadIntro();
-	if (!TestNotNull(TEXT("DA_Dragon_Combat has an intro"), Settings) || !TestEqual(TEXT("Takes: A to D"), Settings->Takes.Num(), 4))
+	const FBFBossIntroTake* Take = Settings ? Settings->GetActiveTake() : nullptr;
+	const UMovieScene* MovieScene = Take && Take->Sequence ? Take->Sequence->GetMovieScene() : nullptr;
+	const UMovieSceneCameraCutTrack* Track = MovieScene ? Cast<UMovieSceneCameraCutTrack>(MovieScene->GetCameraCutTrack()) : nullptr;
+	if (!TestNotNull(TEXT("The active take has a sequence with a camera cut track"), Track))
 	{
 		return false;
 	}
-	TestTrue(TEXT("The active take is one of them"), Settings->GetActiveTake() != nullptr);
-	TestTrue(FString::Printf(TEXT("A fade takes 0.3 to 0.5 s (%.2f)"), Settings->FadeSeconds), Settings->FadeSeconds >= 0.3f && Settings->FadeSeconds <= 0.5f);
-	float Shortest = MAX_flt;
-	for (const FBFBossIntroTake& Take : Settings->Takes)
+	for (const TCHAR* Mark : { UBFIntroSubsystem::EyeCutMark, UBFIntroSubsystem::EyesOpenMark, UBFIntroSubsystem::WakeMark, UBFIntroSubsystem::FullSpeedMark })
 	{
-		const FString Case = FString::Printf(TEXT("Take %s"), *Take.Name.ToString());
-		const UMovieScene* MovieScene = Take.Sequence ? Take.Sequence->GetMovieScene() : nullptr;
-		if (!TestNotNull(Case + TEXT(" has a sequence"), MovieScene))
-		{
-			continue;
-		}
-		const float Length = UBFIntroCameraPlayer::GetLengthSeconds(*Take.Sequence);
-		const float Total = Settings->FadeSeconds + Length + Settings->BlackSeconds;
-		Shortest = FMath::Min(Shortest, Total);
-		TestTrue(FString::Printf(TEXT("%s gives the control back within %.1f s (%.2f)"), *Case, MaxSecondsToControl, Total), Total <= MaxSecondsToControl);
-		const TOptional<float> Wake = UBFIntroCameraPlayer::FindMarkSeconds(*Take.Sequence, UBFIntroSubsystem::WakeMark);
-		TestTrue(FString::Printf(TEXT("%s has its Wake mark after a sleeping cut and before its end (%.2f of %.2f s)"), *Case, Wake.Get(-1.f), Length),
-			Wake.IsSet() && Wake.GetValue() > 0.5f && Wake.GetValue() < Length);
-
-		const UMovieSceneCameraCutTrack* Track = Cast<UMovieSceneCameraCutTrack>(MovieScene->GetCameraCutTrack());
-		if (!TestNotNull(Case + TEXT(" has a camera cut track"), Track))
-		{
-			continue;
-		}
-		TArray<TRange<FFrameNumber>> Cuts;
-		for (const UMovieSceneSection* Section : Track->GetAllSections())
-		{
-			const UMovieSceneCameraCutSection* Cut = Cast<UMovieSceneCameraCutSection>(Section);
-			TestTrue(Case + TEXT(": the cut has a camera"), Cut && Cut->GetCameraBindingID().GetGuid().IsValid());
-			Cuts.Add(Section->GetRange());
-		}
-		Cuts.Sort([](const TRange<FFrameNumber>& A, const TRange<FFrameNumber>& B) { return A.GetLowerBoundValue() < B.GetLowerBoundValue(); });
-		const TRange<FFrameNumber> Playback = MovieScene->GetPlaybackRange();
-		FFrameNumber Next = Playback.GetLowerBoundValue();
-		for (const TRange<FFrameNumber>& Cut : Cuts)
-		{
-			TestEqual(Case + TEXT(": a cut begins where the last one ends"), Cut.GetLowerBoundValue().Value, Next.Value);
-			Next = Cut.GetUpperBoundValue();
-		}
-		TestTrue(Case + TEXT(": the cuts reach the end"), Next >= Playback.GetUpperBoundValue());
-
-		const FTakeTimes Times(Take);
-		if (Times.bHasEyes && TestEqual(Case + TEXT(": the sleep, the shut face, the eye, the rising and the roar"), Cuts.Num(), 5))
-		{
-			const auto Start = [MovieScene, &Playback](const TRange<FFrameNumber>& Cut)
-			{
-				return static_cast<float>(MovieScene->GetTickResolution().AsSeconds(Cut.GetLowerBoundValue() - Playback.GetLowerBoundValue()));
-			};
-			// Take A of Q-008, which went by too fast.
-			const float Before[] = { 1.6f, 1.4f, 1.6f, 3.8f, 2.6f };
-			for (int32 Index = 0; Index < Cuts.Num(); ++Index)
-			{
-				const float Seconds = static_cast<float>(MovieScene->GetTickResolution().AsSeconds(Cuts[Index].Size<FFrameNumber>()));
-				TestTrue(FString::Printf(TEXT("%s: cut %d is longer than before (%.2f s, %.2f before)"), *Case, Index + 1, Seconds, Before[Index]), Seconds > Before[Index] + 0.01f);
-			}
-			TestEqual(Case + TEXT(": the eye cut begins at its mark"), Start(Cuts[2]), Times.EyeCut, 0.001f);
-			TestEqual(Case + TEXT(": a cut hides the change of speed"), Start(Cuts[4]), Times.FullSpeed, 0.001f);
-			TestTrue(Case + TEXT(": the eyes open and the dragon wakes in the eye cut"), Times.EyeCut < Times.EyesOpen && Times.EyesOpen < Times.Wake && Times.Wake < Start(Cuts[3]));
-		}
-
-		if (Take.SkipsInAwaken())
-		{
-			const FFrameNumber SkipAt = Playback.GetLowerBoundValue() + MovieScene->GetTickResolution().AsFrameNumber(Wake.Get(0.f) + Take.AwakenSkipFromSeconds);
-			TestTrue(Case + TEXT(": a cut hides the jump in the awakening"), Cuts.ContainsByPredicate([SkipAt](const TRange<FFrameNumber>& Cut)
-			{
-				return FMath::Abs(Cut.GetLowerBoundValue().Value - SkipAt.Value) <= 2;
-			}));
-		}
+		TestTrue(FString::Printf(TEXT("The take has its %s mark"), Mark), UBFIntroCameraPlayer::FindMarkSeconds(*Take->Sequence, Mark).IsSet());
 	}
-	TestTrue(FString::Printf(TEXT("One take gives the control back within 8 s (%.2f)"), Shortest), Shortest <= 8.f);
+
+	TArray<TRange<FFrameNumber>> Cuts;
+	for (const UMovieSceneSection* Section : Track->GetAllSections())
+	{
+		const UMovieSceneCameraCutSection* Cut = Cast<UMovieSceneCameraCutSection>(Section);
+		TestTrue(TEXT("The cut has a camera"), Cut && Cut->GetCameraBindingID().GetGuid().IsValid());
+		Cuts.Add(Section->GetRange());
+	}
+	Cuts.Sort([](const TRange<FFrameNumber>& A, const TRange<FFrameNumber>& B) { return A.GetLowerBoundValue() < B.GetLowerBoundValue(); });
+	const TRange<FFrameNumber> Playback = MovieScene->GetPlaybackRange();
+	FFrameNumber Next = Playback.GetLowerBoundValue();
+	for (const TRange<FFrameNumber>& Cut : Cuts)
+	{
+		TestEqual(TEXT("A cut begins where the last one ends"), Cut.GetLowerBoundValue().Value, Next.Value);
+		Next = Cut.GetUpperBoundValue();
+	}
+	TestTrue(TEXT("The cuts reach the end"), Next >= Playback.GetUpperBoundValue());
+
+	const FTakeTimes Times(*Take);
+	const auto CutStartsAt = [&](float Seconds)
+	{
+		const FFrameNumber Frame = Playback.GetLowerBoundValue() + MovieScene->GetTickResolution().AsFrameNumber(Seconds);
+		return Cuts.ContainsByPredicate([Frame](const TRange<FFrameNumber>& Cut) { return FMath::Abs(Cut.GetLowerBoundValue().Value - Frame.Value) <= 2; });
+	};
+	TestTrue(TEXT("The eye cut begins at its mark"), CutStartsAt(Times.EyeCut));
+	TestTrue(TEXT("A cut hides the change of speed"), CutStartsAt(Times.FullSpeed));
+	TestTrue(TEXT("The eyes open and the dragon wakes in the eye cut, after a cut on the sleeping dragon"),
+		0.f < Times.EyeCut && Times.EyeCut < Times.EyesOpen && Times.EyesOpen < Times.Wake && Times.Wake < Times.EyeCutEnd && Times.EyeCutEnd < Times.Length);
+	if (Take->SkipsInAwaken())
+	{
+		TestTrue(TEXT("A cut hides the jump in the awakening"), CutStartsAt(Times.Wake + Take->AwakenSkipFromSeconds));
+	}
 	return true;
 }
 

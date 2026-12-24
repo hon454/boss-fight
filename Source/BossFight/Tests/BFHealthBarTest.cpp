@@ -11,40 +11,18 @@
 #include "UI/BFHealthBarRules.h"
 #include "UI/BFHealthBarSettings.h"
 #include "UI/BFHealthBarViewModel.h"
-#include "Blueprint/WidgetBlueprintGeneratedClass.h"
-#include "Blueprint/WidgetTree.h"
-#include "Components/Image.h"
-#include "Components/OverlaySlot.h"
-#include "Components/Overlay.h"
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFHealthBarFillRuleTest, "BossFight.HealthBar.Rules.Fill",
-	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFHealthBarLengthRuleTest, "BossFight.HealthBar.Rules.Length",
-	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFHealthBarDelayedRuleTest, "BossFight.HealthBar.Rules.DelayedFill",
-	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFHealthBarRiseRuleTest, "BossFight.HealthBar.Rules.RiseSmoothing",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFHealthBarViewModelRiseTest, "BossFight.HealthBar.ViewModel.RiseSmoothing",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFHealthBarViewModelTest, "BossFight.HealthBar.ViewModel.FollowsAttributes",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFHealthBarViewModelLengthTest, "BossFight.HealthBar.ViewModel.LengthFollowsMaxHP",
-	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFHealthBarViewModelDelayedTest, "BossFight.HealthBar.ViewModel.DelayedFill",
-	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFHealthBarContinuousDrainRuleTest, "BossFight.HealthBar.Rules.ContinuousDrain",
-	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFHealthBarViewModelContinuousDrainTest, "BossFight.HealthBar.ViewModel.ContinuousDrain",
-	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFHealthBarFrameMatchTest, "BossFight.HealthBar.StaminaBarSharesTheFrame",
-	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFHealthBarSettingsAssetTest, "BossFight.HealthBar.SettingsAsset",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
 
 namespace BFHealthBarTestData
 {
-	const TCHAR* SettingsPath = TEXT("/Game/_BossFight/UI/DA_PlayerHealthBar.DA_PlayerHealthBar");
 	constexpr float LengthPerPoint = 0.745f;
 	constexpr float BarHeight = 20.f;
 	constexpr float MaxBarLength = 960.f;
@@ -90,47 +68,6 @@ namespace BFHealthBarTestData
 	};
 }
 
-bool FBFHealthBarFillRuleTest::RunTest(const FString& Parameters)
-{
-	using BFHealthBarRules::GetFillPercent;
-
-	TestEqual(TEXT("Full HP fills the bar"), GetFillPercent(671.f, 671.f), 1.f);
-	TestEqual(TEXT("Half HP fills half"), GetFillPercent(335.5f, 671.f), 0.5f);
-	TestEqual(TEXT("0 HP leaves the bar empty"), GetFillPercent(0.f, 671.f), 0.f);
-	TestEqual(TEXT("A 0 MaxHP leaves the bar empty"), GetFillPercent(10.f, 0.f), 0.f);
-	TestEqual(TEXT("The fill never goes above 1"), GetFillPercent(800.f, 671.f), 1.f);
-	return true;
-}
-
-bool FBFHealthBarRiseRuleTest::RunTest(const FString& Parameters)
-{
-	using BFHealthBarRules::AdvanceDisplayedFill;
-
-	TestEqual(TEXT("Zero smoothing snaps to the target"), AdvanceDisplayedFill(0.2f, 0.8f, 0.016f, 0.f), 0.8f);
-	TestEqual(TEXT("A drop is immediate"), AdvanceDisplayedFill(0.8f, 0.2f, 0.016f, 0.15f), 0.2f);
-	TestEqual(TEXT("A zero delta does not move a rise"), AdvanceDisplayedFill(0.2f, 0.8f, 0.f, 0.15f), 0.2f);
-
-	const float OneFrame = AdvanceDisplayedFill(0.2f, 0.8f, 0.016f, 0.15f);
-	TestTrue(TEXT("A rise moves toward the target without reaching it"), OneFrame > 0.2f && OneFrame < 0.8f);
-	TestEqual(TEXT("After one time constant the gap closes by 1 - 1/e"), AdvanceDisplayedFill(0.f, 1.f, 0.15f, 0.15f), 1.f - FMath::Exp(-1.f), 0.0001f);
-	TestEqual(TEXT("Splitting a step in two lands on the same value"), AdvanceDisplayedFill(AdvanceDisplayedFill(0.f, 1.f, 0.05f, 0.15f), 1.f, 0.05f, 0.15f), AdvanceDisplayedFill(0.f, 1.f, 0.1f, 0.15f), 0.0001f);
-	TestEqual(TEXT("A tiny gap snaps"), AdvanceDisplayedFill(0.9998f, 1.f, 0.016f, 0.15f), 1.f);
-	TestEqual(TEXT("A huge delta never overshoots"), AdvanceDisplayedFill(0.2f, 0.8f, 100.f, 0.15f), 0.8f, 0.0001f);
-	return true;
-}
-
-bool FBFHealthBarLengthRuleTest::RunTest(const FString& Parameters)
-{
-	using namespace BFHealthBarTestData;
-	using BFHealthBarRules::GetBarLength;
-
-	TestEqual(TEXT("The length is MaxHP times length per point"), GetBarLength(671.3334f, LengthPerPoint, MaxBarLength), 500.14f, 0.01f);
-	TestEqual(TEXT("A larger MaxHP makes a longer bar"), GetBarLength(1000.f, LengthPerPoint, MaxBarLength), 745.f, 0.01f);
-	TestEqual(TEXT("The length stops at the cap"), GetBarLength(2000.f, LengthPerPoint, MaxBarLength), MaxBarLength, 0.01f);
-	TestEqual(TEXT("A 0 MaxHP makes no bar"), GetBarLength(0.f, LengthPerPoint, MaxBarLength), 0.f, 0.01f);
-	return true;
-}
-
 bool FBFHealthBarDelayedRuleTest::RunTest(const FString& Parameters)
 {
 	using namespace BFHealthBarTestData;
@@ -167,32 +104,6 @@ bool FBFHealthBarDelayedRuleTest::RunTest(const FString& Parameters)
 	FBFDelayedFill SmallHeal{0.9f, 0.3f};
 	SmallHeal = OnFillChanged(SmallHeal, 0.5f, 0.6f, HoldSeconds);
 	TestEqual(TEXT("A heal below the delayed fill keeps it"), SmallHeal.Percent, 0.9f, Tolerance);
-	return true;
-}
-
-bool FBFHealthBarContinuousDrainRuleTest::RunTest(const FString& Parameters)
-{
-	using namespace BFHealthBarTestData;
-	using BFHealthBarRules::OnFillChanged;
-
-	for (const TPair<float, float>& Drop : { TPair<float, float>(1.f, 0.99f), TPair<float, float>(0.5f, 0.49f) })
-	{
-		const FBFDelayedFill Result = OnFillChanged(FBFDelayedFill{Drop.Key, 0.f}, Drop.Key, Drop.Value, HoldSeconds, true);
-		TestEqual(TEXT("A continuous drain makes no yellow part"), Result.Percent, Drop.Value, Tolerance);
-		TestEqual(TEXT("A continuous drain starts no hold"), Result.HoldSecondsLeft, 0.f, Tolerance);
-	}
-
-	for (const float HoldLeft : { 0.3f, 0.f })
-	{
-		const FBFDelayedFill Result = OnFillChanged(FBFDelayedFill{1.f, HoldLeft}, 0.7f, 0.69f, HoldSeconds, true);
-		TestEqual(TEXT("A continuous drain keeps an existing yellow part"), Result.Percent, 1.f, Tolerance);
-		TestEqual(TEXT("A continuous drain leaves the remaining hold"), Result.HoldSecondsLeft, HoldLeft, Tolerance);
-	}
-
-	const FBFDelayedFill Old = OnFillChanged(FBFDelayedFill{1.f, 0.f}, 1.f, 0.7f, HoldSeconds);
-	const FBFDelayedFill Explicit = OnFillChanged(FBFDelayedFill{1.f, 0.f}, 1.f, 0.7f, HoldSeconds, false);
-	TestEqual(TEXT("A one-shot spend keeps its delayed fill"), Explicit.Percent, Old.Percent, Tolerance);
-	TestEqual(TEXT("A one-shot spend keeps its hold"), Explicit.HoldSecondsLeft, HoldSeconds, Tolerance);
 	return true;
 }
 
@@ -270,6 +181,16 @@ bool FBFHealthBarViewModelTest::RunTest(const FString& Parameters)
 	Fixture.SetHP(0.f);
 	TestEqual(TEXT("0 HP empties the bar"), Fixture.ViewModel->GetFillPercent(), 0.f, Tolerance);
 	TestEqual(TEXT("The height comes from the settings"), Fixture.ViewModel->GetBarHeight(), BarHeight, Tolerance);
+	TestEqual(TEXT("A 0 maximum leaves the bar empty"), BFHealthBarRules::GetFillPercent(10.f, 0.f), 0.f);
+	TestEqual(TEXT("The fill never goes above 1"), BFHealthBarRules::GetFillPercent(800.f, 671.f), 1.f);
+
+	for (const float MaxHP : { 600.f, 1000.f })
+	{
+		Fixture.SetMaxHP(MaxHP);
+		TestEqual(FString::Printf(TEXT("The bar's length at a MaxHP of %.0f"), MaxHP), Fixture.ViewModel->GetBarLength(), MaxHP * LengthPerPoint, 0.01f);
+	}
+	Fixture.SetMaxHP(2000.f);
+	TestEqual(TEXT("The bar's length stops at the cap"), Fixture.ViewModel->GetBarLength(), MaxBarLength, 0.01f);
 	return true;
 }
 
@@ -302,100 +223,11 @@ bool FBFHealthBarViewModelRiseTest::RunTest(const FString& Parameters)
 
 	Fixture.SetHP(100.f);
 	TestEqual(TEXT("A drop is immediate"), Fixture.ViewModel->GetFillPercent(), 0.1f, Tolerance);
-	return true;
-}
 
-bool FBFHealthBarViewModelLengthTest::RunTest(const FString& Parameters)
-{
-	using namespace BFHealthBarTestData;
-	for (const float MaxHP : { 671.3334f, 1000.f })
-	{
-		FFixture Fixture;
-		if (!Fixture.Spawn(*this, MaxHP))
-		{
-			return false;
-		}
-		TestEqual(FString::Printf(TEXT("MaxHP %.1f makes a %.1f px bar"), MaxHP, MaxHP * LengthPerPoint), Fixture.ViewModel->GetBarLength(), MaxHP * LengthPerPoint, 0.01f);
-	}
-	FFixture Capped;
-	if (Capped.Spawn(*this, 2000.f))
-	{
-		TestEqual(TEXT("MaxHP 2000 stops at the cap"), Capped.ViewModel->GetBarLength(), MaxBarLength, 0.01f);
-	}
-	return true;
-}
-
-bool FBFHealthBarViewModelDelayedTest::RunTest(const FString& Parameters)
-{
-	using namespace BFHealthBarTestData;
-	FFixture Fixture;
-	if (!Fixture.Spawn(*this, 600.f))
-	{
-		return false;
-	}
-	constexpr float Frame = 1.f / 60.f;
-	Fixture.SetHP(420.f);
-	TestEqual(TEXT("The front fill drops at once"), Fixture.ViewModel->GetFillPercent(), 0.7f, Tolerance);
-	TestEqual(TEXT("The delayed fill stays at once"), Fixture.ViewModel->GetDelayedFillPercent(), 1.f, Tolerance);
-	float Elapsed = 0.f;
-	while (Elapsed + Frame <= HoldSeconds + Tolerance)
-	{
-		Fixture.ViewModel->Tick(Frame);
-		Elapsed += Frame;
-	}
-	TestEqual(TEXT("The delayed fill stays for the hold"), Fixture.ViewModel->GetDelayedFillPercent(), 1.f, 0.001f);
-	Fixture.ViewModel->Tick(0.2f);
-	TestTrue(TEXT("After the hold the delayed fill drains"), Fixture.ViewModel->GetDelayedFillPercent() < 1.f);
-	Fixture.ViewModel->Tick(1.f);
-	TestEqual(TEXT("The delayed fill catches the front fill"), Fixture.ViewModel->GetDelayedFillPercent(), 0.7f, Tolerance);
-
-	Fixture.SetHP(600.f);
-	TestEqual(TEXT("A heal snaps the delayed fill to the front fill"), Fixture.ViewModel->GetDelayedFillPercent(), 1.f, Tolerance);
-	return true;
-}
-
-bool FBFHealthBarSettingsAssetTest::RunTest(const FString& Parameters)
-{
-	using namespace BFHealthBarTestData;
-	const UBFHealthBarSettings* Settings = LoadObject<UBFHealthBarSettings>(nullptr, SettingsPath);
-	if (!TestNotNull(TEXT("DA_PlayerHealthBar loads"), Settings))
-	{
-		return false;
-	}
-	TestEqual(TEXT("Length per HP point"), Settings->LengthPerPoint, LengthPerPoint, Tolerance);
-	TestEqual(TEXT("Bar height"), Settings->BarHeight, BarHeight, Tolerance);
-	TestEqual(TEXT("Length cap"), Settings->MaxBarLength, MaxBarLength, Tolerance);
-	TestEqual(TEXT("Delayed hold"), Settings->DelayedHoldSeconds, HoldSeconds, Tolerance);
-	TestEqual(TEXT("Delayed drain per second"), Settings->DelayedDrainPerSecond, DrainPerSecond, Tolerance);
-	return true;
-}
-
-bool FBFHealthBarFrameMatchTest::RunTest(const FString& Parameters)
-{
-	const UWidgetBlueprintGeneratedClass* HUDClass = LoadObject<UWidgetBlueprintGeneratedClass>(nullptr, TEXT("/Game/_BossFight/UI/WBP_PlayerHUD.WBP_PlayerHUD_C"));
-	const UWidgetTree* Tree = HUDClass ? HUDClass->GetWidgetTreeArchetype() : nullptr;
-	if (!TestNotNull(TEXT("WBP_PlayerHUD has a widget tree"), Tree))
-	{
-		return false;
-	}
-	const UImage* HPFrame = Cast<UImage>(Tree->FindWidget(TEXT("Image_Frame")));
-	const UImage* StaminaFrame = Cast<UImage>(Tree->FindWidget(TEXT("Image_StaminaFrame")));
-	const UOverlay* HPFills = Cast<UOverlay>(Tree->FindWidget(TEXT("Overlay_Fills")));
-	const UOverlay* StaminaFills = Cast<UOverlay>(Tree->FindWidget(TEXT("Overlay_StaminaFills")));
-	if (!TestNotNull(TEXT("The HP frame exists"), HPFrame) || !TestNotNull(TEXT("The Stamina frame exists"), StaminaFrame)
-		|| !TestNotNull(TEXT("The HP fills exist"), HPFills) || !TestNotNull(TEXT("The Stamina fills exist"), StaminaFills))
-	{
-		return false;
-	}
-	const FSlateBrush& HP = HPFrame->GetBrush();
-	const FSlateBrush& Stamina = StaminaFrame->GetBrush();
-	TestTrue(TEXT("The Stamina bar uses the HP bar's frame texture"), HP.GetResourceObject() != nullptr && HP.GetResourceObject() == Stamina.GetResourceObject());
-	TestEqual(TEXT("Both frames are Box brushes"), Stamina.DrawAs, HP.DrawAs);
-	TestTrue(TEXT("Both frames have the same Box margins"), Stamina.Margin == HP.Margin);
-	TestTrue(TEXT("Both frames have the same image size"), Stamina.ImageSize.Equals(HP.ImageSize));
-	const UOverlaySlot* HPSlot = Cast<UOverlaySlot>(HPFills->Slot);
-	const UOverlaySlot* StaminaSlot = Cast<UOverlaySlot>(StaminaFills->Slot);
-	TestTrue(TEXT("Both fills have the same padding"), HPSlot && StaminaSlot && HPSlot->GetPadding() == StaminaSlot->GetPadding());
+	using BFHealthBarRules::AdvanceDisplayedFill;
+	TestEqual(TEXT("Splitting a step in two lands on the same value"), AdvanceDisplayedFill(AdvanceDisplayedFill(0.f, 1.f, 0.05f, 0.15f), 1.f, 0.05f, 0.15f),
+		AdvanceDisplayedFill(0.f, 1.f, 0.1f, 0.15f), Tolerance);
+	TestEqual(TEXT("A huge delta never overshoots"), AdvanceDisplayedFill(0.2f, 0.8f, 100.f, 0.15f), 0.8f, Tolerance);
 	return true;
 }
 

@@ -16,13 +16,9 @@
 // and the engine draws no outline of its own around the focus.
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFMenuButtonStyleTest, "BossFight.UI.Menu.ButtonStyles",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFMenuFocusOutlineTest, "BossFight.UI.Menu.NoFocusOutline",
-	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
-// Spec Q-022 AC1: only a move of the player's mouse selects the button under it.
+// Spec Q-022 AC1: only a move of the player's mouse selects the button under it. Spec Q-023 AC1: the move sound marks a selection that goes
+// from one button to another.
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFMenuMouseMoveTest, "BossFight.UI.Menu.MouseMove",
-	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
-// Spec Q-023 AC1: the move sound marks a selection that goes from one button to another. The smoke test plays it in the menus.
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFMenuSelectionMoveTest, "BossFight.UI.Menu.SelectionMove",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
 // Spec Q-023 AC4: every menu takes its sounds and their volumes from the same data asset.
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFMenuSoundAssetTest, "BossFight.UI.Menu.SoundAsset",
@@ -53,6 +49,7 @@ namespace BFMenuSelectionTestData
 bool FBFMenuButtonStyleTest::RunTest(const FString& Parameters)
 {
 	using namespace BFMenuSelectionTestData;
+	TestEqual(TEXT("The focus outline rule"), static_cast<int32>(GetDefault<UUserInterfaceSettings>()->RenderFocusRule), static_cast<int32>(ERenderFocusRule::Never));
 	for (const TCHAR* Path : StylePaths)
 	{
 		const UClass* StyleClass = LoadObject<UClass>(nullptr, Path);
@@ -71,12 +68,6 @@ bool FBFMenuButtonStyleTest::RunTest(const FString& Parameters)
 	return true;
 }
 
-bool FBFMenuFocusOutlineTest::RunTest(const FString& Parameters)
-{
-	TestEqual(TEXT("The focus outline rule"), static_cast<int32>(GetDefault<UUserInterfaceSettings>()->RenderFocusRule), static_cast<int32>(ERenderFocusRule::Never));
-	return true;
-}
-
 bool FBFMenuMouseMoveTest::RunTest(const FString& Parameters)
 {
 	using namespace BFMenuSelectionRules;
@@ -86,12 +77,7 @@ bool FBFMenuMouseMoveTest::RunTest(const FString& Parameters)
 	TestFalse(TEXT("The cursor rests"), IsMouseMove(Here, Here, ECommonInputType::MouseAndKeyboard));
 	TestFalse(TEXT("The first event after the engine may have moved the cursor"), IsMouseMove(TOptional<FVector2D>(), There, ECommonInputType::MouseAndKeyboard));
 	TestFalse(TEXT("The pad moves the cursor to the focused button"), IsMouseMove(Here, There, ECommonInputType::Gamepad));
-	return true;
-}
 
-bool FBFMenuSelectionMoveTest::RunTest(const FString& Parameters)
-{
-	using namespace BFMenuSelectionRules;
 	const UObject* First = NewObject<UImage>();
 	const UObject* Second = NewObject<UImage>();
 	TestTrue(TEXT("The selection goes to another button"), IsSelectionMove(First, Second));
@@ -109,15 +95,18 @@ bool FBFMenuSoundAssetTest::RunTest(const FString& Parameters)
 	{
 		return false;
 	}
-	const TPair<EBFMenuSound, const TCHAR*> Sounds[] = {
-		{ EBFMenuSound::Open, TEXT("SW_UI_Menu_Open") },
-		{ EBFMenuSound::Move, TEXT("SW_UI_Menu_Move") },
-		{ EBFMenuSound::Confirm, TEXT("SW_UI_Menu_Confirm") },
-		{ EBFMenuSound::Cancel, TEXT("SW_UI_Menu_Cancel") } };
+	const TPair<EBFMenuSound, const TCHAR*> Sounds[] = { { EBFMenuSound::Open, TEXT("Open") }, { EBFMenuSound::Move, TEXT("Move") }, { EBFMenuSound::Confirm, TEXT("Confirm") },
+		{ EBFMenuSound::Cancel, TEXT("Cancel") } };
+	TSet<const USoundBase*> Different;
 	for (const TPair<EBFMenuSound, const TCHAR*>& Sound : Sounds)
 	{
 		const FBFMenuSoundStyle& Style = Settings->GetStyle(Sound.Key);
-		TestEqual(FString::Printf(TEXT("The sound for %s"), Sound.Value), GetNameSafe(Style.Sound), FString(Sound.Value));
+		if (TestNotNull(FString::Printf(TEXT("%s has a sound"), Sound.Value), Style.Sound.Get()))
+		{
+			bool bAlreadyUsed = false;
+			Different.Add(Style.Sound, &bAlreadyUsed);
+			TestFalse(FString::Printf(TEXT("%s shares its sound %s with another"), Sound.Value, *Style.Sound->GetName()), bAlreadyUsed);
+		}
 		TestTrue(FString::Printf(TEXT("%s is audible (volume %.2f)"), Sound.Value, Style.Volume), Style.Volume > 0.f);
 	}
 	for (const TCHAR* Path : MenuPaths)

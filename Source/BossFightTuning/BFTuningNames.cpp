@@ -184,4 +184,14 @@ namespace BFTuningNames
 		Pins.Add(ChosenAttackPlayRate);
 		return Pins;
 	}
+
+	TArray<TPair<FString, FString>> GetDials()
+	{
+		TArray<TPair<FString, FString>> Out;
+		for (const FDial& Dial : Dials)
+		{
+			Out.Emplace(Dial.Asset, Dial.Property);
+		}
+		return Out;
+	}
 }

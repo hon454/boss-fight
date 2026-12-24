@@ -29,7 +29,6 @@ public:
 
 	UAnimMontage* FindMontage(EBFHitGrade Grade, EBFHitDirection Direction) const;
 
-	EBFHitDirection GetLastHitDirection() const { return LastHitDirection; }
 	EBFHitGrade GetLastHitGrade() const { return LastHitGrade; }
 
 protected:
@@ -42,6 +41,5 @@ private:
 	UFUNCTION()
 	void OnMontageEnded();
 
-	EBFHitDirection LastHitDirection = EBFHitDirection::Front;
 	EBFHitGrade LastHitGrade = EBFHitGrade::Stagger;
 };

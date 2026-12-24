@@ -17,4 +17,6 @@ namespace BFTuningNames
 	// The id of the dial that follows the attack chosen at the bottom of the panel.
 	extern BOSSFIGHTTUNING_API const TCHAR* const ChosenAttackPlayRate;
 	BOSSFIGHTTUNING_API TArray<FString> GetFirstPins(TConstArrayView<FBFTuningEntry> Entries);
+	// The asset's name and the property of every dial with a Korean name.
+	BOSSFIGHTTUNING_API TArray<TPair<FString, FString>> GetDials();
 }

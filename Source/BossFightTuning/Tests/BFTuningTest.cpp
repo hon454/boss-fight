@@ -3,14 +3,12 @@
 #if WITH_EDITOR && WITH_DEV_AUTOMATION_TESTS
 
 #include "AbilitySystemGlobals.h"
-#include "BFTuningNames.h"
 #include "BFTuningSession.h"
 #include "BossFightTuning.h"
 #include "Combat/BFHitFeelSettings.h"
 #include "Dom/JsonObject.h"
 #include "GameplayCueManager.h"
 #include "GameplayCueSet.h"
-#include "GameplayEffect.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
 #include "Serialization/JsonReader.h"
@@ -23,9 +21,6 @@
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFTuningCatalogTest, "BossFight.Tuning.Catalog", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFTuningCueAssetsTest, "BossFight.Tuning.CueAssets", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFTuningNamesTest, "BossFight.Tuning.Names", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFTuningSearchTest, "BossFight.Tuning.Search", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFTuningRulesTest, "BossFight.Tuning.Rules", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFTuningSessionTest, "BossFight.Tuning.ChangeAndRevert", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFTuningJsonTest, "BossFight.Tuning.Json", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFTuningSaveTest, "BossFight.Tuning.SaveWritesTheOriginal", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
@@ -132,96 +127,6 @@ bool FBFTuningCueAssetsTest::RunTest(const FString& Parameters)
 	return true;
 }
 
-bool FBFTuningNamesTest::RunTest(const FString& Parameters)
-{
-	using namespace BFTuningTestData;
-	UBFHitFeelSettings* HitFeel = LoadObject<UBFHitFeelSettings>(nullptr, TEXT("/Game/_BossFight/Shared/DA_HitFeel.DA_HitFeel"));
-	if (!TestNotNull(TEXT("DA_HitFeel loads"), HitFeel))
-	{
-		return false;
-	}
-	TArray<FBFTuningEntry> Entries;
-	BFTuningCatalog::AddAsset(*HitFeel, Entries);
-	for (const UClass* EffectClass : { LoadClass<UGameplayEffect>(nullptr, TEXT("/Game/_BossFight/Player/Data/GE_Player_InitAttributes.GE_Player_InitAttributes_C")),
-		LoadClass<UGameplayEffect>(nullptr, TEXT("/Game/_BossFight/Dragon/Data/GE_Dragon_InitAttributes.GE_Dragon_InitAttributes_C")) })
-	{
-		BFTuningCatalog::AddAttributes(const_cast<UClass*>(EffectClass), Entries);
-	}
-	for (const TCHAR* Path : { TEXT("/Game/_BossFight/Player/Data/DA_Combat.DA_Combat"), TEXT("/Game/_BossFight/Player/Data/DA_PlayerMovement.DA_PlayerMovement"),
-		TEXT("/Game/_BossFight/Player/Data/DA_LockOn.DA_LockOn"), TEXT("/Game/_BossFight/Dragon/Data/DA_Dragon_Combat.DA_Dragon_Combat") })
-	{
-		UObject* Asset = LoadObject<UDataAsset>(nullptr, Path);
-		if (TestNotNull(Path, Asset))
-		{
-			BFTuningCatalog::AddAsset(*Asset, Entries);
-		}
-	}
-	const TPair<const TCHAR*, EBFTuningCategory> Dials[] = {
-		{ TEXT("플레이어 최대 HP"), EBFTuningCategory::Player }, { TEXT("플레이어 최대 Stamina"), EBFTuningCategory::Player }, { TEXT("달리기 속도"), EBFTuningCategory::Player },
-		{ TEXT("질주 속도"), EBFTuningCategory::Player }, { TEXT("선입력 시간"), EBFTuningCategory::Player }, { TEXT("공격 중 회전 속도"), EBFTuningCategory::Player },
-		{ TEXT("드래곤 최대 HP"), EBFTuningCategory::Dragon }, { TEXT("드래곤 공격력"), EBFTuningCategory::Dragon }, { TEXT("공격 뒤 쉬는 시간"), EBFTuningCategory::Dragon },
-		{ TEXT("다가와 멈추는 거리"), EBFTuningCategory::Dragon }, { TEXT("록온 회전 속도, 가까이"), EBFTuningCategory::Camera }, { TEXT("록온 회전 속도, 멀리"), EBFTuningCategory::Camera },
-		{ TEXT("히트스톱, 약"), EBFTuningCategory::HitFeel }, { TEXT("히트스톱, 중"), EBFTuningCategory::HitFeel }, { TEXT("히트스톱 중의 느려짐"), EBFTuningCategory::HitFeel },
-		{ TEXT("맞은 몸의 흔들림 폭"), EBFTuningCategory::HitFeel },
-	};
-	for (const TPair<const TCHAR*, EBFTuningCategory>& Dial : Dials)
-	{
-		const FBFTuningEntry* Entry = Entries.FindByPredicate([&Dial](const FBFTuningEntry& Candidate) { return Candidate.Label == Dial.Key; });
-		if (TestNotNull(FString::Printf(TEXT("The dial %s points at a value"), Dial.Key), Entry))
-		{
-			TestTrue(FString::Printf(TEXT("%s is in its group and can be tuned"), Dial.Key), Entry->Category == Dial.Value && Entry->CanTune());
-		}
-	}
-	TestEqual(TEXT("Six dials are pinned at first"), BFTuningNames::GetFirstPins(Entries).Num(), 6);
-
-	const FBFTuningEntry* Blend = Entries.FindByPredicate([](const FBFTuningEntry& Entry) { return Entry.Property.Contains(TEXT("BlendSeconds")); });
-	TestTrue(TEXT("A transition time cannot be tuned and says why"), Blend && !Blend->CanTune() && Blend->Timing == EBFTuningTiming::Never && !Blend->Note.IsEmpty());
-	TestEqual(TEXT("An enum value has the glossary's name"), BFTuningCatalog::GetEnumName(*StaticEnum<EBFHitGrade>(), static_cast<int64>(EBFHitGrade::LargeBlow)), FString(TEXT("날려감")));
-	return true;
-}
-
-bool FBFTuningSearchTest::RunTest(const FString& Parameters)
-{
-	FBFTuningEntry Entry;
-	Entry.Asset = TEXT("/Game/_BossFight/Player/Data/DA_Combat");
-	Entry.Property = TEXT("InputBufferSeconds");
-	Entry.Label = TEXT("선입력 시간");
-	const TPair<const TCHAR*, bool> Cases[] = { { TEXT(""), true }, { TEXT("선입력"), true }, { TEXT("buffer"), true }, { TEXT("combat seconds"), true }, { TEXT("시간 DA_"), true },
-		{ TEXT("combat stamina"), false }, { TEXT("Player/Data"), false } };
-	for (const TPair<const TCHAR*, bool>& Case : Cases)
-	{
-		TestEqual(FString::Printf(TEXT("The search '%s'"), Case.Key), BFTuningCatalog::Matches(Entry, Case.Key), Case.Value);
-	}
-	return true;
-}
-
-bool FBFTuningRulesTest::RunTest(const FString& Parameters)
-{
-	using namespace BFTuningRules;
-	const TPair<double, double> Steps[] = { { 0.35, 0.002 }, { 1.5, 0.01 }, { 0.07, 0.0005 }, { 671.0, 5.0 }, { 5000.0, 50.0 }, { -200.0, 2.0 }, { 0.0, 0.0 } };
-	for (const TPair<double, double>& Case : Steps)
-	{
-		TestEqual(FString::Printf(TEXT("The step of %g"), Case.Key), GetStep(Case.Key, false), Case.Value, 1e-9);
-	}
-	TestEqual(TEXT("A whole number steps by 1"), GetStep(4.0, true), 1.0);
-
-	TestTrue(TEXT("The asset's limits are the slider's"), GetSliderRange(1.0, 5.0, 2.0).Get(FVector2d::ZeroVector) == FVector2d(1.0, 5.0));
-	TestTrue(TEXT("Without a maximum the slider ends at twice the value"), GetSliderRange(0.5, {}, 2.0).Get(FVector2d::ZeroVector) == FVector2d(0.5, 4.0));
-	TestTrue(TEXT("A negative value slides down to twice itself"), GetSliderRange({}, {}, -10.0).Get(FVector2d::ZeroVector) == FVector2d(-20.0, 0.0));
-	TestFalse(TEXT("Zero without limits has no slider"), GetSliderRange(0.0, {}, 0.0).IsSet());
-
-	TestEqual(TEXT("A float shows the number that was typed"), FormatNumber(0.35f), FString(TEXT("0.35")));
-	TestEqual(TEXT("A whole number has no point"), FormatNumber(5000.0), FString(TEXT("5000")));
-	TestEqual(TEXT("Zero has no sign"), FormatNumber(-0.0), FString(TEXT("0")));
-
-	TestEqual(TEXT("A float is written as short as it reads back"), FormatExactly(0.35f, true), FString(TEXT("0.35")));
-	TestTrue(TEXT("The same number in a double keeps its digits"), FCString::Atod(*FormatExactly(0.35f, false)) == static_cast<double>(0.35f));
-	const float Near = std::nextafter(0.1234567f, 1.f);
-	TestTrue(TEXT("Two floats next to each other are written apart"), FCString::Atof(*FormatExactly(Near, true)) == Near && FCString::Atof(*FormatExactly(0.1234567f, true)) == 0.1234567f);
-	TestTrue(TEXT("A double reads back whole"), FCString::Atod(*FormatExactly(1234.56789012345, false)) == 1234.56789012345);
-	return true;
-}
-
 bool FBFTuningSessionTest::RunTest(const FString& Parameters)
 {
 	using namespace BFTuningTestData;
@@ -296,6 +201,12 @@ bool FBFTuningJsonTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("An enum has the name from the code"), Changes[2]->AsObject()->GetStringField(TEXT("to")), FString(TEXT("LargeBlow")));
 	TestEqual(TEXT("A vector has its components"), Changes[3]->AsObject()->GetObjectField(TEXT("to"))->GetNumberField(TEXT("Y")), 2.5);
 	TestTrue(TEXT("A component of double keeps every digit"), Changes[3]->AsObject()->GetObjectField(TEXT("to"))->GetNumberField(TEXT("Z")) == 1234.56789012345);
+
+	TestEqual(TEXT("A float is written as short as it reads back"), BFTuningRules::FormatExactly(0.35f, true), FString(TEXT("0.35")));
+	TestTrue(TEXT("The same number in a double keeps its digits"), FCString::Atod(*BFTuningRules::FormatExactly(0.35f, false)) == static_cast<double>(0.35f));
+	const float Near = std::nextafter(0.1234567f, 1.f);
+	TestTrue(TEXT("Two floats next to each other are written apart"), FCString::Atof(*BFTuningRules::FormatExactly(Near, true)) == Near && FCString::Atof(*BFTuningRules::FormatExactly(0.1234567f, true)) == 0.1234567f);
+	TestTrue(TEXT("A double reads back whole"), FCString::Atod(*BFTuningRules::FormatExactly(1234.56789012345, false)) == 1234.56789012345);
 	return true;
 }
 

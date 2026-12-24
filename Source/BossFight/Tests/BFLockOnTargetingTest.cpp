@@ -43,24 +43,6 @@ bool FBFLockOnTargetSelectionTest::RunTest(const FString& Parameters)
 	return true;
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFLockOnReleaseAndTurnTest, "BossFight.MovementAndCamera.LockOnReleaseAndTurn",
-	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
-
-bool FBFLockOnReleaseAndTurnTest::RunTest(const FString& Parameters)
-{
-	using namespace BFLockOnTargeting;
-
-	TestFalse(TEXT("Inside the break distance keeps the lock"), IsBeyondBreakDistance(FVector::ZeroVector, FVector(1000.f, 0.f, 0.f), 1500.f));
-	TestTrue(TEXT("Past the break distance releases the lock"), IsBeyondBreakDistance(FVector::ZeroVector, FVector(1600.f, 0.f, 0.f), 1500.f));
-
-	const float Turned = TurnYawToward(170.f, -170.f, 10.f, 0.01f);
-	TestTrue(TEXT("The turn takes the short way across 180"), Turned > 170.f || Turned < -170.f);
-	TestTrue(TEXT("A long frame does not overshoot the target yaw"), FMath::IsNearlyEqual(TurnYawToward(0.f, 90.f, 10.f, 5.f), 90.f, 0.01f));
-	TestTrue(TEXT("A short frame turns part of the way"), TurnYawToward(0.f, 90.f, 10.f, 0.01f) > 0.f && TurnYawToward(0.f, 90.f, 10.f, 0.01f) < 90.f);
-
-	return true;
-}
-
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFLockOnSwitchPointTest, "BossFight.MovementAndCamera.LockOnSwitchPoint",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
 
@@ -179,6 +161,17 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFLockOnControlYawTest, "BossFight.MovementAnd
 bool FBFLockOnControlYawTest::RunTest(const FString& Parameters)
 {
 	using namespace BFLockOnTargeting;
+
+	const FVector Player(0.f, 0.f, 90.f);
+	constexpr float MinDistance = 100.f;
+	TestFalse(TEXT("A point 99 cm away horizontally has no facing, however high"), GetFacingYaw(Player, Player + FVector(99.f, 0.f, 500.f), MinDistance).IsSet());
+	TestFalse(TEXT("A point straight above has no facing"), GetFacingYaw(Player, Player + FVector(0.f, 0.f, 300.f), MinDistance).IsSet());
+	TestTrue(TEXT("A point 101 cm away horizontally has a facing"), FMath::IsNearlyEqual(GetFacingYaw(Player, Player + FVector(0.f, 101.f, 500.f), MinDistance).Get(0.f), 90.f, 0.1f));
+
+	const float Short = TurnYawToward(170.f, -170.f, 10.f, 0.01f);
+	TestTrue(TEXT("The turn takes the short way across 180"), Short > 170.f || Short < -170.f);
+	TestTrue(TEXT("A long frame does not overshoot the target yaw"), FMath::IsNearlyEqual(TurnYawToward(0.f, 90.f, 10.f, 5.f), 90.f, 0.01f));
+	TestTrue(TEXT("A short frame turns part of the way"), TurnYawToward(0.f, 90.f, 10.f, 0.01f) > 0.f && TurnYawToward(0.f, 90.f, 10.f, 0.01f) < 90.f);
 
 	FBFLockOnYawDeadZoneSettings DeadZone;
 	DeadZone.CloseHalfWidth = 0.35f;

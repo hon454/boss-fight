@@ -144,7 +144,7 @@ ROUND = ('Image', None)
 KEY_CAP = ('Box', 0.22)
 PILL = ('Box', 0.3)
 # Room the label keeps on a picture beyond GLYPH_LABEL_PADDING, (left, top, right, bottom), so that its ink stays inside the button and
-# clear of the outline (spec Q-020 AC2, BossFight.UI.Pause.ControlsGuide.Fit.Labels). The caps' top corners curve in at the label's
+# clear of the outline (spec Q-020 AC2). The caps' top corners curve in at the label's
 # height, so the caps stretch wider with their label. The stick pictures draw the stick's head as a circle above the picture's middle
 # with the stick's foot as a ring below it, so the label rises onto the circle, in STICK_LABEL_FONT_SIZE: at 14 pt the R's corners
 # reach the circle, and at 13 pt its leg touches it in a 1280x720 window. Every other label keeps GLYPH_LABEL_FONT_SIZE.

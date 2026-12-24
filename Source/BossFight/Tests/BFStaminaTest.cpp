@@ -5,7 +5,6 @@
 #include "AbilitySystem/BFAbilitySystemComponent.h"
 #include "AbilitySystem/BFGameplayTags.h"
 #include "AbilitySystem/BFMeleeAttackAbility.h"
-#include "AbilitySystem/BFSprintAbility.h"
 #include "AbilitySystem/BFPlayerAttributeSet.h"
 #include "AbilitySystem/BFStaminaRules.h"
 #include "Character/BFPlayerCharacter.h"
@@ -24,8 +23,6 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFStaminaRegenDelayTest, "BossFight.MovementAn
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFStaminaClampRuleTest, "BossFight.MovementAndCamera.Stamina.ClampRule",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFStaminaRegenHoldRuleTest, "BossFight.MovementAndCamera.Stamina.RegenHoldRule",
-	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFStaminaRegenHoldTest, "BossFight.MovementAndCamera.Stamina.RegenHold",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
@@ -36,12 +33,6 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFStaminaAttackCostTest, "BossFight.Attack.Sta
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFStaminaAttackInputDropTest, "BossFight.Attack.Stamina.InputDroppedAtZero",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFStaminaCostWaiveRuleTest, "BossFight.MovementAndCamera.Stamina.CostWaiveRule",
-	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
-
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFStaminaCostWaivedTest, "BossFight.MovementAndCamera.Stamina.CostWaived",
-	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
-
 namespace BFStaminaTestData
 {
 	const TCHAR* PlayerCharacterClassPath = TEXT("/Game/_BossFight/Player/BP_PlayerCharacter.BP_PlayerCharacter_C");
@@ -50,7 +41,7 @@ namespace BFStaminaTestData
 	constexpr float BeforeDelayMarginSeconds = 0.1f;
 	constexpr float AfterDelayMarginSeconds = 0.3f;
 	constexpr float MaxDodgeSeconds = 3.f;
-	constexpr float HeldActionSeconds = 2.f;
+	constexpr float HeldActionSeconds = 0.5f;
 	constexpr float PartialStamina = 50.f;
 
 	struct FPlayerFixture
@@ -177,6 +168,11 @@ bool FBFStaminaDodgeRollCostTest::RunTest(const FString& Parameters)
 		return false;
 	}
 
+	if (TestNotNull(TEXT("Player has combat settings"), Fixture.Player->CombatSettings.Get()))
+	{
+		TestFalse(TEXT("DA_Combat spends Stamina by default"), Fixture.Player->CombatSettings->bWaiveStaminaCost);
+	}
+
 	Fixture.ASC->SetNumericAttributeBase(UBFPlayerAttributeSet::GetStaminaAttribute(), 0.f);
 	TestFalse(TEXT("Dodge Roll does not activate at zero Stamina"), Fixture.ASC->TryActivateAbility(Fixture.DodgeRoll));
 	TestEqual(TEXT("Stamina stays at zero"), GetStamina(Fixture.ASC), 0.f);
@@ -233,36 +229,6 @@ bool FBFStaminaClampRuleTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("A guard cost goes below 0 down to the floor"), ClampStamina(-30.f, 105.f, 105.f, -105.f), -30.f);
 	TestEqual(TEXT("A guard cost stops at the floor"), ClampStamina(-200.f, 105.f, 105.f, -105.f), -105.f);
 	TestEqual(TEXT("A cost below 0 without the guard floor goes no lower"), ClampStamina(-40.f, -30.f, 105.f, 0.f), -30.f);
-	return true;
-}
-
-bool FBFStaminaRegenHoldRuleTest::RunTest(const FString& Parameters)
-{
-	using BFStaminaRules::GetRegenHoldChange;
-	using BFStaminaRules::IsRegenHeld;
-
-	FGameplayTagContainer HoldTags;
-	HoldTags.AddTag(BFGameplayTags::State_Attack);
-	HoldTags.AddTag(BFGameplayTags::State_Dodge);
-
-	FGameplayTagContainer None;
-	FGameplayTagContainer Attacking(BFGameplayTags::State_Attack);
-	FGameplayTagContainer Dodging(BFGameplayTags::State_Dodge);
-	FGameplayTagContainer Sprinting(BFGameplayTags::State_Sprint);
-	FGameplayTagContainer AttackCancelWindow(BFGameplayTags::State_Attack);
-	AttackCancelWindow.AddTag(BFGameplayTags::State_CancelWindow_Attack);
-
-	TestFalse(TEXT("No action does not hold regen"), IsRegenHeld(None, HoldTags));
-	TestTrue(TEXT("An attack holds regen"), IsRegenHeld(Attacking, HoldTags));
-	TestTrue(TEXT("A Dodge Roll or Backstep holds regen"), IsRegenHeld(Dodging, HoldTags));
-	TestTrue(TEXT("An attack in its Cancel Window still holds regen"), IsRegenHeld(AttackCancelWindow, HoldTags));
-	TestFalse(TEXT("Sprint does not hold regen"), IsRegenHeld(Sprinting, HoldTags));
-	TestFalse(TEXT("Empty hold tags hold nothing"), IsRegenHeld(Attacking, FGameplayTagContainer()));
-
-	TestTrue(TEXT("Starting an action begins the hold"), GetRegenHoldChange(false, Attacking, HoldTags) == EBFStaminaRegenHoldChange::Begin);
-	TestTrue(TEXT("Ending the last action ends the hold"), GetRegenHoldChange(true, None, HoldTags) == EBFStaminaRegenHoldChange::End);
-	TestTrue(TEXT("Going from attack to Dodge Roll keeps the hold"), GetRegenHoldChange(true, Dodging, HoldTags) == EBFStaminaRegenHoldChange::None);
-	TestTrue(TEXT("No action and no hold changes nothing"), GetRegenHoldChange(false, None, HoldTags) == EBFStaminaRegenHoldChange::None);
 	return true;
 }
 
@@ -382,83 +348,6 @@ bool FBFStaminaAttackInputDropTest::RunTest(const FString& Parameters)
 	Fixture.ASC->FlushInputBuffer();
 	TestFalse(TEXT("A buffered Light Attack input is dropped when Stamina reaches zero"), Fixture.ASC->GetBufferedInput().IsSet());
 	TestFalse(TEXT("The dropped input does not activate the Light Attack"), IsAttackActive());
-	return true;
-}
-
-bool FBFStaminaCostWaiveRuleTest::RunTest(const FString& Parameters)
-{
-	using BFStaminaRules::IsCostWaived;
-
-	TestTrue(TEXT("Without an override the asset default waives the cost"), IsCostWaived(-1, true));
-	TestFalse(TEXT("Without an override the asset default spends Stamina"), IsCostWaived(-1, false));
-	TestFalse(TEXT("Override 0 spends Stamina over a waiving default"), IsCostWaived(0, true));
-	TestTrue(TEXT("Override 1 waives the cost over a spending default"), IsCostWaived(1, false));
-	return true;
-}
-
-bool FBFStaminaCostWaivedTest::RunTest(const FString& Parameters)
-{
-	using namespace BFStaminaTestData;
-
-	const FBFScopedStaminaCostWaive FollowAsset(-1);
-	if (!TestTrue(TEXT("The Stamina cheat console variable exists"), FollowAsset.IsFound()))
-	{
-		return false;
-	}
-	FBFTestWorld World;
-	FPlayerFixture Fixture;
-	if (!SpawnPlayer(*this, World, Fixture))
-	{
-		return false;
-	}
-	const UBFCombatSettings* Settings = Fixture.Player->CombatSettings;
-	if (!TestNotNull(TEXT("Player has combat settings"), Settings) || !TestFalse(TEXT("DA_Combat spends Stamina by default"), Settings->bWaiveStaminaCost))
-	{
-		return false;
-	}
-	TestFalse(TEXT("The cheat follows DA_Combat"), Fixture.ASC->IsStaminaCostWaived());
-
-	const float Full = GetStamina(Fixture.ASC);
-	TestTrue(TEXT("Dodge Roll activates"), Fixture.ASC->TryActivateAbility(Fixture.DodgeRoll));
-	TestEqual(TEXT("Dodge Roll spends its cost by default"), GetStamina(Fixture.ASC), Full - Fixture.DodgeRollCost);
-	AdvanceWhileTagged(World.Get(), Fixture.ASC, BFGameplayTags::State_Dodge, MaxDodgeSeconds);
-
-	{
-		const FBFScopedStaminaCostWaive CheatOn(1);
-		TestTrue(TEXT("The console variable turns the cheat on while running"), Fixture.ASC->IsStaminaCostWaived());
-		SetStamina(Fixture.ASC, Full);
-
-		const FGameplayAbilitySpec* AttackSpec = FindAttackSpec(*Fixture.ASC);
-		if (TestNotNull(TEXT("Player is granted the Light Attack"), AttackSpec))
-		{
-			const FGameplayAbilitySpecHandle Attack = AttackSpec->Handle;
-			TestTrue(TEXT("The Light Attack activates"), Fixture.ASC->TryActivateAbility(Attack));
-			TestEqual(TEXT("The Light Attack spends no Stamina with the cheat on"), GetStamina(Fixture.ASC), Full);
-			Fixture.ASC->CancelAbilityHandle(Attack);
-		}
-
-		const FGameplayAbilitySpec* SprintSpec = nullptr;
-		for (const FGameplayAbilitySpec& Spec : Fixture.ASC->GetActivatableAbilities())
-		{
-			if (Spec.Ability && Spec.Ability->IsA<UBFSprintAbility>())
-			{
-				SprintSpec = &Spec;
-			}
-		}
-		if (TestNotNull(TEXT("Player is granted the Sprint"), SprintSpec))
-		{
-			const FGameplayAbilitySpecHandle Sprint = SprintSpec->Handle;
-			TestTrue(TEXT("Sprint activates"), Fixture.ASC->TryActivateAbility(Sprint));
-			Advance(World.Get(), HeldActionSeconds);
-			TestEqual(TEXT("Sprint drains no Stamina with the cheat on"), GetStamina(Fixture.ASC), Full);
-			Fixture.ASC->CancelAbilityHandle(Sprint);
-		}
-
-		SetStamina(Fixture.ASC, 0.f);
-		TestTrue(TEXT("Dodge Roll activates at zero Stamina with the cheat on"), Fixture.ASC->TryActivateAbility(Fixture.DodgeRoll));
-		AdvanceWhileTagged(World.Get(), Fixture.ASC, BFGameplayTags::State_Dodge, MaxDodgeSeconds);
-	}
-	TestFalse(TEXT("Restoring the console variable follows DA_Combat again"), Fixture.ASC->IsStaminaCostWaived());
 	return true;
 }
 

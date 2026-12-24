@@ -26,6 +26,13 @@ namespace BFTestMontageWindows
 		}
 		return Windows;
 	}
+
+	// The montage's first window of the tag. Tests take their moments from here, so that moving a window does not break them.
+	inline FBFTestMontageWindow FindWindow(const UAnimMontage& Montage, const FGameplayTag& Tag)
+	{
+		const TArray<FBFTestMontageWindow> Found = ReadGrantTagWindows(Montage).FindRef(Tag);
+		return ensureMsgf(Found.Num() > 0, TEXT("%s has no %s window"), *Montage.GetName(), *Tag.ToString()) ? Found[0] : FBFTestMontageWindow();
+	}
 }
 
 #endif
