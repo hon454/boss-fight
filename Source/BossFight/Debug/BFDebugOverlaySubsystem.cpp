@@ -414,7 +414,10 @@ void UBFDebugOverlaySubsystem::DrawWindows(UCanvas& Canvas, float X, float& Y) c
 		{ BFGameplayTags::State_CancelWindow_Attack, TEXT("공격 캔슬 타이밍") },
 		{ BFGameplayTags::State_CancelWindow_Dodge, TEXT("회피 캔슬 타이밍") },
 		{ BFGameplayTags::State_CancelWindow_Move, TEXT("이동 캔슬 타이밍") },
+		{ BFGameplayTags::State_CancelWindow_Guard, TEXT("가드 캔슬 타이밍") },
+		{ BFGameplayTags::State_CancelWindow_Flask, TEXT("Flask 캔슬 타이밍") },
 		{ BFGameplayTags::State_InputWindow_Dodge, TEXT("회피 입력 접수 구간") },
+		{ BFGameplayTags::State_InputWindow_Flask, TEXT("Flask 입력 접수 구간") },
 	};
 
 	BFDebugOverlay::DrawLine(Canvas, X, Y, TEXT("구간"), BFDebugOverlay::HeadingColor);

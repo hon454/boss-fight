@@ -39,7 +39,7 @@ namespace BFBossMouthRules
 
 namespace BFBossMouth
 {
-	// World directions of the gape's middle and of the upper jaw on the mesh's current pose. False when a bone is missing.
+	// World directions of the line Lean picks inside the gape and of the upper jaw on the mesh's current pose. False when a bone is missing.
 	BOSSFIGHT_API bool Directions(const USkeletalMeshComponent& Mesh, const FBFBossMouth& Mouth, FVector& OutGap, FVector& OutUpper);
 	// The same with the lower jaw held at OpeningInUpper, its turn from the reference pose in the upper jaw bone's space, instead
 	// of where the pose has it.

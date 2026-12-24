@@ -347,9 +347,8 @@ FIRE_FOLLOW_THROUGH = 2.60
 FIRE_RADIUS = 100.0
 FIRE_SPEED = 2200.0
 FIRE_RANGE = 3500.0
-# The ball leaves along the snout (Head to the nostrils' midpoint), the line the eye reads as the head's, and turns at most
-# The ball leaves along the middle of the open mouth, between the upper jaw (Head to the nostrils) and the lower jaw (Jaw), and turns
-# at most FIRE_AIM_CONE toward the target. The look-at aims that same middle line, so a target the neck cannot reach is missed
+# The ball leaves along the line FIRE_MOUTH's lean picks between the upper jaw (Head to the nostrils) and the lower jaw (Jaw), and turns
+# at most FIRE_AIM_CONE toward the target. The look-at aims that same line, so a target the neck cannot reach is missed
 # instead of hit with a kink at the mouth (user, 2026-12-17: "the ball leaves at an obtuse angle to the head", and a sketch of the
 # line between the jaws).
 FIRE_AIM_CONE = 3.0
@@ -446,7 +445,7 @@ def look_at_settings(name, v, mouth_origin, mouth_opening):
     return s
 
 def fireball_look_at(loop):
-    # The head holds the opening of the shot frame, so the jaw's snap brings the mouth's middle onto the target instead of the
+    # The head holds the opening of the shot frame, so the jaw's snap brings the mouth's line onto the target instead of the
     # head swinging after it.
     return look_at_settings('DA_Dragon_LookAt_Fireball', FIRE_LOOK_AT, FIRE_MOUTH['lower_jaw_bone'], jaw_opening_at(loop, FIRE_LAUNCH))
 

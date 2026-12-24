@@ -39,8 +39,8 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Spawn")
 	FVector SpawnDirection = FVector::ForwardVector;
 
-	// Straight only: when set, flies out of the middle of the open mouth instead of along SpawnDirection. bAimAtTarget then turns
-	// it toward the target inside its cone.
+	// Straight only: when set, flies along the line Mouth.Lean picks inside the open mouth instead of along SpawnDirection. bAimAtTarget then
+	// turns it toward the target inside its cone.
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Spawn")
 	FBFBossMouth Mouth;
 
