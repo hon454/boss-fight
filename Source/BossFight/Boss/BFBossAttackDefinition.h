@@ -69,8 +69,8 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Hit Sweep")
 	TArray<FBFBoneSweepShape> Shapes;
 
-	// The shapes of each hit window, in the order the windows open in the montage. A window without an entry, or with an
-	// empty one, sweeps Shapes.
+	// The shapes of each hit window, in the order the windows open in the montage. Either empty, and every window sweeps
+	// Shapes, or one entry for each hit window (projectile windows do not count). A window with an empty entry sweeps Shapes.
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Hit Sweep")
 	TArray<FBFBoneSweepShapeList> WindowShapes;
 
@@ -86,8 +86,9 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Damage")
 	TObjectPtr<const UBFAttackDefinition> HitAttack;
 
-	// The hit attack of each hit window, in the order the windows open in the montage. A window without an entry, or with
-	// an empty one, uses HitAttack, so an attack whose windows all deal the same damage leaves this empty.
+	// The hit attack of each hit window, in the order the windows open in the montage. Either empty, when all windows deal
+	// the same damage and use HitAttack, or one entry for each hit window (projectile windows do not count). A window with an
+	// empty entry uses HitAttack.
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Damage")
 	TArray<TObjectPtr<const UBFAttackDefinition>> WindowHitAttacks;
 

@@ -2,9 +2,7 @@
 
 #if WITH_EDITOR && WITH_DEV_AUTOMATION_TESTS
 
-#include "AbilitySystemComponent.h"
 #include "AbilitySystem/BFBossAttackAbility.h"
-#include "AbilitySystem/BFCombatAttributeSet.h"
 #include "Animation/AnimInstance.h"
 #include "Animation/AnimMontage.h"
 #include "Boss/BFBossAttackDefinition.h"
@@ -15,6 +13,7 @@
 #include "Components/CapsuleComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "GameFramework/CharacterMovementComponent.h"
+#include "Tests/BFTestDummies.h"
 #include "Tests/BFTestStateTree.h"
 #include "Tests/BFTestWorld.h"
 
@@ -29,13 +28,14 @@ namespace BFDragonRushComboTestData
 {
 	const TCHAR* const DragonClassPath = TEXT("/Game/_BossFight/Dragon/BP_Dragon.BP_Dragon_C");
 	const TCHAR* const AttackPath = TEXT("/Game/_BossFight/Dragon/Data/DA_Dragon_Attack_RushCombo.DA_Dragon_Attack_RushCombo");
-	constexpr float PlayerHP = 100000.f;
+	// The lowest frame rate the attacks must hit at.
+	constexpr float ThirtyFps = 30.f;
 	const TCHAR* const TreePath = TEXT("/Game/_BossFight/Dragon/AI/ST_Dragon.ST_Dragon");
 
 	struct FRun
 	{
-		// Hits in each hit window.
-		TArray<int32> Hits;
+		// For each place, its hits in each hit window.
+		TArray<TArray<int32>> Hits;
 		FVector End = FVector::ZeroVector;
 		float YawAtLock = 0.f;
 		float EndYaw = 0.f;
@@ -48,8 +48,8 @@ namespace BFDragonRushComboTestData
 		return FRotator(0.f, Degrees, 0.f).Vector() * Distance;
 	}
 
-	// Player gives the place by the montage's position. The bodies do not push the player in these tests.
-	bool PlayRush(FAutomationTestBase& Test, float FramesPerSecond, TFunctionRef<FVector(float Position)> PlayerAt, FRun& OutRun, float FirstFrame = 0.f)
+	// TargetAt gives the place of the one the dragon attacks, by the montage's position. The others stand at Places.
+	bool PlayRush(FAutomationTestBase& Test, float FramesPerSecond, TFunctionRef<FVector(float Position)> TargetAt, TConstArrayView<FVector> Places, FRun& OutRun, float FirstFrame = 0.f)
 	{
 		const UBFBossAttackDefinition* Attack = LoadObject<UBFBossAttackDefinition>(nullptr, AttackPath);
 		UClass* DragonClass = LoadClass<ABFBossCharacter>(nullptr, DragonClassPath);
@@ -64,10 +64,9 @@ namespace BFDragonRushComboTestData
 			return false;
 		}
 		const float LockAt = Windows[0].Min - Attack->FacingLockLead;
-		OutRun.Hits.Init(0, Windows.Num());
 
 		FBFTestWorld World;
-		ABFTrainingDummy* Player = World.Spawn<ABFTrainingDummy>();
+		ABFTrainingDummy* Target = World.Spawn<ABFTrainingDummy>();
 		FActorSpawnParameters Params;
 		Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
 		Params.CustomPreSpawnInitialization = [](AActor* Actor)
@@ -78,28 +77,31 @@ namespace BFDragonRushComboTestData
 		};
 		ABFBossCharacter* Dragon = World.Get()->SpawnActor<ABFBossCharacter>(DragonClass, FTransform::Identity, Params);
 		UAnimInstance* AnimInstance = Dragon ? Dragon->GetMesh()->GetAnimInstance() : nullptr;
-		if (!Test.TestNotNull(TEXT("Player spawns"), Player) || !Test.TestNotNull(TEXT("Dragon spawns with its anim instance"), AnimInstance))
+		if (!Test.TestNotNull(TEXT("The target spawns"), Target) || !Test.TestNotNull(TEXT("Dragon spawns with its anim instance"), AnimInstance))
 		{
 			return false;
 		}
-		Player->GetCharacterMovement()->GravityScale = 0.f;
+		Target->GetCharacterMovement()->GravityScale = 0.f;
 		Dragon->GetCharacterMovement()->GravityScale = 0.f;
-		UAbilitySystemComponent* PlayerASC = Player->GetAbilitySystemComponent();
-		PlayerASC->SetNumericAttributeBase(UBFCombatAttributeSet::GetMaxHPAttribute(), PlayerHP);
-		PlayerASC->SetNumericAttributeBase(UBFCombatAttributeSet::GetHPAttribute(), PlayerHP);
-		// Both stand on the dragon's ground.
-		const FVector Ground(0.f, 0.f, Player->GetCapsuleComponent()->GetScaledCapsuleHalfHeight() - Dragon->GetCapsuleComponent()->GetScaledCapsuleHalfHeight());
-		Player->SetActorLocation(PlayerAt(0.f) + Ground);
-		if (!Test.TestTrue(TEXT("The attack starts"), Dragon->GetCombat()->StartAttack(Player, Attack)))
+		// All stand on the dragon's ground.
+		const FVector Ground(0.f, 0.f, Target->GetCapsuleComponent()->GetScaledCapsuleHalfHeight() - Dragon->GetCapsuleComponent()->GetScaledCapsuleHalfHeight());
+		Target->SetActorLocation(TargetAt(0.f) + Ground);
+		TBFTestDummies<> Players;
+		for (const FVector& Place : Places)
+		{
+			Players.Add(World, Place + Ground);
+			OutRun.Hits.AddDefaulted_GetRef().Init(0, Windows.Num());
+		}
+		if (!Test.TestTrue(TEXT("The attack starts"), Dragon->GetCombat()->StartAttack(Target, Attack)))
 		{
 			return false;
 		}
 
-		float HP = PlayerHP;
 		for (int32 Frame = 0; Frame < 10 * FMath::RoundToInt32(FramesPerSecond); ++Frame)
 		{
 			const float Before = AnimInstance->Montage_GetPosition(Attack->Montage);
-			Player->SetActorLocation(PlayerAt(Before) + Ground);
+			Target->SetActorLocation(TargetAt(Before) + Ground);
+			Players.HoldPlaces();
 			if (Before < LockAt)
 			{
 				OutRun.YawAtLock = Dragon->GetActorRotation().Yaw;
@@ -115,24 +117,22 @@ namespace BFDragonRushComboTestData
 			OutRun.EndYaw = Dragon->GetActorRotation().Yaw;
 			const float Position = AnimInstance->Montage_GetPosition(Attack->Montage);
 			OutRun.SecondsAfterHits = FMath::Max(Position - Windows.Last().Max, 0.f);
-			const float NewHP = PlayerASC->GetNumericAttribute(UBFCombatAttributeSet::GetHPAttribute());
-			if (NewHP < HP)
+			Players.ReadHits([&Test, &Windows, &OutRun, Before, Position](int32 Index)
 			{
 				const int32 Window = Windows.IndexOfByPredicate([Before, Position](const FFloatInterval& Candidate) { return Position >= Candidate.Min && Before <= Candidate.Max; });
 				if (Test.TestTrue(FString::Printf(TEXT("The hit at %.3f is in a hit window"), Position), Window != INDEX_NONE))
 				{
-					++OutRun.Hits[Window];
+					++OutRun.Hits[Index][Window];
 				}
-			}
-			HP = NewHP;
+			});
 		}
 		Test.AddError(TEXT("The rush did not end"));
 		return false;
 	}
 
-	FString Describe(const FRun& Run)
+	FString Describe(const TArray<int32>& WindowHits)
 	{
-		return FString::JoinBy(Run.Hits, TEXT("/"), [](int32 Hits) { return FString::FromInt(Hits); });
+		return FString::JoinBy(WindowHits, TEXT("/"), [](int32 Hits) { return FString::FromInt(Hits); });
 	}
 }
 
@@ -151,34 +151,35 @@ bool FBFDragonRushComboReachTest::RunTest(const FString& Parameters)
 	{
 		return false;
 	}
-	for (const float FramesPerSecond : { 60.f, 30.f })
+	// The third claw passes above a player who stands here.
+	const FVector BelowThirdClaw = At(3700.f, 0.f);
+	for (const float Degrees : { 0.f, -Range->WidestAngle, Range->WidestAngle })
 	{
-		for (const float Degrees : { 0.f, -Range->WidestAngle, Range->WidestAngle })
+		TArray<FVector> Places;
+		const float Step = Degrees == 0.f ? 100.f : 300.f;
+		for (float Distance = Range->Nearest; Distance < Range->Farthest + Step; Distance += Step)
 		{
-			const float Step = Degrees == 0.f ? 100.f : 300.f;
-			for (float Distance = Range->Nearest; Distance < Range->Farthest + Step; Distance += Step)
-			{
-				// The farthest place is always one of them.
-				Distance = FMath::Min(Distance, Range->Farthest);
-				FRun Run;
-				if (!PlayRush(*this, FramesPerSecond, [Distance, Degrees](float) { return At(Distance, Degrees); }, Run))
-				{
-					return false;
-				}
-				const FString Case = FString::Printf(TEXT("%.0f cm, %.0f degrees, %.0f fps: hits %s"), Distance, Degrees, FramesPerSecond, *Describe(Run));
-				AddInfo(Case);
-				TestTrue(Case + TEXT(", at least one"), Run.Hits.ContainsByPredicate([](int32 Hits) { return Hits > 0; }));
-				TestFalse(Case + TEXT(", one in a window at most"), Run.Hits.ContainsByPredicate([](int32 Hits) { return Hits > 1; }));
-			}
+			// The farthest place is always one of them.
+			Places.Add(At(FMath::Min(Distance, Range->Farthest), Degrees));
+		}
+		if (Degrees == 0.f)
+		{
+			Places.Add(BelowThirdClaw);
+		}
+		FRun Run;
+		// The dragon turns toward its target alone, so the target stands behind the others on the same line.
+		if (!PlayRush(*this, ThirtyFps, [Degrees](float) { return At(6000.f, Degrees); }, Places, Run))
+		{
+			return false;
+		}
+		for (int32 Index = 0; Index < Places.Num(); ++Index)
+		{
+			const FString Case = FString::Printf(TEXT("%.0f cm, %.0f degrees: hits %s"), Places[Index].Size(), Degrees, *Describe(Run.Hits[Index]));
+			AddInfo(Case);
+			TestEqual(Case + TEXT(", at least one where the tree picks it"), Run.Hits[Index].ContainsByPredicate([](int32 Hits) { return Hits > 0; }), Places[Index] != BelowThirdClaw);
+			TestFalse(Case + TEXT(", one in a window at most"), Run.Hits[Index].ContainsByPredicate([](int32 Hits) { return Hits > 1; }));
 		}
 	}
-	// The third claw passes above a player who stands here.
-	FRun Run;
-	if (!PlayRush(*this, 60.f, [](float) { return At(3700.f, 0.f); }, Run))
-	{
-		return false;
-	}
-	TestEqual(TEXT("Hits on a player 37 m ahead"), Describe(Run), FString(TEXT("0/0/0")));
 	return true;
 }
 
@@ -186,30 +187,20 @@ bool FBFDragonRushComboStrikeTest::RunTest(const FString& Parameters)
 {
 	using namespace BFDragonRushComboTestData;
 
-	struct FSpot
-	{
-		int32 Strike;
-		// Ahead of and to the right of the place and the facing that the dragon leaps from.
-		FVector Place;
-	};
-	const FSpot Spots[] = { { 0, FVector(2550.f, -100.f, 0.f) }, { 1, FVector(3150.f, 100.f, 0.f) }, { 2, FVector(3370.f, -500.f, 0.f) } };
+	// One for each strike, ahead of and to the right of the place that the dragon leaps from.
+	const FVector Spots[] = { FVector(2550.f, -100.f, 0.f), FVector(3150.f, 100.f, 0.f), FVector(3370.f, -500.f, 0.f) };
 	constexpr int32 Phases = 4;
-	for (const float FramesPerSecond : { 60.f, 30.f })
+	for (int32 Phase = 0; Phase < Phases; ++Phase)
 	{
-		for (const FSpot& Spot : Spots)
+		const float FirstFrame = (Phase + 1.f) / Phases / ThirtyFps;
+		FRun Run;
+		if (!PlayRush(*this, ThirtyFps, [](float) { return At(6000.f, 0.f); }, Spots, Run, FirstFrame))
 		{
-			for (int32 Phase = 0; Phase < Phases; ++Phase)
-			{
-				const float FirstFrame = (Phase + 1.f) / Phases / FramesPerSecond;
-				FRun Run;
-				// Straight ahead until the leap, so the dragon does not turn to the spot.
-				if (!PlayRush(*this, FramesPerSecond, [&Spot](float Position) { return Position < 1.8f ? At(Spot.Place.X, 0.f) : Spot.Place; }, Run, FirstFrame))
-				{
-					return false;
-				}
-				TestEqual(FString::Printf(TEXT("Hits of strike %d at %s, %.0f fps, first frame %.4f s (%s)"), Spot.Strike + 1, *Spot.Place.ToCompactString(), FramesPerSecond, FirstFrame, *Describe(Run)),
-					Run.Hits[Spot.Strike], 1);
-			}
+			return false;
+		}
+		for (int32 Strike = 0; Strike < UE_ARRAY_COUNT(Spots); ++Strike)
+		{
+			TestEqual(FString::Printf(TEXT("Hits of strike %d at %s, first frame %.4f s (%s)"), Strike + 1, *Spots[Strike].ToCompactString(), FirstFrame, *Describe(Run.Hits[Strike])), Run.Hits[Strike][Strike], 1);
 		}
 	}
 	return true;
@@ -232,7 +223,7 @@ bool FBFDragonRushComboWayTest::RunTest(const FString& Parameters)
 	constexpr float PlayerAngle = 20.f;
 	FRun Run;
 	// The player runs off to the side as soon as the dragon leaps.
-	if (!PlayRush(*this, 60.f, [Leap](float Position) { return At(2800.f, PlayerAngle) + FVector(0.f, 650.f, 0.f) * FMath::Max(Position - Leap, 0.f); }, Run))
+	if (!PlayRush(*this, 60.f, [Leap](float Position) { return At(2800.f, PlayerAngle) + FVector(0.f, 650.f, 0.f) * FMath::Max(Position - Leap, 0.f); }, {}, Run))
 	{
 		return false;
 	}

@@ -17,7 +17,6 @@
 #include "Animation/AnimMontage.h"
 #include "Boss/BFBossLocomotionRules.h"
 #include "Boss/BFBossLocomotionSettings.h"
-#include "Components/StateTreeAIComponent.h"
 #include "Components/CapsuleComponent.h"
 #include "Abilities/GameplayAbilityTargetTypes.h"
 #include "AbilitySystem/BFAbilitySystemComponent.h"
@@ -27,6 +26,8 @@
 #include "Combat/BFHitSweepComponent.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GameplayEffect.h"
+#include "Tests/BFTestBossAttacks.h"
+#include "Tests/BFTestDummies.h"
 #include "Tests/BFTestWorld.h"
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFBossAttackHitsOncePerWindowTest, "BossFight.Dragon.Attack.HitsOncePerWindow",
@@ -41,17 +42,9 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFSwordHitsDragonTest, "BossFight.Dragon.Sword
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFBossOutOfHPTest, "BossFight.Dragon.OutOfHP",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFBossTurnTargetLockTest, "BossFight.Dragon.Turn.TargetFixedAtStart",
-	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFBossTurnClipByAngleTest, "BossFight.Dragon.Turn.ClipByAngle",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFBossWindowHitAttackRulesTest, "BossFight.Dragon.Attack.WindowHitAttackChoice",
-	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFBossDamagePerWindowTest, "BossFight.Dragon.Attack.DamagePerWindow",
-	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFBossStartAIOnBeginPlayTest, "BossFight.Dragon.AI.StartOnBeginPlay",
-	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFBossDeadStateTest, "BossFight.Dragon.AI.DeadState",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
 
 namespace BFBossCombatTestData
@@ -59,8 +52,6 @@ namespace BFBossCombatTestData
 	const TCHAR* DragonClassPath = TEXT("/Game/_BossFight/Dragon/BP_Dragon.BP_Dragon_C");
 	const TCHAR* ClawSwipeAttackPath = TEXT("/Game/_BossFight/Dragon/Data/DA_Dragon_Attack_RightClawSwipe.DA_Dragon_Attack_RightClawSwipe");
 	const TCHAR* SwipeAttackPath = TEXT("/Game/_BossFight/Dragon/Data/DA_Dragon_Attack_TailSwipeDouble.DA_Dragon_Attack_TailSwipeDouble");
-	const TCHAR* TurnLeftClawSwipeAttackPath = TEXT("/Game/_BossFight/Dragon/Data/DA_Dragon_Attack_TurnLeftClawSwipe.DA_Dragon_Attack_TurnLeftClawSwipe");
-	const TCHAR* TurnRightClawSwipeAttackPath = TEXT("/Game/_BossFight/Dragon/Data/DA_Dragon_Attack_TurnRightClawSwipe.DA_Dragon_Attack_TurnRightClawSwipe");
 	const FVector TargetLocation(1000.f, 0.f, 0.f);
 	constexpr float TargetHP = 10000.f;
 	constexpr float TickSeconds = 1.f / 60.f;
@@ -107,14 +98,6 @@ namespace BFBossCombatTestData
 		Scene.TargetASC->SetNumericAttributeBase(UBFCombatAttributeSet::GetMaxHPAttribute(), TargetHP);
 		Scene.TargetASC->SetNumericAttributeBase(UBFCombatAttributeSet::GetHPAttribute(), TargetHP);
 		return true;
-	}
-
-	// A spawned dragon has no controller by default. A placed one is possessed before its BeginPlay; this makes the spawned one the same.
-	void PrepareDragonAI(AActor& Actor, bool bStartAI)
-	{
-		ABFBossCharacter& Dragon = *CastChecked<ABFBossCharacter>(&Actor);
-		Dragon.AutoPossessAI = EAutoPossessAI::PlacedInWorldOrSpawned;
-		Dragon.bStartAIOnBeginPlay = bStartAI;
 	}
 
 	void Tick(FBFTestWorld& World)
@@ -388,68 +371,31 @@ bool FBFBossAttackTrackingOffTest::RunTest(const FString& Parameters)
 	}
 	TestTrue(FString::Printf(TEXT("The claw swipe still tracks (%.1f deg/s)"), ClawSwipe->TrackingRate), ClawSwipe->TrackingRate > 0.f);
 
-	struct FCase
+	const UBFBossAttackDefinition* Tail = LoadObject<UBFBossAttackDefinition>(nullptr, SwipeAttackPath);
+	TArray<FYawSample> First;
+	TArray<FYawSample> Second;
+	if (!TestNotNull(TEXT("Double tail swipe loads"), Tail) || !RecordWindUpYaw(*this, *Tail, 180.f, First) || !RecordWindUpYaw(*this, *Tail, 150.f, Second))
 	{
-		const TCHAR* AttackPath;
-		float Bearing;
-		float OtherBearing;
-	};
-	const FCase Cases[] = {
-		{ SwipeAttackPath, 180.f, 150.f },
-		{ TurnLeftClawSwipeAttackPath, -90.f, -60.f },
-		{ TurnRightClawSwipeAttackPath, 90.f, 60.f }
-	};
-	for (const FCase& Case : Cases)
-	{
-		const UBFBossAttackDefinition* Attack = LoadObject<UBFBossAttackDefinition>(nullptr, Case.AttackPath);
-		TArray<FYawSample> First;
-		TArray<FYawSample> Second;
-		if (!TestNotNull(Case.AttackPath, Attack) || !RecordWindUpYaw(*this, *Attack, Case.Bearing, First) || !RecordWindUpYaw(*this, *Attack, Case.OtherBearing, Second))
-		{
-			return false;
-		}
-		const FString Name = Attack->GetName();
-		TestEqual(FString::Printf(TEXT("%s does not track"), *Name), Attack->TrackingRate, 0.f);
-		TestEqual(FString::Printf(TEXT("%s does not track in its hit window"), *Name), Attack->HitTrackingRate, 0.f);
-		const int32 Count = FMath::Min(First.Num(), Second.Num());
-		float MaxPositionGap = 0.f;
-		float MaxYawGap = 0.f;
-		for (int32 Index = 0; Index < Count; ++Index)
-		{
-			MaxPositionGap = FMath::Max(MaxPositionGap, FMath::Abs(First[Index].Position - Second[Index].Position));
-			MaxYawGap = FMath::Max(MaxYawGap, FMath::Abs(FMath::FindDeltaAngleDegrees(First[Index].Yaw, Second[Index].Yaw)));
-		}
-		TestEqual(FString::Printf(TEXT("%s: both runs reach the first hit window on the same frame"), *Name), First.Num(), Second.Num());
-		TestTrue(FString::Printf(TEXT("%s: both runs sample the same montage positions (max gap %.4f)"), *Name, MaxPositionGap), MaxPositionGap <= UE_KINDA_SMALL_NUMBER);
-		TestTrue(FString::Printf(TEXT("%s: a target 30 degrees apart does not change the wind-up yaw (max gap %.4f, end yaw %.2f)"), *Name, MaxYawGap, First.Last().Yaw), MaxYawGap <= Tolerance);
+		return false;
 	}
+	TestEqual(TEXT("The tail swipe does not track"), Tail->TrackingRate, 0.f);
+	TestEqual(TEXT("The tail swipe does not track in its hit windows"), Tail->HitTrackingRate, 0.f);
+	const int32 Count = FMath::Min(First.Num(), Second.Num());
+	float MaxPositionGap = 0.f;
+	float MaxYawGap = 0.f;
+	for (int32 Index = 0; Index < Count; ++Index)
+	{
+		MaxPositionGap = FMath::Max(MaxPositionGap, FMath::Abs(First[Index].Position - Second[Index].Position));
+		MaxYawGap = FMath::Max(MaxYawGap, FMath::Abs(FMath::FindDeltaAngleDegrees(First[Index].Yaw, Second[Index].Yaw)));
+	}
+	TestEqual(TEXT("Both runs reach the first hit window on the same frame"), First.Num(), Second.Num());
+	TestTrue(FString::Printf(TEXT("Both runs sample the same montage positions (max gap %.4f)"), MaxPositionGap), MaxPositionGap <= UE_KINDA_SMALL_NUMBER);
+	TestTrue(FString::Printf(TEXT("A target 30 degrees apart does not change the wind-up yaw (max gap %.4f, end yaw %.2f)"), MaxYawGap, First.Last().Yaw), MaxYawGap <= Tolerance);
 	return true;
 }
 
 namespace BFBossCombatTestData
 {
-	const TCHAR* TailSwipeDoubleAttackPath = TEXT("/Game/_BossFight/Dragon/Data/DA_Dragon_Attack_TailSwipeDouble.DA_Dragon_Attack_TailSwipeDouble");
-	// The left forepaw's swipe (spec 2026-12-18-dragon-left-claw-swipe), the right swipe's values mirrored.
-	const TCHAR* LeftClawSwipeAttackPath = TEXT("/Game/_BossFight/Dragon/Data/DA_Dragon_Attack_LeftClawSwipe.DA_Dragon_Attack_LeftClawSwipe");
-	// The left forepaw's slam (spec 2026-12-18-dragon-left-claw-slam), the right slam's values mirrored.
-	const TCHAR* LeftClawSlamAttackPath = TEXT("/Game/_BossFight/Dragon/Data/DA_Dragon_Attack_LeftClawSlam.DA_Dragon_Attack_LeftClawSlam");
-	// The right forepaw's slam, its shapes matched to the left slam's on 2026-12-18.
-	const TCHAR* RightClawSlamAttackPath = TEXT("/Game/_BossFight/Dragon/Data/DA_Dragon_Attack_RightClawSlam.DA_Dragon_Attack_RightClawSlam");
-
-	// World points of every shape's ends (a sphere has one, a capsule two), on the current pose.
-	void ShapePoints(const USkeletalMeshComponent& Mesh, const UBFBossAttackDefinition& Attack, TArray<FVector>& OutPoints)
-	{
-		OutPoints.Reset();
-		for (const FBFBoneSweepShape& Shape : Attack.Shapes)
-		{
-			OutPoints.Add(Mesh.GetSocketTransform(Shape.Bone).TransformPosition(Shape.Offset));
-			if (Shape.IsCapsule())
-			{
-				OutPoints.Add(Mesh.GetSocketTransform(Shape.EndBone).TransformPosition(Shape.EndOffset));
-			}
-		}
-	}
-
 	// Puts a floor under the dragon and lets it walk, as in PIE. SpawnScene leaves the dragon unpossessed with no floor, so its
 	// movement mode stays None: the montage's root motion is extracted but never moves or turns the actor. That hid the double
 	// tail swipe's second swing, which plays while the clip's root turns and travels 900 cm along the starting facing.
@@ -464,119 +410,202 @@ namespace BFBossCombatTestData
 		return Test.TestEqual(TEXT("The dragon walks on the floor"), static_cast<int32>(Scene.Dragon->GetCharacterMovement()->MovementMode.GetValue()), static_cast<int32>(MOVE_Walking));
 	}
 
-	// Plays the attack at 60 Hz with no target in reach and returns the middle of the fastest one-frame step inside the hit windows.
-	bool FindFastestSegment(FAutomationTestBase& Test, const UBFBossAttackDefinition& Attack, FVector& OutPoint, float& OutSpeed, float& OutMontagePosition)
+	// The shapes one hit window sweeps. Read from the asset here, not through BFBoneSweepRules::SelectWindowShapes, so that a wrong choice there shows.
+	const TArray<FBFBoneSweepShape>& ReadWindowShapes(const UBFBossAttackDefinition& Attack, int32 Window)
 	{
-		FBFTestWorld World;
-		FBossCombatScene Scene;
-		if (!SpawnScene(Test, World, Scene))
-		{
-			return false;
-		}
-		if (!StandOnFloor(Test, World, Scene))
-		{
-			return false;
-		}
-		Scene.Target->SetActorLocation(FVector(50000.f, 50000.f, 0.f));
-		if (!Test.TestTrue(TEXT("The attack starts for the 60 Hz pass"), Scene.Combat->StartAttack(Scene.Target, &Attack)))
-		{
-			return false;
-		}
-		OutSpeed = 0.f;
-		TArray<FVector> Previous;
-		TArray<FVector> Current;
-		bool bPreviousInWindow = false;
-		for (int32 Frame = 0; Frame < 600 && IsAttackAbilityActive(*Scene.DragonASC); ++Frame)
-		{
-			Tick(World);
-			ShapePoints(*Scene.Dragon->GetMesh(), Attack, Current);
-			const bool bInWindow = Scene.DragonASC->HasMatchingGameplayTag(BFGameplayTags::State_HitWindow);
-			if (bInWindow && bPreviousInWindow)
-			{
-				for (int32 Index = 0; Index < Current.Num(); ++Index)
-				{
-					const float Speed = FVector::Dist(Previous[Index], Current[Index]) / TickSeconds;
-					if (Speed > OutSpeed)
-					{
-						OutSpeed = Speed;
-						OutPoint = (Previous[Index] + Current[Index]) * 0.5f;
-						OutMontagePosition = Scene.Dragon->GetMesh()->GetAnimInstance()->Montage_GetPosition(Attack.Montage) - TickSeconds * 0.5f;
-					}
-				}
-			}
-			Previous = Current;
-			bPreviousInWindow = bInWindow;
-		}
-		return Test.TestTrue(TEXT("The hit window was seen at 60 Hz"), OutSpeed > 0.f);
+		return Attack.WindowShapes.IsValidIndex(Window) && !Attack.WindowShapes[Window].Shapes.IsEmpty() ? Attack.WindowShapes[Window].Shapes : Attack.Shapes;
 	}
 
-	void CheckHitAtThirtyFps(FAutomationTestBase& Test, const TCHAR* AttackPath)
+	// World points of every shape's ends (a sphere has one, a capsule two), on the current pose.
+	void ShapePoints(const USkeletalMeshComponent& Mesh, TConstArrayView<FBFBoneSweepShape> Shapes, TArray<FVector>& OutPoints)
 	{
-		const UBFBossAttackDefinition* Attack = LoadObject<UBFBossAttackDefinition>(nullptr, AttackPath);
-		if (!Test.TestNotNull(TEXT("Attack loads"), Attack))
+		OutPoints.Reset();
+		for (const FBFBoneSweepShape& Shape : Shapes)
 		{
-			return;
+			OutPoints.Add(Mesh.GetSocketTransform(Shape.Bone).TransformPosition(Shape.Offset));
+			if (Shape.IsCapsule())
+			{
+				OutPoints.Add(Mesh.GetSocketTransform(Shape.EndBone).TransformPosition(Shape.EndOffset));
+			}
 		}
+	}
+
+	struct FSweptWindow
+	{
+		// The middle of the fastest one-frame step of the window's shapes.
 		FVector FastestPoint = FVector::ZeroVector;
 		float FastestSpeed = 0.f;
 		float FastestPosition = -1.f;
-		if (!FindFastestSegment(Test, *Attack, FastestPoint, FastestSpeed, FastestPosition))
-		{
-			return;
-		}
-		Test.AddInfo(FString::Printf(TEXT("%s fastest step %.0f cm/s at montage %.3f s, %s"), *Attack->GetName(), FastestSpeed, FastestPosition, *FastestPoint.ToString()));
+		// Where the montage was when this window hit the dummy that stands for it.
+		TArray<float> HitPositions;
+	};
 
+	struct FSweptAttack
+	{
+		TArray<FSweptWindow> Windows;
+		float LockedYaw = 0.f;
+		bool bLocked = false;
+	};
+
+	// Plays the attack once on a floor. The dragon tracks a target far straight ahead, so every play locks the same facing. A dummy stands
+	// on each of Spots, one for each hit window, and only that window's hits on it count.
+	bool PlaySweeps(FAutomationTestBase& Test, const UBFBossAttackDefinition& Attack, float FrameSeconds, TConstArrayView<FVector> Spots, FSweptAttack& Out)
+	{
 		FBFTestWorld World;
 		FBossCombatScene Scene;
 		if (!SpawnScene(Test, World, Scene) || !StandOnFloor(Test, World, Scene))
 		{
-			return;
+			return false;
 		}
-		// The target stands at the middle of the fastest 1/60 s step of the real clip, so at 30 fps it falls between two sampled poses.
-		Scene.Target->SetActorLocation(FastestPoint);
-		if (!Test.TestTrue(TEXT("The attack starts for the 30 fps pass"), Scene.Combat->StartAttack(Scene.Target, Attack)))
+		// Tracking turns through the AI controller's focus.
+		Scene.Dragon->SpawnDefaultController();
+		Scene.Target->SetActorLocation(FVector(50000.f, 0.f, 0.f));
+		const UBFHitSweepComponent* HitSweep = Scene.Dragon->FindComponentByClass<UBFHitSweepComponent>();
+		if (!Test.TestNotNull(TEXT("Dragon has an AI controller"), Scene.Dragon->GetController()) || !Test.TestNotNull(TEXT("Dragon has a hit sweep component"), HitSweep))
 		{
-			return;
+			return false;
 		}
-		constexpr float ThirtyFps = 1.f / 30.f;
-		// Each hit window damages once, so a target that another swing also reaches loses HP more than once. Every drop is kept, and
-		// the one nearest the fastest step must be within two 30 fps frames of it.
-		TArray<float> HitPositions;
-		float LastHP = TargetHP;
-		for (int32 Frame = 0; Frame < 300 && IsAttackAbilityActive(*Scene.DragonASC); ++Frame)
+		TBFTestDummies<> Dummies;
+		for (const FVector& Spot : Spots)
 		{
+			Dummies.Add(World, Spot);
+		}
+		const int32 BaseSerial = HitSweep->GetHitWindowSerial();
+		if (!Test.TestTrue(FString::Printf(TEXT("%s starts"), *Attack.GetName()), Scene.Combat->StartAttack(Scene.Target, &Attack)))
+		{
+			return false;
+		}
+
+		constexpr float MaxSeconds = 20.f;
+		const USkeletalMeshComponent& Mesh = *Scene.Dragon->GetMesh();
+		TArray<FVector> Previous;
+		TArray<FVector> Current;
+		int32 PreviousWindow = INDEX_NONE;
+		for (float Seconds = 0.f; Seconds < MaxSeconds && IsAttackAbilityActive(*Scene.DragonASC); Seconds += FrameSeconds)
+		{
+			Dummies.HoldPlaces();
 			++GFrameCounter;
-			World.Get()->Tick(LEVELTICK_All, ThirtyFps);
-			const float HP = Scene.TargetASC->GetNumericAttribute(UBFCombatAttributeSet::GetHPAttribute());
-			if (HP < LastHP)
+			World.Get()->Tick(LEVELTICK_All, FrameSeconds);
+			const float Position = Mesh.GetAnimInstance()->Montage_GetPosition(Attack.Montage);
+			if (!Out.bLocked && Scene.Locomotion->IsFacingLocked())
 			{
-				HitPositions.Add(Scene.Dragon->GetMesh()->GetAnimInstance()->Montage_GetPosition(Attack->Montage));
+				Out.bLocked = true;
+				Out.LockedYaw = Scene.Dragon->GetActorRotation().Yaw;
 			}
-			LastHP = HP;
+			// The last window the frame opened. No two windows of an attack are so close that one frame holds both.
+			const int32 OpenedWindow = HitSweep->GetHitWindowSerial() - BaseSerial - 1;
+			Dummies.ReadHits([&Out, OpenedWindow, Position](int32 Index)
+			{
+				if (Index == OpenedWindow)
+				{
+					Out.Windows[Index].HitPositions.Add(Position);
+				}
+			});
+
+			const int32 Window = HitSweep->IsHitWindowActive() ? OpenedWindow : INDEX_NONE;
+			if (Out.Windows.IsValidIndex(Window))
+			{
+				ShapePoints(Mesh, ReadWindowShapes(Attack, Window), Current);
+				FSweptWindow& Swept = Out.Windows[Window];
+				for (int32 Index = 0; Window == PreviousWindow && Index < Current.Num(); ++Index)
+				{
+					const float Speed = FVector::Dist(Previous[Index], Current[Index]) / FrameSeconds;
+					if (Speed > Swept.FastestSpeed)
+					{
+						Swept.FastestSpeed = Speed;
+						Swept.FastestPoint = (Previous[Index] + Current[Index]) * 0.5f;
+						Swept.FastestPosition = Position - FrameSeconds * 0.5f;
+					}
+				}
+				Previous = Current;
+			}
+			PreviousWindow = Window;
 		}
-		float NearestGap = TNumericLimits<float>::Max();
-		FString Hits;
-		for (const float HitPosition : HitPositions)
+		return true;
+	}
+
+	// For each hit window, a target stands in the middle of the fastest 1/60 s step of the real clip, so at 30 fps it falls between two sampled poses.
+	void CheckHitsAtThirtyFps(FAutomationTestBase& Test, const UBFBossAttackDefinition& Asset)
+	{
+		constexpr float ThirtyFps = 1.f / 30.f;
+		const FString Name = Asset.GetName();
+		const int32 WindowCount = BFTestBossAttacks::CountHitWindows(*Asset.Montage);
+		const UBFBossAttackDefinition* Attack = &Asset;
+		if (Asset.HasOptionalLink())
 		{
-			NearestGap = FMath::Min(NearestGap, FMath::Abs(HitPosition - FastestPosition));
-			Hits += FString::Printf(TEXT(" %.3f"), HitPosition);
+			// Both plays must go the same way through the montage.
+			UBFBossAttackDefinition* Fixed = DuplicateObject<UBFBossAttackDefinition>(&Asset, GetTransientPackage());
+			Fixed->OptionalLinkChance = 1.f;
+			Attack = Fixed;
 		}
-		Test.AddInfo(FString::Printf(TEXT("%s 30 fps hits at montage%s s (fastest step at %.3f s)"), *Attack->GetName(), *Hits, FastestPosition));
-		Test.TestTrue(FString::Printf(TEXT("%s hits the target on its fastest segment at 30 fps (nearest hit %.3f s from the fastest step, %d hits)"), *Attack->GetName(), NearestGap, HitPositions.Num()),
-			HitPositions.Num() > 0 && NearestGap <= 2.f * ThirtyFps);
+		FSweptAttack Search;
+		Search.Windows.SetNum(WindowCount);
+		if (!PlaySweeps(Test, *Attack, TickSeconds, {}, Search))
+		{
+			return;
+		}
+		TArray<FVector> Spots;
+		for (int32 Window = 0; Window < WindowCount; ++Window)
+		{
+			if (!Test.TestTrue(FString::Printf(TEXT("%s window %d moves its shapes at 60 Hz"), *Name, Window + 1), Search.Windows[Window].FastestSpeed > 0.f))
+			{
+				return;
+			}
+			Spots.Add(Search.Windows[Window].FastestPoint);
+		}
+		FSweptAttack Check;
+		Check.Windows.SetNum(WindowCount);
+		if (!PlaySweeps(Test, *Attack, ThirtyFps, Spots, Check))
+		{
+			return;
+		}
+		Test.TestTrue(FString::Printf(TEXT("%s locks its facing in both plays"), *Name), Search.bLocked && Check.bLocked);
+		if (Attack->TrackingRate > 0.f)
+		{
+			// Without tracking only the clip turns the dragon, and the frame that locks reads a fast turn at another moment.
+			Test.TestEqual(FString::Printf(TEXT("%s locks the same facing in both plays"), *Name), Check.LockedYaw, Search.LockedYaw, 1.f);
+		}
+		for (int32 Window = 0; Window < WindowCount; ++Window)
+		{
+			const FSweptWindow& Fastest = Search.Windows[Window];
+			float NearestGap = TNumericLimits<float>::Max();
+			for (const float HitPosition : Check.Windows[Window].HitPositions)
+			{
+				NearestGap = FMath::Min(NearestGap, FMath::Abs(HitPosition - Fastest.FastestPosition));
+			}
+			const FString What = FString::Printf(TEXT("%s window %d hits the target on its fastest step at 30 fps (%.0f cm/s at montage %.3f s, %s; %d hits, nearest %.3f s away; locked yaw %.2f and %.2f)"), *Name, Window + 1,
+				Fastest.FastestSpeed, Fastest.FastestPosition, *Fastest.FastestPoint.ToCompactString(), Check.Windows[Window].HitPositions.Num(), NearestGap, Search.LockedYaw, Check.LockedYaw);
+			Test.AddInfo(What);
+			// Within two 30 fps frames.
+			Test.TestTrue(What, NearestGap <= 2.f * ThirtyFps);
+		}
 	}
 }
 
 bool FBFBossAttackHitsAtThirtyFpsTest::RunTest(const FString& Parameters)
 {
 	using namespace BFBossCombatTestData;
-	CheckHitAtThirtyFps(*this, ClawSwipeAttackPath);
-	CheckHitAtThirtyFps(*this, LeftClawSwipeAttackPath);
-	CheckHitAtThirtyFps(*this, RightClawSlamAttackPath);
-	CheckHitAtThirtyFps(*this, LeftClawSlamAttackPath);
-	CheckHitAtThirtyFps(*this, TailSwipeDoubleAttackPath);
-	CheckHitAtThirtyFps(*this, TurnLeftClawSwipeAttackPath);
-	CheckHitAtThirtyFps(*this, TurnRightClawSwipeAttackPath);
+
+	const FName Checked[] = { TEXT("DA_Dragon_Attack_RightClawSwipe"), TEXT("DA_Dragon_Attack_LeftClawSwipe"), TEXT("DA_Dragon_Attack_RightClawSlam"), TEXT("DA_Dragon_Attack_LeftClawSlam"),
+		TEXT("DA_Dragon_Attack_RightClawAndBiteCombo"), TEXT("DA_Dragon_Attack_TailSwipeDouble"), TEXT("DA_Dragon_Attack_TurnLeftClawSwipe"), TEXT("DA_Dragon_Attack_TurnRightClawSwipe"),
+		TEXT("DA_Dragon_Attack_RearingFireballs"), TEXT("DA_Dragon_Attack_RushCombo") };
+	const TMap<FName, FString> Excluded = {
+		{ TEXT("DA_Dragon_Attack_Roar"), TEXT("Its sphere stands still, so no frame rate steps over a target.") },
+		{ TEXT("DA_Dragon_Attack_DiveSlam"), TEXT("Its way depends on where the target stands. BossFight.Dragon.DiveSlam.HitsOnceWhereTheTargetStood hits it at 30 fps.") } };
+	for (const UBFBossAttackDefinition* Attack : BFTestBossAttacks::LoadDragonAttacks(*this))
+	{
+		if (BFTestBossAttacks::CountHitWindows(*Attack->Montage) == 0)
+		{
+			continue;
+		}
+		const bool bChecked = MakeArrayView(Checked).Contains(Attack->GetFName());
+		// Add a new sweeping attack to Checked. Excluded is only for one that this check cannot measure, with the reason.
+		TestTrue(FString::Printf(TEXT("%s sweeps, so it is either checked or excluded with a reason"), *Attack->GetName()), bChecked != Excluded.Contains(Attack->GetFName()));
+		if (bChecked)
+		{
+			CheckHitsAtThirtyFps(*this, *Attack);
+		}
+	}
 	return true;
 }
 
@@ -592,8 +621,11 @@ namespace BFBossCombatTestData
 		FName FirstBone;
 	};
 
-	// One light attack by the player at the origin facing +X, with the dragon's spine bone placed Distance cm ahead at the player's height.
-	bool SwingAtDragon(FAutomationTestBase& Test, float Distance, FSwordSwing& Out)
+	// Well inside the sword's reach, which ends 300 cm from the spine bone.
+	constexpr float SpineDistance = 250.f;
+
+	// One light attack by the player at the origin facing +X, with the dragon's spine bone straight ahead at the player's height.
+	bool SwingAtDragon(FAutomationTestBase& Test, FSwordSwing& Out)
 	{
 		FBFTestWorld World;
 		FBossCombatScene Scene;
@@ -618,7 +650,7 @@ namespace BFBossCombatTestData
 		Scene.Dragon->SetActorRotation(FRotator(0.f, 90.f, 0.f));
 		Tick(World);
 		const FVector Spine = Scene.Dragon->GetMesh()->GetSocketLocation(TEXT("spine_02"));
-		Scene.Dragon->AddActorWorldOffset(FVector(Distance, 0.f, Player->GetActorLocation().Z) - Spine);
+		Scene.Dragon->AddActorWorldOffset(FVector(SpineDistance, 0.f, Player->GetActorLocation().Z) - Spine);
 		Tick(World);
 
 		UBFAbilitySystemComponent* PlayerASC = Player->GetBFAbilitySystemComponent();
@@ -651,173 +683,16 @@ namespace BFBossCombatTestData
 bool FBFSwordHitsDragonTest::RunTest(const FString& Parameters)
 {
 	using namespace BFBossCombatTestData;
-	// The dragon's body radius is not known here, so the spine steps in from out of reach; the first landing is the sword just reaching the body's surface.
-	for (float Distance = 600.f; Distance >= 100.f; Distance -= 50.f)
-	{
-		FSwordSwing Swing;
-		if (!SwingAtDragon(*this, Distance, Swing))
-		{
-			return false;
-		}
-		if (Swing.DragonHits == 0)
-		{
-			continue;
-		}
-		AddInfo(FString::Printf(TEXT("Sword landed with the spine %.0f cm ahead: bone %s, HP %.0f -> %.0f"), Distance, *Swing.FirstBone.ToString(), Swing.DragonHPBefore, Swing.DragonHPAfter));
-		TestEqual(TEXT("One swing hits the dragon once"), Swing.DragonHits, 1);
-		TestTrue(TEXT("The swing lowers the dragon's HP"), Swing.DragonHPAfter < Swing.DragonHPBefore);
-		TestFalse(TEXT("The hit result names the bone it struck"), Swing.FirstBone.IsNone());
-		return true;
-	}
-	AddError(TEXT("The sword never reached the dragon between 600 and 100 cm"));
-	return true;
-}
 
-bool FBFBossStartAIOnBeginPlayTest::RunTest(const FString& Parameters)
-{
-	using namespace BFBossCombatTestData;
-
-	UClass* DragonClass = LoadClass<ABFBossCharacter>(nullptr, DragonClassPath);
-	if (!TestNotNull(TEXT("Dragon blueprint loads"), DragonClass))
+	FSwordSwing Swing;
+	if (!SwingAtDragon(*this, Swing))
 	{
 		return false;
 	}
-	TestTrue(TEXT("The dragon starts its AI on BeginPlay by default"), GetDefault<ABFBossCharacter>(DragonClass)->bStartAIOnBeginPlay);
-	for (const bool bStartAI : { true, false })
-	{
-		FBFTestWorld World;
-		FActorSpawnParameters Params;
-		Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
-		Params.CustomPreSpawnInitialization = [bStartAI](AActor* Actor) { PrepareDragonAI(*Actor, bStartAI); };
-		ABFBossCharacter* Dragon = World.Get()->SpawnActor<ABFBossCharacter>(DragonClass, FTransform::Identity, Params);
-		UStateTreeAIComponent* Tree = Dragon ? Dragon->GetStateTreeAI() : nullptr;
-		if (!TestNotNull(TEXT("Dragon spawns with a boss AI controller"), Tree))
-		{
-			return false;
-		}
-		Dragon->GetCharacterMovement()->GravityScale = 0.f;
-		Tick(World);
-		TestEqual(FString::Printf(TEXT("The StateTree runs after BeginPlay only when the flag is on (flag %d)"), bStartAI ? 1 : 0), Tree->IsRunning(), bStartAI);
-		if (!bStartAI)
-		{
-			// Same call as bf.Cheat.BossAI on.
-			Tree->StartLogic();
-			TestTrue(TEXT("StartLogic starts the tree left stopped by the flag"), Tree->IsRunning());
-		}
-		Tree->StopLogic(TEXT("Test end"));
-	}
-	return true;
-}
-
-bool FBFBossDeadStateTest::RunTest(const FString& Parameters)
-{
-	using namespace BFBossCombatTestData;
-
-	UClass* DragonClass = LoadClass<ABFBossCharacter>(nullptr, DragonClassPath);
-	if (!TestNotNull(TEXT("Dragon blueprint loads"), DragonClass))
-	{
-		return false;
-	}
-	const auto IsActive = [](const UStateTreeAIComponent& Tree, FName State) { return Tree.GetActiveStateNames().Contains(State); };
-	for (const bool bStartAI : { true, false })
-	{
-		FBFTestWorld World;
-		FActorSpawnParameters Params;
-		Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
-		Params.CustomPreSpawnInitialization = [bStartAI](AActor* Actor) { PrepareDragonAI(*Actor, bStartAI); };
-		ABFBossCharacter* Dragon = World.Get()->SpawnActor<ABFBossCharacter>(DragonClass, FTransform::Identity, Params);
-		UStateTreeAIComponent* Tree = Dragon ? Dragon->GetStateTreeAI() : nullptr;
-		if (!TestNotNull(TEXT("Dragon spawns with a boss AI controller"), Tree))
-		{
-			return false;
-		}
-		Dragon->GetCharacterMovement()->GravityScale = 0.f;
-		Tick(World);
-		if (bStartAI)
-		{
-			Tick(World);
-			TestTrue(TEXT("A living dragon's tree starts in Dormant"), IsActive(*Tree, TEXT("Dormant")));
-			ApplyLethalDamage(*Dragon->GetAbilitySystemComponent());
-			Tick(World);
-			TestTrue(TEXT("Event.Death takes the running tree to Dead"), IsActive(*Tree, TEXT("Dead")));
-			TestFalse(TEXT("Dormant is left on death"), IsActive(*Tree, TEXT("Dormant")));
-		}
-		else
-		{
-			// bStartAIOnBeginPlay is off: the dragon dies before bf.Cheat.BossAI on starts its tree.
-			ApplyLethalDamage(*Dragon->GetAbilitySystemComponent());
-			Tick(World);
-			Tree->StartLogic();
-			Tick(World);
-			TestTrue(TEXT("A tree started after death enters Dead"), IsActive(*Tree, TEXT("Dead")));
-			TestFalse(TEXT("A tree started after death does not enter Dormant"), IsActive(*Tree, TEXT("Dormant")));
-		}
-		TestTrue(TEXT("The dead dragon carries State.Dead"), Dragon->GetAbilitySystemComponent()->HasMatchingGameplayTag(BFGameplayTags::State_Dead));
-		Tree->StopLogic(TEXT("Test end"));
-	}
-	return true;
-}
-
-bool FBFBossTurnTargetLockTest::RunTest(const FString& Parameters)
-{
-	using namespace BFBossCombatTestData;
-
-	// The target starts 100 degrees to the right and moves to 100 degrees left while the right turn plays.
-	// The turn keeps the facing chosen when it started, and the next turn request is chosen from where the target is then.
-	constexpr float StartSide = 100.f;
-	constexpr float TargetDistance = 1500.f;
-	const auto PointAt = [](float Yaw) { return FRotator(0.f, Yaw, 0.f).Vector() * TargetDistance; };
-	for (const float MoveAt : { 0.8f, 2.0f })
-	{
-		FBFTestWorld World;
-		FBossCombatScene Scene;
-		if (!SpawnScene(*this, World, Scene) || !StandOnFloor(*this, World, Scene))
-		{
-			return false;
-		}
-		const UBFBossLocomotionSettings* Settings = Scene.Locomotion->GetSettings();
-		UAnimInstance* AnimInstance = Scene.Dragon->GetMesh()->GetAnimInstance();
-		if (!TestNotNull(TEXT("Locomotion settings load"), Settings) || !TestNotNull(TEXT("Turn right montage is set"), Settings ? Settings->TurnRightMontage.Get() : nullptr))
-		{
-			return false;
-		}
-		const float StartYaw = Scene.Dragon->GetActorRotation().Yaw;
-		Scene.Target->SetActorLocation(Scene.Dragon->GetActorLocation() + PointAt(StartYaw + StartSide));
-		TestTrue(TEXT("The dragon starts a turn toward the target"), Scene.Locomotion->TurnToward(Scene.Target) == EBFBossMoveResult::Turning);
-		TestTrue(TEXT("The turn is the right turn"), AnimInstance->Montage_IsPlaying(Settings->TurnRightMontage));
-
-		float Turned = 0.f;
-		float LastYaw = StartYaw;
-		float MaxRate = 0.f;
-		bool bMoved = false;
-		float Elapsed = 0.f;
-		for (int32 Frame = 0; Frame < 600 && AnimInstance->Montage_IsPlaying(Settings->TurnRightMontage); ++Frame)
-		{
-			if (!bMoved && Elapsed >= MoveAt)
-			{
-				Scene.Target->SetActorLocation(Scene.Dragon->GetActorLocation() + PointAt(StartYaw - StartSide));
-				bMoved = true;
-			}
-			Tick(World);
-			Elapsed += TickSeconds;
-			const float Yaw = Scene.Dragon->GetActorRotation().Yaw;
-			const float Step = FRotator::NormalizeAxis(Yaw - LastYaw);
-			Turned += Step;
-			MaxRate = FMath::Max(MaxRate, FMath::Abs(Step) / TickSeconds);
-			LastYaw = Yaw;
-		}
-		AddInfo(FString::Printf(TEXT("Target moved at %.1f s: one turn montage turned %.2f degrees in %.2f s, top rate %.1f deg/s"), MoveAt, Turned, Elapsed, MaxRate));
-		TestTrue(FString::Printf(TEXT("The target moved during the turn (at %.1f s)"), MoveAt), bMoved);
-		TestFalse(TEXT("The turn montage ends"), AnimInstance->Montage_IsPlaying(Settings->TurnRightMontage));
-		TestTrue(FString::Printf(TEXT("One turn turns no more than the angle chosen at its start (%.2f of %.0f degrees)"), Turned, StartSide), Turned <= StartSide + 1.f && Turned >= 0.f);
-		TestEqual(TEXT("The turn ends on the facing chosen at its start"), static_cast<float>(FRotator::NormalizeAxis(Scene.Dragon->GetActorRotation().Yaw - (StartYaw + StartSide))), 0.f, 1.f);
-
-		// The next turn is chosen anew from where the target is now, the short way round.
-		const float YawToMovedTarget = Scene.Locomotion->GetSignedYawTo(Scene.Target);
-		TestTrue(TEXT("A new turn request turns toward the moved target"), Scene.Locomotion->TurnToward(Scene.Target) == EBFBossMoveResult::Turning);
-		TestTrue(FString::Printf(TEXT("The new turn goes the short way to the moved target (%.2f degrees)"), YawToMovedTarget),
-			AnimInstance->Montage_IsPlaying(YawToMovedTarget > 0.f ? Settings->TurnRightMontage : Settings->TurnLeftMontage));
-	}
+	AddInfo(FString::Printf(TEXT("Sword landed with the spine %.0f cm ahead: bone %s, HP %.0f -> %.0f"), SpineDistance, *Swing.FirstBone.ToString(), Swing.DragonHPBefore, Swing.DragonHPAfter));
+	TestEqual(TEXT("One swing hits the dragon once"), Swing.DragonHits, 1);
+	TestTrue(TEXT("The swing lowers the dragon's HP"), Swing.DragonHPAfter < Swing.DragonHPBefore);
+	TestFalse(TEXT("The hit result names the bone it struck"), Swing.FirstBone.IsNone());
 	return true;
 }
 
@@ -828,59 +703,65 @@ bool FBFBossTurnClipByAngleTest::RunTest(const FString& Parameters)
 	// A turn up to TurnSmallMaxAngle plays the small (45-degree) clip of its side, a larger one the 90-degree clip.
 	// Either way the warp ends the turn on the target. The angles come from the locomotion asset, so retuning keeps the test valid.
 	constexpr float TargetDistance = 1500.f;
-	for (const bool bSmall : { true, false })
+	struct FCase
 	{
-		for (const float Side : { 1.f, -1.f })
+		bool bSmall;
+		bool bRight;
+		// The target goes over to the dragon's left this long after the turn starts. The turn keeps the facing chosen at its start.
+		TOptional<float> TargetMovesAt = {};
+	};
+	for (const FCase& Case : { FCase{ true, true }, FCase{ true, false }, FCase{ false, false }, FCase{ false, true, 0.8f }, FCase{ false, true, 2.f } })
+	{
+		FBFTestWorld World;
+		FBossCombatScene Scene;
+		if (!SpawnScene(*this, World, Scene) || !StandOnFloor(*this, World, Scene))
 		{
-			FBFTestWorld World;
-			FBossCombatScene Scene;
-			if (!SpawnScene(*this, World, Scene) || !StandOnFloor(*this, World, Scene))
+			return false;
+		}
+		const UBFBossLocomotionSettings* Settings = Scene.Locomotion->GetSettings();
+		if (!TestNotNull(TEXT("Locomotion settings load"), Settings))
+		{
+			return false;
+		}
+		const UAnimMontage* Expected = Case.bSmall ? (Case.bRight ? Settings->TurnSmallRightMontage.Get() : Settings->TurnSmallLeftMontage.Get())
+			: (Case.bRight ? Settings->TurnRightMontage.Get() : Settings->TurnLeftMontage.Get());
+		if (!TestNotNull(TEXT("The expected turn montage is set"), Expected))
+		{
+			return false;
+		}
+		const float Angle = (Case.bRight ? 1.f : -1.f) * (Case.bSmall ? 0.5f * (Settings->TurnStartAngle + Settings->TurnSmallMaxAngle) : FMath::Min(Settings->TurnSmallMaxAngle + 30.f, 170.f));
+		const float StartYaw = Scene.Dragon->GetActorRotation().Yaw;
+		const auto PlaceTarget = [&Scene, StartYaw](float Degrees)
+		{
+			Scene.Target->SetActorLocation(Scene.Dragon->GetActorLocation() + FRotator(0.f, StartYaw + Degrees, 0.f).Vector() * TargetDistance);
+		};
+		PlaceTarget(Angle);
+		TestTrue(TEXT("The dragon starts a turn toward the target"), Scene.Locomotion->TurnToward(Scene.Target) == EBFBossMoveResult::Turning);
+		UAnimInstance* AnimInstance = Scene.Dragon->GetMesh()->GetAnimInstance();
+		TestTrue(FString::Printf(TEXT("A %.1f-degree turn plays %s"), Angle, *GetNameSafe(Expected)), AnimInstance->Montage_IsPlaying(Expected));
+		bool bMoved = false;
+		for (int32 Frame = 0; Frame < 600 && AnimInstance->Montage_IsPlaying(Expected); ++Frame)
+		{
+			if (Case.TargetMovesAt && !bMoved && Frame * TickSeconds >= *Case.TargetMovesAt)
 			{
-				return false;
+				bMoved = true;
+				PlaceTarget(-100.f);
 			}
-			const UBFBossLocomotionSettings* Settings = Scene.Locomotion->GetSettings();
-			if (!TestNotNull(TEXT("Locomotion settings load"), Settings))
-			{
-				return false;
-			}
-			const bool bRight = Side > 0.f;
-			const UAnimMontage* Expected = bSmall ? (bRight ? Settings->TurnSmallRightMontage.Get() : Settings->TurnSmallLeftMontage.Get())
-				: (bRight ? Settings->TurnRightMontage.Get() : Settings->TurnLeftMontage.Get());
-			if (!TestNotNull(TEXT("The expected turn montage is set"), Expected))
-			{
-				return false;
-			}
-			const float Angle = bSmall ? 0.5f * (Settings->TurnStartAngle + Settings->TurnSmallMaxAngle) : FMath::Min(Settings->TurnSmallMaxAngle + 30.f, 170.f);
-			const float StartYaw = Scene.Dragon->GetActorRotation().Yaw;
-			Scene.Target->SetActorLocation(Scene.Dragon->GetActorLocation() + FRotator(0.f, StartYaw + Side * Angle, 0.f).Vector() * TargetDistance);
-			TestTrue(TEXT("The dragon starts a turn toward the target"), Scene.Locomotion->TurnToward(Scene.Target) == EBFBossMoveResult::Turning);
-			UAnimInstance* AnimInstance = Scene.Dragon->GetMesh()->GetAnimInstance();
-			TestTrue(FString::Printf(TEXT("A %.1f-degree turn plays %s"), Side * Angle, *GetNameSafe(Expected)), AnimInstance->Montage_IsPlaying(Expected));
-			for (int32 Frame = 0; Frame < 600 && AnimInstance->Montage_IsPlaying(Expected); ++Frame)
-			{
-				Tick(World);
-			}
-			TestFalse(TEXT("The turn montage ends"), AnimInstance->Montage_IsPlaying(Expected));
-			const float EndError = FRotator::NormalizeAxis(Scene.Dragon->GetActorRotation().Yaw - (StartYaw + Side * Angle));
-			AddInfo(FString::Printf(TEXT("%s, %.1f degrees: end error %.2f degrees"), *GetNameSafe(Expected), Side * Angle, EndError));
-			TestEqual(TEXT("The turn ends facing the target"), EndError, 0.f, 1.f);
+			Tick(World);
+		}
+		TestFalse(TEXT("The turn montage ends"), AnimInstance->Montage_IsPlaying(Expected));
+		TestEqual(TEXT("The target moved during the turn"), bMoved, Case.TargetMovesAt.IsSet());
+		const float EndError = FRotator::NormalizeAxis(Scene.Dragon->GetActorRotation().Yaw - (StartYaw + Angle));
+		AddInfo(FString::Printf(TEXT("%s, %.1f degrees, target moves at %.1f s: end error %.2f degrees"), *GetNameSafe(Expected), Angle, Case.TargetMovesAt.Get(-1.f), EndError));
+		TestEqual(TEXT("The turn ends facing where the target was at its start"), EndError, 0.f, 1.f);
+		if (bMoved)
+		{
+			const float YawToTarget = Scene.Locomotion->GetSignedYawTo(Scene.Target);
+			TestTrue(TEXT("The next turn goes toward the moved target"), Scene.Locomotion->TurnToward(Scene.Target) == EBFBossMoveResult::Turning);
+			TestTrue(FString::Printf(TEXT("The next turn goes the short way (%.2f degrees)"), YawToTarget),
+				AnimInstance->Montage_IsPlaying(YawToTarget > 0.f ? Settings->TurnRightMontage : Settings->TurnLeftMontage));
 		}
 	}
-	return true;
-}
-
-bool FBFBossWindowHitAttackRulesTest::RunTest(const FString& Parameters)
-{
-	UBFBossAttackDefinition* Attack = NewObject<UBFBossAttackDefinition>();
-	const UBFAttackDefinition* Shared = NewObject<UBFAttackDefinition>();
-	const UBFAttackDefinition* Second = NewObject<UBFAttackDefinition>();
-	Attack->HitAttack = Shared;
-	TestTrue(TEXT("Without window entries every window uses HitAttack"), Attack->GetHitAttackForWindow(0) == Shared && Attack->GetHitAttackForWindow(1) == Shared);
-	Attack->WindowHitAttacks = { nullptr, Second };
-	TestTrue(TEXT("An empty entry uses HitAttack"), Attack->GetHitAttackForWindow(0) == Shared);
-	TestTrue(TEXT("A window entry replaces HitAttack for that window"), Attack->GetHitAttackForWindow(1) == Second);
-	TestTrue(TEXT("A window past the entries uses HitAttack"), Attack->GetHitAttackForWindow(2) == Shared);
-	TestTrue(TEXT("A negative window index uses HitAttack"), Attack->GetHitAttackForWindow(INDEX_NONE) == Shared);
 	return true;
 }
 
@@ -904,6 +785,10 @@ bool FBFBossDamagePerWindowTest::RunTest(const FString& Parameters)
 		return false;
 	}
 	TestTrue(TEXT("The two swings use different hit attacks"), First != Second);
+	UBFBossAttackDefinition* EmptyEntry = NewObject<UBFBossAttackDefinition>();
+	EmptyEntry->HitAttack = First;
+	EmptyEntry->WindowHitAttacks = { nullptr };
+	TestTrue(TEXT("An empty entry uses HitAttack"), EmptyEntry->GetHitAttackForWindow(0) == First);
 	Tick(World);
 	if (!TestTrue(TEXT("The double tail swipe starts"), Scene.Combat->StartAttack(Scene.Target, Swipe)))
 	{

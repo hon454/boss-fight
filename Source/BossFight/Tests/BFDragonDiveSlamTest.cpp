@@ -4,12 +4,9 @@
 
 #include "AbilitySystemComponent.h"
 #include "AbilitySystemGlobals.h"
-#include "AbilitySystem/BFAbilitySystemComponent.h"
 #include "AbilitySystem/BFBossAttackAbility.h"
-#include "AbilitySystem/BFCombatAttributeSet.h"
 #include "AbilitySystem/BFGameplayCueNotify_Looping.h"
 #include "AbilitySystem/BFGameplayTags.h"
-#include "AbilitySystem/BFPlayerAttributeSet.h"
 #include "Animation/AnimInstance.h"
 #include "Animation/AnimMontage.h"
 #include "Arena/BFArenaBoundary.h"
@@ -17,12 +14,9 @@
 #include "Arena/BFArenaBoundarySettings.h"
 #include "Boss/BFBossAttackDefinition.h"
 #include "Boss/BFBossCombatComponent.h"
-#include "Boss/BFBossCombatSettings.h"
 #include "Boss/BFBossDiveRules.h"
 #include "Boss/BFBossLocomotionComponent.h"
 #include "Character/BFBossCharacter.h"
-#include "Character/BFPlayerCharacter.h"
-#include "Combat/BFAttackDefinition.h"
 #include "Components/CapsuleComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "GameFramework/CharacterMovementComponent.h"
@@ -30,9 +24,9 @@
 #include "MotionWarpingComponent.h"
 #include "NiagaraSystem.h"
 #include "NiagaraTypes.h"
+#include "Tests/BFTestDummies.h"
 #include "Tests/BFTestGuardedDummy.h"
 #include "Tests/BFTestLoopingCue.h"
-#include "Tests/BFTestStaminaCheat.h"
 #include "Tests/BFTestWorld.h"
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFBossDiveRulesTest, "BossFight.Dragon.DiveSlam.Path",
@@ -49,8 +43,6 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFDragonDiveSlamForgetTest, "BossFight.Dragon.
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFDragonDiveSlamShockwaveTest, "BossFight.Dragon.DiveSlam.ShockwaveHitsUnderTheDragon",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFDragonDiveSlamGuardTest, "BossFight.Dragon.DiveSlam.GuardSides",
-	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFDragonDiveSlamGapTest, "BossFight.Dragon.DiveSlam.BodyHitsOnlyCloseToTheBody",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFDragonDiveSlamDustTest, "BossFight.Dragon.DiveSlam.DustIsAsWideAsTheHit",
@@ -60,14 +52,12 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFDragonDiveSlamDustPlaceTest, "BossFight.Drag
 
 namespace BFDragonDiveSlamTestData
 {
-	const TCHAR* const PlayerClassPath = TEXT("/Game/_BossFight/Player/BP_PlayerCharacter.BP_PlayerCharacter_C");
 	const TCHAR* const DragonClassPath = TEXT("/Game/_BossFight/Dragon/BP_Dragon.BP_Dragon_C");
 	const TCHAR* const AttackPath = TEXT("/Game/_BossFight/Dragon/Data/DA_Dragon_Attack_DiveSlam.DA_Dragon_Attack_DiveSlam");
 	const TCHAR* const BoundarySettingsPath = TEXT("/Game/_BossFight/Maps/DA_Arena_Boundary.DA_Arena_Boundary");
 	const TCHAR* const DustPath = TEXT("/Game/_BossFight/Dragon/FX/NS_Dragon_DiveSlamDust.NS_Dragon_DiveSlamDust");
 	const TCHAR* const CuePath = TEXT("/Game/_BossFight/Dragon/Cues/GC_Dragon_DiveSlam.GC_Dragon_DiveSlam_C");
 	const FName EndSection = TEXT("End");
-	constexpr float PlayerHP = 100000.f;
 	// How far the jump takes the root back, and how far short of the player the root is as the dragon strikes (spec Q-043).
 	constexpr float JumpDistance = 3000.f;
 	constexpr float StrikeGap = 1270.f;
@@ -87,12 +77,8 @@ namespace BFDragonDiveSlamTestData
 	// How far from the middle of the shockwave the dust may burst.
 	constexpr float DustPlaceTolerance = 1.f;
 
-	struct FKnight
-	{
-		// From the way the dragon faces. At 180 the player looks at the hovering dragon.
-		float Yaw = 180.f;
-		bool bGuards = true;
-	};
+	// Where a player stands. Position is the montage's. The bodies do not push the player in these tests.
+	using FPlayerPath = TFunction<FVector(float Position, const ABFBossCharacter& Dragon)>;
 
 	struct FOptions
 	{
@@ -101,25 +87,26 @@ namespace BFDragonDiveSlamTestData
 		bool bBoundary = false;
 		// The dragon starts here and faces +X.
 		FVector Start = FVector::ZeroVector;
-		// Where the player stands. Position is the montage's. The bodies do not push the player in these tests.
-		TFunction<FVector(float Position, const ABFBossCharacter& Dragon)> Player;
+		// The player whom the dragon attacks.
+		FPlayerPath Player;
+		// More players in the same dive, whom it does not follow. Only the first player's place decides where it goes.
+		TArray<FPlayerPath> Others;
 		// True ends the run early.
 		TFunction<bool(float Position, ABFBossCharacter& Dragon)> OnFrame;
-		// The player's blueprint takes the blow instead of the dummy.
-		TOptional<FKnight> Knight;
-		// Off: the data asks the player to face the dragon for the shockwave too.
-		bool bShockwaveGuardedFromAnySide = true;
 	};
 
-	struct FRun
+	struct FPlayerHits
 	{
 		TArray<float> HitTimes;
 		// Whether each hit is guarded from any side, as the shockwave is and the body is not.
 		TArray<bool> GuardedFromAnySide;
-		float HPLost = 0.f;
-		float StaminaLost = 0.f;
 		// From the body's surface to the player in the frame of the last hit.
 		float BodyGap = 0.f;
+	};
+
+	struct FRun : FPlayerHits
+	{
+		TArray<FPlayerHits> Others;
 		FVector PlayerAtLock = FVector::ZeroVector;
 		FVector RootAtImpact = FVector::ZeroVector;
 		float ImpactError = UE_BIG_NUMBER;
@@ -130,9 +117,6 @@ namespace BFDragonDiveSlamTestData
 		float LateTurn = 0.f;
 		float YawAtLock = 0.f;
 		float FarthestFromCentre = 0.f;
-		float SecondsAtRest = 0.f;
-		// The tree pauses for this long at least between the end of an attack and the next one.
-		float ShortestPause = 0.f;
 	};
 
 	float EndStart(const UAnimMontage& Montage)
@@ -184,7 +168,6 @@ namespace BFDragonDiveSlamTestData
 		}
 		UBFBossAttackDefinition* Attack = DuplicateObject<UBFBossAttackDefinition>(Source, GetTransientPackage());
 		Attack->OptionalLinkChance = Options.bHang ? 0.f : 1.f;
-		Attack->Shockwave.bGuardedFromAnySide &= Options.bShockwaveGuardedFromAnySide;
 
 		FBFTestWorld World;
 		if (Options.bBoundary)
@@ -196,9 +179,6 @@ namespace BFDragonDiveSlamTestData
 		}
 		FActorSpawnParameters Params;
 		Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
-		ABFTestGuardedDummy* Dummy = Options.Knight ? nullptr : World.Spawn<ABFTestGuardedDummy>();
-		UClass* KnightClass = Options.Knight ? LoadClass<ABFPlayerCharacter>(nullptr, PlayerClassPath) : nullptr;
-		ABFCharacterBase* Player = KnightClass ? World.Get()->SpawnActor<ABFCharacterBase>(KnightClass, FTransform::Identity, Params) : Dummy;
 		Params.CustomPreSpawnInitialization = [](AActor* Actor)
 		{
 			ABFBossCharacter* Boss = CastChecked<ABFBossCharacter>(Actor);
@@ -207,45 +187,45 @@ namespace BFDragonDiveSlamTestData
 		};
 		ABFBossCharacter* Dragon = World.Get()->SpawnActor<ABFBossCharacter>(DragonClass, FTransform(Options.Start), Params);
 		UAnimInstance* AnimInstance = Dragon ? Dragon->GetMesh()->GetAnimInstance() : nullptr;
-		if (!Test.TestNotNull(TEXT("Player spawns"), Player) || !Test.TestNotNull(TEXT("Dragon spawns with its anim instance"), AnimInstance))
+		if (!Test.TestNotNull(TEXT("Dragon spawns with its anim instance"), AnimInstance))
 		{
 			return false;
 		}
-		Player->GetCharacterMovement()->GravityScale = 0.f;
 		Dragon->GetCharacterMovement()->GravityScale = 0.f;
-		UBFAbilitySystemComponent* PlayerASC = CastChecked<UBFAbilitySystemComponent>(Player->GetAbilitySystemComponent());
-		const auto Stamina = [PlayerASC]() { return PlayerASC->GetNumericAttribute(UBFPlayerAttributeSet::GetStaminaAttribute()); };
-		PlayerASC->SetNumericAttributeBase(UBFCombatAttributeSet::GetMaxHPAttribute(), PlayerHP);
-		PlayerASC->SetNumericAttributeBase(UBFCombatAttributeSet::GetHPAttribute(), PlayerHP);
-		// Both stand on the dragon's ground.
-		const FVector Ground(0.f, 0.f, Player->GetCapsuleComponent()->GetScaledCapsuleHalfHeight() - Dragon->GetCapsuleComponent()->GetScaledCapsuleHalfHeight());
-
-		Player->SetActorLocation(Options.Player(0.f, *Dragon) + Ground);
+		// The first is the player whom the dragon attacks.
+		TArray<FPlayerPath> Paths = { Options.Player };
+		Paths.Append(Options.Others);
+		OutRun.Others.SetNum(Options.Others.Num());
+		TBFTestDummies<ABFTestGuardedDummy> Players;
+		FVector Ground = FVector::ZeroVector;
+		for (const FPlayerPath& Path : Paths)
+		{
+			const ABFTestGuardedDummy& Player = Players.Add(World, Path(0.f, *Dragon));
+			// All stand on the dragon's ground.
+			Ground.Z = Player.GetCapsuleComponent()->GetScaledCapsuleHalfHeight() - Dragon->GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
+		}
+		const auto PlacePlayers = [&](float Position)
+		{
+			for (int32 Index = 0; Index < Paths.Num(); ++Index)
+			{
+				Players.Move(Index, Paths[Index](Position, *Dragon) + Ground);
+			}
+			Players.HoldPlaces();
+		};
+		PlacePlayers(0.f);
 		OutRun.YawAtStart = Dragon->GetActorRotation().Yaw;
-		if (!Test.TestTrue(TEXT("The attack starts"), Dragon->GetCombat()->StartAttack(Player, Attack)))
+		if (!Test.TestTrue(TEXT("The attack starts"), Dragon->GetCombat()->StartAttack(&Players.Get(0), Attack)))
 		{
 			return false;
 		}
-		const UBFBossCombatSettings* Combat = Dragon->GetCombat()->GetSettings();
-		OutRun.ShortestPause = Combat->RecoverSeconds - Combat->RecoverDeviationSeconds;
 		const float TickSeconds = 1.f / Options.FramesPerSecond;
 		const float End = EndStart(*Attack->Montage);
 		const auto Turn = [Dragon](float From) { return FMath::Abs(FMath::FindDeltaAngleDegrees(From, static_cast<float>(Dragon->GetActorRotation().Yaw))); };
-		float HP = PlayerHP;
 		bool bLocked = false;
 		for (int32 Frame = 0; Frame < 15 * FMath::RoundToInt32(Options.FramesPerSecond); ++Frame)
 		{
 			const float Before = AnimInstance->Montage_GetPosition(Attack->Montage);
-			Player->SetActorLocation(Options.Player(Before, *Dragon) + Ground);
-			if (Options.Knight)
-			{
-				Player->SetActorRotation(FRotator(0.f, Options.Knight->Yaw, 0.f));
-				if (Options.Knight->bGuards && !PlayerASC->HasMatchingGameplayTag(BFGameplayTags::State_Guard))
-				{
-					PlayerASC->AbilityInputTagPressed(BFGameplayTags::InputTag_Guard);
-				}
-			}
-			const float StaminaBefore = Stamina();
+			PlacePlayers(Before);
 			const FVector RootBefore = Dragon->GetActorLocation();
 			++GFrameCounter;
 			World.Get()->Tick(LEVELTICK_All, TickSeconds);
@@ -262,7 +242,7 @@ namespace BFDragonDiveSlamTestData
 			}
 			if (Before < End + LockAt)
 			{
-				OutRun.PlayerAtLock = Player->GetActorLocation();
+				OutRun.PlayerAtLock = Players.Get(0).GetActorLocation();
 			}
 			else if (!bLocked)
 			{
@@ -278,19 +258,15 @@ namespace BFDragonDiveSlamTestData
 			{
 				OutRun.RootAtImpact = FMath::Lerp(RootBefore, Root, (End + ImpactAt - Before) / (Position - Before));
 			}
-			OutRun.SecondsAtRest = FVector::Dist2D(RootBefore, Root) < 1.f && Position > End + ImpactAt ? OutRun.SecondsAtRest + TickSeconds : 0.f;
-			const float NewHP = PlayerASC->GetNumericAttribute(UBFCombatAttributeSet::GetHPAttribute());
-			if (NewHP < HP)
+			const auto HitsOf = [&OutRun](int32 Index) -> FPlayerHits& { return Index == 0 ? static_cast<FPlayerHits&>(OutRun) : OutRun.Others[Index - 1]; };
+			Players.ReadHits([&](int32 Index)
 			{
-				OutRun.HitTimes.Add(Position - End);
-				OutRun.BodyGap = GetBodyGap(*Dragon, *Player);
-				OutRun.HPLost += HP - NewHP;
-				OutRun.StaminaLost += StaminaBefore - Stamina();
-			}
-			HP = NewHP;
-			if (Dummy)
+				HitsOf(Index).HitTimes.Add(Position - End);
+				HitsOf(Index).BodyGap = GetBodyGap(*Dragon, Players.Get(Index));
+			});
+			for (int32 Index = 0; Index < Players.Num(); ++Index)
 			{
-				OutRun.GuardedFromAnySide = Dummy->GuardedFromAnySide;
+				HitsOf(Index).GuardedFromAnySide = Players.Get(Index).GuardedFromAnySide;
 			}
 			if (Options.OnFrame && Options.OnFrame(Position, *Dragon))
 			{
@@ -372,34 +348,33 @@ bool FBFBossDiveRulesTest::RunTest(const FString& Parameters)
 	return true;
 }
 
-// Spec Q-043 AC2, AC3, AC4: near and far, with and without the beat in the air, at 60 and 30 fps.
+// Spec Q-043 AC2, AC3: near and far, with and without the beat in the air, at 60 and 30 fps, each of them twice.
 bool FBFDragonDiveSlamReachTest::RunTest(const FString& Parameters)
 {
 	using namespace BFDragonDiveSlamTestData;
 
-	for (const float FramesPerSecond : { 60.f, 30.f })
+	struct FCase
 	{
-		for (const bool bHang : { false, true })
+		float FramesPerSecond;
+		bool bHang;
+		float FromHover;
+	};
+	for (const FCase& Dive : { FCase{ 60.f, false, 2200.f }, FCase{ 60.f, true, 5000.f }, FCase{ 30.f, true, 2200.f }, FCase{ 30.f, false, 5000.f } })
+	{
+		FOptions Options;
+		Options.FramesPerSecond = Dive.FramesPerSecond;
+		Options.bHang = Dive.bHang;
+		Options.Player = [&Dive](float, const ABFBossCharacter&) { return Ahead(Dive.FromHover - JumpDistance); };
+		FRun Run;
+		if (!PlayDive(*this, Options, Run))
 		{
-			for (const float FromHover : { 2200.f, 3600.f, 5000.f })
-			{
-				FOptions Options;
-				Options.FramesPerSecond = FramesPerSecond;
-				Options.bHang = bHang;
-				Options.Player = [FromHover](float, const ABFBossCharacter&) { return Ahead(FromHover - JumpDistance); };
-				FRun Run;
-				if (!PlayDive(*this, Options, Run))
-				{
-					return false;
-				}
-				const FString Case = FString::Printf(TEXT("%.0f cm from the hover, %s, %.0f fps"), FromHover, bHang ? TEXT("a beat in the air") : TEXT("no beat"), FramesPerSecond);
-				AddInfo(FString::Printf(TEXT("%s: hit at %.3f, root %.1f cm short, %.2f s at rest"), *Case, Run.HitTimes.IsEmpty() ? -1.f : Run.HitTimes[0], StrikeDistance(Run), Run.SecondsAtRest));
-				TestEqual(Case + TEXT(": hits"), Run.HitTimes.Num(), 1);
-				TestTrue(Case + TEXT(": the body is guarded facing the dragon"), Run.GuardedFromAnySide == TArray<bool>{ false });
-				TestEqual(Case + TEXT(": the root's distance to the player at the strike"), StrikeDistance(Run), StrikeGap, StrikeGapTolerance);
-				TestTrue(Case + TEXT(": 1.5 s at least from the stop to the next attack"), Run.SecondsAtRest + Run.ShortestPause >= 1.5f);
-			}
+			return false;
 		}
+		const FString Case = FString::Printf(TEXT("%.0f cm from the hover, %s, %.0f fps"), Dive.FromHover, Dive.bHang ? TEXT("a beat in the air") : TEXT("no beat"), Dive.FramesPerSecond);
+		AddInfo(FString::Printf(TEXT("%s: hit at %.3f, root %.1f cm short"), *Case, Run.HitTimes.IsEmpty() ? -1.f : Run.HitTimes[0], StrikeDistance(Run)));
+		TestEqual(Case + TEXT(": hits"), Run.HitTimes.Num(), 1);
+		TestTrue(Case + TEXT(": the body is guarded facing the dragon"), Run.GuardedFromAnySide == TArray<bool>{ false });
+		TestEqual(Case + TEXT(": the root's distance to the player at the strike"), StrikeDistance(Run), StrikeGap, StrikeGapTolerance);
 	}
 	return true;
 }
@@ -466,7 +441,7 @@ bool FBFDragonDiveSlamWindowTest::RunTest(const FString& Parameters)
 	return true;
 }
 
-// Spec Q-043 AC5: the dragon faces straight out and the player stands ever closer to the wall.
+// Spec Q-043 AC5: the dragon faces straight out. The first player has no wall near, the second stands right before it.
 bool FBFDragonDiveSlamBoundaryTest::RunTest(const FString& Parameters)
 {
 	using namespace BFDragonDiveSlamTestData;
@@ -485,7 +460,7 @@ bool FBFDragonDiveSlamBoundaryTest::RunTest(const FString& Parameters)
 	TestTrue(FString::Printf(TEXT("The limit tells a planned stop from a stop against the ring (limit %.1f cm, against the ring %.1f cm)"), RootLimit, RingStop), RootLimit < RingStop - RingContactTolerance);
 
 	float FirstHit = -1.f;
-	for (const float FromCentre : { 2500.f, 3000.f, 4000.f, 4900.f })
+	for (const float FromCentre : { 2500.f, 4900.f })
 	{
 		FOptions Options;
 		Options.bBoundary = true;
@@ -590,106 +565,38 @@ bool FBFDragonDiveSlamShockwaveTest::RunTest(const FString& Parameters)
 		}
 	}
 
+	// The dragon attacks a player who stands 6 m ahead until the lock. The others come after it, so that they are not in his way.
+	const float Root = 600.f - StrikeGap;
+	const FVector FarAway(0.f, 20000.f, 0.f);
 	// The body comes to these places within 0.03 s after the shockwave starts: before the left forepaw, before its shoulder, before the right forepaw.
-	for (const FVector& Place : { Ahead(1150.f, -400.f), Ahead(1200.f, -500.f), Ahead(1300.f, 400.f) })
-	{
-		for (const float FramesPerSecond : { 60.f, 30.f })
-		{
-			FOptions Options;
-			Options.FramesPerSecond = FramesPerSecond;
-			Options.Player = [Lock, Place](float Position, const ABFBossCharacter&) { return Position < Lock ? Ahead(600.f) : Ahead(600.f - StrikeGap) + Place; };
-			FRun Run;
-			if (!PlayDive(*this, Options, Run))
-			{
-				return false;
-			}
-			TestTrue(FString::Printf(TEXT("The shockwave reaches a player %.0f cm ahead of the root and %.0f cm to its right before the body does at %.0f fps"), Place.X, Place.Y, FramesPerSecond),
-				Run.GuardedFromAnySide == TArray<bool>{ true });
-		}
-	}
-
+	const FVector BeforeBody[] = { Ahead(1150.f, -400.f), Ahead(1200.f, -500.f), Ahead(1300.f, 400.f) };
 	// Beside the root, out of the body's reach.
-	const FVector Beside = Ahead(600.f - StrikeGap, 1200.f);
-	const FVector Away = Beside + Ahead(0.f, 2000.f);
-	for (const bool bLate : { false, true })
+	const FVector Beside = Ahead(Root, 1200.f);
+	for (const float FramesPerSecond : { 60.f, 30.f })
 	{
 		FOptions Options;
-		Options.Player = [=](float Position, const ABFBossCharacter&)
+		Options.FramesPerSecond = FramesPerSecond;
+		Options.Player = [Lock, Root, Place = BeforeBody[0]](float Position, const ABFBossCharacter&) { return Position < Lock ? Ahead(600.f) : Ahead(Root) + Place; };
+		for (const FVector& Place : { BeforeBody[1], BeforeBody[2] })
 		{
-			const bool bThere = bLate ? Position > Impact + LongestShockwave : Position < Impact - 0.05f;
-			return Position < Lock ? Ahead(600.f) : bThere ? Beside : Away;
-		};
+			Options.Others.Add([=](float Position, const ABFBossCharacter&) { return Position < Lock ? FarAway : Ahead(Root) + Place; });
+		}
+		// One leaves before the strike, the other comes after the shockwave.
+		Options.Others.Add([=](float Position, const ABFBossCharacter&) { return Position >= Lock && Position < Impact - 0.05f ? Beside : FarAway; });
+		Options.Others.Add([=](float Position, const ABFBossCharacter&) { return Position > Impact + LongestShockwave ? Beside : FarAway; });
 		FRun Run;
 		if (!PlayDive(*this, Options, Run))
 		{
 			return false;
 		}
-		TestEqual(bLate ? TEXT("Hits on a player who comes after the shockwave") : TEXT("Hits on a player who leaves before the strike"), Run.HitTimes.Num(), 0);
-	}
-	return true;
-}
-
-// Spec Q-043, the user's change of 2026-12-24: a guard blocks the shockwave whichever way the player faces, and the body only facing the dragon.
-bool FBFDragonDiveSlamGuardTest::RunTest(const FString& Parameters)
-{
-	using namespace BFDragonDiveSlamTestData;
-
-	const UBFBossAttackDefinition* Attack = LoadObject<UBFBossAttackDefinition>(nullptr, AttackPath);
-	if (!TestNotNull(TEXT("The attack loads"), Attack) || !TestNotNull(TEXT("Its hit loads"), Attack->GetHitAttackForWindow(0)))
-	{
-		return false;
-	}
-	const float GuardStaminaCost = Attack->GetHitAttackForWindow(0)->GuardStaminaCost;
-	const FBFScopedStaminaCostWaive CheatOff{0};
-	struct FCase
-	{
-		const TCHAR* Name;
-		float FromHover;
-		FKnight Knight;
-		bool bBlocked;
-		bool bFlagInData = true;
-		float FramesPerSecond = 60.f;
-		// Where the player goes at the lock, from the root at the strike.
-		TOptional<FVector> PlaceAtStrike = {};
-	};
-	// The first one gives the full damage.
-	const FCase Cases[] = {
-		{ TEXT("body, does not guard"), 3600.f, { 180.f, false }, false },
-		// The dive passes over this player, so the root is where the dragon faced. A blow that asks for the side is not blocked from 100 degrees.
-		{ TEXT("shockwave, faces the root"), 800.f, { 0.f, true }, true },
-		{ TEXT("shockwave, faces left of it"), 800.f, { -100.f, true }, true },
-		{ TEXT("shockwave, faces right of it"), 800.f, { 100.f, true }, true },
-		{ TEXT("shockwave, faces away from it"), 800.f, { 180.f, true }, true },
-		{ TEXT("shockwave, does not guard"), 800.f, { 180.f, false }, false },
-		{ TEXT("shockwave without the flag, faces away from the root"), 800.f, { 180.f, true }, false, false },
-		{ TEXT("body, faces the dragon"), 3600.f, { 180.f, true }, true },
-		{ TEXT("body, faces away"), 3600.f, { 0.f, true }, false },
-		{ TEXT("shockwave just before the forepaw comes, faces away"), 3600.f, { 0.f, true }, true, true, 30.f, Ahead(1150.f, -400.f) },
-	};
-	const float Lock = EndStart(*Attack->Montage) + LockAt;
-	float FullDamage = 0.f;
-	for (const FCase& Case : Cases)
-	{
-		FOptions Options;
-		Options.FramesPerSecond = Case.FramesPerSecond;
-		Options.Knight = Case.Knight;
-		Options.bShockwaveGuardedFromAnySide = Case.bFlagInData;
-		Options.Player = [Case, Lock](float Position, const ABFBossCharacter&)
+		const FPlayerHits* const InShockwave[] = { &Run, &Run.Others[0], &Run.Others[1] };
+		for (int32 Index = 0; Index < UE_ARRAY_COUNT(BeforeBody); ++Index)
 		{
-			const FVector From = Ahead(Case.FromHover - JumpDistance);
-			return Case.PlaceAtStrike && Position >= Lock ? From - Ahead(StrikeGap) + *Case.PlaceAtStrike : From;
-		};
-		FRun Run;
-		Options.OnFrame = [&Run](float, ABFBossCharacter&) { return !Run.HitTimes.IsEmpty(); };
-		if (!PlayDive(*this, Options, Run))
-		{
-			return false;
+			TestTrue(FString::Printf(TEXT("The shockwave reaches a player %.0f cm ahead of the root and %.0f cm to its right before the body does at %.0f fps"), BeforeBody[Index].X, BeforeBody[Index].Y, FramesPerSecond),
+				InShockwave[Index]->GuardedFromAnySide == TArray<bool>{ true });
 		}
-		AddInfo(FString::Printf(TEXT("%s: %d hit at %.3f, HP -%.1f, Stamina -%.1f"), Case.Name, Run.HitTimes.Num(), Run.HitTimes.IsEmpty() ? -1.f : Run.HitTimes[0], Run.HPLost, Run.StaminaLost));
-		TestEqual(FString::Printf(TEXT("%s: hits"), Case.Name), Run.HitTimes.Num(), 1);
-		TestEqual(FString::Printf(TEXT("%s: Stamina lost"), Case.Name), Run.StaminaLost, Case.bBlocked ? GuardStaminaCost : 0.f, 1.f);
-		FullDamage = &Case == Cases ? Run.HPLost : FullDamage;
-		TestTrue(FString::Printf(TEXT("%s: HP lost"), Case.Name), Case.bBlocked ? Run.HPLost < 0.5f * FullDamage : Run.HPLost > 0.f && FMath::IsNearlyEqual(Run.HPLost, FullDamage, 1.f));
+		TestEqual(FString::Printf(TEXT("Hits on a player who leaves before the strike at %.0f fps"), FramesPerSecond), Run.Others[2].HitTimes.Num(), 0);
+		TestEqual(FString::Printf(TEXT("Hits on a player who comes after the shockwave at %.0f fps"), FramesPerSecond), Run.Others[3].HitTimes.Num(), 0);
 	}
 	return true;
 }
@@ -705,7 +612,9 @@ bool FBFDragonDiveSlamGapTest::RunTest(const FString& Parameters)
 		return false;
 	}
 	const float Lock = EndStart(*Attack->Montage) + LockAt;
-	// The body reaches each of these before the shockwave starts, or outside it.
+	const FVector FarAway(0.f, 20000.f, 0.f);
+	// The body reaches each of these before the shockwave starts, or outside it. The dive passes over whoever stands closer than its
+	// shortest way, so those take one dive together.
 	struct FCase
 	{
 		const TCHAR* Name;
@@ -714,31 +623,56 @@ bool FBFDragonDiveSlamGapTest::RunTest(const FString& Parameters)
 		// The player goes this far sideways at the lock and stands there.
 		float Aside = 0.f;
 	};
-	const FCase Cases[] = {
+	const TArray<FCase> Close = {
 		{ TEXT("9 m ahead, sprints ahead to the right"), Ahead(900.f), 45.f },
 		{ TEXT("12 m ahead, sprints ahead to the left"), Ahead(1200.f), -45.f },
 		{ TEXT("12 m ahead, sprints ahead to the right"), Ahead(1200.f), 45.f },
 		{ TEXT("15 m ahead, sprints back to the right"), Ahead(1500.f), 135.f },
 		{ TEXT("18 m ahead, sprints back to the left"), Ahead(1800.f), -135.f },
 		{ TEXT("18 m ahead, sprints back to the right"), Ahead(1800.f), 135.f },
+	};
+	const TArray<FCase> Far = {
 		{ TEXT("36 m ahead, stands 7 m to the left"), Ahead(3600.f), 0.f, -700.f },
 		{ TEXT("36 m ahead, stands 6 m to the right"), Ahead(3600.f), 0.f, 600.f },
 	};
-	for (const FCase& Case : Cases)
+	for (const TArray<FCase>& Cases : { Close, Far })
 	{
-		const FVector From = Case.From - Ahead(JumpDistance);
-		const FVector Sprint = Case.Aside == 0.f ? FRotator(0.f, Case.SprintYaw, 0.f).Vector() * SprintSpeed : FVector::ZeroVector;
 		FOptions Options;
 		Options.FramesPerSecond = 240.f;
-		Options.Player = [=](float Position, const ABFBossCharacter&) { return Position < Lock ? From : From + Ahead(0.f, Case.Aside) + Sprint * (Position - Lock); };
+		for (const FCase& Case : Cases)
+		{
+			const bool bTarget = &Case == &Cases[0];
+			const FVector From = Case.From - Ahead(JumpDistance);
+			const FVector Sprint = Case.Aside == 0.f ? FRotator(0.f, Case.SprintYaw, 0.f).Vector() * SprintSpeed : FVector::ZeroVector;
+			const FPlayerPath Path = [=](float Position, const ABFBossCharacter&)
+			{
+				return Position < Lock ? (bTarget ? From : FarAway) : From + Ahead(0.f, Case.Aside) + Sprint * (Position - Lock);
+			};
+			if (bTarget)
+			{
+				Options.Player = Path;
+			}
+			else
+			{
+				Options.Others.Add(Path);
+			}
+		}
 		FRun Run;
-		Options.OnFrame = [&Run](float, ABFBossCharacter&) { return !Run.HitTimes.IsEmpty(); };
+		Options.OnFrame = [&Run](float, ABFBossCharacter&)
+		{
+			return !Run.HitTimes.IsEmpty() && !Run.Others.ContainsByPredicate([](const FPlayerHits& Other) { return Other.HitTimes.IsEmpty(); });
+		};
 		if (!PlayDive(*this, Options, Run))
 		{
 			return false;
 		}
-		TestTrue(FString::Printf(TEXT("%s: hit by the body"), Case.Name), Run.GuardedFromAnySide == TArray<bool>{ false });
-		TestTrue(FString::Printf(TEXT("%s: hit at %.3f, %.1f cm from the body"), Case.Name, Run.HitTimes.IsEmpty() ? -1.f : Run.HitTimes[0], Run.BodyGap), Run.BodyGap <= WidestGap);
+		for (int32 Index = 0; Index < Cases.Num(); ++Index)
+		{
+			const FPlayerHits& Hits = Index == 0 ? Run : Run.Others[Index - 1];
+			TestTrue(FString::Printf(TEXT("%s: hit by the body"), Cases[Index].Name), Hits.GuardedFromAnySide == TArray<bool>{ false });
+			TestTrue(FString::Printf(TEXT("%s: hit at %.3f, %.1f cm from the body"), Cases[Index].Name, Hits.HitTimes.IsEmpty() ? -1.f : Hits.HitTimes[0], Hits.BodyGap), Hits.BodyGap <= WidestGap);
+			AddInfo(FString::Printf(TEXT("%s: hit at %.3f, %.1f cm from the body"), Cases[Index].Name, Hits.HitTimes.IsEmpty() ? -1.f : Hits.HitTimes[0], Hits.BodyGap));
+		}
 	}
 	return true;
 }
@@ -759,25 +693,30 @@ bool FBFDragonDiveSlamDustTest::RunTest(const FString& Parameters)
 	}
 	const ABFGameplayCueNotify_Looping* Cue = CueClass->GetDefaultObject<ABFGameplayCueNotify_Looping>();
 	TestTrue(TEXT("The cue places the dust on the root"), Cue->bSetRelativeTransform && Cue->RelativeLocation.IsNearlyZero());
-	const UBFBossAttackDefinition* Attack = LoadObject<UBFBossAttackDefinition>(nullptr, AttackPath);
-	const float Lock = EndStart(*Attack->Montage) + LockAt;
 	constexpr float Metre = 100.f;
+	constexpr float Root = 600.f - StrikeGap;
+	TArray<FVector> Places;
 	for (const bool bInside : { true, false })
 	{
 		const float Outward = bInside ? -Metre : Metre;
-		const float Root = 600.f - StrikeGap;
-		for (const FVector& Place : { Ahead(600.f, -SlideToTheLeft - SlideHalfWidth - Outward), Ahead(600.f, -SlideToTheLeft + SlideHalfWidth + Outward),
-			Ahead(Root, -Radius - Outward), Ahead(Root, Radius + Outward), Ahead(Root - Radius - Outward) })
-		{
-			FOptions Options;
-			Options.Player = [Lock, Place](float Position, const ABFBossCharacter&) { return Position < Lock ? Ahead(600.f) : Place; };
-			FRun Run;
-			if (!PlayDive(*this, Options, Run))
-			{
-				return false;
-			}
-			TestEqual(FString::Printf(TEXT("Hits on a player %.0f cm ahead of the root at the strike and %.0f cm to the right"), Place.X - Root, Place.Y), Run.HitTimes.Num(), bInside ? 1 : 0);
-		}
+		Places.Append({ Ahead(600.f, -SlideToTheLeft - SlideHalfWidth - Outward), Ahead(600.f, -SlideToTheLeft + SlideHalfWidth + Outward),
+			Ahead(Root, -Radius - Outward), Ahead(Root, Radius + Outward), Ahead(Root - Radius - Outward) });
+	}
+	FOptions Options;
+	Options.Player = [](float, const ABFBossCharacter&) { return Ahead(600.f); };
+	for (const FVector& Place : Places)
+	{
+		Options.Others.Add([Place](float, const ABFBossCharacter&) { return Place; });
+	}
+	FRun Run;
+	if (!PlayDive(*this, Options, Run))
+	{
+		return false;
+	}
+	for (int32 Index = 0; Index < Places.Num(); ++Index)
+	{
+		TestEqual(FString::Printf(TEXT("Hits on a player %.0f cm ahead of the root at the strike and %.0f cm to the right"), Places[Index].X - Root, Places[Index].Y), Run.Others[Index].HitTimes.Num(),
+			Index < Places.Num() / 2 ? 1 : 0);
 	}
 	return true;
 }

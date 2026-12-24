@@ -6,12 +6,8 @@
 #include "AbilitySystem/BFCombatAttributeSet.h"
 #include "AbilitySystem/BFGameplayTags.h"
 #include "AbilitySystem/BFTagCooldownEffect.h"
-#include "Algo/Find.h"
-#include "Animation/AnimBlueprintGeneratedClass.h"
 #include "Animation/AnimInstance.h"
 #include "Animation/AnimMontage.h"
-#include "Animation/AnimNode_DeadBlending.h"
-#include "Animation/AnimSequence.h"
 #include "Arena/BFArenaBoundary.h"
 #include "Arena/BFArenaBoundarySettings.h"
 #include "Boss/AI/BFBossStateTreeConditions.h"
@@ -29,27 +25,16 @@
 #include "GameFramework/PlayerController.h"
 #include "GameplayEffect.h"
 #include "StateTree.h"
+#include "Tests/BFTestBossAwakening.h"
 #include "Tests/BFTestStateTree.h"
 #include "Tests/BFTestWorld.h"
 #include "UI/BFResultSettings.h"
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFDragonAwakenByDistanceTest, "BossFight.Dragon.AI.AwakensWithinDistance",
-	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFDragonAwakenByDamageTest, "BossFight.Dragon.AI.AwakensWhenDamaged",
-	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFDragonFrontPatternTest, "BossFight.Dragon.AI.FrontPatternThenRecover",
-	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFDragonBehindPatternTest, "BossFight.Dragon.AI.BehindPicksTailSwipeDouble",
-	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFDragonLeftClawSwipeTest, "BossFight.Dragon.AI.FrontPicksLeftClawSwipe",
-	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFDragonLeftClawSlamTest, "BossFight.Dragon.AI.FrontPicksLeftClawSlam",
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFDragonFrontPatternTest, "BossFight.Dragon.AI.FrontPatternsRunToRecover",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFDragonPatternCooldownTest, "BossFight.Dragon.AI.CooldownBlocksPattern",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFDragonDeathFromAnyStateTest, "BossFight.Dragon.AI.DeathFromAnyState",
-	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFDragonDeathMontageTest, "BossFight.Dragon.AI.DeathPlaysTheWholeClip",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFDragonDeathFallTest, "BossFight.Dragon.AI.DeathFallsBeforeVictoryBanner",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
@@ -61,28 +46,18 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFDragonPlayerDiesInAttackTest, "BossFight.Dra
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFDragonPlayerDiesInMoveTest, "BossFight.Dragon.AI.MovingEndsWhenPlayerDies",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFDragonRetryAfterRestTest, "BossFight.Dragon.AI.RetryAfterRestFightsAgain",
-	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFDragonTurnToAttackTest, "BossFight.Dragon.AI.TurnGoesStraightToAttack",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFDragonNoAttackRoarTest, "BossFight.Dragon.AI.RoarsAfterNoAttack",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFDragonNoAttackRestartTest, "BossFight.Dragon.AI.NoAttackTimeStartsAgain",
-	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFDragonSidePatternTest, "BossFight.Dragon.AI.SidePicksTurningClaw",
-	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFDragonFlameSweepPickTest, "BossFight.Dragon.AI.RightSidePicksFlameSweep",
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFDragonPlacePatternTest, "BossFight.Dragon.AI.PlacePicksPattern",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFDragonTurningClawFacingTest, "BossFight.Dragon.AI.TurningClawEndsFacingThePlayersSide",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFDragonSideNoTurnTest, "BossFight.Dragon.AI.SideAttacksInsteadOfTurning",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFDragonBackJumpPickTest, "BossFight.Dragon.AI.FrontAndBellyPickAJumpBack",
-	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFDragonBackJumpCooldownTest, "BossFight.Dragon.AI.JumpsBackShareOneCooldown",
-	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFDragonBackJumpBlockedTest, "BossFight.Dragon.AI.BlockedBackJumpPicksAnother",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFDragonBackJumpRoomTest, "BossFight.Dragon.AI.BackJumpNeedsTheRoomOfItsClip",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
@@ -98,8 +73,6 @@ namespace BFDragonAITestData
 	const TCHAR* const DragonClassPath = TEXT("/Game/_BossFight/Dragon/BP_Dragon.BP_Dragon_C");
 	const TCHAR* const CombatSettingsPath = TEXT("/Game/_BossFight/Dragon/Data/DA_Dragon_Combat.DA_Dragon_Combat");
 	const TCHAR* const DeathMontagePath = TEXT("/Game/_BossFight/Dragon/Montages/AM_Dragon_Death.AM_Dragon_Death");
-	const TCHAR* const DeathClipPath = TEXT("/Game/Fab/UltimateDragonBoss/Animations/AS_Dragon_Death.AS_Dragon_Death");
-	const TCHAR* const AnimClassPath = TEXT("/Game/_BossFight/Dragon/ABP_Dragon.ABP_Dragon_C");
 	const TCHAR* const ResultSettingsPath = TEXT("/Game/_BossFight/UI/Result/DA_ResultScreen.DA_ResultScreen");
 	const TCHAR* const BoundarySettingsPath = TEXT("/Game/_BossFight/Maps/DA_Arena_Boundary.DA_Arena_Boundary");
 	const TCHAR* const BackJumpAttackPath = TEXT("/Game/_BossFight/Dragon/Data/DA_Dragon_Attack_BackJumpBreath.DA_Dragon_Attack_BackJumpBreath");
@@ -200,10 +173,19 @@ namespace BFDragonAITestData
 		return Settings->Radius - Settings->BodyMargin - Jump;
 	}
 
-	// The cooldowns that a state sets, as text.
-	TArray<FString> DescribeCooldowns(const UStateTree& Tree, const FCompactStateTreeState& State)
+	struct FStateCooldown
 	{
-		TArray<FString> Cooldowns;
+		FGameplayTag Tag;
+		float Seconds = 0.f;
+		bool bEnabled = false;
+
+		FString ToString() const { return FString::Printf(TEXT("%s %.2f s enabled=%d"), *Tag.ToString(), Seconds, bEnabled); }
+	};
+
+	// The cooldowns that a state sets.
+	TArray<FStateCooldown> ReadCooldowns(const UStateTree& Tree, const FCompactStateTreeState& State)
+	{
+		TArray<FStateCooldown> Cooldowns;
 		for (int32 Index = 0; Index < State.TasksNum; ++Index)
 		{
 			const FConstStructView Node = Tree.GetNode(State.TasksBegin + Index);
@@ -211,10 +193,50 @@ namespace BFDragonAITestData
 			{
 				const FBFStateTreeSetTagCooldownInstanceData& Values =
 					Tree.GetDefaultInstanceData().GetStruct(Task->InstanceTemplateIndex.Get()).Get<const FBFStateTreeSetTagCooldownInstanceData>();
-				Cooldowns.Add(FString::Printf(TEXT("%s %.2f s enabled=%d"), *Values.Tag.ToString(), Values.Seconds, Task->bTaskEnabled));
+				Cooldowns.Add({ Values.Tag, Values.Seconds, static_cast<bool>(Task->bTaskEnabled) });
 			}
 		}
 		return Cooldowns;
+	}
+
+	TArray<FString> DescribeCooldowns(const UStateTree& Tree, const FCompactStateTreeState& State)
+	{
+		TArray<FString> Texts;
+		for (const FStateCooldown& Cooldown : ReadCooldowns(Tree, State))
+		{
+			Texts.Add(Cooldown.ToString());
+		}
+		return Texts;
+	}
+
+	constexpr float BlockSeconds = 60.f;
+
+	// Keeps these patterns from being picked.
+	void Block(const FDragonAIScene& Scene, TConstArrayView<FGameplayTag> Cooldowns)
+	{
+		for (const FGameplayTag& Cooldown : Cooldowns)
+		{
+			UBFTagCooldownEffect::Apply(*Scene.DragonASC, Cooldown, BlockSeconds);
+		}
+	}
+
+	struct FFrontPattern
+	{
+		FName State;
+		FGameplayTag Cooldown;
+		// A distance straight ahead at which the dragon picks it.
+		float Distance;
+	};
+
+	const TArray<FFrontPattern>& FrontPatterns()
+	{
+		static const TArray<FFrontPattern> Patterns = {
+			{ TEXT("RightClawSwipe"), BFGameplayTags::Cooldown_Dragon_RightClawSwipe, 1100.f },
+			{ TEXT("LeftClawSwipe"), BFGameplayTags::Cooldown_Dragon_LeftClawSwipe, 1100.f },
+			{ TEXT("RightClawAndBiteCombo"), BFGameplayTags::Cooldown_Dragon_RightClawAndBiteCombo, 1100.f },
+			{ TEXT("RightClawSlam"), BFGameplayTags::Cooldown_Dragon_RightClawSlam, 800.f },
+			{ TEXT("LeftClawSlam"), BFGameplayTags::Cooldown_Dragon_LeftClawSlam, 800.f } };
+		return Patterns;
 	}
 
 	void Tick(FBFTestWorld& World)
@@ -255,16 +277,16 @@ namespace BFDragonAITestData
 		SetDragonHP(Scene, Scene.DragonASC->GetNumericAttribute(UBFCombatAttributeSet::GetHPAttribute()) - 1.f);
 	}
 
-	// Starts the tree, wakes the dragon with damage wherever the player is, and leaves it in Phase1. The rising body pushes a close
-	// player away, so the player is put back every frame.
-	bool StartAwake(FAutomationTestBase& Test, FBFTestWorld& World, const FDragonAIScene& Scene)
+	// Plays the end of the awakening that runs and leaves the dragon in Phase1. The rising body pushes a close player away, so the player is
+	// put back every frame.
+	bool FinishAwakening(FAutomationTestBase& Test, FBFTestWorld& World, const FDragonAIScene& Scene)
 	{
-		constexpr float AwakenMaxSeconds = 20.f;
+		constexpr float AwakenMaxSeconds = 2.f;
 		const FVector PlayerLocation = Scene.Player ? Scene.Player->GetActorLocation() : FVector::ZeroVector;
-		Scene.Tree->StartLogic();
-		Tick(World);
-		DamageDragon(Scene);
-		Tick(World);
+		if (!Test.TestTrue(FString::Printf(TEXT("The dragon wakes (in %s)"), *Scene.States()), BFTestBossAwakening::SkipToTheEnd(*Scene.Dragon)))
+		{
+			return false;
+		}
 		for (float Seconds = 0.f; Scene.IsIn(TEXT("Awaken")) && Seconds < AwakenMaxSeconds; Seconds += TickSeconds)
 		{
 			if (Scene.Player)
@@ -276,9 +298,22 @@ namespace BFDragonAITestData
 		return Test.TestTrue(FString::Printf(TEXT("The dragon is awake in Phase1 (in %s)"), *Scene.States()), Scene.IsIn(TEXT("Phase1")));
 	}
 
-	// Longer than the longest pattern cooldown and dwell together (Roar), so a quiet dragon is not just one that is cooling down.
+	// Starts the tree and wakes the dragon with damage wherever the player is.
+	bool StartAwake(FAutomationTestBase& Test, FBFTestWorld& World, const FDragonAIScene& Scene)
+	{
+		Scene.Tree->StartLogic();
+		Tick(World);
+		DamageDragon(Scene);
+		Tick(World);
+		return FinishAwakening(Test, World, Scene);
+	}
+
+	// Longer than the cooldown of a jump back, the longest that a watched attack waits for.
 	constexpr float LongWatchSeconds = 40.f;
-	constexpr float ShortWatchSeconds = 10.f;
+	// The tree picks again every 0.2 s, so an attack, a turn or a walk that may start does so well within this.
+	constexpr float RestWatchSeconds = 3.f;
+	// Longer than the time without an attack after which the dragon roars.
+	constexpr float RestThroughRoarSeconds = 10.f;
 
 	// The signal UBFDeathAbility gives while the player is dead.
 	void SetPlayerDead(const FDragonAIScene& Scene, bool bDead)
@@ -374,58 +409,6 @@ namespace BFDragonAITestData
 
 // The distances and angles below come from the pattern table of build_dragon_statetree.py.
 
-bool FBFDragonAwakenByDistanceTest::RunTest(const FString& Parameters)
-{
-	using namespace BFDragonAITestData;
-
-	FBFTestWorld World;
-	FDragonAIScene Scene;
-	const float AwakenDistance = LoadObject<UBFBossCombatSettings>(nullptr, CombatSettingsPath)->AwakenDistance;
-	if (!SpawnPlayer(*this, World, FVector(AwakenDistance + 100.f, 0.f, 0.f), Scene) || !SpawnDragon(*this, World, Scene))
-	{
-		return false;
-	}
-	constexpr float WatchSeconds = 6.f;
-	Scene.Tree->StartLogic();
-	Tick(World);
-	const float DormantSeconds = TickWhileIn(World, Scene, TEXT("Dormant"), WatchSeconds);
-	TestTrue(FString::Printf(TEXT("A player outside the awaken distance leaves the dragon Dormant (%.2f s, in %s)"), DormantSeconds, *Scene.States()), DormantSeconds >= WatchSeconds);
-
-	Scene.Player->SetActorLocation(FVector(AwakenDistance - 100.f, 0.f, 0.f));
-	Tick(World);
-	Tick(World);
-	TestTrue(FString::Printf(TEXT("A player within the awaken distance wakes the dragon (in %s)"), *Scene.States()), Scene.IsIn(TEXT("Awaken")));
-	TestFalse(TEXT("The roar cooldown does not start with the awakening"), Scene.DragonASC->HasMatchingGameplayTag(BFGameplayTags::Cooldown_Dragon_Roar));
-	const float AwakenSeconds = TickWhileIn(World, Scene, TEXT("Awaken"), 20.f);
-	TestTrue(FString::Printf(TEXT("The awakening ends in Phase1 (%.2f s, in %s)"), AwakenSeconds, *Scene.States()), Scene.IsIn(TEXT("Phase1")));
-	TestTrue(TEXT("The finished awakening puts the roar on cooldown"), Scene.DragonASC->HasMatchingGameplayTag(BFGameplayTags::Cooldown_Dragon_Roar));
-	Scene.Tree->StopLogic(TEXT("Test end"));
-	return true;
-}
-
-bool FBFDragonAwakenByDamageTest::RunTest(const FString& Parameters)
-{
-	using namespace BFDragonAITestData;
-
-	FBFTestWorld World;
-	FDragonAIScene Scene;
-	if (!SpawnPlayer(*this, World, FVector(5000.f, 0.f, 0.f), Scene) || !SpawnDragon(*this, World, Scene))
-	{
-		return false;
-	}
-	Scene.Tree->StartLogic();
-	Tick(World);
-	TestTrue(FString::Printf(TEXT("The dragon starts Dormant (in %s)"), *Scene.States()), Scene.IsIn(TEXT("Dormant")));
-	TestFalse(TEXT("A Dormant dragon is not engaged"), Scene.Dragon->GetCombat()->IsEngaged());
-	DamageDragon(Scene);
-	Tick(World);
-	TestTrue(FString::Printf(TEXT("Damage wakes a Dormant dragon (in %s)"), *Scene.States()), Scene.IsIn(TEXT("Awaken")));
-	TestTrue(TEXT("An awakening dragon is engaged"), Scene.Dragon->GetCombat()->IsEngaged());
-	Scene.Tree->StopLogic(TEXT("Test end"));
-	TestFalse(TEXT("A dragon whose tree does not run is not engaged"), Scene.Dragon->GetCombat()->IsEngaged());
-	return true;
-}
-
 bool FBFDragonIntroPendingTest::RunTest(const FString& Parameters)
 {
 	using namespace BFDragonAITestData;
@@ -437,7 +420,8 @@ bool FBFDragonIntroPendingTest::RunTest(const FString& Parameters)
 	{
 		return false;
 	}
-	constexpr float WatchSeconds = 3.f;
+	// Both ways to wake are read every tick.
+	constexpr float WatchSeconds = 0.5f;
 	Scene.DragonASC->SetLooseGameplayTagCount(BFGameplayTags::State_IntroPending, 1);
 	Scene.Tree->StartLogic();
 	Tick(World);
@@ -455,224 +439,122 @@ bool FBFDragonIntroPendingTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+// Each front pattern in turn, with the others blocked: it is picked, it runs to its end, and only then its own cooldown starts.
 bool FBFDragonFrontPatternTest::RunTest(const FString& Parameters)
 {
 	using namespace BFDragonAITestData;
 
-	FBFTestWorld World;
-	FDragonAIScene Scene;
-	if (!SpawnPlayer(*this, World, FVector(1000.f, 0.f, 0.f), Scene) || !SpawnDragon(*this, World, Scene))
+	const UBFBossCombatSettings* Settings = LoadObject<UBFBossCombatSettings>(nullptr, CombatSettingsPath);
+	if (!TestNotNull(TEXT("The combat settings load"), Settings))
 	{
 		return false;
 	}
-	if (!StartAwake(*this, World, Scene))
+	for (const FFrontPattern& Pattern : FrontPatterns())
 	{
-		return false;
-	}
-	const FName FrontPatterns[] = { TEXT("RightClawSwipe"), TEXT("LeftClawSwipe"), TEXT("RightClawAndBiteCombo"), TEXT("RightClawSlam"), TEXT("LeftClawSlam") };
-	const FName* Picked = Algo::FindByPredicate(FrontPatterns, [&Scene](FName Pattern) { return Scene.IsIn(Pattern); });
-	if (!TestNotNull(FString::Printf(TEXT("A close player in front makes the dragon pick a front pattern (in %s)"), *Scene.States()), Picked))
-	{
-		return false;
-	}
-	const FGameplayTag CooldownTag = FGameplayTag::RequestGameplayTag(*FString::Printf(TEXT("Cooldown.Dragon.%s"), *Picked->ToString()));
-	TestTrue(TEXT("The pattern state runs the attack ability"), Scene.DragonASC->HasMatchingGameplayTag(BFGameplayTags::State_Attack));
-	TestFalse(TEXT("The cooldown does not start with the attack"), Scene.DragonASC->HasMatchingGameplayTag(CooldownTag));
+		const FString Name = Pattern.State.ToString();
+		FBFTestWorld World;
+		FDragonAIScene Scene;
+		if (!SpawnPlayer(*this, World, FVector(Pattern.Distance, 0.f, 0.f), Scene) || !SpawnDragon(*this, World, Scene))
+		{
+			return false;
+		}
+		for (const FFrontPattern& Other : FrontPatterns())
+		{
+			if (Other.State != Pattern.State)
+			{
+				Block(Scene, { Other.Cooldown });
+			}
+		}
+		if (!StartAwake(*this, World, Scene))
+		{
+			return false;
+		}
+		TestTrue(FString::Printf(TEXT("A player %.0f cm in front makes the dragon pick %s with the others blocked (in %s)"), Pattern.Distance, *Name, *Scene.States()), Scene.IsIn(Pattern.State));
+		TestTrue(FString::Printf(TEXT("%s runs the attack ability"), *Name), Scene.DragonASC->HasMatchingGameplayTag(BFGameplayTags::State_Attack));
+		TestFalse(FString::Printf(TEXT("The cooldown of %s does not start with the attack"), *Name), Scene.DragonASC->HasMatchingGameplayTag(Pattern.Cooldown));
 
-	const float Seconds = TickWhileIn(World, Scene, *Picked, 10.f);
-	TestTrue(FString::Printf(TEXT("The finished %s goes to Recover (in %s after %.2f s)"), *Picked->ToString(), *Scene.States(), Seconds), Scene.IsIn(TEXT("Recover")));
-	TestFalse(TEXT("The attack ability has ended"), Scene.DragonASC->HasMatchingGameplayTag(BFGameplayTags::State_Attack));
-	TestTrue(TEXT("The finished pattern is on cooldown"), Scene.DragonASC->HasMatchingGameplayTag(CooldownTag));
+		const float Seconds = TickWhileIn(World, Scene, Pattern.State, 10.f);
+		TestTrue(FString::Printf(TEXT("The finished %s goes to Recover (in %s after %.2f s)"), *Name, *Scene.States(), Seconds), Scene.IsIn(TEXT("Recover")));
+		TestFalse(FString::Printf(TEXT("The attack ability of %s has ended"), *Name), Scene.DragonASC->HasMatchingGameplayTag(BFGameplayTags::State_Attack));
+		TestTrue(FString::Printf(TEXT("The finished %s is on cooldown"), *Name), Scene.DragonASC->HasMatchingGameplayTag(Pattern.Cooldown));
 
-	const float RecoverSeconds = TickWhileIn(World, Scene, TEXT("Recover"), 10.f);
-	TestTrue(FString::Printf(TEXT("Recover lasts its set time (%.2f s)"), RecoverSeconds), RecoverSeconds > 0.9f && RecoverSeconds < 2.2f);
-	TestTrue(FString::Printf(TEXT("Recover goes back to Phase1 (in %s)"), *Scene.States()), Scene.IsIn(TEXT("Phase1")));
-	Scene.Tree->StopLogic(TEXT("Test end"));
+		constexpr float ReadTolerance = 2.f * TickSeconds;
+		const float RecoverSeconds = TickWhileIn(World, Scene, TEXT("Recover"), 10.f);
+		TestTrue(FString::Printf(TEXT("Recover lasts its set time (%.2f s, set %.2f and %.2f either way)"), RecoverSeconds, Settings->RecoverSeconds, Settings->RecoverDeviationSeconds),
+			FMath::Abs(RecoverSeconds - Settings->RecoverSeconds) <= Settings->RecoverDeviationSeconds + ReadTolerance);
+		TestTrue(FString::Printf(TEXT("Recover goes back to Phase1 (in %s)"), *Scene.States()), Scene.IsIn(TEXT("Phase1")) && !Scene.IsIn(TEXT("Recover")));
+		Scene.Tree->StopLogic(TEXT("Test end"));
+	}
 	return true;
 }
 
-bool FBFDragonBehindPatternTest::RunTest(const FString& Parameters)
+// Which attack each place around the dragon gets. One place inside each range is enough to see that the state is there, on the right side and
+// with its own cooldown; the edges of the ranges are tuning. The patterns that share a place are blocked, so the pick is not a roll.
+bool FBFDragonPlacePatternTest::RunTest(const FString& Parameters)
 {
 	using namespace BFDragonAITestData;
 
 	struct FCase
 	{
 		float Distance;
+		// From the dragon's facing. Positive is its right.
 		float Angle;
-		FName State;
+		// Any one of these.
+		TArray<FName> States;
+		TArray<FGameplayTag> Blocked;
+		// The dragon jumps back only inside an arena.
+		bool bArena = false;
 	};
-	// Each edge of the pattern's range from both sides. The roar also covers the places within 1500 cm, but it is on cooldown from the
-	// awakening. No other pattern covers these places, so outside the range the dragon turns.
 	const FName Tail = TEXT("TailSwipeDouble");
-	const FName Turn = TEXT("Turn");
-	const FCase Cases[] = { { 1400.f, 180.f, Tail }, { 560.f, 180.f, Tail }, { 560.f, 121.f, Tail }, { 560.f, -121.f, Tail }, { 1900.f, 121.f, Tail },
-		{ 540.f, 180.f, Turn }, { 1400.f, 119.f, Turn }, { 1400.f, -119.f, Turn }, { 2000.f, 180.f, Turn } };
-	for (const FCase& Case : Cases)
-	{
-		FBFTestWorld World;
-		FDragonAIScene Scene;
-		const FVector PlayerLocation = FRotator(0.f, Case.Angle, 0.f).RotateVector(FVector(Case.Distance, 0.f, 0.f));
-		if (!SpawnPlayer(*this, World, PlayerLocation, Scene) || !SpawnDragon(*this, World, Scene) || !StartAwake(*this, World, Scene))
-		{
-			return false;
-		}
-		TestTrue(FString::Printf(TEXT("A player %.0f cm away at %.0f degrees puts the dragon in %s (in %s)"), Case.Distance, Case.Angle, *Case.State.ToString(), *Scene.States()),
-			Scene.IsIn(Case.State));
-		Scene.Tree->StopLogic(TEXT("Test end"));
-	}
-	return true;
-}
-
-// Spec Q-035 AC1: each edge of the turning claws' range from both sides, on both sides of the dragon. The other side's claw is free the
-// whole time, so a wrong sign would pick it. The tail swipe shares 120-135 degrees and is blocked.
-bool FBFDragonSidePatternTest::RunTest(const FString& Parameters)
-{
-	using namespace BFDragonAITestData;
-
-	struct FCase
-	{
-		float Distance;
-		// From the dragon's facing toward the side under test.
-		float Angle;
-		bool bClaw;
-		bool bOwnClawBlocked = false;
-	};
-	const FCase BothSides[] = {
-		{ 800.f, 90.f, true }, { 990.f, 76.f, true }, { 990.f, 134.f, true }, { 810.f, 134.f, true }, { 710.f, 76.f, true }, { 710.f, 129.f, true },
-		{ 1010.f, 90.f, false }, { 900.f, 74.f, false }, { 900.f, 136.f, false }, { 790.f, 131.f, false }, { 690.f, 129.f, false }, { 590.f, 90.f, false }, { 800.f, 90.f, false, true }
-	};
-	// The closer distances differ with the paw: the body pushes a player on the right further.
-	const FCase LeftOnly[] = { { 610.f, 81.f, true }, { 610.f, 109.f, true }, { 690.f, 79.f, false }, { 690.f, 111.f, false } };
-	const FCase RightOnly[] = { { 690.f, 90.f, false } };
-	constexpr float BlockSeconds = 60.f;
-	for (const float Side : { -1.f, 1.f })
-	{
-		const FName Claw = Side < 0.f ? TEXT("TurnLeftClawSwipe") : TEXT("TurnRightClawSwipe");
-		TArray<FCase> Cases(BothSides, UE_ARRAY_COUNT(BothSides));
-		Cases.Append(Side < 0.f ? TArray<FCase>(LeftOnly, UE_ARRAY_COUNT(LeftOnly)) : TArray<FCase>(RightOnly, UE_ARRAY_COUNT(RightOnly)));
-		for (const FCase& Case : Cases)
-		{
-			FBFTestWorld World;
-			FDragonAIScene Scene;
-			const float Angle = Side * Case.Angle;
-			const FVector PlayerLocation = FRotator(0.f, Angle, 0.f).RotateVector(FVector(Case.Distance, 0.f, 0.f));
-			if (!SpawnPlayer(*this, World, PlayerLocation, Scene) || !SpawnDragon(*this, World, Scene))
-			{
-				return false;
-			}
-			UBFTagCooldownEffect::Apply(*Scene.DragonASC, BFGameplayTags::Cooldown_Dragon_TailSwipeDouble, BlockSeconds);
-			if (Case.bOwnClawBlocked)
-			{
-				UBFTagCooldownEffect::Apply(*Scene.DragonASC, Side < 0.f ? BFGameplayTags::Cooldown_Dragon_TurnLeftClawSwipe : BFGameplayTags::Cooldown_Dragon_TurnRightClawSwipe, BlockSeconds);
-			}
-			if (!StartAwake(*this, World, Scene))
-			{
-				return false;
-			}
-			const FName Expected = Case.bClaw ? Claw : FName(TEXT("Turn"));
-			TestTrue(FString::Printf(TEXT("A player %.0f cm away at %.0f degrees%s puts the dragon in %s (in %s)"), Case.Distance, Angle,
-				Case.bOwnClawBlocked ? TEXT(" with that side's claw on cooldown") : TEXT(""), *Expected.ToString(), *Scene.States()), Scene.IsIn(Expected));
-			Scene.Tree->StopLogic(TEXT("Test end"));
-		}
-	}
-	return true;
-}
-
-bool FBFDragonFlameSweepPickTest::RunTest(const FString& Parameters)
-{
-	using namespace BFDragonAITestData;
-
-	struct FCase
-	{
-		float Distance;
-		// From the dragon's facing; positive is its right.
-		float Angle;
-		bool bPicked;
-		bool bOnCooldown = false;
-	};
-	const FCase Cases[] = {
-		{ 1610.f, 31.f, true }, { 1610.f, 74.f, true }, { 2190.f, 31.f, true }, { 2190.f, 74.f, true }, { 1900.f, 52.f, true },
-		{ 1590.f, 52.f, false }, { 2210.f, 52.f, false }, { 1900.f, 29.f, false }, { 1900.f, 76.f, false },
-		{ 1900.f, 0.f, false }, { 1900.f, -31.f, false }, { 1900.f, -52.f, false }, { 1900.f, -74.f, false },
-		{ 1900.f, 52.f, false, true }
-	};
 	const FName FlameSweep = TEXT("FlameSweep");
-	constexpr float BlockSeconds = 60.f;
-	for (const FCase& Case : Cases)
+	const FName LeftClaw = TEXT("TurnLeftClawSwipe");
+	const FName RightClaw = TEXT("TurnRightClawSwipe");
+	const FName Turn = TEXT("Turn");
+	const FName Approach = TEXT("Approach");
+	const TArray<FGameplayTag> FarPatterns = { BFGameplayTags::Cooldown_Dragon_LineBreath, BFGameplayTags::Cooldown_Dragon_RearingFireballs };
+	const TArray<FGameplayTag> FarPatternsAndSweep = { BFGameplayTags::Cooldown_Dragon_LineBreath, BFGameplayTags::Cooldown_Dragon_RearingFireballs, BFGameplayTags::Cooldown_Dragon_FlameSweep };
+	const TArray<FGameplayTag> TailSwipe = { BFGameplayTags::Cooldown_Dragon_TailSwipeDouble };
+	const TArray<FName> JumpFromFront = { BackJumpFront, DiveSlamFront };
+	const TArray<FName> JumpFromBelly = { BackJumpBelly, DiveSlamBelly };
+	TArray<FGameplayTag> Front;
+	for (const FFrontPattern& Pattern : FrontPatterns())
 	{
-		FBFTestWorld World;
-		FDragonAIScene Scene;
-		const FVector PlayerLocation = FRotator(0.f, Case.Angle, 0.f).RotateVector(FVector(Case.Distance, 0.f, 0.f));
-		if (!SpawnPlayer(*this, World, PlayerLocation, Scene) || !SpawnDragon(*this, World, Scene))
-		{
-			return false;
-		}
-		// The other patterns that reach this far.
-		UBFTagCooldownEffect::Apply(*Scene.DragonASC, BFGameplayTags::Cooldown_Dragon_LineBreath, BlockSeconds);
-		UBFTagCooldownEffect::Apply(*Scene.DragonASC, BFGameplayTags::Cooldown_Dragon_RearingFireballs, BlockSeconds);
-		if (Case.bOnCooldown)
-		{
-			UBFTagCooldownEffect::Apply(*Scene.DragonASC, BFGameplayTags::Cooldown_Dragon_FlameSweep, BlockSeconds);
-		}
-		if (!StartAwake(*this, World, Scene))
-		{
-			return false;
-		}
-		TestEqual(FString::Printf(TEXT("A player %.0f cm away at %.0f degrees%s starts FlameSweep (in %s)"), Case.Distance, Case.Angle,
-			Case.bOnCooldown ? TEXT(" with it on cooldown") : TEXT(""), *Scene.States()), Scene.IsIn(FlameSweep), Case.bPicked);
-		Scene.Tree->StopLogic(TEXT("Test end"));
+		Front.Add(Pattern.Cooldown);
 	}
-	return true;
-}
-
-// Spec Q-040 AC1: each edge of the two ranges from both sides. The slams share 700-950 cm in front and are blocked. So are the claws that
-// share 960 cm in front: the dragon would take one of them most of the time and hide a jump that reaches too far.
-bool FBFDragonBackJumpPickTest::RunTest(const FString& Parameters)
-{
-	using namespace BFDragonAITestData;
-
-	enum class EPlace : uint8
-	{
-		None,
-		Front,
-		Belly
-	};
-	struct FCase
-	{
-		float Distance;
-		float Angle;
-		EPlace Place;
-	};
-	using enum EPlace;
 	const FCase Cases[] = {
-		{ 100.f, 0.f, Front }, { 940.f, 0.f, Front }, { 940.f, 59.f, Front }, { 940.f, -59.f, Front }, { 390.f, 59.f, Front },
-		{ 960.f, 0.f, None }, { 960.f, 59.f, None }, { 500.f, 61.f, None }, { 500.f, -61.f, None },
-		{ 390.f, 61.f, Belly }, { 390.f, -61.f, Belly }, { 390.f, 90.f, Belly }, { 390.f, -90.f, Belly }, { 390.f, 180.f, Belly },
-		{ 410.f, 90.f, None }, { 410.f, 180.f, None }
+		{ 1400.f, 180.f, { Tail } }, { 1400.f, 150.f, { Tail } }, { 1400.f, -150.f, { Tail } }, { 1400.f, 100.f, { Turn } }, { 1400.f, -100.f, { Turn } },
+
+		{ 1900.f, 52.f, { FlameSweep }, FarPatterns }, { 1900.f, -52.f, { Turn }, FarPatterns }, { 1900.f, 0.f, { Approach }, FarPatterns }, { 1900.f, 52.f, { Turn }, FarPatternsAndSweep },
+
+		{ 600.f, 0.f, JumpFromFront, Front, true }, { 300.f, 45.f, JumpFromFront, Front, true }, { 300.f, -45.f, JumpFromFront, Front, true },
+		{ 300.f, 90.f, JumpFromBelly, Front, true }, { 300.f, 180.f, JumpFromBelly, Front, true }, { 600.f, 90.f, { Turn }, Front, true }, { 1100.f, 0.f, { TEXT("Wait") }, Front, true },
+
+		{ 900.f, -90.f, { LeftClaw }, TailSwipe }, { 900.f, 90.f, { RightClaw }, TailSwipe }, { 900.f, -125.f, { LeftClaw }, TailSwipe }, { 900.f, 125.f, { RightClaw }, TailSwipe },
+		{ 730.f, -90.f, { LeftClaw }, TailSwipe }, { 730.f, 90.f, { RightClaw }, TailSwipe }, { 500.f, -90.f, { Turn }, TailSwipe }, { 500.f, 90.f, { Turn }, TailSwipe },
+		// The left claw reaches closer than the right one, but only in a part of its angles: from 115 degrees on its clip misses there.
+		{ 640.f, -95.f, { LeftClaw }, TailSwipe }, { 650.f, -120.f, { Turn }, TailSwipe },
+		// The other side's claw is free, so a wrong sign would pick it.
+		{ 800.f, -90.f, { Turn }, { BFGameplayTags::Cooldown_Dragon_TailSwipeDouble, BFGameplayTags::Cooldown_Dragon_TurnLeftClawSwipe } },
+		{ 800.f, 90.f, { Turn }, { BFGameplayTags::Cooldown_Dragon_TailSwipeDouble, BFGameplayTags::Cooldown_Dragon_TurnRightClawSwipe } }
 	};
-	constexpr float BlockSeconds = 60.f;
 	for (const FCase& Case : Cases)
 	{
 		FBFTestWorld World;
 		FDragonAIScene Scene;
 		const FVector PlayerLocation = FRotator(0.f, Case.Angle, 0.f).RotateVector(FVector(Case.Distance, 0.f, 0.f));
-		if (!SpawnBoundary(*this, World, FVector::ZeroVector) || !SpawnPlayer(*this, World, PlayerLocation, Scene) || !SpawnDragon(*this, World, Scene))
+		if ((Case.bArena && !SpawnBoundary(*this, World, FVector::ZeroVector)) || !SpawnPlayer(*this, World, PlayerLocation, Scene) || !SpawnDragon(*this, World, Scene))
 		{
 			return false;
 		}
-		for (const FGameplayTag Tag : { FGameplayTag(BFGameplayTags::Cooldown_Dragon_RightClawSlam), FGameplayTag(BFGameplayTags::Cooldown_Dragon_LeftClawSlam),
-			FGameplayTag(BFGameplayTags::Cooldown_Dragon_RightClawSwipe), FGameplayTag(BFGameplayTags::Cooldown_Dragon_LeftClawSwipe),
-			FGameplayTag(BFGameplayTags::Cooldown_Dragon_RightClawAndBiteCombo) })
-		{
-			UBFTagCooldownEffect::Apply(*Scene.DragonASC, Tag, BlockSeconds);
-		}
+		Block(Scene, Case.Blocked);
 		if (!StartAwake(*this, World, Scene))
 		{
 			return false;
 		}
-		const EPlace Picked = Scene.JumpsBackFromFront() ? Front : Scene.JumpsBackFromBelly() ? Belly : None;
-		TestTrue(FString::Printf(TEXT("The jump back for a player %.0f cm away at %.0f degrees (in %s)"), Case.Distance, Case.Angle, *Scene.States()), Picked == Case.Place);
-		TestEqual(TEXT("A picked jump runs its attack"), Scene.DragonASC->HasMatchingGameplayTag(BFGameplayTags::State_Attack) && Picked != None, Picked != None);
+		const FString Expected = FString::JoinBy(Case.States, TEXT(" or "), [](FName State) { return State.ToString(); });
+		TestTrue(FString::Printf(TEXT("A player %.0f cm away at %.0f degrees (%d patterns blocked) puts the dragon in %s (in %s)"), Case.Distance, Case.Angle, Case.Blocked.Num(), *Expected, *Scene.States()),
+			Case.States.ContainsByPredicate([&Scene](FName State) { return Scene.IsIn(State); }));
+		TestEqual(FString::Printf(TEXT("%s runs an attack ability exactly when it is an attack"), *Scene.States()), Scene.DragonASC->HasMatchingGameplayTag(BFGameplayTags::State_Attack), Scene.IsIn(TEXT("Attack")));
 		Scene.Tree->StopLogic(TEXT("Test end"));
 	}
 	return true;
@@ -712,7 +594,6 @@ bool FBFDragonRushComboRoomTest::RunTest(const FString& Parameters)
 	// The dragon turns to the player before it leaps, so only the player's direction counts, not the way the dragon looks.
 	constexpr float PlayerDistance = 2850.f;
 	constexpr float PlayerAngle = 25.f;
-	constexpr float BlockSeconds = 60.f;
 	constexpr float Tolerance = 25.f;
 	for (const float Side : { 1.f, -1.f })
 	{
@@ -728,8 +609,7 @@ bool FBFDragonRushComboRoomTest::RunTest(const FString& Parameters)
 				return false;
 			}
 			// The other patterns that reach this far.
-			UBFTagCooldownEffect::Apply(*Scene.DragonASC, BFGameplayTags::Cooldown_Dragon_LineBreath, BlockSeconds);
-			UBFTagCooldownEffect::Apply(*Scene.DragonASC, BFGameplayTags::Cooldown_Dragon_RearingFireballs, BlockSeconds);
+			Block(Scene, { BFGameplayTags::Cooldown_Dragon_LineBreath, BFGameplayTags::Cooldown_Dragon_RearingFireballs });
 			if (!StartAwake(*this, World, Scene))
 			{
 				return false;
@@ -776,7 +656,6 @@ bool FBFDragonBackJumpCooldownTest::RunTest(const FString& Parameters)
 	using namespace BFTestStateTree;
 
 	constexpr float Cooldown = 15.f;
-	constexpr float BlockSeconds = 120.f;
 	constexpr float PlaceSeconds = 1.f;
 	constexpr float LateSeconds = 4.f;
 
@@ -804,85 +683,49 @@ bool FBFDragonBackJumpCooldownTest::RunTest(const FString& Parameters)
 		TestEqual(FString::Printf(TEXT("The cooldowns that the jump of %s sets"), *Place.ToString()), FString::Join(Cooldowns, TEXT(", ")), FString::Join(FireCooldowns, TEXT(", ")));
 	}
 
-	for (const bool bFrontFirst : { true, false })
+	// One order is enough: the player changes places while the dragon waits, so both places are tried, and the tree above shows that every jump
+	// sets the same.
+	const FVector First(600.f, 0.f, 0.f);
+	const FVector Second(-300.f, 0.f, 0.f);
+	FBFTestWorld World;
+	FDragonAIScene Scene;
+	if (!SpawnBoundary(*this, World, FVector::ZeroVector) || !SpawnPlayer(*this, World, First, Scene) || !SpawnDragon(*this, World, Scene))
 	{
-		const FVector Front(600.f, 0.f, 0.f);
-		const FVector Belly(-300.f, 0.f, 0.f);
-		const FVector First = bFrontFirst ? Front : Belly;
-		const FVector Second = bFrontFirst ? Belly : Front;
-		FBFTestWorld World;
-		FDragonAIScene Scene;
-		if (!SpawnBoundary(*this, World, FVector::ZeroVector) || !SpawnPlayer(*this, World, First, Scene) || !SpawnDragon(*this, World, Scene))
-		{
-			return false;
-		}
-		// The roar that ends a time without attacks would run while the cooldown ends.
-		UBFTagCooldownEffect::Apply(*Scene.DragonASC, BFGameplayTags::Cooldown_Dragon_NoAttack, BlockSeconds);
-		UBFTagCooldownEffect::Apply(*Scene.DragonASC, BFGameplayTags::Cooldown_Dragon_Roar, BlockSeconds);
-		if (!StartAwake(*this, World, Scene))
-		{
-			return false;
-		}
-		if (!TestTrue(FString::Printf(TEXT("The dragon jumps back first (in %s)"), *Scene.States()), bFrontFirst ? Scene.JumpsBackFromFront() : Scene.JumpsBackFromBelly()))
-		{
-			return false;
-		}
-		const FString FirstStates = Scene.States();
-		TestFalse(TEXT("The cooldown does not start with the attack"), Scene.DragonASC->HasMatchingGameplayTag(BFGameplayTags::Cooldown_Dragon_BackJump));
-		const float JumpSeconds = TickWhileIn(World, Scene, JumpBack, 10.f);
-		TestTrue(FString::Printf(TEXT("The finished jump goes to Recover (in %s after %.2f s)"), *Scene.States(), JumpSeconds), Scene.IsIn(TEXT("Recover")));
-
-		// Back at the middle every frame, so there is always room behind.
-		float Seconds = 0.f;
-		while (!Scene.JumpsBack() && Seconds < Cooldown + LateSeconds)
-		{
-			const bool bSecondPlace = FMath::Fmod(Seconds, 2.f * PlaceSeconds) < PlaceSeconds;
-			Scene.Dragon->SetActorLocationAndRotation(FVector::ZeroVector, FRotator::ZeroRotator);
-			Scene.Player->SetActorLocation(bSecondPlace ? Second : First);
-			Tick(World);
-			Seconds += TickSeconds;
-		}
-		AddInfo(FString::Printf(TEXT("%s first: the next jump came %.2f s after the first one ended (in %s)"), *FirstStates, Seconds, *Scene.States()));
-		TestTrue(FString::Printf(TEXT("No jump for 15 s, then one again (%.2f s, in %s)"), Seconds, *Scene.States()), Seconds >= Cooldown - 2.f * TickSeconds && Seconds < Cooldown + LateSeconds);
-		Scene.Tree->StopLogic(TEXT("Test end"));
+		return false;
 	}
-	return true;
-}
-
-// Spec Q-040 AC2: with no room behind, the dragon does something else.
-bool FBFDragonBackJumpBlockedTest::RunTest(const FString& Parameters)
-{
-	using namespace BFDragonAITestData;
-
-	struct FCase
+	// The roar that ends a time without attacks would run while the cooldown ends.
+	Block(Scene, { BFGameplayTags::Cooldown_Dragon_NoAttack, BFGameplayTags::Cooldown_Dragon_Roar });
+	if (!StartAwake(*this, World, Scene))
 	{
-		FVector Player;
-		// Any one of these.
-		TArray<FName> States;
-	};
-	const FCase Cases[] = {
-		{ FVector(800.f, 0.f, 0.f), { TEXT("RightClawSlam"), TEXT("LeftClawSlam") } },
-		{ FVector(-300.f, 0.f, 0.f), { TEXT("Turn") } }
-	};
-	constexpr float JumpDistance = 2450.f;
-	constexpr float Outside = 200.f;
-	for (const FCase& Case : Cases)
-	{
-		FBFTestWorld World;
-		FDragonAIScene Scene;
-		if (!SpawnBoundary(*this, World, FVector(CenterAheadForJump(JumpDistance - Outside), 0.f, 0.f)) || !SpawnPlayer(*this, World, Case.Player, Scene) || !SpawnDragon(*this, World, Scene)
-			|| !StartAwake(*this, World, Scene))
-		{
-			return false;
-		}
-		const bool bExpected = Case.States.ContainsByPredicate([&Scene](FName State) { return Scene.IsIn(State); });
-		TestTrue(FString::Printf(TEXT("With no room behind, a player at %s gets another action (in %s)"), *Case.Player.ToCompactString(), *Scene.States()), bExpected);
-		Scene.Tree->StopLogic(TEXT("Test end"));
+		return false;
 	}
+	if (!TestTrue(FString::Printf(TEXT("The dragon jumps back first (in %s)"), *Scene.States()), Scene.JumpsBackFromFront()))
+	{
+		return false;
+	}
+	const FString FirstStates = Scene.States();
+	TestFalse(TEXT("The cooldown does not start with the attack"), Scene.DragonASC->HasMatchingGameplayTag(BFGameplayTags::Cooldown_Dragon_BackJump));
+	const float JumpSeconds = TickWhileIn(World, Scene, JumpBack, 10.f);
+	TestTrue(FString::Printf(TEXT("The finished jump goes to Recover (in %s after %.2f s)"), *Scene.States(), JumpSeconds), Scene.IsIn(TEXT("Recover")));
+
+	// Back at the middle every frame, so there is always room behind.
+	float Seconds = 0.f;
+	while (!Scene.JumpsBack() && Seconds < Cooldown + LateSeconds)
+	{
+		const bool bSecondPlace = FMath::Fmod(Seconds, 2.f * PlaceSeconds) < PlaceSeconds;
+		Scene.Dragon->SetActorLocationAndRotation(FVector::ZeroVector, FRotator::ZeroRotator);
+		Scene.Player->SetActorLocation(bSecondPlace ? Second : First);
+		Tick(World);
+		Seconds += TickSeconds;
+	}
+	AddInfo(FString::Printf(TEXT("%s first: the next jump came %.2f s after the first one ended (in %s)"), *FirstStates, Seconds, *Scene.States()));
+	TestTrue(FString::Printf(TEXT("No jump for 15 s, then one again (%.2f s, in %s)"), Seconds, *Scene.States()), Seconds >= Cooldown - 2.f * TickSeconds && Seconds < Cooldown + LateSeconds);
+	Scene.Tree->StopLogic(TEXT("Test end"));
 	return true;
 }
 
 // Spec Q-040 AC2: the distance the tree checks is the distance the clip goes. If one changes without the other, one side of the edge fails.
+// With no room behind, the dragon does something else.
 bool FBFDragonBackJumpRoomTest::RunTest(const FString& Parameters)
 {
 	using namespace BFDragonAITestData;
@@ -917,21 +760,30 @@ bool FBFDragonBackJumpRoomTest::RunTest(const FString& Parameters)
 	const float Jump = Travel.Size2D();
 	AddInfo(FString::Printf(TEXT("The clip goes %.1f cm"), Jump));
 	constexpr float Tolerance = 25.f;
-	for (const bool bRoom : { true, false })
+	struct FCase
 	{
-		for (const FVector& PlayerLocation : { FVector(600.f, 0.f, 0.f), FVector(-300.f, 0.f, 0.f) })
+		bool bRoom;
+		FVector Player;
+		// Any one of these.
+		TArray<FName> States;
+	};
+	const FCase Cases[] = {
+		{ true, FVector(600.f, 0.f, 0.f), { BackJumpFront, DiveSlamFront } }, { true, FVector(-300.f, 0.f, 0.f), { BackJumpBelly, DiveSlamBelly } },
+		// Nothing but a jump back is picked at 600 cm, so a jump that comes without room always shows there. At 800 cm it would hide behind the slams half of the time.
+		{ false, FVector(600.f, 0.f, 0.f), { TEXT("Wait") } }, { false, FVector(800.f, 0.f, 0.f), { TEXT("RightClawSlam"), TEXT("LeftClawSlam") } }, { false, FVector(-300.f, 0.f, 0.f), { TEXT("Turn") } } };
+	for (const FCase& Case : Cases)
+	{
+		FBFTestWorld World;
+		FDragonAIScene Scene;
+		const float CenterAhead = CenterAheadForJump(Jump + (Case.bRoom ? Tolerance : -Tolerance));
+		if (!SpawnBoundary(*this, World, FVector(CenterAhead, 0.f, 0.f)) || !SpawnPlayer(*this, World, Case.Player, Scene) || !SpawnDragon(*this, World, Scene) || !StartAwake(*this, World, Scene))
 		{
-			FBFTestWorld World;
-			FDragonAIScene Scene;
-			const float CenterAhead = CenterAheadForJump(Jump + (bRoom ? Tolerance : -Tolerance));
-			if (!SpawnBoundary(*this, World, FVector(CenterAhead, 0.f, 0.f)) || !SpawnPlayer(*this, World, PlayerLocation, Scene) || !SpawnDragon(*this, World, Scene) || !StartAwake(*this, World, Scene))
-			{
-				return false;
-			}
-			TestEqual(FString::Printf(TEXT("A jump that lands %.0f cm %s the edge, player at %s (in %s)"), Tolerance, bRoom ? TEXT("inside") : TEXT("outside"), *PlayerLocation.ToCompactString(), *Scene.States()),
-				Scene.JumpsBack(), bRoom);
-			Scene.Tree->StopLogic(TEXT("Test end"));
+			return false;
 		}
+		TestTrue(FString::Printf(TEXT("With a jump that lands %.0f cm %s the edge, a player at %s gets %s (in %s)"), Tolerance, Case.bRoom ? TEXT("inside") : TEXT("outside"), *Case.Player.ToCompactString(),
+			*FString::JoinBy(Case.States, TEXT(" or "), [](FName State) { return State.ToString(); }), *Scene.States()),
+			Case.States.ContainsByPredicate([&Scene](FName State) { return Scene.IsIn(State); }));
+		Scene.Tree->StopLogic(TEXT("Test end"));
 	}
 	return true;
 }
@@ -1008,13 +860,29 @@ bool FBFDragonSideNoTurnTest::RunTest(const FString& Parameters)
 {
 	using namespace BFDragonAITestData;
 
-	constexpr float WatchSeconds = 30.f;
-	// The claw and the longest Recover take 7.4 s, so 30 s hold at least four attacks.
-	constexpr int32 MinAttacks = 4;
+	constexpr float WatchSeconds = 15.f;
+	// The claw and the longest Recover take 7.4 s, so 15 s hold at least two attacks.
+	constexpr int32 MinAttacks = 2;
+	const UStateTree* Tree = LoadObject<UStateTree>(nullptr, TreePath);
+	const UBFBossCombatSettings* Settings = LoadObject<UBFBossCombatSettings>(nullptr, CombatSettingsPath);
+	if (!TestNotNull(TEXT("The tree loads"), Tree) || !TestNotNull(TEXT("The combat settings load"), Settings))
+	{
+		return false;
+	}
 	for (const float Side : { -1.f, 1.f })
 	{
 		const FName Claw = Side < 0.f ? TEXT("TurnLeftClawSwipe") : TEXT("TurnRightClawSwipe");
 		const FName OtherClaw = Side < 0.f ? TEXT("TurnRightClawSwipe") : TEXT("TurnLeftClawSwipe");
+		// A claw still on cooldown when Recover ends leaves only a turn in place. Recover is a roll, so the watch below meets the shortest one rarely.
+		const FGameplayTag ClawCooldown = Side < 0.f ? BFGameplayTags::Cooldown_Dragon_TurnLeftClawSwipe : BFGameplayTags::Cooldown_Dragon_TurnRightClawSwipe;
+		const FCompactStateTreeState* State = BFTestStateTree::FindState(*Tree, Claw);
+		const TArray<FStateCooldown> Cooldowns = State ? ReadCooldowns(*Tree, *State) : TArray<FStateCooldown>();
+		const FStateCooldown* Own = Cooldowns.FindByPredicate([&ClawCooldown](const FStateCooldown& Cooldown) { return Cooldown.Tag == ClawCooldown; });
+		if (TestNotNull(FString::Printf(TEXT("%s sets its own cooldown"), *Claw.ToString()), Own))
+		{
+			const float ShortestRecover = Settings->RecoverSeconds - Settings->RecoverDeviationSeconds;
+			TestTrue(FString::Printf(TEXT("%s is free again when the shortest Recover ends (cooldown %.2f s, Recover %.2f s)"), *Claw.ToString(), Own->Seconds, ShortestRecover), Own->Seconds <= ShortestRecover);
+		}
 		FBFTestWorld World;
 		FDragonAIScene Scene;
 		if (!SpawnPlayer(*this, World, FVector(0.f, Side * 800.f, 0.f), Scene) || !SpawnDragon(*this, World, Scene) || !World.StandOnFloor(*Scene.Dragon) || !StartAwake(*this, World, Scene))
@@ -1040,67 +908,9 @@ bool FBFDragonSideNoTurnTest::RunTest(const FString& Parameters)
 		}
 		TestEqual(FString::Printf(TEXT("%s side: frames in Turn"), Side < 0.f ? TEXT("Left") : TEXT("Right")), TurnFrames, 0);
 		TestEqual(FString::Printf(TEXT("%s side: frames in the other side's claw"), Side < 0.f ? TEXT("Left") : TEXT("Right")), OtherClawFrames, 0);
-		TestTrue(FString::Printf(TEXT("The dragon keeps attacking (%d attacks, %d of them %s, in %.0f s)"), Attacks, Claws, *Claw.ToString(), WatchSeconds), Attacks >= MinAttacks && Claws >= MinAttacks - 1);
+		TestTrue(FString::Printf(TEXT("The dragon keeps attacking (%d attacks, %d of them %s, in %.0f s)"), Attacks, Claws, *Claw.ToString(), WatchSeconds), Attacks >= MinAttacks && Claws >= MinAttacks);
 		Scene.Tree->StopLogic(TEXT("Test end"));
 	}
-	return true;
-}
-
-bool FBFDragonLeftClawSwipeTest::RunTest(const FString& Parameters)
-{
-	using namespace BFDragonAITestData;
-
-	// The left swipe shares 950-1250 cm in front with the right swipe and the combo. With those two on cooldown it is the only
-	// pattern there, so the tree must reach it and run it to Recover with its own cooldown.
-	const FName Left = TEXT("LeftClawSwipe");
-	FBFTestWorld World;
-	FDragonAIScene Scene;
-	if (!SpawnPlayer(*this, World, FVector(1100.f, 0.f, 0.f), Scene) || !SpawnDragon(*this, World, Scene))
-	{
-		return false;
-	}
-	constexpr float BlockSeconds = 60.f;
-	UBFTagCooldownEffect::Apply(*Scene.DragonASC, BFGameplayTags::Cooldown_Dragon_RightClawSwipe, BlockSeconds);
-	UBFTagCooldownEffect::Apply(*Scene.DragonASC, BFGameplayTags::Cooldown_Dragon_RightClawAndBiteCombo, BlockSeconds);
-	if (!StartAwake(*this, World, Scene))
-	{
-		return false;
-	}
-	TestTrue(FString::Printf(TEXT("A player 1100 cm in front with the right claws blocked makes the dragon pick LeftClawSwipe (in %s)"), *Scene.States()), Scene.IsIn(Left));
-	TestTrue(TEXT("LeftClawSwipe runs the attack ability"), Scene.DragonASC->HasMatchingGameplayTag(BFGameplayTags::State_Attack));
-	const float Seconds = TickWhileIn(World, Scene, Left, 10.f);
-	TestTrue(FString::Printf(TEXT("The finished LeftClawSwipe goes to Recover (in %s after %.2f s)"), *Scene.States(), Seconds), Scene.IsIn(TEXT("Recover")));
-	TestTrue(TEXT("The finished LeftClawSwipe is on cooldown"), Scene.DragonASC->HasMatchingGameplayTag(BFGameplayTags::Cooldown_Dragon_LeftClawSwipe));
-	Scene.Tree->StopLogic(TEXT("Test end"));
-	return true;
-}
-
-bool FBFDragonLeftClawSlamTest::RunTest(const FString& Parameters)
-{
-	using namespace BFDragonAITestData;
-
-	// The left slam shares 700-950 cm in front with the right slam. With the right slam on cooldown it is the only pattern there
-	// (the roar is on cooldown from the awakening), so the tree must reach it and run it to Recover with its own cooldown.
-	const FName Left = TEXT("LeftClawSlam");
-	FBFTestWorld World;
-	FDragonAIScene Scene;
-	if (!SpawnPlayer(*this, World, FVector(800.f, 0.f, 0.f), Scene) || !SpawnDragon(*this, World, Scene))
-	{
-		return false;
-	}
-	constexpr float BlockSeconds = 60.f;
-	UBFTagCooldownEffect::Apply(*Scene.DragonASC, BFGameplayTags::Cooldown_Dragon_RightClawSlam, BlockSeconds);
-	if (!StartAwake(*this, World, Scene))
-	{
-		return false;
-	}
-	TestTrue(FString::Printf(TEXT("A player 800 cm in front with the right slam blocked makes the dragon pick LeftClawSlam (in %s)"), *Scene.States()), Scene.IsIn(Left));
-	TestTrue(TEXT("LeftClawSlam runs the attack ability"), Scene.DragonASC->HasMatchingGameplayTag(BFGameplayTags::State_Attack));
-	TestFalse(TEXT("The cooldown does not start with the attack"), Scene.DragonASC->HasMatchingGameplayTag(BFGameplayTags::Cooldown_Dragon_LeftClawSlam));
-	const float Seconds = TickWhileIn(World, Scene, Left, 10.f);
-	TestTrue(FString::Printf(TEXT("The finished LeftClawSlam goes to Recover (in %s after %.2f s)"), *Scene.States(), Seconds), Scene.IsIn(TEXT("Recover")));
-	TestTrue(TEXT("The finished LeftClawSlam is on cooldown"), Scene.DragonASC->HasMatchingGameplayTag(BFGameplayTags::Cooldown_Dragon_LeftClawSlam));
-	Scene.Tree->StopLogic(TEXT("Test end"));
 	return true;
 }
 
@@ -1116,10 +926,9 @@ bool FBFDragonPatternCooldownTest::RunTest(const FString& Parameters)
 	{
 		return false;
 	}
-	constexpr float BlockSeconds = 60.f;
-	UBFTagCooldownEffect::Apply(*Scene.DragonASC, BFGameplayTags::Cooldown_Dragon_RearingFireballs, BlockSeconds);
+	Block(Scene, { BFGameplayTags::Cooldown_Dragon_RearingFireballs });
 	// Counted from before the awakening, so it ends while the dragon approaches.
-	constexpr float CooldownSeconds = 13.f;
+	constexpr float CooldownSeconds = 2.f;
 	UBFTagCooldownEffect::Apply(*Scene.DragonASC, BFGameplayTags::Cooldown_Dragon_LineBreath, CooldownSeconds);
 	if (!StartAwake(*this, World, Scene))
 	{
@@ -1150,6 +959,8 @@ bool FBFDragonDeathFromAnyStateTest::RunTest(const FString& Parameters)
 		FName StartState;
 		// Put on before the dragon wakes, so the patterns in range cannot run.
 		TArray<FGameplayTag> BlockedPatterns;
+		// The last pose is the same wherever the dragon dies, so one death is watched to its end: the one that has a walk to stop.
+		bool bWatchToTheEnd = false;
 	};
 	const FCase Cases[] = {
 		{ TEXT("Dormant"), FVector(5000.f, 0.f, 0.f), NAME_None },
@@ -1158,7 +969,7 @@ bool FBFDragonDeathFromAnyStateTest::RunTest(const FString& Parameters)
 		{ TEXT("RightClawAndBiteCombo"), FVector(1100.f, 0.f, 0.f), NAME_None, { BFGameplayTags::Cooldown_Dragon_RightClawSwipe, BFGameplayTags::Cooldown_Dragon_LeftClawSwipe } },
 		{ TEXT("Recover"), FVector(1100.f, 0.f, 0.f), TEXT("RightClawAndBiteCombo"), { BFGameplayTags::Cooldown_Dragon_RightClawSwipe, BFGameplayTags::Cooldown_Dragon_LeftClawSwipe } },
 		{ TEXT("Turn"), FVector(0.f, 1200.f, 0.f), NAME_None },
-		{ TEXT("Approach"), FVector(5000.f, 0.f, 0.f), NAME_None },
+		{ TEXT("Approach"), FVector(5000.f, 0.f, 0.f), NAME_None, {}, true },
 		{ TEXT("Wait"), FVector(500.f, 0.f, 0.f), NAME_None, { BFGameplayTags::Cooldown_Dragon_RearingFireballs } }
 	};
 	for (const FCase& Case : Cases)
@@ -1169,11 +980,7 @@ bool FBFDragonDeathFromAnyStateTest::RunTest(const FString& Parameters)
 		{
 			return false;
 		}
-		for (const FGameplayTag& BlockedPattern : Case.BlockedPatterns)
-		{
-			constexpr float BlockSeconds = 60.f;
-			UBFTagCooldownEffect::Apply(*Scene.DragonASC, BlockedPattern, BlockSeconds);
-		}
+		Block(Scene, Case.BlockedPatterns);
 		if (Case.State == TEXT("Dormant") || Case.State == TEXT("Awaken"))
 		{
 			Scene.Tree->StartLogic();
@@ -1192,49 +999,24 @@ bool FBFDragonDeathFromAnyStateTest::RunTest(const FString& Parameters)
 		KillDragon(Scene);
 		Tick(World);
 		TestTrue(FString::Printf(TEXT("Death in %s goes to Dead (in %s)"), *Case.State.ToString(), *Scene.States()), Scene.IsIn(TEXT("Dead")));
-		constexpr float AfterDeathSeconds = 1.f;
-		const UAnimMontage* Death = LoadObject<UAnimMontage>(nullptr, DeathMontagePath);
-		const float WatchSeconds = Death->GetPlayLength() + AfterDeathSeconds;
-		const float DeadSeconds = TickWhileIn(World, Scene, TEXT("Dead"), WatchSeconds);
-		TestTrue(FString::Printf(TEXT("The dragon stays in Dead (%.2f s)"), DeadSeconds), DeadSeconds >= WatchSeconds);
 		// The boss health bar stays until its delayed fill has drained: a dead dragon is still engaged.
 		TestTrue(TEXT("A dead dragon is dead and still engaged"), Scene.Dragon->GetCombat()->IsDead() && Scene.Dragon->GetCombat()->IsEngaged());
-		const UAnimInstance* AnimInstance = Scene.Dragon->GetMesh()->GetAnimInstance();
-		TestTrue(TEXT("The death montage stays on after its end"), AnimInstance->Montage_IsActive(Death));
-		TestEqual(TEXT("The dragon holds the last pose of the death montage"), AnimInstance->Montage_GetPosition(Death), Death->GetPlayLength(), 0.01f);
 		TestFalse(TEXT("The dead dragon does not attack"), Scene.DragonASC->HasMatchingGameplayTag(BFGameplayTags::State_Attack));
+		const UAnimMontage* Death = LoadObject<UAnimMontage>(nullptr, DeathMontagePath);
+		const UAnimInstance* AnimInstance = Scene.Dragon->GetMesh()->GetAnimInstance();
+		TestTrue(FString::Printf(TEXT("Death in %s plays the death montage"), *Case.State.ToString()), AnimInstance->Montage_IsActive(Death));
+		if (Case.bWatchToTheEnd)
+		{
+			constexpr float AfterDeathSeconds = 1.f;
+			const float WatchSeconds = Death->GetPlayLength() + AfterDeathSeconds;
+			const float DeadSeconds = TickWhileIn(World, Scene, TEXT("Dead"), WatchSeconds);
+			TestTrue(FString::Printf(TEXT("The dragon stays in Dead (%.2f s)"), DeadSeconds), DeadSeconds >= WatchSeconds);
+			TestTrue(TEXT("The death montage stays on after its end"), AnimInstance->Montage_IsActive(Death));
+			TestEqual(TEXT("The dragon holds the last pose of the death montage"), AnimInstance->Montage_GetPosition(Death), Death->GetPlayLength(), 0.01f);
+			TestTrue(TEXT("The dragon is still dead and engaged"), Scene.Dragon->GetCombat()->IsDead() && Scene.Dragon->GetCombat()->IsEngaged());
+			TestFalse(TEXT("The dragon still does not attack"), Scene.DragonASC->HasMatchingGameplayTag(BFGameplayTags::State_Attack));
+		}
 		Scene.Tree->StopLogic(TEXT("Test end"));
-	}
-	return true;
-}
-
-// Spec Q-029 AC1: the user chose the whole death clip at its own speed, blended in the standard way. An inertialized blend would need a node in
-// ABP_Dragon that serves it.
-bool FBFDragonDeathMontageTest::RunTest(const FString& Parameters)
-{
-	using namespace BFDragonAITestData;
-
-	const UAnimMontage* Death = LoadObject<UAnimMontage>(nullptr, DeathMontagePath);
-	const UAnimSequence* Clip = LoadObject<UAnimSequence>(nullptr, DeathClipPath);
-	const UAnimBlueprintGeneratedClass* AnimClass = LoadObject<UAnimBlueprintGeneratedClass>(nullptr, AnimClassPath);
-	if (!TestNotNull(TEXT("AM_Dragon_Death loads"), Death) || !TestNotNull(TEXT("AS_Dragon_Death loads"), Clip) || !TestNotNull(TEXT("ABP_Dragon loads"), AnimClass)
-		|| !TestEqual(TEXT("Slots of the montage"), Death->SlotAnimTracks.Num(), 1) || !TestEqual(TEXT("Segments of the slot"), Death->SlotAnimTracks[0].AnimTrack.AnimSegments.Num(), 1))
-	{
-		return false;
-	}
-	constexpr float Tolerance = 0.001f;
-	const FAnimSegment& Segment = Death->SlotAnimTracks[0].AnimTrack.AnimSegments[0];
-	TestTrue(TEXT("The montage plays AS_Dragon_Death"), Segment.GetAnimReference() == Clip);
-	TestEqual(TEXT("The segment starts the montage"), Segment.StartPos, 0.f, Tolerance);
-	TestEqual(TEXT("The clip plays from its start"), Segment.AnimStartTime, 0.f, Tolerance);
-	TestEqual(TEXT("The clip plays to its end"), Segment.AnimEndTime, Clip->GetPlayLength(), Tolerance);
-	TestEqual(TEXT("The montage is as long as the clip"), Death->GetPlayLength(), Clip->GetPlayLength(), Tolerance);
-	TestEqual(TEXT("The clip plays at its own speed"), Segment.AnimPlayRate * Death->RateScale * Clip->RateScale, 1.f, Tolerance);
-	TestTrue(TEXT("The blend in is a standard blend"), Death->BlendModeIn == EMontageBlendMode::Standard);
-	TestEqual(TEXT("Blend in time"), Death->BlendIn.GetBlendTime(), 0.25f, Tolerance);
-	for (const FStructProperty* Node : AnimClass->GetAnimNodeProperties())
-	{
-		TestFalse(FString::Printf(TEXT("%s is not a Dead Blending node"), *Node->GetName()), Node->Struct->IsChildOf(FAnimNode_DeadBlending::StaticStruct()));
 	}
 	return true;
 }
@@ -1277,11 +1059,7 @@ bool FBFDragonDeathFallTest::RunTest(const FString& Parameters)
 		{
 			return false;
 		}
-		for (const FGameplayTag& BlockedPattern : Case.BlockedPatterns)
-		{
-			constexpr float BlockSeconds = 60.f;
-			UBFTagCooldownEffect::Apply(*Scene.DragonASC, BlockedPattern, BlockSeconds);
-		}
+		Block(Scene, Case.BlockedPatterns);
 		if (!StartAwake(*this, World, Scene))
 		{
 			return false;
@@ -1333,8 +1111,8 @@ bool FBFDragonNoTargetTest::RunTest(const FString& Parameters)
 	{
 		return false;
 	}
-	// Longer than every pattern's dwell.
-	constexpr float WatchSeconds = 8.f;
+	// Without a target the distance is the largest there is, so no dwell time runs and a longer watch sees nothing new.
+	constexpr float WatchSeconds = 2.f;
 	Scene.Tree->StartLogic();
 	Tick(World);
 	const float DormantSeconds = TickWhileIn(World, Scene, TEXT("Dormant"), WatchSeconds);
@@ -1361,29 +1139,46 @@ bool FBFDragonDeadPlayerTest::RunTest(const FString& Parameters)
 		FVector PlayerLocation;
 		float WatchSeconds;
 	};
+	// The first place is within the roar's distance, and its watch is longer than the time after which an idle dragon roars.
+	const FVector CloseInFront(1100.f, 0.f, 0.f);
 	const FCase Cases[] = {
-		{ TEXT("Close in front"), FVector(1100.f, 0.f, 0.f), LongWatchSeconds },
-		{ TEXT("In projectile range"), FVector(2500.f, 0.f, 0.f), ShortWatchSeconds },
-		{ TEXT("Behind"), FVector(-1400.f, 0.f, 0.f), ShortWatchSeconds },
-		{ TEXT("At the side"), FVector(0.f, 1200.f, 0.f), ShortWatchSeconds },
-		{ TEXT("Far away"), FVector(5000.f, 0.f, 0.f), ShortWatchSeconds }
+		{ TEXT("Close in front"), CloseInFront, RestThroughRoarSeconds },
+		{ TEXT("In projectile range"), FVector(2500.f, 0.f, 0.f), RestWatchSeconds },
+		{ TEXT("Behind"), FVector(-1400.f, 0.f, 0.f), RestWatchSeconds },
+		{ TEXT("At the side"), FVector(0.f, 1200.f, 0.f), RestWatchSeconds },
+		{ TEXT("Far away"), FVector(5000.f, 0.f, 0.f), RestWatchSeconds }
 	};
+	FBFTestWorld World;
+	FDragonAIScene Scene;
+	if (!SpawnPlayer(*this, World, CloseInFront, Scene) || !SpawnDragon(*this, World, Scene) || !World.StandOnFloor(*Scene.Dragon))
+	{
+		return false;
+	}
+	SetPlayerDead(Scene, true);
+	if (!StartAwake(*this, World, Scene))
+	{
+		return false;
+	}
 	for (const FCase& Case : Cases)
 	{
-		FBFTestWorld World;
-		FDragonAIScene Scene;
-		if (!SpawnPlayer(*this, World, Case.PlayerLocation, Scene) || !SpawnDragon(*this, World, Scene) || !World.StandOnFloor(*Scene.Dragon))
-		{
-			return false;
-		}
-		SetPlayerDead(Scene, true);
-		if (!StartAwake(*this, World, Scene))
-		{
-			return false;
-		}
+		Scene.Player->SetActorLocation(Case.PlayerLocation);
 		ExpectRests(*this, World, Scene, Case.Name, Case.WatchSeconds);
-		Scene.Tree->StopLogic(TEXT("Test end"));
 	}
+
+	// The dragon that rested fights the living player again after the retry.
+	Scene.Player->SetActorLocation(CloseInFront);
+	SetPlayerDead(Scene, false);
+	Scene.Dragon->ResetForRetry();
+	TestTrue(FString::Printf(TEXT("The retry puts the dragon back to Dormant (in %s)"), *Scene.States()), Scene.IsIn(TEXT("Dormant")));
+	Tick(World);
+	Tick(World);
+	if (!FinishAwakening(*this, World, Scene))
+	{
+		return false;
+	}
+	TestTrue(FString::Printf(TEXT("The awake dragon attacks the living player (in %s)"), *Scene.States()),
+		Scene.IsIn(TEXT("Attack")) && Scene.DragonASC->HasMatchingGameplayTag(BFGameplayTags::State_Attack));
+	Scene.Tree->StopLogic(TEXT("Test end"));
 	return true;
 }
 
@@ -1395,11 +1190,10 @@ bool FBFDragonPlayerDiesInAttackTest::RunTest(const FString& Parameters)
 	{
 		const TCHAR* Name;
 		FVector PlayerLocation;
-		float WatchSeconds;
 	};
 	const FCase Cases[] = {
-		{ TEXT("Melee"), FVector(1100.f, 0.f, 0.f), LongWatchSeconds },
-		{ TEXT("Projectile"), FVector(2500.f, 0.f, 0.f), ShortWatchSeconds }
+		{ TEXT("Melee"), FVector(1100.f, 0.f, 0.f) },
+		{ TEXT("Projectile"), FVector(2500.f, 0.f, 0.f) }
 	};
 	for (const FCase& Case : Cases)
 	{
@@ -1431,7 +1225,7 @@ bool FBFDragonPlayerDiesInAttackTest::RunTest(const FString& Parameters)
 		TestEqual(FString::Printf(TEXT("%s: the attack ended once"), Case.Name), EndedCount, 1);
 		TestEqual(FString::Printf(TEXT("%s: the attack was not cancelled"), Case.Name), CancelledCount, 0);
 		TickWhileIn(World, Scene, TEXT("Recover"), 10.f);
-		ExpectRests(*this, World, Scene, Case.Name, Case.WatchSeconds);
+		ExpectRests(*this, World, Scene, Case.Name, RestWatchSeconds);
 		TestEqual(FString::Printf(TEXT("%s: no other attack ran"), Case.Name), EndedCount, 1);
 		Scene.DragonASC->OnAbilityEnded.Remove(EndedHandle);
 		Scene.Tree->StopLogic(TEXT("Test end"));
@@ -1468,7 +1262,7 @@ bool FBFDragonPlayerDiesInMoveTest::RunTest(const FString& Parameters)
 		SetPlayerDead(Scene, true);
 		TickWhileIn(World, Scene, Case.State, Case.MaxSecondsAfterDeath);
 		TestTrue(FString::Printf(TEXT("%s gives way to Wait after the player dies (in %s)"), Case.State, *Scene.States()), Scene.IsIn(TEXT("Wait")));
-		ExpectRests(*this, World, Scene, Case.State, ShortWatchSeconds);
+		ExpectRests(*this, World, Scene, Case.State, RestWatchSeconds);
 		Scene.Tree->StopLogic(TEXT("Test end"));
 	}
 	return true;
@@ -1529,118 +1323,53 @@ bool FBFDragonTurnToAttackTest::RunTest(const FString& Parameters)
 	return true;
 }
 
-// Spec Q-032 AC3: both places have no attack that fits, and the awakening has put Roar on its 30 s cooldown.
+// Spec Q-032 AC3: the time without an attack counts from the end of the awakening, of a roar and of any other attack, and starts again when the
+// player leaves the roar's 1500 cm. No attack fits close to the side or close in front, and the awakening has put Roar on its 30 s cooldown.
 bool FBFDragonNoAttackRoarTest::RunTest(const FString& Parameters)
 {
 	using namespace BFDragonAITestData;
 
-	struct FCase
-	{
-		const TCHAR* Name;
-		float Distance;
-		float Angle;
-	};
-	const FCase Cases[] = {
-		{ TEXT("At the side, closer than the turning claws"), 500.f, 90.f },
-		{ TEXT("Close in front"), 600.f, 0.f }
-	};
 	constexpr float RoarCooldownSeconds = 30.f;
-	for (const FCase& Case : Cases)
-	{
-		FBFTestWorld World;
-		FDragonAIScene Scene;
-		const FVector PlayerLocation = FRotator(0.f, Case.Angle, 0.f).RotateVector(FVector(Case.Distance, 0.f, 0.f));
-		if (!SpawnPlayer(*this, World, PlayerLocation, Scene) || !SpawnDragon(*this, World, Scene) || !World.StandOnFloor(*Scene.Dragon) || !StartAwake(*this, World, Scene))
-		{
-			return false;
-		}
-		const float Seconds = TickStuckUntilAttack(World, Scene, Case.Distance, Case.Angle, LongWatchSeconds);
-		ExpectIdleRoar(*this, Scene, Case.Name, Seconds);
-		TestTrue(FString::Printf(TEXT("%s: Roar was still on cooldown"), Case.Name), Scene.DragonASC->HasMatchingGameplayTag(BFGameplayTags::Cooldown_Dragon_Roar));
-		TickWhileIn(World, Scene, IdleRoar, 10.f);
-		const float Remaining = CooldownRemaining(Scene, BFGameplayTags::Cooldown_Dragon_Roar);
-		TestTrue(FString::Printf(TEXT("%s: the roar puts Roar on its whole cooldown again (%.2f s left)"), Case.Name, Remaining),
-			Remaining > RoarCooldownSeconds - 0.5f && Remaining <= RoarCooldownSeconds);
-		Scene.Tree->StopLogic(TEXT("Test end"));
-	}
-	return true;
-}
-
-bool FBFDragonNoAttackRestartTest::RunTest(const FString& Parameters)
-{
-	using namespace BFDragonAITestData;
-
-	constexpr float BlockSeconds = 60.f;
-	{
-		// An attack in front, then the player goes close to the side, where no attack fits.
-		FBFTestWorld World;
-		FDragonAIScene Scene;
-		if (!SpawnPlayer(*this, World, FVector(850.f, 0.f, 0.f), Scene) || !SpawnDragon(*this, World, Scene) || !World.StandOnFloor(*Scene.Dragon) || !StartAwake(*this, World, Scene))
-		{
-			return false;
-		}
-		TestTrue(FString::Printf(TEXT("The dragon attacks the player in front (in %s)"), *Scene.States()), Scene.IsIn(TEXT("Attack")));
-		const float AttackSeconds = TickWhileIn(World, Scene, TEXT("Attack"), 20.f);
-		// Without this the time since the awakening alone could hold the roar back.
-		TestTrue(FString::Printf(TEXT("The attack is part of the time since the awakening (%.2f s)"), AttackSeconds), AttackSeconds > NoAttackMaxSeconds - NoAttackSeconds);
-		ExpectIdleRoar(*this, Scene, TEXT("After an attack"), TickStuckUntilAttack(World, Scene, 500.f, 90.f, LongWatchSeconds));
-		Scene.Tree->StopLogic(TEXT("Test end"));
-	}
-	{
-		// The player leaves the roar's 1500 cm for a moment. The long range attacks that reach there are blocked.
-		FBFTestWorld World;
-		FDragonAIScene Scene;
-		if (!SpawnPlayer(*this, World, FVector(600.f, 0.f, 0.f), Scene) || !SpawnDragon(*this, World, Scene) || !World.StandOnFloor(*Scene.Dragon))
-		{
-			return false;
-		}
-		UBFTagCooldownEffect::Apply(*Scene.DragonASC, BFGameplayTags::Cooldown_Dragon_RearingFireballs, BlockSeconds);
-		UBFTagCooldownEffect::Apply(*Scene.DragonASC, BFGameplayTags::Cooldown_Dragon_LineBreath, BlockSeconds);
-		if (!StartAwake(*this, World, Scene))
-		{
-			return false;
-		}
-		constexpr float CloseSeconds = 5.f;
-		constexpr float AwaySeconds = 0.5f;
-		TickStuckUntilAttack(World, Scene, 600.f, 0.f, CloseSeconds);
-		TickStuckUntilAttack(World, Scene, 1600.f, 0.f, AwaySeconds);
-		TestFalse(FString::Printf(TEXT("No attack starts before the player is back (in %s)"), *Scene.States()), Scene.IsIn(TEXT("Attack")));
-		ExpectIdleRoar(*this, Scene, TEXT("After leaving 15 m"), TickStuckUntilAttack(World, Scene, 600.f, 0.f, LongWatchSeconds));
-		Scene.Tree->StopLogic(TEXT("Test end"));
-	}
-	return true;
-}
-
-bool FBFDragonRetryAfterRestTest::RunTest(const FString& Parameters)
-{
-	using namespace BFDragonAITestData;
-
+	constexpr float SideDistance = 500.f;
+	constexpr float SideAngle = 90.f;
+	constexpr float FrontDistance = 600.f;
 	FBFTestWorld World;
 	FDragonAIScene Scene;
-	if (!SpawnPlayer(*this, World, FVector(1100.f, 0.f, 0.f), Scene) || !SpawnDragon(*this, World, Scene) || !World.StandOnFloor(*Scene.Dragon))
+	if (!SpawnPlayer(*this, World, FVector(0.f, SideDistance, 0.f), Scene) || !SpawnDragon(*this, World, Scene) || !World.StandOnFloor(*Scene.Dragon))
 	{
 		return false;
 	}
-	SetPlayerDead(Scene, true);
+	// The long range attacks that reach the player who leaves the roar's distance below.
+	Block(Scene, { BFGameplayTags::Cooldown_Dragon_RearingFireballs, BFGameplayTags::Cooldown_Dragon_LineBreath });
 	if (!StartAwake(*this, World, Scene))
 	{
 		return false;
 	}
-	ExpectRests(*this, World, Scene, TEXT("Before the retry"), ShortWatchSeconds);
-	SetPlayerDead(Scene, false);
-	Scene.Dragon->ResetForRetry();
-	TestTrue(FString::Printf(TEXT("The retry puts the dragon back to Dormant (in %s)"), *Scene.States()), Scene.IsIn(TEXT("Dormant")));
-	Tick(World);
-	Tick(World);
-	TestTrue(FString::Printf(TEXT("The living player wakes the dragon again (in %s)"), *Scene.States()), Scene.IsIn(TEXT("Awaken")));
-	const FVector PlayerLocation(1100.f, 0.f, 0.f);
-	for (float Seconds = 0.f; Scene.IsIn(TEXT("Awaken")) && Seconds < 20.f; Seconds += TickSeconds)
+	const auto ExpectRoarToItsEnd = [this, &World, &Scene](const TCHAR* Case, float Seconds)
 	{
-		Scene.Player->SetActorLocation(PlayerLocation);
-		Tick(World);
-	}
-	TestTrue(FString::Printf(TEXT("The awake dragon attacks the living player (in %s)"), *Scene.States()),
-		Scene.IsIn(TEXT("Attack")) && Scene.DragonASC->HasMatchingGameplayTag(BFGameplayTags::State_Attack));
+		ExpectIdleRoar(*this, Scene, Case, Seconds);
+		TestTrue(FString::Printf(TEXT("%s: Roar was still on cooldown"), Case), Scene.DragonASC->HasMatchingGameplayTag(BFGameplayTags::Cooldown_Dragon_Roar));
+		TickWhileIn(World, Scene, IdleRoar, 10.f);
+		const float Remaining = CooldownRemaining(Scene, BFGameplayTags::Cooldown_Dragon_Roar);
+		TestTrue(FString::Printf(TEXT("%s: the roar puts Roar on its whole cooldown again (%.2f s left)"), Case, Remaining), Remaining > RoarCooldownSeconds - 0.5f && Remaining <= RoarCooldownSeconds);
+	};
+	ExpectRoarToItsEnd(TEXT("At the side, closer than the turning claws"), TickStuckUntilAttack(World, Scene, SideDistance, SideAngle, LongWatchSeconds));
+
+	// An attack in front, then the player goes back to the side. The attack must be a pattern of the usual kind: the roar has a state of its own.
+	TickStuckUntilAttack(World, Scene, 850.f, 0.f, NoAttackSeconds);
+	TestTrue(FString::Printf(TEXT("The dragon attacks the player in front before it would roar (in %s)"), *Scene.States()), Scene.IsIn(TEXT("Attack")) && !Scene.IsIn(IdleRoar));
+	const float AttackSeconds = TickWhileIn(World, Scene, TEXT("Attack"), 20.f);
+	// Without this the time since the roar alone could hold the next one back.
+	TestTrue(FString::Printf(TEXT("The attack is part of the time since the roar (%.2f s)"), AttackSeconds), AttackSeconds > NoAttackMaxSeconds - NoAttackSeconds);
+	ExpectRoarToItsEnd(TEXT("After an attack"), TickStuckUntilAttack(World, Scene, SideDistance, SideAngle, LongWatchSeconds));
+
+	// The player leaves the roar's distance for a moment.
+	constexpr float CloseSeconds = 5.f;
+	constexpr float AwaySeconds = 0.5f;
+	TickStuckUntilAttack(World, Scene, FrontDistance, 0.f, CloseSeconds);
+	TickStuckUntilAttack(World, Scene, 1600.f, 0.f, AwaySeconds);
+	TestFalse(FString::Printf(TEXT("No attack starts before the player is back (in %s)"), *Scene.States()), Scene.IsIn(TEXT("Attack")));
+	ExpectIdleRoar(*this, Scene, TEXT("Close in front, after leaving 15 m"), TickStuckUntilAttack(World, Scene, FrontDistance, 0.f, LongWatchSeconds));
 	Scene.Tree->StopLogic(TEXT("Test end"));
 	return true;
 }

@@ -21,9 +21,4 @@ namespace BFBossAttackPhaseRules
 		Phases.FollowThrough = (FollowThroughEnd - LastEnd) / Rate;
 		return Phases;
 	}
-
-	bool MeetsMinimums(const FBFBossAttackPhases& Phases, float MinWindup, float MinFollowThrough)
-	{
-		return Phases.bHasAttack && Phases.Windup >= MinWindup && Phases.FollowThrough >= MinFollowThrough;
-	}
 }

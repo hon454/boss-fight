@@ -9,7 +9,6 @@
 #include "AbilitySystem/BFGameplayTags.h"
 #include "Animation/AnimMontage.h"
 #include "Animation/Skeleton.h"
-#include "AssetRegistry/AssetRegistryModule.h"
 #include "Boss/BFAnimNotifyState_BossProjectile.h"
 #include "Boss/BFAnimNotify_BossProjectile.h"
 #include "Boss/BFBossAnimInstance.h"
@@ -37,6 +36,7 @@
 #include "PhysicsEngine/BodyInstance.h"
 #include "StateTreeExecutionTypes.h"
 #include "StateTreeInstanceData.h"
+#include "Tests/BFTestBossAttacks.h"
 #include "Tests/BFTestWorld.h"
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFDragonHitReactionSettingsTest, "BossFight.Dragon.HitReaction.Settings",
@@ -69,7 +69,6 @@ namespace BFDragonHitReactionTestData
 	const TCHAR* const DamageEffectPath = TEXT("/Game/_BossFight/Shared/GE_Damage.GE_Damage_C");
 	const TCHAR* const PlayerAttackPath = TEXT("/Game/_BossFight/Player/Data/DA_Player_AttackLight_{0}.DA_Player_AttackLight_{0}");
 	const TCHAR* const MontagePath = TEXT("/Game/_BossFight/Dragon/Montages/AM_Dragon_{0}.AM_Dragon_{0}");
-	const FName BossDataPath = TEXT("/Game/_BossFight/Dragon/Data");
 	const TCHAR* const BossAttackPath = TEXT("/Game/_BossFight/Dragon/Data/DA_Dragon_Attack_{0}.DA_Dragon_Attack_{0}");
 	constexpr float TickSeconds = 1.f / 60.f;
 	constexpr float ManyHP = 1000000.f;
@@ -299,29 +298,15 @@ namespace BFDragonHitReactionTestData
 	// Every attack in the dragon's data folder, so a new one cannot be left out. An attack with an optional link comes twice.
 	TArray<FAttackRun> LoadAttackRuns(FAutomationTestBase& Test)
 	{
-		IAssetRegistry& AssetRegistry = FModuleManager::LoadModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry")).Get();
-		AssetRegistry.ScanPathsSynchronous({ BossDataPath.ToString() });
-		FARFilter Filter;
-		Filter.PackagePaths.Add(BossDataPath);
-		Filter.ClassPaths.Add(UBFBossAttackDefinition::StaticClass()->GetClassPathName());
-		TArray<FAssetData> Assets;
-		AssetRegistry.GetAssets(Filter, Assets);
 		TArray<FAttackRun> Runs;
-		for (const FAssetData& Asset : Assets)
+		for (const UBFBossAttackDefinition* Attack : BFTestBossAttacks::LoadDragonAttacks(Test))
 		{
-			const FString Name = Asset.AssetName.ToString();
-			const UBFBossAttackDefinition* Attack = Cast<UBFBossAttackDefinition>(Asset.GetAsset());
-			if (!Test.TestTrue(FString::Printf(TEXT("%s has a montage"), *Name), Attack && Attack->Montage))
-			{
-				continue;
-			}
-			Runs.Add({ Name, Attack });
+			Runs.Add({ Attack->GetName(), Attack });
 			if (Attack->HasOptionalLink())
 			{
-				Runs.Add({ Name + TEXT(" with the link"), Attack, true });
+				Runs.Add({ Attack->GetName() + TEXT(" with the link"), Attack, true });
 			}
 		}
-		Test.TestTrue(TEXT("The dragon has attacks"), !Runs.IsEmpty());
 		return Runs;
 	}
 

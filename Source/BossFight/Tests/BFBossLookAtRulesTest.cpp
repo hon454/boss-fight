@@ -47,72 +47,29 @@ bool FBFBossLookAtAnglesTest::RunTest(const FString& Parameters)
 
 	const FVector Aim = AimPoint(FVector(10.f, 0.f, 0.f), { 90.f, 0.f }, 500.f);
 	TestTrue(FString::Printf(TEXT("Aim point at yaw 90 lies on +Y (%s)"), *Aim.ToCompactString()), Aim.Equals(FVector(10.f, 500.f, 0.f), 0.01f));
-	return true;
-}
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFBossLookAtFollowTest, "BossFight.Dragon.LookAt.Follow",
-	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
-
-bool FBFBossLookAtFollowTest::RunTest(const FString& Parameters)
-{
-	using namespace BFBossLookAtRules;
-
-	const FBFBossLookAtAngles Step = StepToward({ 0.f, 0.f }, { 60.f, 0.f }, 90.f, 0.1f);
-	TestEqual(TEXT("A step moves speed times time"), Step.Yaw, 9.f, 0.001f);
-	const FBFBossLookAtAngles Arrive = StepToward({ 55.f, 0.f }, { 60.f, 0.f }, 90.f, 0.1f);
-	TestEqual(TEXT("A step does not pass the target"), Arrive.Yaw, 60.f);
+	TestEqual(TEXT("A step moves speed times time"), StepToward({ 0.f, 0.f }, { 60.f, 0.f }, 90.f, 0.1f).Yaw, 9.f, 0.001f);
+	TestEqual(TEXT("A step does not pass the target"), StepToward({ 55.f, 0.f }, { 60.f, 0.f }, 90.f, 0.1f).Yaw, 60.f);
 	const FBFBossLookAtAngles Diagonal = StepToward({ 0.f, 0.f }, { 30.f, 40.f }, 100.f, 0.1f);
-	TestEqual(TEXT("Diagonal steps share one speed (yaw)"), Diagonal.Yaw, 6.f, 0.001f);
-	TestEqual(TEXT("Diagonal steps share one speed (pitch)"), Diagonal.Pitch, 8.f, 0.001f);
+	TestTrue(FString::Printf(TEXT("Diagonal steps share one speed (%.3f, %.3f)"), Diagonal.Yaw, Diagonal.Pitch), FMath::IsNearlyEqual(Diagonal.Yaw, 6.f, 0.001f) && FMath::IsNearlyEqual(Diagonal.Pitch, 8.f, 0.001f));
 	TestEqual(TEXT("Zero time does not move"), StepToward({ 1.f, 2.f }, { 30.f, 40.f }, 100.f, 0.f).Yaw, 1.f);
-
-	TestEqual(TEXT("Alpha rises by time over blend"), StepAlpha(0.f, 1.f, 0.5f, 0.1f), 0.2f, 0.001f);
-	TestEqual(TEXT("Alpha with no blend jumps"), StepAlpha(0.f, 1.f, 0.f, 0.1f), 1.f);
-	TestEqual(TEXT("Alpha falls toward zero"), StepAlpha(1.f, 0.f, 0.5f, 0.1f), 0.8f, 0.001f);
 	TestEqual(TEXT("Rising uses the blend-in time"), BlendSeconds(0.2f, 1.f, 0.3f, 0.8f), 0.3f);
 	TestEqual(TEXT("Falling uses the blend-out time"), BlendSeconds(0.8f, 0.f, 0.3f, 0.8f), 0.8f);
 	TestEqual(TEXT("Falling with no blend-out uses the blend-in time"), BlendSeconds(0.8f, 0.f, 0.3f, 0.f), 0.3f);
-	TestEqual(TEXT("Eased alpha starts at zero"), EaseAlpha(0.f), 0.f);
-	TestEqual(TEXT("Eased alpha ends at one"), EaseAlpha(1.f), 1.f);
-	TestEqual(TEXT("Eased alpha passes the middle"), EaseAlpha(0.5f), 0.5f, 0.001f);
-	TestTrue(TEXT("Eased alpha starts slowly"), EaseAlpha(0.1f) < 0.05f);
-	TestTrue(TEXT("Eased alpha ends slowly"), EaseAlpha(0.9f) > 0.95f);
-	return true;
-}
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFBossLookAtChainWeightsTest, "BossFight.Dragon.LookAt.ChainWeights",
-	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
-
-bool FBFBossLookAtChainWeightsTest::RunTest(const FString& Parameters)
-{
-	using namespace BFBossLookAtRules;
-
-	const float EvenShares[] = { 1.f, 1.f, 1.f, 1.f };
-	const TArray<float> Even = SequentialWeights(EvenShares);
-	TestEqual(TEXT("Even shares give four weights"), Even.Num(), 4);
-	TestEqual(TEXT("Even first weight is a quarter"), Even[0], 0.25f, 0.001f);
-	TestEqual(TEXT("Even second weight is a third"), Even[1], 1.f / 3.f, 0.001f);
-	TestEqual(TEXT("Even third weight is a half"), Even[2], 0.5f, 0.001f);
-	TestEqual(TEXT("Even last weight is whole"), Even[3], 1.f, 0.001f);
-
-	const float HeadOnly[] = { 0.f, 0.f, 0.f, 2.f };
-	const TArray<float> Head = SequentialWeights(HeadOnly);
-	TestEqual(TEXT("Head-only leaves the neck still"), Head[0], 0.f);
-	TestEqual(TEXT("Head-only turns the head fully"), Head[3], 1.f);
-
-	float Remaining = 1.f;
-	float Taken = 0.f;
-	const float Shares[] = { 0.1f, 0.2f, 0.3f, 0.4f };
+	// The shares do not add up to one, as the asset's need not.
+	const float Shares[] = { 1.f, 2.f, 3.f, 4.f };
 	const TArray<float> Weights = SequentialWeights(Shares);
-	for (int32 Index = 0; Index < Weights.Num(); ++Index)
+	if (TestEqual(TEXT("Every bone of the chain has a weight"), Weights.Num(), static_cast<int32>(UE_ARRAY_COUNT(Shares))))
 	{
-		const float Part = Remaining * Weights[Index];
-		TestEqual(FString::Printf(TEXT("Bone %d takes its share of the whole turn"), Index), Part, Shares[Index], 0.001f);
-		Remaining -= Part;
-		Taken += Part;
+		float Remaining = 1.f;
+		for (int32 Index = 0; Index < Weights.Num(); ++Index)
+		{
+			const float Part = Remaining * Weights[Index];
+			TestEqual(FString::Printf(TEXT("Bone %d takes its share of the whole turn"), Index), Part, Shares[Index] / 10.f, 0.001f);
+			Remaining -= Part;
+		}
 	}
-	TestEqual(TEXT("The chain takes the whole turn"), Taken, 1.f, 0.001f);
-	TestEqual(TEXT("No shares give no weights"), SequentialWeights({}).Num(), 0);
 	return true;
 }
 

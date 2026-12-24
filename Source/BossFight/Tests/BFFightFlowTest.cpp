@@ -29,6 +29,7 @@
 #include "GameplayEffect.h"
 #include "Player/BFFightFlowSubsystem.h"
 #include "Player/BFGameMode.h"
+#include "Tests/BFTestBossAwakening.h"
 #include "Tests/BFTestWorld.h"
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFRetryAfterPlayerDeathTest, "BossFight.Flow.RetryAfterPlayerDeath",
@@ -217,14 +218,18 @@ namespace BFFightFlowTestData
 	}
 
 	// Starts the tree, wakes the dragon with damage wherever the player is, and leaves it in Phase1. The rising body pushes a close
-	// player away, so the player is put back every frame.
-	bool StartAwake(FAutomationTestBase& Test, FFlowScene& Scene)
+	// player away, so the player is put back every frame. Only the end of the awakening plays unless the test asks for the whole.
+	bool StartAwake(FAutomationTestBase& Test, FFlowScene& Scene, bool bWholeAwakening = false)
 	{
 		const FVector PlayerLocation = Scene.Player ? Scene.Player->GetActorLocation() : FVector::ZeroVector;
 		Scene.Tree->StartLogic();
 		Scene.Tick();
 		DamageDragon(Scene);
 		Scene.Tick();
+		if (!bWholeAwakening && !Test.TestTrue(FString::Printf(TEXT("The dragon wakes (in %s)"), *Scene.States()), BFTestBossAwakening::SkipToTheEnd(*Scene.Dragon)))
+		{
+			return false;
+		}
 		for (float Seconds = 0.f; Scene.IsIn(TEXT("Awaken")) && Seconds < AwakenMaxSeconds; Seconds += TickSeconds)
 		{
 			Scene.Player->SetActorLocation(PlayerLocation);
@@ -594,7 +599,7 @@ bool FBFRetryAwakensAgainTest::RunTest(const FString& Parameters)
 	FFlowScene Scene;
 	const float AwakenDistance = LoadObject<UBFBossCombatSettings>(nullptr, CombatSettingsPath)->AwakenDistance;
 	const FVector Far = FromDragon(AwakenDistance + 2000.f, 0.f);
-	if (!SpawnDummy(*this, Scene, Far) || !SpawnDragon(*this, Scene) || !StartAwake(*this, Scene))
+	if (!SpawnDummy(*this, Scene, Far) || !SpawnDragon(*this, Scene) || !StartAwake(*this, Scene, true))
 	{
 		return false;
 	}
@@ -659,7 +664,10 @@ bool FBFRetryAwakensAgainTest::RunTest(const FString& Parameters)
 	}
 	TestTrue(FString::Printf(TEXT("Retry 3: the awake dragon roars after %.1f s without an attack and not before (%.2f s, in %s)"), NoAttackSeconds, RoarSeconds, *Scene.States()),
 		Scene.IsIn(TEXT("RoarWhenIdle")) && RoarSeconds >= NoAttackSeconds - 2.f * TickSeconds);
+	TestTrue(TEXT("The fighting dragon is engaged"), Scene.Dragon->GetCombat()->IsEngaged());
 	Scene.Tree->StopLogic(TEXT("Test end"));
+	// Its health bar goes. Only the review stand-in (SetEngagedWithoutTree) keeps it, and that is off here.
+	TestFalse(TEXT("A dragon whose tree does not run is not engaged"), Scene.Dragon->GetCombat()->IsEngaged());
 	return true;
 }
 

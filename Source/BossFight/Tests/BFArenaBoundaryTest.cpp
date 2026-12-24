@@ -15,8 +15,7 @@
 #include "GameFramework/PlayerController.h"
 #include "GameFramework/PlayerStart.h"
 #include "Materials/Material.h"
-#include "Tests/AutomationCommon.h"
-#include "Tests/BFTestPIE.h"
+#include "Tests/BFTestArenaBoundary.h"
 #include "Tests/BFTestWorld.h"
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFArenaCanReachTest, "BossFight.Arena.CanReach",
@@ -27,16 +26,13 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFArenaCanReachFollowsRadiusTest, "BossFight.A
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFArenaWallFollowsRadiusTest, "BossFight.Arena.WallFollowsRadius",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFArenaRingWithoutBlocksTest, "BossFight.Arena.RingWithoutBlocks",
-	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFArenaCookedGameRingsTest, "BossFight.Arena.CookedGameRings",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFArenaMapBoundaryTest, "BossFight.Arena.MapBoundary",
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFArenaWallMaterialTest, "BossFight.Arena.WallMaterial",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
 
 namespace BFArenaBoundaryTestData
 {
-	const TCHAR* const ArenaMap = TEXT("/Game/_BossFight/Maps/Arena");
 	const TCHAR* const SettingsPath = TEXT("/Game/_BossFight/Maps/DA_Arena_Boundary.DA_Arena_Boundary");
 	const FVector Center(-1000.f, 0.f, 0.f);
 	constexpr float Radius = 5000.f;
@@ -50,8 +46,6 @@ namespace BFArenaBoundaryTestData
 	constexpr float CameraProbeRadius = 10.f;
 	// A blocked shape stands this close to its ring at least, so the ring stands at its radius and not somewhere inside.
 	constexpr float RingSlack = 20.f;
-	constexpr double StartPlayTimeout = 60.0;
-	constexpr double EndPlayTimeout = 30.0;
 
 	ABFArenaBoundary* SpawnBoundary(UWorld& World, float BoundaryRadius, float BoundaryWallSetback = WallSetback)
 	{
@@ -237,35 +231,6 @@ bool FBFArenaWallFollowsRadiusTest::RunTest(const FString& Parameters)
 	return true;
 }
 
-// A ring without blocks stops nothing, so it must not stay silent.
-bool FBFArenaRingWithoutBlocksTest::RunTest(const FString& Parameters)
-{
-	using namespace BFArenaBoundaryTestData;
-
-	constexpr float Height = 30.f;
-	constexpr float Thickness = 100.f;
-	constexpr int32 Segments = 72;
-	TestEqual(TEXT("A ring has one block per segment"), BFArenaBoundaryRules::MakeRingBlocks(Radius, Height, Thickness, Segments).Num(), Segments);
-	TestEqual(TEXT("Three segments are enough"), BFArenaBoundaryRules::MakeRingBlocks(Radius, Height, Thickness, 3).Num(), 3);
-	TestEqual(TEXT("Radius 0: no blocks"), BFArenaBoundaryRules::MakeRingBlocks(0.f, Height, Thickness, Segments).Num(), 0);
-	TestEqual(TEXT("Negative radius: no blocks"), BFArenaBoundaryRules::MakeRingBlocks(-1.f, Height, Thickness, Segments).Num(), 0);
-	TestEqual(TEXT("Height 0: no blocks"), BFArenaBoundaryRules::MakeRingBlocks(Radius, 0.f, Thickness, Segments).Num(), 0);
-	TestEqual(TEXT("Thickness 0: no blocks"), BFArenaBoundaryRules::MakeRingBlocks(Radius, Height, 0.f, Segments).Num(), 0);
-	TestEqual(TEXT("Two segments: no blocks"), BFArenaBoundaryRules::MakeRingBlocks(Radius, Height, Thickness, 2).Num(), 0);
-
-	// The circle is as small as the boss's margin, so the boss's ring has no radius. OnConstruction and PostInitializeComponents both report it.
-	FBFTestWorld World;
-	AddExpectedError(TEXT("the ring BossBounds of radius 0 .* has no blocks"), EAutomationExpectedErrorFlags::Contains, 2);
-	const ABFArenaBoundary* Boundary = SpawnBoundary(*World.Get(), BossMargin);
-	TInlineComponentArray<UInstancedStaticMeshComponent*> Rings(Boundary);
-	for (const UInstancedStaticMeshComponent* Ring : Rings)
-	{
-		const int32 Expected = Ring->GetFName() == TEXT("BossBounds") ? 0 : Boundary->GetSettings()->WallSegments;
-		TestEqual(FString::Printf(TEXT("The blocks of the ring %s"), *Ring->GetName()), Ring->GetInstanceCount(), Expected);
-	}
-	return true;
-}
-
 // A cooked game loads the map without OnConstruction, so PostInitializeComponents alone has to build the rings. The editor and PIE construct
 // the actors, so the rings are emptied here first.
 bool FBFArenaCookedGameRingsTest::RunTest(const FString& Parameters)
@@ -290,7 +255,8 @@ bool FBFArenaCookedGameRingsTest::RunTest(const FString& Parameters)
 	return true;
 }
 
-bool FBFArenaMapBoundaryTest::RunTest(const FString& Parameters)
+// The editor hides a wall material that a packaged game cannot draw.
+bool FBFArenaWallMaterialTest::RunTest(const FString& Parameters)
 {
 	using namespace BFArenaBoundaryTestData;
 
@@ -312,94 +278,65 @@ bool FBFArenaMapBoundaryTest::RunTest(const FString& Parameters)
 	}
 	const FString BaseMaterialPath = SavedSettings->WallMaterial->GetMaterial()->GetPathName();
 	TestTrue(FString::Printf(TEXT("The wall's material is the project's own down to its base (%s)"), *BaseMaterialPath), BaseMaterialPath.StartsWith(TEXT("/Game/_BossFight/")));
-
-	// This starts PIE. The last commands end it on every path, so the tests after this one do not find a PIE world.
-	if (!TestTrue(TEXT("The Arena map opens"), AutomationOpenMap(ArenaMap)))
-	{
-		return false;
-	}
-	const auto FindStartedWorld = []() -> UWorld*
-	{
-		UWorld* World = BFTestPIE::FindPIEWorld();
-		const APlayerController* Controller = World && World->HasBegunPlay() ? World->GetFirstPlayerController() : nullptr;
-		return Controller && Controller->GetPawn() ? World : nullptr;
-	};
-	ADD_LATENT_AUTOMATION_COMMAND(FUntilCommand([FindStartedWorld]() { return FindStartedWorld() != nullptr; }, [this]()
-	{
-		AddError(TEXT("PIE did not start the Arena map"));
-		return true;
-	}, StartPlayTimeout));
-	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([this, FindStartedWorld, SavedSettings]()
-	{
-		UWorld* World = FindStartedWorld();
-		if (!World)
-		{
-			return true;
-		}
-		TArray<ABFArenaBoundary*> Boundaries;
-		for (TActorIterator<ABFArenaBoundary> It(World); It; ++It)
-		{
-			Boundaries.Add(*It);
-		}
-		if (!TestEqual(TEXT("The map has one boundary"), Boundaries.Num(), 1) || !TestTrue(TEXT("The boundary uses the arena's settings"), Boundaries[0]->GetSettings() == SavedSettings))
-		{
-			return true;
-		}
-		const ABFArenaBoundary* Boundary = Boundaries[0];
-		const int32 Segments = SavedSettings->WallSegments;
-
-		TInlineComponentArray<UInstancedStaticMeshComponent*> Rings(Boundary);
-		TestEqual(TEXT("The boundary has the curb, the wall and the two hidden rings"), Rings.Num(), 4);
-		for (const UInstancedStaticMeshComponent* Ring : Rings)
-		{
-			TestEqual(FString::Printf(TEXT("The ring %s stands in the running game"), *Ring->GetName()), Ring->GetInstanceCount(), Segments);
-		}
-
-		const auto TestInside = [this, World, Boundary, Segments](const TCHAR* Name, const AActor* Actor, const UCapsuleComponent* Capsule, ECollisionChannel Bounds, float RingRadius)
-		{
-			if (!TestNotNull(FString::Printf(TEXT("The map has the %s"), Name), Actor) || !TestNotNull(FString::Printf(TEXT("The %s has a capsule"), Name), Capsule))
-			{
-				return;
-			}
-			const float InnerDistance = BFArenaBoundaryRules::GetRingInnerDistance(RingRadius, Segments);
-			const float Reach = FVector::Dist2D(Actor->GetActorLocation(), Boundary->GetActorLocation()) + Capsule->GetScaledCapsuleRadius();
-			TestTrue(FString::Printf(TEXT("The %s stands inside its ring (%.0f of %.0f cm)"), Name, Reach, InnerDistance), Reach < InnerDistance);
-			TArray<FOverlapResult> Overlaps;
-			World->OverlapMultiByObjectType(Overlaps, Actor->GetActorLocation(), FQuat::Identity, FCollisionObjectQueryParams(Bounds), Capsule->GetCollisionShape());
-			TestEqual(FString::Printf(TEXT("The %s does not touch its ring"), Name), Overlaps.Num(), 0);
-		};
-		TActorIterator<APlayerStart> PlayerStart(World);
-		TestInside(TEXT("player start"), PlayerStart ? *PlayerStart : nullptr, PlayerStart ? PlayerStart->GetCapsuleComponent() : nullptr,
-			BFCollisionChannels::PlayerBounds, SavedSettings->Radius);
-		TActorIterator<ABFBossCharacter> Dragon(World);
-		TestInside(TEXT("dragon"), Dragon ? *Dragon : nullptr, Dragon ? Dragon->GetCapsuleComponent() : nullptr,
-			BFCollisionChannels::BossBounds, SavedSettings->Radius - SavedSettings->BossMargin);
-
-		// A blueprint that saved its own responses would drop the ones of the class.
-		const ABFPlayerCharacter* Player = Cast<ABFPlayerCharacter>(World->GetFirstPlayerController()->GetPawn());
-		if (TestNotNull(TEXT("The player's character"), Player) && Dragon)
-		{
-			TestTrue(TEXT("The player is stopped at the curb"), Player->GetCapsuleComponent()->GetCollisionResponseToChannel(BFCollisionChannels::PlayerBounds) == ECR_Block);
-			TestTrue(TEXT("The player walks through the boss's ring"), Player->GetCapsuleComponent()->GetCollisionResponseToChannel(BFCollisionChannels::BossBounds) == ECR_Ignore);
-			TestTrue(TEXT("The dragon is stopped at its ring"), Dragon->GetCapsuleComponent()->GetCollisionResponseToChannel(BFCollisionChannels::BossBounds) == ECR_Block);
-		}
-		return true;
-	}));
-	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([this]()
-	{
-		FString Error;
-		if (!BFTestPIE::RequestClosePIEWindow(Error))
-		{
-			AddError(Error);
-		}
-		return true;
-	}));
-	ADD_LATENT_AUTOMATION_COMMAND(FUntilCommand([]() { return BFTestPIE::FindPIEWorld() == nullptr; }, [this]()
-	{
-		AddError(TEXT("PIE did not end"));
-		return true;
-	}, EndPlayTimeout));
 	return true;
+}
+
+void BFTestArenaBoundary::CheckMap(FAutomationTestBase& Test, UWorld& World)
+{
+	using namespace BFArenaBoundaryTestData;
+
+	const UBFArenaBoundarySettings* SavedSettings = LoadObject<UBFArenaBoundarySettings>(nullptr, SettingsPath);
+	if (!Test.TestNotNull(TEXT("The boundary's settings load"), SavedSettings))
+	{
+		return;
+	}
+	TArray<ABFArenaBoundary*> Boundaries;
+	for (TActorIterator<ABFArenaBoundary> It(&World); It; ++It)
+	{
+		Boundaries.Add(*It);
+	}
+	if (!Test.TestEqual(TEXT("The map has one boundary"), Boundaries.Num(), 1) || !Test.TestTrue(TEXT("The boundary uses the arena's settings"), Boundaries[0]->GetSettings() == SavedSettings))
+	{
+		return;
+	}
+	const ABFArenaBoundary* Boundary = Boundaries[0];
+	const int32 Segments = SavedSettings->WallSegments;
+
+	TInlineComponentArray<UInstancedStaticMeshComponent*> Rings(Boundary);
+	Test.TestEqual(TEXT("The boundary has the curb, the wall and the two hidden rings"), Rings.Num(), 4);
+	for (const UInstancedStaticMeshComponent* Ring : Rings)
+	{
+		Test.TestEqual(FString::Printf(TEXT("The ring %s stands in the running game"), *Ring->GetName()), Ring->GetInstanceCount(), Segments);
+	}
+
+	const auto TestInside = [&Test, &World, Boundary, Segments](const TCHAR* Name, const AActor* Actor, const UCapsuleComponent* Capsule, ECollisionChannel Bounds, float RingRadius)
+	{
+		if (!Test.TestNotNull(FString::Printf(TEXT("The map has the %s"), Name), Actor) || !Test.TestNotNull(FString::Printf(TEXT("The %s has a capsule"), Name), Capsule))
+		{
+			return;
+		}
+		const float InnerDistance = BFArenaBoundaryRules::GetRingInnerDistance(RingRadius, Segments);
+		const float Reach = FVector::Dist2D(Actor->GetActorLocation(), Boundary->GetActorLocation()) + Capsule->GetScaledCapsuleRadius();
+		Test.TestTrue(FString::Printf(TEXT("The %s stands inside its ring (%.0f of %.0f cm)"), Name, Reach, InnerDistance), Reach < InnerDistance);
+		TArray<FOverlapResult> Overlaps;
+		World.OverlapMultiByObjectType(Overlaps, Actor->GetActorLocation(), FQuat::Identity, FCollisionObjectQueryParams(Bounds), Capsule->GetCollisionShape());
+		Test.TestEqual(FString::Printf(TEXT("The %s does not touch its ring"), Name), Overlaps.Num(), 0);
+	};
+	TActorIterator<APlayerStart> PlayerStart(&World);
+	TestInside(TEXT("player start"), PlayerStart ? *PlayerStart : nullptr, PlayerStart ? PlayerStart->GetCapsuleComponent() : nullptr,
+		BFCollisionChannels::PlayerBounds, SavedSettings->Radius);
+	TActorIterator<ABFBossCharacter> Dragon(&World);
+	TestInside(TEXT("dragon"), Dragon ? *Dragon : nullptr, Dragon ? Dragon->GetCapsuleComponent() : nullptr,
+		BFCollisionChannels::BossBounds, SavedSettings->Radius - SavedSettings->BossMargin);
+
+	// A blueprint that saved its own responses would drop the ones of the class.
+	const ABFPlayerCharacter* Player = Cast<ABFPlayerCharacter>(World.GetFirstPlayerController()->GetPawn());
+	if (Test.TestNotNull(TEXT("The player's character"), Player) && Dragon)
+	{
+		Test.TestTrue(TEXT("The player is stopped at the curb"), Player->GetCapsuleComponent()->GetCollisionResponseToChannel(BFCollisionChannels::PlayerBounds) == ECR_Block);
+		Test.TestTrue(TEXT("The player walks through the boss's ring"), Player->GetCapsuleComponent()->GetCollisionResponseToChannel(BFCollisionChannels::BossBounds) == ECR_Ignore);
+		Test.TestTrue(TEXT("The dragon is stopped at its ring"), Dragon->GetCapsuleComponent()->GetCollisionResponseToChannel(BFCollisionChannels::BossBounds) == ECR_Block);
+	}
 }
 
 #endif

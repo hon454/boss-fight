@@ -55,6 +55,7 @@
 #include "Player/BFIntroSubsystem.h"
 #include "Tests/AutomationCommon.h"
 #include "Sound/SoundBase.h"
+#include "Tests/BFTestArenaBoundary.h"
 #include "Tests/BFTestDissolve.h"
 #include "Tests/BFTestLockOnTarget.h"
 #include "Tests/BFTestPIE.h"
@@ -2591,6 +2592,7 @@ bool FBFSmokeOneRunTest::RunTest(const FString& Parameters)
 		}
 		Run->Dragon = Bosses[0];
 		Run->DragonStartLocation = Bosses[0]->GetActorLocation();
+		BFTestArenaBoundary::CheckMap(*this, *World);
 		TestTrue(TEXT("The PIE viewport client is CommonUI's, so the menus can block game input"), World->GetGameViewport() && World->GetGameViewport()->IsA<UCommonGameViewportClient>());
 		const ABFHUD* HUD = Cast<ABFHUD>(Controller->GetHUD());
 		if (!TestNotNull(TEXT("The Arena map has the game HUD"), HUD) || !FocusViewportAndReactivateLayer(*this, *World, HUD->GetMenuLayer()))
