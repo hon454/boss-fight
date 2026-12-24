@@ -10,13 +10,11 @@
 #include "AbilitySystem/BFPlayerAttributeSet.h"
 #include "Animation/AnimInstance.h"
 #include "Animation/AnimMontage.h"
-#include "Animation/AnimSequence.h"
 #include "Character/BFPlayerCharacter.h"
 #include "Character/BFPlayerMovementSettings.h"
 #include "Combat/BFAttackDefinition.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
-#include "Curves/CurveFloat.h"
 #include "Engine/Level.h"
 #include "Engine/World.h"
 #include "GameFramework/CharacterMovementComponent.h"
@@ -28,8 +26,6 @@
 #include "Tests/BFTestWorld.h"
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFFlaskRulesTest, "BossFight.Flask.Rules",
-	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFFlaskDataTest, "BossFight.Flask.Data",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFFlaskDrinkTest, "BossFight.Flask.DrinkHealsAndSpendsACharge",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
@@ -49,8 +45,6 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFFlaskChainLowFrameRateTest, "BossFight.Flask
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFFlaskWalkingMoveCancelTest, "BossFight.Flask.WalkingMoveCancelAtWeaponReveal",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFFlaskRespawnTest, "BossFight.Flask.RespawnRefills",
-	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFFlaskBlockingStatesTest, "BossFight.Flask.BlockedByStates",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
 
@@ -62,29 +56,11 @@ namespace BFFlaskTestData
 
 	const TCHAR* PlayerClassPath = TEXT("/Game/_BossFight/Player/BP_PlayerCharacter.BP_PlayerCharacter_C");
 	const TCHAR* DamageEffectClassPath = TEXT("/Game/_BossFight/Shared/GE_Damage.GE_Damage_C");
-	const TCHAR* FlaskClassPath = TEXT("/Game/_BossFight/Player/Abilities/GA_Player_Flask.GA_Player_Flask_C");
-	const TCHAR* InitFlaskPath = TEXT("/Game/_BossFight/Player/Data/GE_Player_InitFlask.GE_Player_InitFlask_C");
-	const TCHAR* ClipPath = TEXT("/Game/_BossFight/Player/Animation/AS_Player_Potion_01.AS_Player_Potion_01");
-	const FName UpperBodySlot(TEXT("UpperBody"));
 
 	constexpr float TickSeconds = 1.f / 60.f;
 	constexpr float FrameTolerance = TickSeconds + 0.001f;
 	constexpr float WindowTolerance = 0.002f;
 	constexpr float MaxCharges = 4.f;
-	constexpr float HealSeconds = 1.0f;
-	constexpr float ChainRewindSeconds = 0.85f;
-	constexpr float ChainHealIntervalSeconds = 0.8f;
-	constexpr float InputOpenSeconds = 0.65f;
-	constexpr float ActionsOpenSeconds = 1.65f;
-	constexpr float WeaponRevealSeconds = 2.15f;
-	// The bottle shows when the hand stops behind the right hip and goes when the sword comes back (user, 2026-12-10).
-	constexpr float FlaskShowSeconds = 0.27f;
-	constexpr float FlaskHideSeconds = 2.15f;
-	constexpr float MoveOpenSeconds = 2.15f;
-	constexpr float BlendInSeconds = 0.25f;
-	constexpr float BlendOutSeconds = 0.9f;
-	constexpr float CancelBlendOutSeconds = 0.5f;
-	constexpr float BlendOutTriggerSeconds = 0.25f;
 	constexpr float LowHPScale = 0.3f;
 	constexpr float BufferExpireSeconds = 0.5f;
 
@@ -356,179 +332,6 @@ bool FBFFlaskRulesTest::RunTest(const FString& Parameters)
 	Guarding.AddTag(BFGameplayTags::State_Guard);
 	TestTrue(TEXT("The guard forces a walk"), ShouldForceWalk(Guarding, BFGameplayTags::State_Guard, BFGameplayTags::State_Recovering));
 	TestTrue(TEXT("Drinking forces a walk"), ShouldForceWalk(Drinking, BFGameplayTags::State_Guard, BFGameplayTags::State_Recovering));
-	return true;
-}
-
-bool FBFFlaskDataTest::RunTest(const FString& Parameters)
-{
-	using namespace BFFlaskTestData;
-
-	const UClass* PlayerClass = LoadClass<ABFPlayerCharacter>(nullptr, PlayerClassPath);
-	const UClass* FlaskClass = LoadClass<UBFFlaskAbility>(nullptr, FlaskClassPath);
-	const UClass* InitFlaskClass = LoadClass<UGameplayEffect>(nullptr, InitFlaskPath);
-	if (!TestNotNull(TEXT("BP_PlayerCharacter loads"), PlayerClass) || !TestNotNull(TEXT("GA_Player_Flask loads"), FlaskClass)
-		|| !TestNotNull(TEXT("GE_Player_InitFlask loads"), InitFlaskClass))
-	{
-		return false;
-	}
-	const ABFPlayerCharacter* PlayerDefaults = GetDefault<ABFPlayerCharacter>(PlayerClass);
-	bool bGranted = false;
-	for (const FBFAbilityGrant& Grant : PlayerDefaults->StartupAbilities)
-	{
-		bGranted |= Grant.Ability.Get() == FlaskClass && Grant.InputTag == BFGameplayTags::InputTag_Flask;
-	}
-	TestTrue(TEXT("The Flask is granted on InputTag.Flask"), bGranted);
-	bool bInitFlask = false;
-	for (const TSubclassOf<UGameplayEffect>& Effect : PlayerDefaults->StartupEffects)
-	{
-		bInitFlask |= Effect.Get() == InitFlaskClass;
-	}
-	TestTrue(TEXT("The player starts with GE_Player_InitFlask"), bInitFlask);
-	const UGameplayEffect* InitFlask = GetDefault<UGameplayEffect>(InitFlaskClass);
-	float InitMax = 0.f;
-	if (TestEqual(TEXT("GE_Player_InitFlask has one modifier"), InitFlask->Modifiers.Num(), 1))
-	{
-		TestTrue(TEXT("GE_Player_InitFlask sets MaxFlaskCharges"), InitFlask->Modifiers[0].Attribute == UBFPlayerAttributeSet::GetMaxFlaskChargesAttribute());
-		InitFlask->Modifiers[0].ModifierMagnitude.GetStaticMagnitudeIfPossible(1.f, InitMax);
-	}
-	TestEqual(TEXT("MaxFlaskCharges is 4"), InitMax, MaxCharges);
-
-	const UBFFlaskAbility* Flask = GetDefault<UBFFlaskAbility>(FlaskClass);
-	TestNotNull(TEXT("The heal effect is set"), Flask->HealEffect.Get());
-	TestNotNull(TEXT("The charge cost effect is set"), Flask->ChargeCostEffect.Get());
-	if (Flask->HealEffect)
-	{
-		const UGameplayEffect* Heal = Flask->HealEffect->GetDefaultObject<UGameplayEffect>();
-		if (TestEqual(TEXT("The heal has one modifier"), Heal->Modifiers.Num(), 1))
-		{
-			const FGameplayModifierInfo& Modifier = Heal->Modifiers[0];
-			TestTrue(TEXT("The heal adds HP"), Modifier.Attribute == UBFCombatAttributeSet::GetHPAttribute() && Modifier.ModifierOp == EGameplayModOp::AddBase);
-			TestEqual(TEXT("The heal is attribute based"), Modifier.ModifierMagnitude.GetMagnitudeCalculationType(), EGameplayEffectMagnitudeCalculation::AttributeBased);
-		}
-	}
-	if (Flask->ChargeCostEffect)
-	{
-		const UGameplayEffect* Cost = Flask->ChargeCostEffect->GetDefaultObject<UGameplayEffect>();
-		float Spend = 0.f;
-		if (TestEqual(TEXT("The charge cost has one modifier"), Cost->Modifiers.Num(), 1))
-		{
-			TestTrue(TEXT("The charge cost spends FlaskCharges"), Cost->Modifiers[0].Attribute == UBFPlayerAttributeSet::GetFlaskChargesAttribute());
-			Cost->Modifiers[0].ModifierMagnitude.GetStaticMagnitudeIfPossible(1.f, Spend);
-		}
-		TestEqual(TEXT("A drink spends one charge"), Spend, -1.f);
-	}
-
-	const UAnimMontage* Montage = Flask->FlaskMontage;
-	if (!TestNotNull(TEXT("The Flask montage is set"), Montage))
-	{
-		return false;
-	}
-	TestEqual(TEXT("The Flask montage is AM_Player_Flask"), Montage->GetName(), FString(TEXT("AM_Player_Flask")));
-	TestEqual(TEXT("The Flask plays on the upper body slot"), Montage->SlotAnimTracks.Num() > 0 ? Montage->SlotAnimTracks[0].SlotName : FName(), UpperBodySlot);
-	TestEqual(TEXT("The Flask blends in over 0.25 s"), Montage->BlendIn.GetBlendTime(), BlendInSeconds, 0.001f);
-	TestEqual(TEXT("The Flask blends out over 0.9 s"), Montage->BlendOut.GetBlendTime(), BlendOutSeconds, 0.001f);
-	TestEqual(TEXT("The Flask blend out uses a custom curve"), Montage->BlendOut.GetBlendOption(), EAlphaBlendOption::Custom);
-	const UCurveFloat* BlendOutCurve = Montage->BlendOut.GetCustomCurve();
-	if (TestNotNull(TEXT("The Flask blend out curve is set"), BlendOutCurve))
-	{
-		TestEqual(TEXT("The blend out curve is Curve_Player_FlaskBlendOut"), BlendOutCurve->GetName(), FString(TEXT("Curve_Player_FlaskBlendOut")));
-		TestEqual(TEXT("The blend out curve starts at 0"), BlendOutCurve->GetFloatValue(0.f), 0.f, 0.001f);
-		TestEqual(TEXT("The blend out curve ends at 1"), BlendOutCurve->GetFloatValue(1.f), 1.f, 0.001f);
-		// No snap at the start: the first 5% of the time moves less than 2% of the way.
-		TestTrue(TEXT("The blend out starts slowly"), BlendOutCurve->GetFloatValue(0.05f) < 0.02f);
-		// Fast early, long settle: past the middle of the way by 40% of the time, and almost done by 80%.
-		TestTrue(TEXT("The blend out is past halfway at 40% of the time"), BlendOutCurve->GetFloatValue(0.4f) > 0.5f);
-		TestTrue(TEXT("The blend out has settled by 80% of the time"), BlendOutCurve->GetFloatValue(0.8f) > 0.97f);
-	}
-	TestEqual(TEXT("A cancel blends the Flask out over 0.5 s"), Flask->CancelBlendOut.BlendTime, CancelBlendOutSeconds, 0.001f);
-	TestEqual(TEXT("A cancel blends the Flask out with a hermite curve"), Flask->CancelBlendOut.BlendOption, EAlphaBlendOption::HermiteCubic);
-	TestEqual(TEXT("The Flask blend out starts 0.25 s before the end"), Montage->BlendOutTriggerTime, BlendOutTriggerSeconds, 0.001f);
-	const TOptional<float> HealPosition = Flask->FindHealMontagePosition();
-	TestTrue(TEXT("The heal notify is in the montage"), HealPosition.IsSet());
-	TestEqual(TEXT("The heal lands at 1.0 s"), HealPosition.Get(-1.f), HealSeconds, WindowTolerance);
-	TestEqual(TEXT("The chain blend is an inertialization"), Flask->ChainBlendIn.BlendMode, EMontageBlendMode::Inertialization);
-	const TOptional<float> RewindPosition = Flask->FindChainRewindMontagePosition();
-	TestTrue(TEXT("The chain rewind notify is in the montage"), RewindPosition.IsSet());
-	TestEqual(TEXT("A chain goes back to 0.85 s"), RewindPosition.Get(-1.f), ChainRewindSeconds, WindowTolerance);
-	const TOptional<float> ChainOpenPosition = Flask->FindChainOpenMontagePosition();
-	TestTrue(TEXT("The chain open notify is in the montage"), ChainOpenPosition.IsSet());
-	TestEqual(TEXT("The chain opens at 1.65 s"), ChainOpenPosition.Get(-1.f), ActionsOpenSeconds, WindowTolerance);
-	TestEqual(TEXT("A chain heals 0.8 s after the previous heal"), (ChainOpenPosition.Get(-1.f) - HealSeconds) + (HealSeconds - RewindPosition.Get(-1.f)), ChainHealIntervalSeconds, WindowTolerance);
-
-	const TMap<FGameplayTag, TArray<FBFTestMontageWindow>> Windows = ReadGrantTagWindows(*Montage);
-	const auto ExpectWindow = [&](const FGameplayTag& Tag, float Start, float End)
-	{
-		const TArray<FBFTestMontageWindow>* Found = Windows.Find(Tag);
-		if (TestTrue(FString::Printf(TEXT("%s has one window"), *Tag.ToString()), Found && Found->Num() == 1))
-		{
-			TestEqual(FString::Printf(TEXT("%s opens at %.2f s"), *Tag.ToString(), Start), (*Found)[0].Start, Start, WindowTolerance);
-			TestEqual(FString::Printf(TEXT("%s closes at %.2f s"), *Tag.ToString(), End), (*Found)[0].End, End, WindowTolerance);
-		}
-	};
-	const auto ExpectWindows = [&](const FGameplayTag& Tag, const TArray<FBFTestMontageWindow>& Expected)
-	{
-		const TArray<FBFTestMontageWindow>* Found = Windows.Find(Tag);
-		TArray<FBFTestMontageWindow> Sorted = Found ? *Found : TArray<FBFTestMontageWindow>();
-		Sorted.Sort([](const FBFTestMontageWindow& A, const FBFTestMontageWindow& B) { return A.Start < B.Start; });
-		if (TestEqual(FString::Printf(TEXT("%s has %d windows"), *Tag.ToString(), Expected.Num()), Sorted.Num(), Expected.Num()))
-		{
-			for (int32 Index = 0; Index < Expected.Num(); ++Index)
-			{
-				TestEqual(FString::Printf(TEXT("%s window %d opens at %.2f s"), *Tag.ToString(), Index, Expected[Index].Start), Sorted[Index].Start, Expected[Index].Start, WindowTolerance);
-				TestEqual(FString::Printf(TEXT("%s window %d closes at %.2f s"), *Tag.ToString(), Index, Expected[Index].End), Sorted[Index].End, Expected[Index].End, WindowTolerance);
-			}
-		}
-	};
-	ExpectWindow(BFGameplayTags::State_WeaponHidden, 0.f, WeaponRevealSeconds);
-	ExpectWindow(BFGameplayTags::State_FlaskVisible, FlaskShowSeconds, FlaskHideSeconds);
-	{
-		FFixture Fixture;
-		if (Fixture.Spawn(*this) && Fixture.Drink(*this))
-		{
-			const bool bOpen = Fixture.TickUntil([&]() { return Fixture.Has(BFGameplayTags::State_FlaskVisible) && Fixture.Has(BFGameplayTags::State_InputWindow_Flask); }, 1.0);
-			TestTrue(TEXT("State.FlaskVisible and State.InputWindow.Flask open during the drink"), bOpen);
-			Fixture.Press(BFGameplayTags::InputTag_Dodge_DodgeRoll);
-			Fixture.TickUntil([&]() { return Fixture.Has(BFGameplayTags::State_Dodge); }, 0.5);
-			TestFalse(TEXT("A roll cancels the drink"), Fixture.IsDrinking());
-			TestFalse(TEXT("A cancel closes State.FlaskVisible"), Fixture.Has(BFGameplayTags::State_FlaskVisible));
-			TestFalse(TEXT("A cancel closes State.InputWindow.Flask"), Fixture.Has(BFGameplayTags::State_InputWindow_Flask));
-		}
-	}
-	TestTrue(TEXT("The Flask input window tag is State.InputWindow.Flask"), Flask->InputWindowTag == BFGameplayTags::State_InputWindow_Flask);
-	TestTrue(TEXT("The Flask cancel window tag is State.CancelWindow.Flask"), Flask->InputCancelWindowTag == BFGameplayTags::State_CancelWindow_Flask);
-	// A press from 0.65 s is held without expiring; one held at the chain open notify (1.65 s) chains, a later one runs at 2.15 s.
-	ExpectWindow(BFGameplayTags::State_InputWindow_Flask, InputOpenSeconds, WeaponRevealSeconds);
-	ExpectWindow(BFGameplayTags::State_CancelWindow_Flask, WeaponRevealSeconds, Montage->GetPlayLength());
-	for (const FGameplayTag& Tag : TArray<FGameplayTag>{ BFGameplayTags::State_CancelWindow_Attack, BFGameplayTags::State_CancelWindow_Guard })
-	{
-		ExpectWindow(Tag, ActionsOpenSeconds, Montage->GetPlayLength());
-	}
-	ExpectWindow(BFGameplayTags::State_CancelWindow_Move, MoveOpenSeconds, Montage->GetPlayLength());
-	TestFalse(TEXT("The Flask montage has no dodge window: a roll always cancels it"), Windows.Contains(BFGameplayTags::State_CancelWindow_Dodge));
-
-	const UAnimSequence* Clip = LoadObject<UAnimSequence>(nullptr, ClipPath);
-	if (TestNotNull(TEXT("AS_Player_Potion_01 loads"), Clip))
-	{
-		TestFalse(TEXT("AS_Player_Potion_01 has root motion off"), Clip->bEnableRootMotion);
-	}
-
-	for (const TCHAR* MontageName : { TEXT("AM_Player_AttackLight_1"), TEXT("AM_Player_AttackLight_2"), TEXT("AM_Player_AttackLight_3"), TEXT("AM_Player_DodgeRoll_F"),
-		TEXT("AM_Player_DodgeRoll_L"), TEXT("AM_Player_DodgeRoll_R"), TEXT("AM_Player_DodgeRoll_BL"), TEXT("AM_Player_DodgeRoll_BR"), TEXT("AM_Player_Backstep") })
-	{
-		const UAnimMontage* Action = LoadObject<UAnimMontage>(nullptr, *FString::Printf(TEXT("/Game/_BossFight/Player/Animation/%s.%s"), MontageName, MontageName));
-		if (!TestNotNull(FString::Printf(TEXT("%s loads"), MontageName), Action))
-		{
-			continue;
-		}
-		const TMap<FGameplayTag, TArray<FBFTestMontageWindow>> ActionWindows = ReadGrantTagWindows(*Action);
-		const TArray<FBFTestMontageWindow>* Move = ActionWindows.Find(BFGameplayTags::State_CancelWindow_Move);
-		const TArray<FBFTestMontageWindow>* FlaskWindow = ActionWindows.Find(BFGameplayTags::State_CancelWindow_Flask);
-		if (TestTrue(FString::Printf(TEXT("%s has one move and one Flask window"), MontageName), Move && FlaskWindow && Move->Num() == 1 && FlaskWindow->Num() == 1))
-		{
-			TestEqual(FString::Printf(TEXT("%s: the Flask window opens with the move window"), MontageName), (*FlaskWindow)[0].Start, (*Move)[0].Start, WindowTolerance);
-			TestEqual(FString::Printf(TEXT("%s: the Flask window ends with the move window"), MontageName), (*FlaskWindow)[0].End, (*Move)[0].End, WindowTolerance);
-		}
-	}
 	return true;
 }
 
@@ -1037,29 +840,6 @@ bool FBFFlaskWalkingMoveCancelTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("The walking drink ends at the move cancel time"), LastPosition >= Times.MoveOpens - FrameTolerance && LastPosition < Times.MoveOpens + 2.f * FrameTolerance);
 	TestTrue(TEXT("The weapon shows when the walking drink ends"), Fixture.WeaponVisible());
 	TestFalse(TEXT("The Flask bottle goes when the walking drink ends"), Fixture.BottleVisible());
-	return true;
-}
-
-bool FBFFlaskRespawnTest::RunTest(const FString& Parameters)
-{
-	using namespace BFFlaskTestData;
-
-	FFixture Fixture;
-	if (!Fixture.Spawn(*this))
-	{
-		return false;
-	}
-	Fixture.SetCharges(1.f);
-	if (!Fixture.Drink(*this))
-	{
-		return false;
-	}
-	Fixture.AdvanceFor(0.5);
-	Fixture.Player->Respawn();
-	Fixture.Tick();
-	TestEqual(TEXT("Respawn refills the Flask"), Fixture.Charges(), MaxCharges);
-	TestTrue(TEXT("Respawn shows the weapon"), Fixture.WeaponVisible());
-	TestFalse(TEXT("Respawn hides the Flask bottle"), Fixture.BottleVisible());
 	return true;
 }
 

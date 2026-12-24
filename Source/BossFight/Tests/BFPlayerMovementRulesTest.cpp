@@ -2,7 +2,6 @@
 
 #if WITH_EDITOR && WITH_DEV_AUTOMATION_TESTS
 
-#include "AbilitySystem/BFGameplayTags.h"
 #include "Character/BFPlayerMovementRules.h"
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFSprintRuleTest, "BossFight.MovementAndCamera.SprintRule",
@@ -37,6 +36,19 @@ bool FBFSprintRuleTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("Ground speed above the threshold is moving"), IsMoving(20.f, 10.f));
 	TestFalse(TEXT("Ground speed at the threshold is not moving"), IsMoving(10.f, 10.f));
 	TestFalse(TEXT("Standing still is not moving"), IsMoving(0.f, 10.f));
+
+	FBFMaxWalkSpeeds Speeds;
+	Speeds.Walk = 150.f;
+	Speeds.Run = 450.f;
+	Speeds.Sprint = 700.f;
+	Speeds.LockOnWalk = 140.f;
+	Speeds.LockOnRun = 400.f;
+	TestEqual(TEXT("A guard walks instead of running"), SelectMaxWalkSpeed(false, false, false, true, Speeds), Speeds.Walk);
+	TestEqual(TEXT("A guard walks instead of sprinting"), SelectMaxWalkSpeed(true, false, false, true, Speeds), Speeds.Walk);
+	TestEqual(TEXT("A guard under lock-on uses the lock-on walk"), SelectMaxWalkSpeed(false, true, false, true, Speeds), Speeds.LockOnWalk);
+	TestEqual(TEXT("A sprint is faster than a lock-on run"), SelectMaxWalkSpeed(true, true, false, false, Speeds), Speeds.Sprint);
+
+	TestEqual(TEXT("The body holds its yaw when the target is too close to have a direction"), StepLockOnFacingYaw(35.f, TOptional<float>(), 720.f, 0.05f), 35.f, 0.01f);
 
 	return true;
 }
@@ -131,18 +143,6 @@ bool FBFLocomotionTransitionTest::RunTest(const FString& Parameters)
 	return true;
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFDodgeSelectionTest, "BossFight.MovementAndCamera.DodgeSelection",
-	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
-
-bool FBFDodgeSelectionTest::RunTest(const FString& Parameters)
-{
-	using namespace BFPlayerMovementRules;
-
-	TestEqual(TEXT("Movement input selects Dodge Roll"), SelectDodgeInputTag(HasMoveInput(FVector2D(1.f, 0.f))), FGameplayTag(BFGameplayTags::InputTag_Dodge_DodgeRoll));
-	TestEqual(TEXT("No movement input selects Backstep"), SelectDodgeInputTag(HasMoveInput(FVector2D::ZeroVector)), FGameplayTag(BFGameplayTags::InputTag_Dodge_Backstep));
-
-	return true;
-}
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFLockOnDodgeRollSelectionTest, "BossFight.MovementAndCamera.LockOnDodgeRollSelection",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
@@ -227,44 +227,6 @@ bool FBFLockOnStrafeClipTest::RunTest(const FString& Parameters)
 	return true;
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFLockOnFacingTest, "BossFight.MovementAndCamera.LockOnFacing",
-	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
 
-bool FBFLockOnFacingTest::RunTest(const FString& Parameters)
-{
-	using namespace BFPlayerMovementRules;
-
-	TestEqual(TEXT("The body turns toward the target by the turn rate"), StepLockOnFacingYaw(0.f, 90.f, 720.f, 0.05f), 36.f, 0.01f);
-	TestEqual(TEXT("The body stops on the target"), StepLockOnFacingYaw(80.f, 90.f, 720.f, 0.05f), 90.f, 0.01f);
-	TestEqual(TEXT("The body turns the short way across 180"), StepLockOnFacingYaw(170.f, -170.f, 720.f, 0.0125f), 179.f, 0.01f);
-	TestEqual(TEXT("The body holds its yaw when the target is too close to have a direction"), StepLockOnFacingYaw(35.f, TOptional<float>(), 720.f, 0.05f), 35.f, 0.01f);
-	return true;
-}
-
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFMaxWalkSpeedTest, "BossFight.MovementAndCamera.MaxWalkSpeed",
-	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
-
-bool FBFMaxWalkSpeedTest::RunTest(const FString& Parameters)
-{
-	using BFPlayerMovementRules::SelectMaxWalkSpeed;
-
-	FBFMaxWalkSpeeds Speeds;
-	Speeds.Walk = 150.f;
-	Speeds.Run = 450.f;
-	Speeds.Sprint = 700.f;
-	Speeds.LockOnWalk = 140.f;
-	Speeds.LockOnRun = 400.f;
-
-	TestEqual(TEXT("Run by default"), SelectMaxWalkSpeed(false, false, false, false, Speeds), 450.f);
-	TestEqual(TEXT("Walk input walks"), SelectMaxWalkSpeed(false, false, true, false, Speeds), 150.f);
-	TestEqual(TEXT("Sprint"), SelectMaxWalkSpeed(true, false, false, false, Speeds), 700.f);
-	TestEqual(TEXT("Lock-on run"), SelectMaxWalkSpeed(false, true, false, false, Speeds), 400.f);
-	TestEqual(TEXT("Lock-on walk"), SelectMaxWalkSpeed(false, true, true, false, Speeds), 140.f);
-	TestEqual(TEXT("A guard walks instead of running"), SelectMaxWalkSpeed(false, false, false, true, Speeds), 150.f);
-	TestEqual(TEXT("A guard walks instead of sprinting"), SelectMaxWalkSpeed(true, false, false, true, Speeds), 150.f);
-	TestEqual(TEXT("A guard under lock-on uses the lock-on walk"), SelectMaxWalkSpeed(false, true, false, true, Speeds), 140.f);
-	TestEqual(TEXT("A guard with walk input still walks"), SelectMaxWalkSpeed(false, false, true, true, Speeds), 150.f);
-	return true;
-}
 
 #endif

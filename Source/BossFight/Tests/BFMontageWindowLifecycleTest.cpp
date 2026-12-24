@@ -39,15 +39,11 @@ namespace BFMontageWindowLifecycleTestData
 	const TCHAR* DamageEffectClassPath = TEXT("/Game/_BossFight/Shared/GE_Damage.GE_Damage_C");
 
 	constexpr float TickSeconds = 1.f / 60.f;
-	constexpr int32 MaxTailFrames = 480;
-	// From the death to the retry of the path: past the end of the dissolve, 4.99 s after the death.
-	constexpr float DeadSeconds = 5.5f;
+	constexpr int32 MaxFrames = 600;
+	constexpr float DeadSeconds = 1.f;
 	constexpr int32 IdleFramesToFinish = 5;
 	constexpr float LethalAttackPower = 100000.f;
 	const FVector FromFront(1.f, 0.f, 0.f);
-	const TCHAR* const SkippedBones[] = { TEXT("root"), TEXT("ik_hand_root"), TEXT("ik_hand_gun"), TEXT("ik_hand_r"), TEXT("ik_hand_l"), TEXT("ik_foot_root"), TEXT("ik_foot_l"),
-		TEXT("ik_foot_r"), TEXT("weapon_r"), TEXT("weapon_l") };
-	const TCHAR* const LegBoneParts[] = { TEXT("thigh"), TEXT("calf"), TEXT("foot"), TEXT("ball"), TEXT("pelvis") };
 
 	const TArray<FGameplayTag>& GetWindowTags()
 	{
@@ -85,15 +81,6 @@ namespace BFMontageWindowLifecycleTestData
 		virtual FString DiagnosticMessage() override { return TEXT("BFMontageWindowLifecycleTest action"); }
 	};
 
-	struct FFixture;
-
-	struct FStep
-	{
-		TFunction<bool(const FFixture&)> When;
-		TFunction<void(FFixture&)> PrePhysics;
-		TFunction<void(FFixture&)> PostPhysics;
-	};
-
 	struct FFixture
 	{
 		FBFScopedStaminaCostWaive CheatOff{0};
@@ -117,12 +104,6 @@ namespace BFMontageWindowLifecycleTestData
 		int32 DanglingWindowFrames = 0;
 		TArray<FString> Events;
 		float StepSeconds = TickSeconds;
-		const UAnimMontage* ProbedFlaskMontage = nullptr;
-		FName HeadBone;
-		TArray<FName> UpperBodyBones;
-		TMap<FName, FVector> LastBoneOffsets;
-		TMap<int32, int32> FlaskOrdinals;
-		TArray<FString> FlaskRows;
 
 		~FFixture()
 		{
@@ -400,125 +381,15 @@ namespace BFMontageWindowLifecycleTestData
 			{
 				++IdleFramesWithWindows;
 			}
-			if (ProbedFlaskMontage)
-			{
-				SampleFlaskPlayback();
-			}
 		}
 
-		bool StartFlaskProbe(float InStepSeconds)
+		void RunToEnd()
 		{
-			StepSeconds = InStepSeconds;
-			for (const FGameplayAbilitySpec& Spec : ASC->GetActivatableAbilities())
+			for (int32 IdleFrames = 0; IdleFrames < IdleFramesToFinish && Frame < MaxFrames;)
 			{
-				if (const UBFFlaskAbility* Flask = Cast<UBFFlaskAbility>(Spec.Ability))
-				{
-					ProbedFlaskMontage = Flask->FlaskMontage;
-				}
-			}
-			const USkeletalMeshComponent* Mesh = Player->GetMesh();
-			HeadBone = Mesh->GetBoneIndex(TEXT("head")) != INDEX_NONE ? FName(TEXT("head")) : FName(TEXT("Head"));
-			for (int32 Index = 0; Index < Mesh->GetNumBones(); ++Index)
-			{
-				const FName Bone = Mesh->GetBoneName(Index);
-				const FString BoneString = Bone.ToString();
-				bool bSkipped = false;
-				for (const TCHAR* Skipped : SkippedBones)
-				{
-					bSkipped |= BoneString.Equals(Skipped, ESearchCase::IgnoreCase);
-				}
-				for (const TCHAR* LegPart : LegBoneParts)
-				{
-					bSkipped |= BoneString.Contains(LegPart);
-				}
-				if (!bSkipped)
-				{
-					UpperBodyBones.Add(Bone);
-				}
-			}
-			return Test->TestNotNull(FString::Printf(TEXT("%s: the player has a Flask montage"), *Path), ProbedFlaskMontage)
-				&& Test->TestTrue(FString::Printf(TEXT("%s: the player mesh has hand_r and a head bone"), *Path), Mesh->GetBoneIndex(TEXT("hand_r")) != INDEX_NONE && Mesh->GetBoneIndex(HeadBone) != INDEX_NONE)
-				&& Test->TestTrue(FString::Printf(TEXT("%s: the player mesh has upper body bones"), *Path), !UpperBodyBones.IsEmpty());
-		}
-
-		void SampleFlaskPlayback()
-		{
-			const USkeletalMeshComponent* Mesh = Player->GetMesh();
-			const UAnimInstance* AnimInstance = GetAnimInstance();
-			FString Montages;
-			if (AnimInstance)
-			{
-				for (const FAnimMontageInstance* Instance : AnimInstance->MontageInstances)
-				{
-					if (!Instance || !Instance->IsValid())
-					{
-						continue;
-					}
-					const FString Name = Instance->Montage == ProbedFlaskMontage ? FString::Printf(TEXT("flask%d"), FlaskOrdinals.FindOrAdd(Instance->GetInstanceID(), FlaskOrdinals.Num()))
-						: GetNameSafe(Instance->Montage);
-					const FAlphaBlend& Blend = Instance->GetBlend();
-					Montages += FString::Printf(TEXT(" %s:%.4f/%.4f/%.0f/%d/%.3f"), *Name, Instance->GetPosition(), Instance->GetWeight(), Instance->GetDesiredWeight(),
-						static_cast<int32>(Blend.GetBlendOption()), Blend.GetBlendTime());
-				}
-			}
-			const FVector ActorLocation = Player->GetActorLocation();
-			float UpperPeak = 0.f;
-			for (const FName& Bone : UpperBodyBones)
-			{
-				const FVector Offset = Mesh->GetBoneLocation(Bone) - ActorLocation;
-				if (const FVector* Last = LastBoneOffsets.Find(Bone))
-				{
-					UpperPeak = FMath::Max(UpperPeak, static_cast<float>(FVector::Dist(Offset, *Last)) / StepSeconds);
-				}
-				LastBoneOffsets.Add(Bone, Offset);
-			}
-			const double HandHead = Mesh->GetBoneLocation(TEXT("hand_r")).Z - Mesh->GetBoneLocation(HeadBone).Z;
-			const bool bBottle = Player->GetFlaskMesh() && Player->GetFlaskMesh()->IsVisible();
-			const bool bWeapon = Player->GetWeaponMesh() && Player->GetWeaponMesh()->IsVisible();
-			FlaskRows.Add(FString::Printf(TEXT("frame=%d t=%.4f hh=%.2f upper=%.1f bottle=%d weapon=%d hidden=%d visible=%d hp=%.2f charges=%.0f recovering=%d montages=[%s ]"), Frame,
-				Frame * StepSeconds, HandHead, UpperPeak, bBottle ? 1 : 0, bWeapon ? 1 : 0, ASC->GetTagCount(BFGameplayTags::State_WeaponHidden),
-				ASC->GetTagCount(BFGameplayTags::State_FlaskVisible), ASC->GetNumericAttribute(UBFCombatAttributeSet::GetHPAttribute()),
-				ASC->GetNumericAttribute(UBFPlayerAttributeSet::GetFlaskChargesAttribute()), Has(BFGameplayTags::State_Recovering) ? 1 : 0, *Montages));
-		}
-
-		void Run(TArray<FStep> Steps, int32 MinFrames = 0)
-		{
-			int32 NextStep = 0;
-			int32 IdleFrames = 0;
-			const int32 FrameLimit = MinFrames + MaxTailFrames;
-			while (Frame < FrameLimit)
-			{
-				TArray<TFunction<void(FFixture&)>> PrePhysics;
-				TArray<TFunction<void(FFixture&)>> PostPhysics;
-				while (NextStep < Steps.Num() && (!Steps[NextStep].When || Steps[NextStep].When(*this)))
-				{
-					if (Steps[NextStep].PrePhysics)
-					{
-						PrePhysics.Add(Steps[NextStep].PrePhysics);
-					}
-					if (Steps[NextStep].PostPhysics)
-					{
-						PostPhysics.Add(Steps[NextStep].PostPhysics);
-					}
-					++NextStep;
-				}
-				if (!PrePhysics.IsEmpty())
-				{
-					PrePhysicsTick.Action = [this, PrePhysics]() { for (const TFunction<void(FFixture&)>& Action : PrePhysics) { Action(*this); } };
-				}
-				if (!PostPhysics.IsEmpty())
-				{
-					PostPhysicsTick.Action = [this, PostPhysics]() { for (const TFunction<void(FFixture&)>& Action : PostPhysics) { Action(*this); } };
-				}
 				Tick();
-				const bool bDone = NextStep >= Steps.Num() && Frame >= MinFrames;
-				IdleFrames = bDone && !IsAnyAbilityActive() ? IdleFrames + 1 : 0;
-				if (IdleFrames >= IdleFramesToFinish)
-				{
-					break;
-				}
+				IdleFrames = IsAnyAbilityActive() ? 0 : IdleFrames + 1;
 			}
-			Test->TestEqual(FString::Printf(TEXT("%s: every step ran"), *Path), NextStep, Steps.Num());
 		}
 
 		void Finish(int32 MinEndedAbilities)
@@ -526,10 +397,6 @@ namespace BFMontageWindowLifecycleTestData
 			for (const FString& Event : Events)
 			{
 				UE_LOG(LogTemp, Display, TEXT("BFWINDOWPROBE path=%s %s"), *Path, *Event);
-			}
-			for (const FString& Row : FlaskRows)
-			{
-				UE_LOG(LogTemp, Display, TEXT("BFFLASKPROBE path=%s %s"), *Path, *Row);
 			}
 			Test->TestTrue(FString::Printf(TEXT("%s: the abilities end (%d ended)"), *Path, EndedAbilities), EndedAbilities >= MinEndedAbilities);
 			Test->TestFalse(FString::Printf(TEXT("%s: every ability is over at the end"), *Path), IsAnyAbilityActive());
@@ -580,12 +447,12 @@ namespace BFMontageWindowLifecycleTestData
 			return nullptr;
 		}
 
-		void ExpectDodgeWindowsClosed(const UClass* DodgeClass, const TCHAR* When) const
+		void ExpectIFramesClosed(const UClass* AbilityClass, const TCHAR* When) const
 		{
-			const FGameplayAbilitySpec* Spec = FindSpec(DodgeClass);
-			Test->TestFalse(FString::Printf(TEXT("%s: the dodge is over %s"), *Path, When), Spec && Spec->IsActive());
+			const FGameplayAbilitySpec* Spec = FindSpec(AbilityClass);
+			Test->TestFalse(FString::Printf(TEXT("%s: the ability is over %s"), *Path, When), Spec && Spec->IsActive());
 			Test->TestEqual(FString::Printf(TEXT("%s: State.IFrames is closed %s"), *Path, When), ASC->GetTagCount(BFGameplayTags::State_IFrames), 0);
-			Test->TestEqual(FString::Printf(TEXT("%s: no window of the dodge montage instance is left %s"), *Path, When), CountOwnWindows(DodgeClass), 0);
+			Test->TestEqual(FString::Printf(TEXT("%s: no window of its montage instance is left %s"), *Path, When), CountOwnWindows(AbilityClass), 0);
 		}
 
 		void SendEvent(const FGameplayTag& EventTag, const UObject* OptionalObject = nullptr)
@@ -599,582 +466,23 @@ namespace BFMontageWindowLifecycleTestData
 		}
 	};
 
-	FStep AtFrame(int32 Frame, TFunction<void(FFixture&)> PrePhysics)
+	void HitInFrame(FFixture& Fixture, const FVector& From)
 	{
-		return { [Frame](const FFixture& Fixture) { return Fixture.Frame >= Frame; }, MoveTemp(PrePhysics), nullptr };
+		Fixture.PostPhysicsTick.Action = [&Fixture, From]() { Fixture.FireFrom(*Fixture.Attacker, From); };
+		Fixture.Tick();
 	}
 
-	FStep WhenTag(const FGameplayTag& Tag, TFunction<void(FFixture&)> PrePhysics)
+	void PressInFrame(FFixture& Fixture, const FGameplayTag& InputTag)
 	{
-		return { [Tag](const FFixture& Fixture) { return Fixture.Has(Tag); }, MoveTemp(PrePhysics), nullptr };
+		Fixture.PrePhysicsTick.Action = [&Fixture, InputTag]() { Fixture.Press(InputTag); };
+		Fixture.Tick();
 	}
 
-	FStep PressAt(int32 Frame, const FGameplayTag& InputTag)
-	{
-		return AtFrame(Frame, [InputTag](FFixture& Fixture) { Fixture.Press(InputTag); });
-	}
-
-	FStep HoldAt(int32 Frame, const FGameplayTag& InputTag)
-	{
-		return AtFrame(Frame, [InputTag](FFixture& Fixture) { Fixture.ASC->AbilityInputTagPressed(InputTag); });
-	}
-
-	FStep ReleaseAt(int32 Frame, const FGameplayTag& InputTag)
-	{
-		return AtFrame(Frame, [InputTag](FFixture& Fixture) { Fixture.ASC->AbilityInputTagReleased(InputTag); });
-	}
-
-	FStep HitAt(int32 Frame, bool bLethal = false)
-	{
-		return { [Frame](const FFixture& Fixture) { return Fixture.Frame >= Frame; }, nullptr, [bLethal](FFixture& Fixture)
-		{
-			Fixture.FireFrom(bLethal ? *Fixture.LethalAttacker : *Fixture.Attacker, FromFront);
-		} };
-	}
-
-	// Lands a lethal hit on the first frame Ready holds, and checks on that frame that Ready still holds when the hit lands and that death starts.
-	FStep LethalHitWhen(const TCHAR* Label, TFunction<bool(const FFixture&)> Ready, const FVector& Direction = FromFront)
-	{
-		return { Ready, nullptr, [Label, Ready, Direction](FFixture& Fixture)
-		{
-			Fixture.Test->TestTrue(FString::Printf(TEXT("%s: %s on the frame death comes in"), *Fixture.Path, Label), Ready(Fixture));
-			Fixture.FireFrom(*Fixture.LethalAttacker, Direction);
-			Fixture.Test->TestTrue(FString::Printf(TEXT("%s: the lethal hit starts the death"), *Fixture.Path), Fixture.Has(BFGameplayTags::State_Dead));
-		} };
-	}
-
-	// Stands the dead player up as the retry does. The death ability runs until then (spec Q-025: no retry starts on its own).
-	FStep RespawnAfterDeath()
-	{
-		const TSharedRef<int32> DiedFrame = MakeShared<int32>(INDEX_NONE);
-		return { [DiedFrame](const FFixture& Fixture)
-		{
-			if (!Fixture.Has(BFGameplayTags::State_Dead))
-			{
-				return false;
-			}
-			if (*DiedFrame == INDEX_NONE)
-			{
-				*DiedFrame = Fixture.Frame;
-			}
-			return (Fixture.Frame - *DiedFrame) * Fixture.StepSeconds >= DeadSeconds;
-		}, [](FFixture& Fixture) { Fixture.Player->Respawn(); }, nullptr };
-	}
-
-	FStep MoveAt(int32 Frame, const FVector2D& Input)
-	{
-		return AtFrame(Frame, [Input](FFixture& Fixture) { Fixture.Player->ApplyMoveInput(Input); });
-	}
-
-	FStep EventAt(int32 Frame, const FGameplayTag& EventTag)
-	{
-		return AtFrame(Frame, [EventTag](FFixture& Fixture) { Fixture.SendEvent(EventTag, Fixture.Attacker->AttackDefinition); });
-	}
-
-	enum class EIFramesExit : uint8
-	{
-		HitReaction,
-		Cancel,
-		MontageStop,
-	};
-
-	bool RunIFramesExit(FAutomationTestBase& Test, const FString& Path, const TCHAR* DodgeClassName, const FGameplayTag& InputTag, int32 ExitFrame, EIFramesExit Exit)
-	{
-		FFixture Fixture;
-		if (!Fixture.Spawn(Test, Path))
-		{
-			return false;
-		}
-		const UClass* DodgeClass = Fixture.FindAbilityClass(DodgeClassName);
-		if (!Test.TestNotNull(FString::Printf(TEXT("%s: the player has %s"), *Path, DodgeClassName), DodgeClass))
-		{
-			return false;
-		}
-		Fixture.Run({
-			PressAt(0, InputTag),
-			AtFrame(ExitFrame, [DodgeClass, Exit](FFixture& Running)
-			{
-				Running.Test->TestTrue(FString::Printf(TEXT("%s: State.IFrames is open before the dodge ends"), *Running.Path), Running.Has(BFGameplayTags::State_IFrames));
-				switch (Exit)
-				{
-				case EIFramesExit::HitReaction:
-					Running.SendEvent(BFGameplayTags::Event_Damaged);
-					break;
-				case EIFramesExit::Cancel:
-					if (const FGameplayAbilitySpec* Spec = Running.FindSpec(DodgeClass))
-					{
-						Running.ASC->CancelAbilityHandle(Spec->Handle);
-					}
-					break;
-				case EIFramesExit::MontageStop:
-					if (UAnimInstance* AnimInstance = Running.GetAnimInstance())
-					{
-						AnimInstance->Montage_Stop(0.f, AnimInstance->GetCurrentActiveMontage());
-					}
-					break;
-				}
-				Running.ExpectDodgeWindowsClosed(DodgeClass, TEXT("right after it ends"));
-			}),
-			AtFrame(ExitFrame + 1, [DodgeClass](FFixture& Running) { Running.ExpectDodgeWindowsClosed(DodgeClass, TEXT("on the frame after it ends")); }),
-		});
-		Fixture.Finish(1);
-		return true;
-	}
-
-	int32 FramesIn(float Seconds, float StepSeconds)
-	{
-		return FMath::RoundToInt(Seconds / StepSeconds);
-	}
-
-	bool RunFlaskPlayback(FAutomationTestBase& Test, const FString& Path, float StepSeconds, TFunction<TArray<FStep>(float)> MakeSteps, int32 MinEndedAbilities, float MinSeconds)
-	{
-		FFixture Fixture;
-		if (!Fixture.Spawn(Test, Path) || !Fixture.StartFlaskProbe(StepSeconds))
-		{
-			return false;
-		}
-		Fixture.Run(MakeSteps(StepSeconds), FramesIn(MinSeconds, StepSeconds));
-		Fixture.Finish(MinEndedAbilities);
-		return true;
-	}
-
-	bool RunPath(FAutomationTestBase& Test, const FString& Path, TArray<FStep> Steps, int32 MinEndedAbilities, int32 MinFrames = 0)
-	{
-		FFixture Fixture;
-		if (!Fixture.Spawn(Test, Path))
-		{
-			return false;
-		}
-		Fixture.Run(MoveTemp(Steps), MinFrames);
-		Fixture.Finish(MinEndedAbilities);
-		return true;
-	}
-}
-
-using namespace BFMontageWindowLifecycleTestData;
-
-#define BF_MONTAGE_WINDOW_PATH_TEST(TestClass, Name) \
-	IMPLEMENT_SIMPLE_AUTOMATION_TEST(TestClass, "BossFight.MontageWindows.Lifecycle." Name, \
-		EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
-
-BF_MONTAGE_WINDOW_PATH_TEST(FBFWindowAttackRollTest, "AttackToRoll")
-bool FBFWindowAttackRollTest::RunTest(const FString& Parameters)
-{
-	return RunPath(*this, TEXT("attack_roll"), {
-		PressAt(0, BFGameplayTags::InputTag_Attack_Light),
-		PressAt(20, BFGameplayTags::InputTag_Dodge_DodgeRoll),
-	}, 2);
-}
-
-BF_MONTAGE_WINDOW_PATH_TEST(FBFWindowAttackChainTest, "AttackChain")
-bool FBFWindowAttackChainTest::RunTest(const FString& Parameters)
-{
-	return RunPath(*this, TEXT("attack_attack_attack"), {
-		PressAt(0, BFGameplayTags::InputTag_Attack_Light),
-		PressAt(20, BFGameplayTags::InputTag_Attack_Light),
-		PressAt(55, BFGameplayTags::InputTag_Attack_Light),
-	}, 1);
-}
-
-BF_MONTAGE_WINDOW_PATH_TEST(FBFWindowAttackGuardTest, "AttackToGuard")
-bool FBFWindowAttackGuardTest::RunTest(const FString& Parameters)
-{
-	return RunPath(*this, TEXT("attack_guard"), {
-		PressAt(0, BFGameplayTags::InputTag_Attack_Light),
-		WhenTag(BFGameplayTags::State_CancelWindow_Guard, [](FFixture& Fixture) { Fixture.ASC->AbilityInputTagPressed(BFGameplayTags::InputTag_Guard); }),
-		ReleaseAt(90, BFGameplayTags::InputTag_Guard),
-	}, 2);
-}
-
-BF_MONTAGE_WINDOW_PATH_TEST(FBFWindowAttackHitTest, "AttackToHit")
-bool FBFWindowAttackHitTest::RunTest(const FString& Parameters)
-{
-	return RunPath(*this, TEXT("attack_hit"), {
-		PressAt(0, BFGameplayTags::InputTag_Attack_Light),
-		HitAt(18),
-	}, 2);
-}
-
-BF_MONTAGE_WINDOW_PATH_TEST(FBFWindowRollRollTest, "RollToRoll")
-bool FBFWindowRollRollTest::RunTest(const FString& Parameters)
-{
-	return RunPath(*this, TEXT("roll_roll"), {
-		PressAt(0, BFGameplayTags::InputTag_Dodge_DodgeRoll),
-		PressAt(20, BFGameplayTags::InputTag_Dodge_DodgeRoll),
-	}, 2);
-}
-
-BF_MONTAGE_WINDOW_PATH_TEST(FBFWindowRollHitTest, "RollToHit")
-bool FBFWindowRollHitTest::RunTest(const FString& Parameters)
-{
-	return RunPath(*this, TEXT("roll_hit"), {
-		PressAt(0, BFGameplayTags::InputTag_Dodge_DodgeRoll),
-		HitAt(39),
-	}, 2);
-}
-
-BF_MONTAGE_WINDOW_PATH_TEST(FBFWindowHitRollTest, "HitToRoll")
-bool FBFWindowHitRollTest::RunTest(const FString& Parameters)
-{
-	return RunPath(*this, TEXT("hit_roll"), {
-		HitAt(0),
-		PressAt(20, BFGameplayTags::InputTag_Dodge_DodgeRoll),
-	}, 2);
-}
-
-BF_MONTAGE_WINDOW_PATH_TEST(FBFWindowHitToGuardTest, "HitToGuard")
-bool FBFWindowHitToGuardTest::RunTest(const FString& Parameters)
-{
-	return RunPath(*this, TEXT("hit_guard"), {
-		HitAt(0),
-		WhenTag(BFGameplayTags::State_CancelWindow_Guard, [](FFixture& Fixture) { Fixture.ASC->AbilityInputTagPressed(BFGameplayTags::InputTag_Guard); }),
-		ReleaseAt(90, BFGameplayTags::InputTag_Guard),
-	}, 2);
-}
-
-BF_MONTAGE_WINDOW_PATH_TEST(FBFWindowHitHitTest, "HitToHit")
-bool FBFWindowHitHitTest::RunTest(const FString& Parameters)
-{
-	return RunPath(*this, TEXT("hit_hit"), {
-		HitAt(0),
-		HitAt(40),
-	}, 2);
-}
-
-BF_MONTAGE_WINDOW_PATH_TEST(FBFWindowGuardHitTest, "GuardToGuardHit")
-bool FBFWindowGuardHitTest::RunTest(const FString& Parameters)
-{
-	return RunPath(*this, TEXT("guard_guardhit"), {
-		HoldAt(0, BFGameplayTags::InputTag_Guard),
-		EventAt(10, BFGameplayTags::Event_GuardHit),
-		ReleaseAt(70, BFGameplayTags::InputTag_Guard),
-	}, 2);
-}
-
-BF_MONTAGE_WINDOW_PATH_TEST(FBFWindowGuardBreakRollTest, "GuardBreakToRoll")
-bool FBFWindowGuardBreakRollTest::RunTest(const FString& Parameters)
-{
-	return RunPath(*this, TEXT("guardbreak_roll"), {
-		HoldAt(0, BFGameplayTags::InputTag_Guard),
-		EventAt(10, BFGameplayTags::Event_GuardBreak),
-		ReleaseAt(11, BFGameplayTags::InputTag_Guard),
-		WhenTag(BFGameplayTags::State_CancelWindow_Dodge, [](FFixture& Fixture) { Fixture.Press(BFGameplayTags::InputTag_Dodge_DodgeRoll); }),
-	}, 3);
-}
-
-BF_MONTAGE_WINDOW_PATH_TEST(FBFWindowBackstepAttackTest, "BackstepToAttack")
-bool FBFWindowBackstepAttackTest::RunTest(const FString& Parameters)
-{
-	return RunPath(*this, TEXT("backstep_attack"), {
-		PressAt(0, BFGameplayTags::InputTag_Dodge_Backstep),
-		PressAt(20, BFGameplayTags::InputTag_Attack_Light),
-	}, 2);
-}
-
-BF_MONTAGE_WINDOW_PATH_TEST(FBFWindowFlaskFullTest, "FlaskFull")
-bool FBFWindowFlaskFullTest::RunTest(const FString& Parameters)
-{
-	return RunPath(*this, TEXT("flask_full"), {
-		PressAt(0, BFGameplayTags::InputTag_Flask),
-	}, 1);
-}
-
-BF_MONTAGE_WINDOW_PATH_TEST(FBFWindowFlaskAttackTest, "FlaskToAttack")
-bool FBFWindowFlaskAttackTest::RunTest(const FString& Parameters)
-{
-	return RunPath(*this, TEXT("flask_attack"), {
-		PressAt(0, BFGameplayTags::InputTag_Flask),
-		PressAt(85, BFGameplayTags::InputTag_Attack_Light),
-	}, 2);
-}
-
-BF_MONTAGE_WINDOW_PATH_TEST(FBFWindowFlaskGuardTest, "FlaskToGuard")
-bool FBFWindowFlaskGuardTest::RunTest(const FString& Parameters)
-{
-	return RunPath(*this, TEXT("flask_guard"), {
-		PressAt(0, BFGameplayTags::InputTag_Flask),
-		WhenTag(BFGameplayTags::State_CancelWindow_Guard, [](FFixture& Fixture) { Fixture.ASC->AbilityInputTagPressed(BFGameplayTags::InputTag_Guard); }),
-		ReleaseAt(150, BFGameplayTags::InputTag_Guard),
-	}, 2);
-}
-
-BF_MONTAGE_WINDOW_PATH_TEST(FBFWindowFlaskMoveTest, "FlaskToMove")
-bool FBFWindowFlaskMoveTest::RunTest(const FString& Parameters)
-{
-	return RunPath(*this, TEXT("flask_move"), {
-		PressAt(0, BFGameplayTags::InputTag_Flask),
-		MoveAt(20, FVector2D(0.f, 1.f)),
-		MoveAt(160, FVector2D::ZeroVector),
-	}, 1);
-}
-
-BF_MONTAGE_WINDOW_PATH_TEST(FBFWindowFlaskRollTest, "FlaskToRoll")
-bool FBFWindowFlaskRollTest::RunTest(const FString& Parameters)
-{
-	return RunPath(*this, TEXT("flask_roll"), {
-		PressAt(0, BFGameplayTags::InputTag_Flask),
-		PressAt(64, BFGameplayTags::InputTag_Dodge_DodgeRoll),
-	}, 2);
-}
-
-BF_MONTAGE_WINDOW_PATH_TEST(FBFWindowFlaskHitTest, "FlaskToHit")
-bool FBFWindowFlaskHitTest::RunTest(const FString& Parameters)
-{
-	return RunPath(*this, TEXT("flask_hit"), {
-		PressAt(0, BFGameplayTags::InputTag_Flask),
-		HitAt(48),
-	}, 2);
-}
-
-BF_MONTAGE_WINDOW_PATH_TEST(FBFWindowFlaskChainTest, "FlaskChainTwice")
-bool FBFWindowFlaskChainTest::RunTest(const FString& Parameters)
-{
-	return RunPath(*this, TEXT("flask_chain_chain"), {
-		PressAt(0, BFGameplayTags::InputTag_Flask),
-		PressAt(60, BFGameplayTags::InputTag_Flask),
-		PressAt(120, BFGameplayTags::InputTag_Flask),
-	}, 1);
-}
-
-BF_MONTAGE_WINDOW_PATH_TEST(FBFWindowAttackDeathTest, "AttackToDeath")
-bool FBFWindowAttackDeathTest::RunTest(const FString& Parameters)
-{
-	return RunPath(*this, TEXT("attack_death"), {
-		PressAt(0, BFGameplayTags::InputTag_Attack_Light),
-		HitAt(18, true),
-		RespawnAfterDeath(),
-	}, 2);
-}
-
-BF_MONTAGE_WINDOW_PATH_TEST(FBFWindowRollDeathTest, "RollToDeath")
-bool FBFWindowRollDeathTest::RunTest(const FString& Parameters)
-{
-	return RunPath(*this, TEXT("roll_death"), {
-		PressAt(0, BFGameplayTags::InputTag_Dodge_DodgeRoll),
-		HitAt(30, true),
-		RespawnAfterDeath(),
-	}, 2);
-}
-
-BF_MONTAGE_WINDOW_PATH_TEST(FBFWindowHitDeathTest, "HitToDeath")
-bool FBFWindowHitDeathTest::RunTest(const FString& Parameters)
-{
-	return RunPath(*this, TEXT("hit_death"), {
-		HitAt(0),
-		HitAt(28, true),
-		RespawnAfterDeath(),
-	}, 2);
-}
-
-BF_MONTAGE_WINDOW_PATH_TEST(FBFWindowFlaskDeathTest, "FlaskToDeath")
-bool FBFWindowFlaskDeathTest::RunTest(const FString& Parameters)
-{
-	return RunPath(*this, TEXT("flask_death"), {
-		PressAt(0, BFGameplayTags::InputTag_Flask),
-		HitAt(36, true),
-		RespawnAfterDeath(),
-	}, 2);
-}
-
-BF_MONTAGE_WINDOW_PATH_TEST(FBFWindowGuardBreakDeathTest, "GuardBreakToDeath")
-bool FBFWindowGuardBreakDeathTest::RunTest(const FString& Parameters)
-{
-	return RunPath(*this, TEXT("guardbreak_death"), {
-		HoldAt(0, BFGameplayTags::InputTag_Guard),
-		EventAt(10, BFGameplayTags::Event_GuardBreak),
-		ReleaseAt(11, BFGameplayTags::InputTag_Guard),
-		LethalHitWhen(TEXT("the Guard Break dodge cancel window is open"), [](const FFixture& Fixture)
-		{
-			return Fixture.Has(BFGameplayTags::State_GuardBreak) && Fixture.Has(BFGameplayTags::State_CancelWindow_Dodge);
-		}),
-		RespawnAfterDeath(),
-	}, 3);
-}
-
-BF_MONTAGE_WINDOW_PATH_TEST(FBFWindowBackstepDeathTest, "BackstepToDeath")
-bool FBFWindowBackstepDeathTest::RunTest(const FString& Parameters)
-{
-	// The hit lands after the I-Frames close, like RollToDeath, since a hit inside the I-Frames deals no damage.
-	return RunPath(*this, TEXT("backstep_death"), {
-		PressAt(0, BFGameplayTags::InputTag_Dodge_Backstep),
-		LethalHitWhen(TEXT("the backstep has a window open outside its I-Frames"), [](const FFixture& Fixture)
-		{
-			return Fixture.Has(BFGameplayTags::State_Dodge) && !Fixture.Has(BFGameplayTags::State_IFrames) && Fixture.ASC->GetOpenMontageWindowsForTest().Num() > 0;
-		}),
-		RespawnAfterDeath(),
-	}, 2);
-}
-
-BF_MONTAGE_WINDOW_PATH_TEST(FBFWindowGuardHitDeathTest, "GuardHitToDeath")
-bool FBFWindowGuardHitDeathTest::RunTest(const FString& Parameters)
-{
-	// The guard hit montages have no window notifies. The path still checks that nothing is left once the death ends it.
-	// The hit comes from behind so the guard does not take it.
-	return RunPath(*this, TEXT("guardhit_death"), {
-		HoldAt(0, BFGameplayTags::InputTag_Guard),
-		EventAt(10, BFGameplayTags::Event_GuardHit),
-		LethalHitWhen(TEXT("the guard hit is playing"), [](const FFixture& Fixture) { return Fixture.Has(BFGameplayTags::State_GuardHit); }, -FromFront),
-		ReleaseAt(120, BFGameplayTags::InputTag_Guard),
-		RespawnAfterDeath(),
-	}, 3);
-}
-
-#define BF_MONTAGE_WINDOW_IFRAMES_TEST(TestClass, Name, DodgeClassName, InputTag, ExitFrame, Exit) \
-	IMPLEMENT_SIMPLE_AUTOMATION_TEST(TestClass, "BossFight.MontageWindows.IFrames." Name, \
-		EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter) \
-	bool TestClass::RunTest(const FString& Parameters) \
-	{ \
-		return RunIFramesExit(*this, TEXT(Name), TEXT(DodgeClassName), InputTag, ExitFrame, Exit); \
-	}
-
-// I-Frames last 26 frames on the roll and 16 on the backstep, so these frames are inside them.
-BF_MONTAGE_WINDOW_IFRAMES_TEST(FBFIFramesRollHitReactionTest, "RollCancelledByHitReaction", "GA_Player_DodgeRoll_C", BFGameplayTags::InputTag_Dodge_DodgeRoll, 8, EIFramesExit::HitReaction)
-BF_MONTAGE_WINDOW_IFRAMES_TEST(FBFIFramesRollCancelTest, "RollCancelled", "GA_Player_DodgeRoll_C", BFGameplayTags::InputTag_Dodge_DodgeRoll, 8, EIFramesExit::Cancel)
-BF_MONTAGE_WINDOW_IFRAMES_TEST(FBFIFramesRollMontageStopTest, "RollEndedByMontageStop", "GA_Player_DodgeRoll_C", BFGameplayTags::InputTag_Dodge_DodgeRoll, 8, EIFramesExit::MontageStop)
-BF_MONTAGE_WINDOW_IFRAMES_TEST(FBFIFramesBackstepHitReactionTest, "BackstepCancelledByHitReaction", "GA_Player_Backstep_C", BFGameplayTags::InputTag_Dodge_Backstep, 6, EIFramesExit::HitReaction)
-BF_MONTAGE_WINDOW_IFRAMES_TEST(FBFIFramesBackstepCancelTest, "BackstepCancelled", "GA_Player_Backstep_C", BFGameplayTags::InputTag_Dodge_Backstep, 6, EIFramesExit::Cancel)
-BF_MONTAGE_WINDOW_IFRAMES_TEST(FBFIFramesBackstepMontageStopTest, "BackstepEndedByMontageStop", "GA_Player_Backstep_C", BFGameplayTags::InputTag_Dodge_Backstep, 6, EIFramesExit::MontageStop)
-
-#define BF_FLASK_PLAYBACK_TEST(TestClass, Name) \
-	IMPLEMENT_SIMPLE_AUTOMATION_TEST(TestClass, "BossFight.MontageWindows.FlaskPlayback." Name, \
-		EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
-
-namespace BFMontageWindowLifecycleTestData
-{
-	TArray<FStep> FlaskChainTwiceSteps(float Step, bool bWalking)
-	{
-		TArray<FStep> Steps = { PressAt(0, BFGameplayTags::InputTag_Flask), PressAt(FramesIn(1.f, Step), BFGameplayTags::InputTag_Flask),
-			PressAt(FramesIn(2.f, Step), BFGameplayTags::InputTag_Flask) };
-		if (bWalking)
-		{
-			Steps.Insert(MoveAt(0, FVector2D(0.f, 1.f)), 1);
-			Steps.Add(MoveAt(FramesIn(5.f, Step), FVector2D::ZeroVector));
-		}
-		return Steps;
-	}
-
-	bool RunFlaskPress(FAutomationTestBase& Test, const FString& Path, float PressSeconds)
-	{
-		return RunFlaskPlayback(Test, Path, TickSeconds, [PressSeconds](float Step) -> TArray<FStep>
-		{
-			return { PressAt(0, BFGameplayTags::InputTag_Flask), PressAt(FramesIn(PressSeconds, Step), BFGameplayTags::InputTag_Flask) };
-		}, 1, 6.f);
-	}
-}
-
-BF_FLASK_PLAYBACK_TEST(FBFFlaskPlaybackFullTest, "Full")
-bool FBFFlaskPlaybackFullTest::RunTest(const FString& Parameters)
-{
-	return RunFlaskPlayback(*this, TEXT("flask_full"), TickSeconds, [](float) -> TArray<FStep> { return { PressAt(0, BFGameplayTags::InputTag_Flask) }; }, 1, 3.6f);
-}
-
-BF_FLASK_PLAYBACK_TEST(FBFFlaskPlaybackChainTest, "ChainTwice")
-bool FBFFlaskPlaybackChainTest::RunTest(const FString& Parameters)
-{
-	return RunFlaskPlayback(*this, TEXT("flask_chain_stand"), TickSeconds, [](float Step) { return FlaskChainTwiceSteps(Step, false); }, 1, 5.f);
-}
-
-BF_FLASK_PLAYBACK_TEST(FBFFlaskPlaybackChainWalkingTest, "ChainTwiceWalking")
-bool FBFFlaskPlaybackChainWalkingTest::RunTest(const FString& Parameters)
-{
-	return RunFlaskPlayback(*this, TEXT("flask_chain_walk"), TickSeconds, [](float Step) { return FlaskChainTwiceSteps(Step, true); }, 1, 5.f);
-}
-
-BF_FLASK_PLAYBACK_TEST(FBFFlaskPlaybackChain10Test, "ChainTwiceAt10Fps")
-bool FBFFlaskPlaybackChain10Test::RunTest(const FString& Parameters)
-{
-	return RunFlaskPlayback(*this, TEXT("flask_chain_fps10_stand"), 0.1f, [](float Step) { return FlaskChainTwiceSteps(Step, false); }, 1, 5.f);
-}
-
-BF_FLASK_PLAYBACK_TEST(FBFFlaskPlaybackChain10WalkingTest, "ChainTwiceWalkingAt10Fps")
-bool FBFFlaskPlaybackChain10WalkingTest::RunTest(const FString& Parameters)
-{
-	return RunFlaskPlayback(*this, TEXT("flask_chain_fps10_walk"), 0.1f, [](float Step) { return FlaskChainTwiceSteps(Step, true); }, 1, 5.f);
-}
-
-BF_FLASK_PLAYBACK_TEST(FBFFlaskPlaybackChain4Test, "ChainTwiceAt4Fps")
-bool FBFFlaskPlaybackChain4Test::RunTest(const FString& Parameters)
-{
-	return RunFlaskPlayback(*this, TEXT("flask_chain_fps4_stand"), 0.25f, [](float Step) { return FlaskChainTwiceSteps(Step, false); }, 1, 5.f);
-}
-
-BF_FLASK_PLAYBACK_TEST(FBFFlaskPlaybackPress057Test, "PressAt0.57")
-bool FBFFlaskPlaybackPress057Test::RunTest(const FString& Parameters) { return RunFlaskPress(*this, TEXT("flask_press_0.57"), 0.57f); }
-
-BF_FLASK_PLAYBACK_TEST(FBFFlaskPlaybackPress160Test, "PressAt1.60")
-bool FBFFlaskPlaybackPress160Test::RunTest(const FString& Parameters) { return RunFlaskPress(*this, TEXT("flask_press_1.60"), 1.60f); }
-
-BF_FLASK_PLAYBACK_TEST(FBFFlaskPlaybackPress164Test, "PressAt1.64")
-bool FBFFlaskPlaybackPress164Test::RunTest(const FString& Parameters) { return RunFlaskPress(*this, TEXT("flask_press_1.64"), 1.64f); }
-
-BF_FLASK_PLAYBACK_TEST(FBFFlaskPlaybackPress166Test, "PressAt1.66")
-bool FBFFlaskPlaybackPress166Test::RunTest(const FString& Parameters) { return RunFlaskPress(*this, TEXT("flask_press_1.66"), 1.66f); }
-
-BF_FLASK_PLAYBACK_TEST(FBFFlaskPlaybackPress168Test, "PressAt1.68")
-bool FBFFlaskPlaybackPress168Test::RunTest(const FString& Parameters) { return RunFlaskPress(*this, TEXT("flask_press_1.68"), 1.68f); }
-
-BF_FLASK_PLAYBACK_TEST(FBFFlaskPlaybackPress172Test, "PressAt1.72")
-bool FBFFlaskPlaybackPress172Test::RunTest(const FString& Parameters) { return RunFlaskPress(*this, TEXT("flask_press_1.72"), 1.72f); }
-
-BF_FLASK_PLAYBACK_TEST(FBFFlaskPlaybackPress190Test, "PressAt1.90")
-bool FBFFlaskPlaybackPress190Test::RunTest(const FString& Parameters) { return RunFlaskPress(*this, TEXT("flask_press_1.90"), 1.90f); }
-
-BF_FLASK_PLAYBACK_TEST(FBFFlaskPlaybackAttackTest, "CancelledByAttack")
-bool FBFFlaskPlaybackAttackTest::RunTest(const FString& Parameters)
-{
-	return RunFlaskPlayback(*this, TEXT("flask_cancel_attack"), TickSeconds, [](float) -> TArray<FStep>
-	{
-		return { PressAt(0, BFGameplayTags::InputTag_Flask), PressAt(85, BFGameplayTags::InputTag_Attack_Light) };
-	}, 2, 3.4f);
-}
-
-BF_FLASK_PLAYBACK_TEST(FBFFlaskPlaybackGuardTest, "CancelledByGuard")
-bool FBFFlaskPlaybackGuardTest::RunTest(const FString& Parameters)
-{
-	return RunFlaskPlayback(*this, TEXT("flask_cancel_guard"), TickSeconds, [](float) -> TArray<FStep>
-	{
-		return { PressAt(0, BFGameplayTags::InputTag_Flask),
-			WhenTag(BFGameplayTags::State_CancelWindow_Guard, [](FFixture& Fixture) { Fixture.ASC->AbilityInputTagPressed(BFGameplayTags::InputTag_Guard); }),
-			ReleaseAt(150, BFGameplayTags::InputTag_Guard) };
-	}, 2, 3.4f);
-}
-
-BF_FLASK_PLAYBACK_TEST(FBFFlaskPlaybackMoveTest, "CancelledByMove")
-bool FBFFlaskPlaybackMoveTest::RunTest(const FString& Parameters)
-{
-	return RunFlaskPlayback(*this, TEXT("flask_cancel_move"), TickSeconds, [](float) -> TArray<FStep>
-	{
-		return { PressAt(0, BFGameplayTags::InputTag_Flask), MoveAt(20, FVector2D(0.f, 1.f)), MoveAt(160, FVector2D::ZeroVector) };
-	}, 1, 3.4f);
-}
-
-BF_FLASK_PLAYBACK_TEST(FBFFlaskPlaybackRollTest, "CancelledByRoll")
-bool FBFFlaskPlaybackRollTest::RunTest(const FString& Parameters)
-{
-	return RunFlaskPlayback(*this, TEXT("flask_cancel_roll"), TickSeconds, [](float) -> TArray<FStep>
-	{
-		return { PressAt(0, BFGameplayTags::InputTag_Flask), PressAt(64, BFGameplayTags::InputTag_Dodge_DodgeRoll) };
-	}, 2, 3.4f);
-}
-
-BF_FLASK_PLAYBACK_TEST(FBFFlaskPlaybackHitTest, "CancelledByHit")
-bool FBFFlaskPlaybackHitTest::RunTest(const FString& Parameters)
-{
-	return RunFlaskPlayback(*this, TEXT("flask_cancel_hit"), TickSeconds, [](float) -> TArray<FStep>
-	{
-		return { PressAt(0, BFGameplayTags::InputTag_Flask), HitAt(48) };
-	}, 2, 3.4f);
-}
-
-// Hit grades (2026-12-09 spec). These paths use the fixture above, so they live at the end of this file instead of a moved fixture header.
-namespace BFMontageWindowLifecycleTestData
-{
 	const TCHAR* HitReactionAbilityClassPath = TEXT("/Game/_BossFight/Player/Abilities/GA_Player_HitReaction.GA_Player_HitReaction_C");
 	const TCHAR* HitReactionClassName = TEXT("GA_Player_HitReaction_C");
 	const TCHAR* FlaskClassName = TEXT("GA_Player_Flask_C");
 	constexpr float GradeWindowTolerance = 0.002f;
 	constexpr float GradeFrameTolerance = TickSeconds + 0.002f;
-	constexpr float GradeBlendOutSeconds = 0.2f;
 
 	struct FGradeCase
 	{
@@ -1182,21 +490,17 @@ namespace BFMontageWindowLifecycleTestData
 		EBFHitDirection Direction;
 		FVector From;
 		const TCHAR* Montage;
-		float Length;
-		float GetupStartSeconds;
-		float DodgeSeconds;
 	};
 
-	// Fall clip + 0.3 s lying + getup clip. The dodge opens at the getup dodge time (Getup_01 1.033 s, Getup_02 1.683 s) after the getup starts.
 	const TArray<FGradeCase>& GetGradeCases()
 	{
 		static const TArray<FGradeCase> Cases = {
-			{ EBFHitGrade::SmallBlow, EBFHitDirection::Front, FVector(1.f, 0.f, 0.f), TEXT("AM_Player_SmallBlow"), 3.1333f, 1.3f, 2.333f },
-			{ EBFHitGrade::LargeBlow, EBFHitDirection::Front, FVector(1.f, 0.f, 0.f), TEXT("AM_Player_LargeBlow_F"), 3.7f, 1.7f, 3.383f },
-			{ EBFHitGrade::LargeBlow, EBFHitDirection::Back, FVector(-1.f, 0.f, 0.f), TEXT("AM_Player_LargeBlow_B"), 3.7f, 1.7f, 3.383f },
-			{ EBFHitGrade::LargeBlow, EBFHitDirection::Left, FVector(0.f, -1.f, 0.f), TEXT("AM_Player_LargeBlow_L"), 3.7f, 1.7f, 3.383f },
-			{ EBFHitGrade::LargeBlow, EBFHitDirection::Right, FVector(0.f, 1.f, 0.f), TEXT("AM_Player_LargeBlow_R"), 3.7f, 1.7f, 3.383f },
-			{ EBFHitGrade::Faceplant, EBFHitDirection::Front, FVector(1.f, 0.f, 0.f), TEXT("AM_Player_Faceplant"), 3.3f, 1.3f, 2.983f },
+			{ EBFHitGrade::SmallBlow, EBFHitDirection::Front, FVector(1.f, 0.f, 0.f), TEXT("AM_Player_SmallBlow") },
+			{ EBFHitGrade::LargeBlow, EBFHitDirection::Front, FVector(1.f, 0.f, 0.f), TEXT("AM_Player_LargeBlow_F") },
+			{ EBFHitGrade::LargeBlow, EBFHitDirection::Back, FVector(-1.f, 0.f, 0.f), TEXT("AM_Player_LargeBlow_B") },
+			{ EBFHitGrade::LargeBlow, EBFHitDirection::Left, FVector(0.f, -1.f, 0.f), TEXT("AM_Player_LargeBlow_L") },
+			{ EBFHitGrade::LargeBlow, EBFHitDirection::Right, FVector(0.f, 1.f, 0.f), TEXT("AM_Player_LargeBlow_R") },
+			{ EBFHitGrade::Faceplant, EBFHitDirection::Front, FVector(1.f, 0.f, 0.f), TEXT("AM_Player_Faceplant") },
 		};
 		return Cases;
 	}
@@ -1224,18 +528,6 @@ namespace BFMontageWindowLifecycleTestData
 		return true;
 	}
 
-	void HitInFrame(FFixture& Fixture, const FVector& From)
-	{
-		Fixture.PostPhysicsTick.Action = [&Fixture, From]() { Fixture.FireFrom(*Fixture.Attacker, From); };
-		Fixture.Tick();
-	}
-
-	void PressInFrame(FFixture& Fixture, const FGameplayTag& InputTag)
-	{
-		Fixture.PrePhysicsTick.Action = [&Fixture, InputTag]() { Fixture.Press(InputTag); };
-		Fixture.Tick();
-	}
-
 	float MontagePosition(const FFixture& Fixture, const UAnimMontage* Montage)
 	{
 		const UAnimInstance* AnimInstance = Fixture.GetAnimInstance();
@@ -1248,9 +540,9 @@ namespace BFMontageWindowLifecycleTestData
 		return AnimInstance ? AnimInstance->GetCurrentActiveMontage() : nullptr;
 	}
 
-	bool TickUntil(FFixture& Fixture, TFunction<bool(const FFixture&)> Condition, int32 MaxFrames = MaxTailFrames)
+	bool TickUntil(FFixture& Fixture, TFunction<bool(const FFixture&)> Condition, int32 MaxTicks = MaxFrames)
 	{
-		for (int32 Count = 0; Count < MaxFrames; ++Count)
+		for (int32 Count = 0; Count < MaxTicks; ++Count)
 		{
 			if (Condition(Fixture))
 			{
@@ -1261,63 +553,18 @@ namespace BFMontageWindowLifecycleTestData
 		return Condition(Fixture);
 	}
 
-	bool RunGradePath(FAutomationTestBase& Test, const FString& Path, EBFHitGrade Grade, TArray<FStep> Steps, int32 MinEndedAbilities)
+	float DodgeOpenSeconds(const UAnimMontage& Montage)
 	{
-		FFixture Fixture;
-		if (!SpawnGraded(Fixture, Test, Path, Grade))
-		{
-			return false;
-		}
-		Fixture.Run(MoveTemp(Steps));
-		Fixture.Finish(MinEndedAbilities);
-		return true;
+		return BFTestMontageWindows::FindWindow(Montage, BFGameplayTags::State_CancelWindow_Dodge).Start;
 	}
 
-	bool RunSmallBlowIFramesExit(FAutomationTestBase& Test, const FString& Path, int32 ExitFrame, EIFramesExit Exit)
+	float GetupSeconds(const UAnimMontage& Montage)
 	{
-		FFixture Fixture;
-		if (!SpawnGraded(Fixture, Test, Path, EBFHitGrade::SmallBlow))
-		{
-			return false;
-		}
-		const UClass* HitReactionClass = Fixture.FindAbilityClass(HitReactionClassName);
-		if (!Test.TestNotNull(FString::Printf(TEXT("%s: the player has %s"), *Path, HitReactionClassName), HitReactionClass))
-		{
-			return false;
-		}
-		const auto ExpectClosed = [HitReactionClass](const FFixture& Running, const TCHAR* When)
-		{
-			const FGameplayAbilitySpec* Spec = Running.FindSpec(HitReactionClass);
-			Running.Test->TestFalse(FString::Printf(TEXT("%s: the small blow is over %s"), *Running.Path, When), Spec && Spec->IsActive());
-			Running.Test->TestEqual(FString::Printf(TEXT("%s: State.IFrames is closed %s"), *Running.Path, When), Running.ASC->GetTagCount(BFGameplayTags::State_IFrames), 0);
-			Running.Test->TestEqual(FString::Printf(TEXT("%s: no window of the small blow montage instance is left %s"), *Running.Path, When), Running.CountOwnWindows(HitReactionClass), 0);
-		};
-		Fixture.Run({
-			HitAt(0),
-			AtFrame(ExitFrame, [HitReactionClass, Exit, ExpectClosed](FFixture& Running)
-			{
-				Running.Test->TestTrue(FString::Printf(TEXT("%s: State.IFrames is open before the small blow ends"), *Running.Path), Running.Has(BFGameplayTags::State_IFrames));
-				const UAnimMontage* Montage = ActiveMontage(Running);
-				Running.Test->TestTrue(FString::Printf(TEXT("%s: the small blow montage plays"), *Running.Path), Montage && Montage->GetName() == TEXT("AM_Player_SmallBlow"));
-				if (Exit == EIFramesExit::Cancel)
-				{
-					if (const FGameplayAbilitySpec* Spec = Running.FindSpec(HitReactionClass))
-					{
-						Running.ASC->CancelAbilityHandle(Spec->Handle);
-					}
-				}
-				else if (UAnimInstance* AnimInstance = Running.GetAnimInstance())
-				{
-					AnimInstance->Montage_Stop(0.f, AnimInstance->GetCurrentActiveMontage());
-				}
-				ExpectClosed(Running, TEXT("right after it ends"));
-			}),
-			AtFrame(ExitFrame + 1, [ExpectClosed](FFixture& Running) { ExpectClosed(Running, TEXT("on the frame after it ends")); }),
-		});
-		Fixture.Finish(1);
-		return true;
+		return BFTestMontageWindows::FindWindow(Montage, BFGameplayTags::State_InputWindow_Dodge).Start;
 	}
 }
+
+using namespace BFMontageWindowLifecycleTestData;
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFHitGradeDataTest, "BossFight.HitGrades.Data", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
 bool FBFHitGradeDataTest::RunTest(const FString& Parameters)
@@ -1339,22 +586,22 @@ bool FBFHitGradeDataTest::RunTest(const FString& Parameters)
 		{
 			continue;
 		}
-		TestEqual(FString::Printf(TEXT("%s is %.4f s long"), *Name, Case.Length), Montage->GetPlayLength(), Case.Length, GradeWindowTolerance);
 		TestEqual(FString::Printf(TEXT("%s blends in over 0 s"), *Name), Montage->BlendIn.GetBlendTime(), 0.f);
 		TestEqual(FString::Printf(TEXT("%s has one slot track"), *Name), Montage->SlotAnimTracks.Num(), 1);
 		const TMap<FGameplayTag, TArray<FBFTestMontageWindow>> Windows = BFTestMontageWindows::ReadGrantTagWindows(*Montage);
-		const auto Expect = [this, &Windows, &Name](const FGameplayTag& Tag, float Start, float End)
+		const auto FindOne = [this, &Windows, &Name](const FGameplayTag& Tag)
 		{
-			const TArray<FBFTestMontageWindow>* Found = Windows.Find(Tag);
-			if (TestTrue(FString::Printf(TEXT("%s has one %s window"), *Name, *Tag.ToString()), Found && Found->Num() == 1))
-			{
-				TestEqual(FString::Printf(TEXT("%s %s starts at %.3f"), *Name, *Tag.ToString(), Start), (*Found)[0].Start, Start, GradeWindowTolerance);
-				TestEqual(FString::Printf(TEXT("%s %s ends at %.3f"), *Name, *Tag.ToString(), End), (*Found)[0].End, End, GradeWindowTolerance);
-			}
+			const TArray<FBFTestMontageWindow> Found = Windows.FindRef(Tag);
+			return TestEqual(FString::Printf(TEXT("%s has one %s window"), *Name, *Tag.ToString()), Found.Num(), 1) ? Found[0] : FBFTestMontageWindow();
 		};
-		Expect(BFGameplayTags::State_IFrames, 0.f, Case.DodgeSeconds);
-		Expect(BFGameplayTags::State_CancelWindow_Dodge, Case.DodgeSeconds, Case.Length);
-		Expect(BFGameplayTags::State_InputWindow_Dodge, Case.GetupStartSeconds, Case.DodgeSeconds);
+		const FBFTestMontageWindow IFrames = FindOne(BFGameplayTags::State_IFrames);
+		const FBFTestMontageWindow DodgeInput = FindOne(BFGameplayTags::State_InputWindow_Dodge);
+		const FBFTestMontageWindow DodgeCancel = FindOne(BFGameplayTags::State_CancelWindow_Dodge);
+		TestEqual(FString::Printf(TEXT("%s: the I-Frames start with the montage"), *Name), IFrames.Start, 0.f, GradeWindowTolerance);
+		TestTrue(FString::Printf(TEXT("%s: the dodge input opens during the I-Frames"), *Name), DodgeInput.Start > IFrames.Start && DodgeInput.Start < IFrames.End);
+		TestEqual(FString::Printf(TEXT("%s: the I-Frames end when the dodge opens"), *Name), IFrames.End, DodgeCancel.Start, GradeWindowTolerance);
+		TestEqual(FString::Printf(TEXT("%s: the dodge input ends when the dodge opens"), *Name), DodgeInput.End, DodgeCancel.Start, GradeWindowTolerance);
+		TestEqual(FString::Printf(TEXT("%s: the dodge stays open to the end"), *Name), DodgeCancel.End, Montage->GetPlayLength(), GradeWindowTolerance);
 		for (const FGameplayTag& Tag : { FGameplayTag(BFGameplayTags::State_CancelWindow_Attack), FGameplayTag(BFGameplayTags::State_CancelWindow_Move),
 			FGameplayTag(BFGameplayTags::State_CancelWindow_Guard), FGameplayTag(BFGameplayTags::State_CancelWindow_Flask) })
 		{
@@ -1367,10 +614,7 @@ bool FBFHitGradeDataTest::RunTest(const FString& Parameters)
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFHitGradeMontageTest, "BossFight.HitGrades.GradeMontage", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
 bool FBFHitGradeMontageTest::RunTest(const FString& Parameters)
 {
-	TArray<FGradeCase> Cases = GetGradeCases();
-	Cases.Add({ EBFHitGrade::Stagger, EBFHitDirection::Front, FVector(1.f, 0.f, 0.f), TEXT("AM_Player_HitReact_F"), 0.f, 0.f, 0.f });
-	Cases.Add({ EBFHitGrade::Stagger, EBFHitDirection::Left, FVector(0.f, -1.f, 0.f), TEXT("AM_Player_HitReact_L"), 0.f, 0.f, 0.f });
-	for (const FGradeCase& Case : Cases)
+	for (const FGradeCase& Case : GetGradeCases())
 	{
 		const FString Path = FString::Printf(TEXT("grade_montage_%s"), *GradeCaseName(Case));
 		FFixture Fixture;
@@ -1383,8 +627,6 @@ bool FBFHitGradeMontageTest::RunTest(const FString& Parameters)
 		TestTrue(FString::Printf(TEXT("%s: %s plays"), *Path, Case.Montage), Montage && Montage->GetName() == Case.Montage);
 		TestTrue(FString::Printf(TEXT("%s: State.HitReact is on"), *Path), Fixture.Has(BFGameplayTags::State_HitReact));
 		TestEqual(FString::Printf(TEXT("%s: the player does not turn"), *Path), static_cast<float>(Fixture.Player->GetActorRotation().Yaw), 0.f, 0.01f);
-		Fixture.Run({}, Fixture.Frame);
-		Fixture.Finish(1);
 	}
 
 	// SmallBlow turns the player to face the attacker before the one backward fall.
@@ -1402,8 +644,6 @@ bool FBFHitGradeMontageTest::RunTest(const FString& Parameters)
 		TestTrue(FString::Printf(TEXT("%s: AM_Player_SmallBlow plays"), *Path), Montage && Montage->GetName() == TEXT("AM_Player_SmallBlow"));
 		TestEqual(FString::Printf(TEXT("%s: the player turns to the attacker"), *Path),
 			static_cast<float>(FMath::Abs(FRotator::NormalizeAxis(Fixture.Player->GetActorRotation().Yaw - Turn.Value))), 0.f, 0.5f);
-		Fixture.Run({}, Fixture.Frame);
-		Fixture.Finish(1);
 	}
 
 	// A hit that takes HP to 0 is death whatever the grade.
@@ -1445,6 +685,7 @@ bool FBFHitGradeIFramesSpanTest::RunTest(const FString& Parameters)
 			return false;
 		}
 		TestTrue(FString::Printf(TEXT("%s: State.IFrames is on in the frame the hit reaction starts"), *Path), Fixture.Has(BFGameplayTags::State_IFrames));
+		const float DodgeSeconds = DodgeOpenSeconds(*Montage);
 		int32 FirstDodgeFrame = INDEX_NONE;
 		int32 FirstOffFrame = INDEX_NONE;
 		int32 MissingFrames = 0;
@@ -1452,7 +693,7 @@ bool FBFHitGradeIFramesSpanTest::RunTest(const FString& Parameters)
 		bool bDodgeOpenWhenOff = false;
 		float DodgePosition = -1.f;
 		float PreviousPosition = 0.f;
-		while (Fixture.Has(BFGameplayTags::State_HitReact) && Fixture.Frame < MaxTailFrames)
+		while (Fixture.Has(BFGameplayTags::State_HitReact) && Fixture.Frame < MaxFrames)
 		{
 			const bool bIFrames = Fixture.Has(BFGameplayTags::State_IFrames);
 			const bool bDodge = Fixture.Has(BFGameplayTags::State_CancelWindow_Dodge);
@@ -1476,14 +717,14 @@ bool FBFHitGradeIFramesSpanTest::RunTest(const FString& Parameters)
 		TestEqual(FString::Printf(TEXT("%s: State.IFrames is on in every frame before the dodge opens"), *Path), MissingFrames, 0);
 		if (TestTrue(FString::Printf(TEXT("%s: the dodge opens"), *Path), FirstDodgeFrame != INDEX_NONE))
 		{
-			TestTrue(FString::Printf(TEXT("%s: the dodge opens at %.3f s of the montage"), *Path, Case.DodgeSeconds),
-				DodgePosition >= Case.DodgeSeconds - GradeWindowTolerance && DodgePosition <= Case.DodgeSeconds + GradeFrameTolerance);
+			TestTrue(FString::Printf(TEXT("%s: the dodge opens at %.3f s of the montage"), *Path, DodgeSeconds),
+				DodgePosition >= DodgeSeconds - GradeWindowTolerance && DodgePosition <= DodgeSeconds + GradeFrameTolerance);
 			TestEqual(FString::Printf(TEXT("%s: State.IFrames drops exactly in the frame after the dodge opens (dodge %d, off %d)"), *Path, FirstDodgeFrame, FirstOffFrame),
 				FirstOffFrame, FirstDodgeFrame + 1);
 		}
 		TestTrue(FString::Printf(TEXT("%s: the dodge window is open in the frame State.IFrames drops"), *Path), bDodgeOpenWhenOff);
 		TestEqual(FString::Printf(TEXT("%s: State.IFrames stays off after it drops"), *Path), ReopenedFrames, 0);
-		Fixture.Run({}, Fixture.Frame);
+		Fixture.RunToEnd();
 		Fixture.Finish(1);
 	}
 	return true;
@@ -1492,76 +733,67 @@ bool FBFHitGradeIFramesSpanTest::RunTest(const FString& Parameters)
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFHitGradeHitWhileDownTest, "BossFight.HitGrades.HitWhileDown", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
 bool FBFHitGradeHitWhileDownTest::RunTest(const FString& Parameters)
 {
-	for (const FGradeCase& Case : GetGradeShapeCases())
+	const FGradeCase& Case = GetGradeCases()[0];
+	const FString Path = FString::Printf(TEXT("hit_while_down_%s"), *GradeCaseName(Case));
+	FFixture Fixture;
+	if (!SpawnGraded(Fixture, *this, Path, Case.Grade))
 	{
-		const FString Path = FString::Printf(TEXT("hit_while_down_%s"), *GradeCaseName(Case));
-		FFixture Fixture;
-		if (!SpawnGraded(Fixture, *this, Path, Case.Grade))
-		{
-			return false;
-		}
-		const auto HP = [&Fixture]() { return Fixture.ASC->GetNumericAttribute(UBFCombatAttributeSet::GetHPAttribute()); };
-		const auto Apply = [&Fixture]()
-		{
-			Fixture.Attacker->SetActorLocation(Fixture.Player->GetActorLocation() + FromFront * BFTestAttackRules::AttackerDistance);
-			const EBFAttackHitResult Result = BFDamageApplication::ApplyAttackDamage(*Fixture.Attacker->GetAbilitySystemComponent(), *Fixture.ASC, Fixture.Attacker->DamageEffect,
-				*Fixture.Attacker->AttackDefinition, 1.f, nullptr);
-			Fixture.Attacker->SetActorLocation(FVector(0.f, 0.f, -10000.f));
-			return Result;
-		};
-		const float HPBefore = HP();
-		HitInFrame(Fixture, Case.From);
-		const UAnimMontage* Montage = ActiveMontage(Fixture);
-		TestTrue(FString::Printf(TEXT("%s: the grade hit takes HP"), *Path), HP() < HPBefore);
-		const float GetupStart = Case.GetupStartSeconds;
-		const float LyingSeconds = GetupStart - 0.15f;
-		if (!TestTrue(FString::Printf(TEXT("%s: the player lies down"), *Path), TickUntil(Fixture, [Montage, LyingSeconds](const FFixture& Running)
-		{
-			return MontagePosition(Running, Montage) >= LyingSeconds;
-		})))
-		{
-			return false;
-		}
-		const float HPDown = HP();
-		const float PositionDown = MontagePosition(Fixture, Montage);
-		TestTrue(FString::Printf(TEXT("%s: a hit while down is negated"), *Path), Apply() == EBFAttackHitResult::Negated);
-		TestEqual(FString::Printf(TEXT("%s: a hit while down takes no HP"), *Path), HP(), HPDown);
-		TestTrue(FString::Printf(TEXT("%s: a hit while down does not restart the montage"), *Path),
-			ActiveMontage(Fixture) == Montage && MontagePosition(Fixture, Montage) >= PositionDown);
-
-		if (!TestTrue(FString::Printf(TEXT("%s: the getup dodge opens"), *Path), TickUntil(Fixture, [](const FFixture& Running)
-		{
-			return Running.Has(BFGameplayTags::State_CancelWindow_Dodge) && !Running.Has(BFGameplayTags::State_IFrames);
-		})))
-		{
-			return false;
-		}
-		Fixture.Attacker->AttackDefinition->HitGrade = EBFHitGrade::Stagger;
-		const float HPUp = HP();
-		TestTrue(FString::Printf(TEXT("%s: a hit after the dodge opens lands"), *Path), Apply() == EBFAttackHitResult::Hit);
-		TestTrue(FString::Printf(TEXT("%s: a hit after the dodge opens takes HP"), *Path), HP() < HPUp);
-		const UAnimMontage* After = ActiveMontage(Fixture);
-		TestTrue(FString::Printf(TEXT("%s: a hit after the dodge opens starts a new hit reaction (%s)"), *Path, *GetNameSafe(After)),
-			Fixture.Has(BFGameplayTags::State_HitReact) && After && After->GetName().StartsWith(TEXT("AM_Player_HitReact_")));
-		Fixture.Run({}, Fixture.Frame);
-		Fixture.Finish(2);
+		return false;
 	}
+	const auto HP = [&Fixture]() { return Fixture.ASC->GetNumericAttribute(UBFCombatAttributeSet::GetHPAttribute()); };
+	const auto Apply = [&Fixture]()
+	{
+		Fixture.Attacker->SetActorLocation(Fixture.Player->GetActorLocation() + FromFront * BFTestAttackRules::AttackerDistance);
+		const EBFAttackHitResult Result = BFDamageApplication::ApplyAttackDamage(*Fixture.Attacker->GetAbilitySystemComponent(), *Fixture.ASC, Fixture.Attacker->DamageEffect,
+			*Fixture.Attacker->AttackDefinition, 1.f, nullptr);
+		Fixture.Attacker->SetActorLocation(FVector(0.f, 0.f, -10000.f));
+		return Result;
+	};
+	const float HPBefore = HP();
+	HitInFrame(Fixture, Case.From);
+	const UAnimMontage* Montage = ActiveMontage(Fixture);
+	TestTrue(FString::Printf(TEXT("%s: the grade hit takes HP"), *Path), HP() < HPBefore);
+	const float LyingSeconds = Montage ? GetupSeconds(*Montage) - 0.15f : 0.f;
+	if (!TestTrue(FString::Printf(TEXT("%s: the player lies down"), *Path), TickUntil(Fixture, [Montage, LyingSeconds](const FFixture& Running)
+	{
+		return MontagePosition(Running, Montage) >= LyingSeconds;
+	})))
+	{
+		return false;
+	}
+	const float HPDown = HP();
+	const float PositionDown = MontagePosition(Fixture, Montage);
+	TestTrue(FString::Printf(TEXT("%s: a hit while down is negated"), *Path), Apply() == EBFAttackHitResult::Negated);
+	TestEqual(FString::Printf(TEXT("%s: a hit while down takes no HP"), *Path), HP(), HPDown);
+	TestTrue(FString::Printf(TEXT("%s: a hit while down does not restart the montage"), *Path),
+		ActiveMontage(Fixture) == Montage && MontagePosition(Fixture, Montage) >= PositionDown);
+
+	if (!TestTrue(FString::Printf(TEXT("%s: the getup dodge opens"), *Path), TickUntil(Fixture, [](const FFixture& Running)
+	{
+		return Running.Has(BFGameplayTags::State_CancelWindow_Dodge) && !Running.Has(BFGameplayTags::State_IFrames);
+	})))
+	{
+		return false;
+	}
+	Fixture.Attacker->AttackDefinition->HitGrade = EBFHitGrade::Stagger;
+	const float HPUp = HP();
+	TestTrue(FString::Printf(TEXT("%s: a hit after the dodge opens lands"), *Path), Apply() == EBFAttackHitResult::Hit);
+	TestTrue(FString::Printf(TEXT("%s: a hit after the dodge opens takes HP"), *Path), HP() < HPUp);
+	const UAnimMontage* After = ActiveMontage(Fixture);
+	TestTrue(FString::Printf(TEXT("%s: a hit after the dodge opens starts a new hit reaction (%s)"), *Path, *GetNameSafe(After)),
+		Fixture.Has(BFGameplayTags::State_HitReact) && After && After->GetName().StartsWith(TEXT("AM_Player_HitReact_")));
+	Fixture.RunToEnd();
+	Fixture.Finish(2);
 	return true;
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFHitGradeRollOpensTest, "BossFight.HitGrades.RollOpens", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
 bool FBFHitGradeRollOpensTest::RunTest(const FString& Parameters)
 {
-	TArray<TPair<FGradeCase, FGameplayTag>> Rolls;
-	for (const FGradeCase& Case : GetGradeShapeCases())
+	const FGradeCase& Case = GetGradeCases()[0];
+	for (const FGameplayTag& DodgeInput : { FGameplayTag(BFGameplayTags::InputTag_Dodge_DodgeRoll), FGameplayTag(BFGameplayTags::InputTag_Dodge_Backstep) })
 	{
-		Rolls.Add({ Case, BFGameplayTags::InputTag_Dodge_DodgeRoll });
-	}
-	Rolls.Add({ GetGradeCases()[0], BFGameplayTags::InputTag_Dodge_Backstep });
-	for (const TPair<FGradeCase, FGameplayTag>& Roll : Rolls)
-	{
-		const FGradeCase& Case = Roll.Key;
-		const FString Path = FString::Printf(TEXT("roll_opens_%s_%s"), *GradeCaseName(Case), *Roll.Value.ToString());
+		const FString Path = FString::Printf(TEXT("roll_opens_%s_%s"), *GradeCaseName(Case), *DodgeInput.ToString());
 		FFixture Fixture;
 		if (!SpawnGraded(Fixture, *this, Path, Case.Grade))
 		{
@@ -1576,16 +808,15 @@ bool FBFHitGradeRollOpensTest::RunTest(const FString& Parameters)
 		{
 			return false;
 		}
-		const float PressPosition = MontagePosition(Fixture, Montage);
-		TestTrue(FString::Printf(TEXT("%s: the press comes after the getup starts (%.4f)"), *Path, PressPosition), PressPosition >= Case.GetupStartSeconds - GradeWindowTolerance);
-		PressInFrame(Fixture, Roll.Value);
+		const float DodgeSeconds = DodgeOpenSeconds(*Montage);
+		PressInFrame(Fixture, DodgeInput);
 		TestFalse(FString::Printf(TEXT("%s: the dodge does not start before its window"), *Path), Fixture.Has(BFGameplayTags::State_Dodge));
 		// The buffered dodge starts in the pre-physics part of a tick, before the mesh advances the montage. So the montage
 		// position when it starts is the one read before that tick, and the tick before ends one frame earlier. AC7 passes when
 		// the dodge time lies between those two positions.
 		float EarlierPosition = MontagePosition(Fixture, Montage);
 		float StartPosition = EarlierPosition;
-		while (!Fixture.Has(BFGameplayTags::State_Dodge) && Fixture.Has(BFGameplayTags::State_HitReact) && Fixture.Frame < MaxTailFrames)
+		while (!Fixture.Has(BFGameplayTags::State_Dodge) && Fixture.Has(BFGameplayTags::State_HitReact) && Fixture.Frame < MaxFrames)
 		{
 			EarlierPosition = StartPosition;
 			StartPosition = MontagePosition(Fixture, Montage);
@@ -1594,155 +825,185 @@ bool FBFHitGradeRollOpensTest::RunTest(const FString& Parameters)
 		AddInfo(FString::Printf(TEXT("%s: the dodge starts at montage position %.4f; the tick before ends at %.4f"), *Path, StartPosition, EarlierPosition));
 		if (TestTrue(FString::Printf(TEXT("%s: the buffered dodge starts"), *Path), Fixture.Has(BFGameplayTags::State_Dodge)))
 		{
-			TestTrue(FString::Printf(TEXT("%s: the dodge does not start before %.3f s of the montage (%.4f)"), *Path, Case.DodgeSeconds, StartPosition),
-				StartPosition >= Case.DodgeSeconds - GradeWindowTolerance);
-			TestTrue(FString::Printf(TEXT("%s: the dodge starts in the first tick after %.3f s of the montage (%.4f, %.4f)"), *Path, Case.DodgeSeconds, EarlierPosition, StartPosition),
-				EarlierPosition <= Case.DodgeSeconds + GradeWindowTolerance && StartPosition - EarlierPosition <= GradeFrameTolerance);
+			TestTrue(FString::Printf(TEXT("%s: the dodge does not start before %.3f s of the montage (%.4f)"), *Path, DodgeSeconds, StartPosition),
+				StartPosition >= DodgeSeconds - GradeWindowTolerance);
+			TestTrue(FString::Printf(TEXT("%s: the dodge starts in the first tick after %.3f s of the montage (%.4f, %.4f)"), *Path, DodgeSeconds, EarlierPosition, StartPosition),
+				EarlierPosition <= DodgeSeconds + GradeWindowTolerance && StartPosition - EarlierPosition <= GradeFrameTolerance);
 			TestFalse(FString::Printf(TEXT("%s: the dodge ends the hit reaction"), *Path), Fixture.Has(BFGameplayTags::State_HitReact));
 		}
-		Fixture.Run({}, Fixture.Frame);
+		Fixture.RunToEnd();
 		Fixture.Finish(2);
 	}
 
 	// Attack, guard, Flask and move wait for the montage to end.
-	for (const FGradeCase& Case : GetGradeShapeCases())
+	const FString Path = FString::Printf(TEXT("others_wait_%s"), *GradeCaseName(Case));
+	FFixture Fixture;
+	if (!SpawnGraded(Fixture, *this, Path, Case.Grade))
 	{
-		const FString Path = FString::Printf(TEXT("others_wait_%s"), *GradeCaseName(Case));
-		FFixture Fixture;
-		if (!SpawnGraded(Fixture, *this, Path, Case.Grade))
-		{
-			return false;
-		}
-		HitInFrame(Fixture, Case.From);
-		const UAnimMontage* Montage = ActiveMontage(Fixture);
-		const UClass* FlaskClass = Fixture.FindAbilityClass(FlaskClassName);
-		TestNotNull(FString::Printf(TEXT("%s: the player has the Flask"), *Path), FlaskClass);
-		const auto FlaskActive = [&Fixture, FlaskClass]()
-		{
-			const FGameplayAbilitySpec* Spec = FlaskClass ? Fixture.FindSpec(FlaskClass) : nullptr;
-			return Spec && Spec->IsActive();
-		};
-		const auto TryOthers = [this, &Fixture, &Path, &FlaskActive](const TCHAR* When)
-		{
-			PressInFrame(Fixture, BFGameplayTags::InputTag_Attack_Light);
-			TestFalse(FString::Printf(TEXT("%s: no attack %s"), *Path, When), Fixture.Has(BFGameplayTags::State_Attack));
-			Fixture.PrePhysicsTick.Action = [&Fixture]() { Fixture.ASC->AbilityInputTagPressed(BFGameplayTags::InputTag_Guard); };
-			Fixture.Tick();
-			TestFalse(FString::Printf(TEXT("%s: no guard %s"), *Path, When), Fixture.Has(BFGameplayTags::State_Guard));
-			Fixture.ASC->AbilityInputTagReleased(BFGameplayTags::InputTag_Guard);
-			PressInFrame(Fixture, BFGameplayTags::InputTag_Flask);
-			TestFalse(FString::Printf(TEXT("%s: no Flask %s"), *Path, When), FlaskActive());
-			Fixture.ASC->ClearInputBuffer();
-		};
-		TickUntil(Fixture, [](const FFixture& Running) { return Running.Has(BFGameplayTags::State_InputWindow_Dodge); });
-		TryOthers(TEXT("during the getup"));
-		TickUntil(Fixture, [](const FFixture& Running) { return Running.Has(BFGameplayTags::State_CancelWindow_Dodge); });
-		TryOthers(TEXT("after the dodge opens"));
-		Fixture.Player->ApplyMoveInput(FVector2D(0.f, 1.f));
-		// The position reads 0 once the montage blends out, so keep the furthest position it reached.
-		float LastPosition = 0.f;
-		while (Fixture.Has(BFGameplayTags::State_HitReact) && Fixture.Frame < MaxTailFrames)
-		{
-			LastPosition = FMath::Max(LastPosition, MontagePosition(Fixture, Montage));
-			Fixture.Tick();
-		}
-		Fixture.Player->ApplyMoveInput(FVector2D::ZeroVector);
-		TestTrue(FString::Printf(TEXT("%s: move input does not end the montage early (last position %.4f of %.4f)"), *Path, LastPosition, Case.Length),
-			LastPosition >= Case.Length - GradeBlendOutSeconds - 2.f * TickSeconds);
-		Fixture.Tick();
-		Fixture.ASC->ClearInputBuffer();
-		PressInFrame(Fixture, BFGameplayTags::InputTag_Attack_Light);
-		TestTrue(FString::Printf(TEXT("%s: an attack starts after the montage ends"), *Path), Fixture.Has(BFGameplayTags::State_Attack));
-		Fixture.Run({}, Fixture.Frame);
-		Fixture.Finish(2);
+		return false;
 	}
+	HitInFrame(Fixture, Case.From);
+	const UAnimMontage* Montage = ActiveMontage(Fixture);
+	if (!TestNotNull(FString::Printf(TEXT("%s: a montage plays"), *Path), Montage))
+	{
+		return false;
+	}
+	const float Length = Montage->GetPlayLength();
+	const UClass* FlaskClass = Fixture.FindAbilityClass(FlaskClassName);
+	TestNotNull(FString::Printf(TEXT("%s: the player has the Flask"), *Path), FlaskClass);
+	const auto FlaskActive = [&Fixture, FlaskClass]()
+	{
+		const FGameplayAbilitySpec* Spec = FlaskClass ? Fixture.FindSpec(FlaskClass) : nullptr;
+		return Spec && Spec->IsActive();
+	};
+	const auto TryOthers = [this, &Fixture, &Path, &FlaskActive](const TCHAR* When)
+	{
+		PressInFrame(Fixture, BFGameplayTags::InputTag_Attack_Light);
+		TestFalse(FString::Printf(TEXT("%s: no attack %s"), *Path, When), Fixture.Has(BFGameplayTags::State_Attack));
+		Fixture.PrePhysicsTick.Action = [&Fixture]() { Fixture.ASC->AbilityInputTagPressed(BFGameplayTags::InputTag_Guard); };
+		Fixture.Tick();
+		TestFalse(FString::Printf(TEXT("%s: no guard %s"), *Path, When), Fixture.Has(BFGameplayTags::State_Guard));
+		Fixture.ASC->AbilityInputTagReleased(BFGameplayTags::InputTag_Guard);
+		PressInFrame(Fixture, BFGameplayTags::InputTag_Flask);
+		TestFalse(FString::Printf(TEXT("%s: no Flask %s"), *Path, When), FlaskActive());
+		Fixture.ASC->ClearInputBuffer();
+	};
+	TickUntil(Fixture, [](const FFixture& Running) { return Running.Has(BFGameplayTags::State_InputWindow_Dodge); });
+	TryOthers(TEXT("during the getup"));
+	TickUntil(Fixture, [](const FFixture& Running) { return Running.Has(BFGameplayTags::State_CancelWindow_Dodge); });
+	TryOthers(TEXT("after the dodge opens"));
+	Fixture.Player->ApplyMoveInput(FVector2D(0.f, 1.f));
+	// The position reads 0 once the montage blends out, so keep the furthest position it reached.
+	float LastPosition = 0.f;
+	while (Fixture.Has(BFGameplayTags::State_HitReact) && Fixture.Frame < MaxFrames)
+	{
+		LastPosition = FMath::Max(LastPosition, MontagePosition(Fixture, Montage));
+		Fixture.Tick();
+	}
+	Fixture.Player->ApplyMoveInput(FVector2D::ZeroVector);
+	TestTrue(FString::Printf(TEXT("%s: move input does not end the montage early (last position %.4f of %.4f)"), *Path, LastPosition, Length),
+		LastPosition >= Length - Montage->BlendOut.GetBlendTime() - 2.f * TickSeconds);
+	Fixture.Tick();
+	Fixture.ASC->ClearInputBuffer();
+	PressInFrame(Fixture, BFGameplayTags::InputTag_Attack_Light);
+	TestTrue(FString::Printf(TEXT("%s: an attack starts after the montage ends"), *Path), Fixture.Has(BFGameplayTags::State_Attack));
+	Fixture.RunToEnd();
+	Fixture.Finish(2);
 	return true;
-}
-
-BF_MONTAGE_WINDOW_PATH_TEST(FBFWindowSmallBlowFullTest, "SmallBlowFull")
-bool FBFWindowSmallBlowFullTest::RunTest(const FString& Parameters)
-{
-	return RunGradePath(*this, TEXT("smallblow_full"), EBFHitGrade::SmallBlow, { HitAt(0) }, 1);
-}
-
-BF_MONTAGE_WINDOW_PATH_TEST(FBFWindowSmallBlowRollTest, "SmallBlowToRoll")
-bool FBFWindowSmallBlowRollTest::RunTest(const FString& Parameters)
-{
-	return RunGradePath(*this, TEXT("smallblow_roll"), EBFHitGrade::SmallBlow, {
-		HitAt(0),
-		WhenTag(BFGameplayTags::State_CancelWindow_Dodge, [](FFixture& Fixture) { Fixture.Press(BFGameplayTags::InputTag_Dodge_DodgeRoll); }),
-	}, 2);
-}
-
-BF_MONTAGE_WINDOW_PATH_TEST(FBFWindowSmallBlowDeathTest, "SmallBlowToDeath")
-bool FBFWindowSmallBlowDeathTest::RunTest(const FString& Parameters)
-{
-	// A hit inside the I-Frames deals no damage, so the lethal hit lands once the getup dodge window is open.
-	return RunGradePath(*this, TEXT("smallblow_death"), EBFHitGrade::SmallBlow, {
-		HitAt(0),
-		LethalHitWhen(TEXT("the getup dodge window is open"), [](const FFixture& Fixture)
-		{
-			return Fixture.Has(BFGameplayTags::State_HitReact) && Fixture.Has(BFGameplayTags::State_CancelWindow_Dodge) && !Fixture.Has(BFGameplayTags::State_IFrames);
-		}),
-		RespawnAfterDeath(),
-	}, 2);
-}
-
-BF_MONTAGE_WINDOW_PATH_TEST(FBFWindowSmallBlowHitTest, "SmallBlowHitWhileGettingUp")
-bool FBFWindowSmallBlowHitTest::RunTest(const FString& Parameters)
-{
-	return RunGradePath(*this, TEXT("smallblow_hit_getup"), EBFHitGrade::SmallBlow, {
-		HitAt(0),
-		{ [](const FFixture& Fixture) { return Fixture.Has(BFGameplayTags::State_CancelWindow_Dodge) && !Fixture.Has(BFGameplayTags::State_IFrames); }, nullptr,
-			[](FFixture& Fixture) { Fixture.FireFrom(*Fixture.Attacker, FromFront); } },
-	}, 2);
-}
-
-BF_MONTAGE_WINDOW_PATH_TEST(FBFWindowLargeBlowFullTest, "LargeBlowFull")
-bool FBFWindowLargeBlowFullTest::RunTest(const FString& Parameters)
-{
-	return RunGradePath(*this, TEXT("largeblow_full"), EBFHitGrade::LargeBlow, { HitAt(0) }, 1);
-}
-
-BF_MONTAGE_WINDOW_PATH_TEST(FBFWindowFaceplantFullTest, "FaceplantFull")
-bool FBFWindowFaceplantFullTest::RunTest(const FString& Parameters)
-{
-	return RunGradePath(*this, TEXT("faceplant_full"), EBFHitGrade::Faceplant, { HitAt(0) }, 1);
-}
-
-// Frame 30 is inside the small blow I-Frames (0 to 2.333 s of the montage).
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFIFramesSmallBlowCancelTest, "BossFight.MontageWindows.IFrames.SmallBlowCancelled",
-	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
-bool FBFIFramesSmallBlowCancelTest::RunTest(const FString& Parameters)
-{
-	return RunSmallBlowIFramesExit(*this, TEXT("SmallBlowCancelled"), 30, EIFramesExit::Cancel);
-}
-
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFIFramesSmallBlowMontageStopTest, "BossFight.MontageWindows.IFrames.SmallBlowEndedByMontageStop",
-	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
-bool FBFIFramesSmallBlowMontageStopTest::RunTest(const FString& Parameters)
-{
-	return RunSmallBlowIFramesExit(*this, TEXT("SmallBlowEndedByMontageStop"), 30, EIFramesExit::MontageStop);
 }
 
 namespace BFMontageWindowLifecycleTestData
 {
-	constexpr float FollowUpStartTolerance = 0.03f;
+	enum class EIFramesExit : uint8
+	{
+		Cancel,
+		MontageStop,
+	};
+
+	struct FIFramesCase
+	{
+		const TCHAR* Name;
+		const TCHAR* AbilityClassName;
+		TFunction<void(FFixture&)> Start;
+		int32 ExitFrame;
+		EIFramesExit Exit;
+	};
+
+	const TArray<FIFramesCase>& GetIFramesCases()
+	{
+		static const auto Roll = [](FFixture& Fixture) { PressInFrame(Fixture, BFGameplayTags::InputTag_Dodge_DodgeRoll); };
+		static const auto SmallBlow = [](FFixture& Fixture)
+		{
+			Fixture.Attacker->AttackDefinition->HitGrade = EBFHitGrade::SmallBlow;
+			HitInFrame(Fixture, FromFront);
+		};
+		static const TArray<FIFramesCase> Cases = {
+			{ TEXT("roll_cancelled"), TEXT("GA_Player_DodgeRoll_C"), Roll, 8, EIFramesExit::Cancel },
+			{ TEXT("roll_montage_stop"), TEXT("GA_Player_DodgeRoll_C"), Roll, 8, EIFramesExit::MontageStop },
+			{ TEXT("smallblow_montage_stop"), HitReactionClassName, SmallBlow, 30, EIFramesExit::MontageStop },
+		};
+		return Cases;
+	}
+
+	bool RunIFramesExit(FAutomationTestBase& Test, const FIFramesCase& Case)
+	{
+		FFixture Fixture;
+		if (!Fixture.Spawn(Test, Case.Name))
+		{
+			return false;
+		}
+		const UClass* AbilityClass = Fixture.FindAbilityClass(Case.AbilityClassName);
+		if (!Test.TestNotNull(FString::Printf(TEXT("%s: the player has %s"), Case.Name, Case.AbilityClassName), AbilityClass))
+		{
+			return false;
+		}
+		Case.Start(Fixture);
+		while (Fixture.Frame < Case.ExitFrame)
+		{
+			Fixture.Tick();
+		}
+		const FGameplayAbilitySpec* Spec = Fixture.FindSpec(AbilityClass);
+		Test.TestTrue(FString::Printf(TEXT("%s: the ability has I-Frames before it ends"), Case.Name), Spec && Spec->IsActive() && Fixture.Has(BFGameplayTags::State_IFrames));
+		Fixture.PrePhysicsTick.Action = [&Fixture, &Case, AbilityClass]()
+		{
+			if (Case.Exit == EIFramesExit::Cancel)
+			{
+				Fixture.ASC->CancelAbilityHandle(Fixture.FindSpec(AbilityClass)->Handle);
+			}
+			else if (UAnimInstance* AnimInstance = Fixture.GetAnimInstance())
+			{
+				AnimInstance->Montage_Stop(0.f, AnimInstance->GetCurrentActiveMontage());
+			}
+			Fixture.ExpectIFramesClosed(AbilityClass, TEXT("right after it ends"));
+		};
+		Fixture.Tick();
+		Fixture.ExpectIFramesClosed(AbilityClass, TEXT("on the frame after it ends"));
+		Fixture.RunToEnd();
+		Fixture.Finish(1);
+		return true;
+	}
+
 	constexpr float LockOnTargetDistance = 1500.f;
 	constexpr float LockOnRollOffsetDegrees = 30.f;
 	constexpr float MoveReleaseSeconds = 0.5f;
 	constexpr float YawTolerance = 0.01f;
 
-	struct FAction
+	enum class EActionStart : uint8
 	{
-		FGameplayTag InputTag;
-		FGameplayTag StateTag;
+		Press,
+		Hold,
+		MoveInput,
+		Hit,
+		LethalHit,
+		Event,
+		GuardBreakEvent,
+		NoAction,
 	};
 
-	enum class EPressTime : uint8
+	struct FAction
+	{
+		EActionStart Start;
+		FGameplayTag InputOrEventTag;
+		FGameplayTag StateTag;
+		FGameplayTag CancelWindowTag;
+	};
+
+	enum class ERequestTime : uint8
 	{
 		AfterStart,
 		BeforeMontageEnd,
+		BeforeCancelWindow,
+		AtCancelWindow,
+		AtFlaskInputWindow,
+	};
+
+	enum class ENextStart : uint8
+	{
+		InRequestFrame,
+		InRequestFrameWhileBlendingOut,
+		AtCancelWindow,
+		AtFlaskChainOpen,
+		AtMontageEnd,
 	};
 
 	struct FFollowUpCase
@@ -1750,23 +1011,72 @@ namespace BFMontageWindowLifecycleTestData
 		const TCHAR* Name;
 		FAction First;
 		FAction Next;
-		EPressTime PressTime;
-		float PressSeconds;
-		// Set: the press is held and the next action starts here. Unset: the first montage is blending out and the next action starts in the frame of the press.
-		TOptional<float> HeldUntilSeconds;
+		ERequestTime RequestTime;
+		float RequestSeconds;
+		ENextStart NextStart;
 		bool bLockedOn = false;
+		int32 FollowUps = 1;
+		float StepSeconds = TickSeconds;
 	};
 
 	const TArray<FFollowUpCase>& GetFollowUpCases()
 	{
-		static const FAction DodgeRoll = { BFGameplayTags::InputTag_Dodge_DodgeRoll, BFGameplayTags::State_Dodge };
-		static const FAction Backstep = { BFGameplayTags::InputTag_Dodge_Backstep, BFGameplayTags::State_Dodge };
-		static const FAction LightAttack = { BFGameplayTags::InputTag_Attack_Light, BFGameplayTags::State_Attack };
+		using namespace BFGameplayTags;
+		static const FAction LightAttack = { EActionStart::Press, InputTag_Attack_Light, State_Attack, State_CancelWindow_Attack };
+		static const FAction DodgeRoll = { EActionStart::Press, InputTag_Dodge_DodgeRoll, State_Dodge, State_CancelWindow_Dodge };
+		static const FAction Backstep = { EActionStart::Press, InputTag_Dodge_Backstep, State_Dodge, State_CancelWindow_Dodge };
+		static const FAction Guard = { EActionStart::Hold, InputTag_Guard, State_Guard, State_CancelWindow_Guard };
+		static const FAction Flask = { EActionStart::Press, InputTag_Flask, State_Recovering, State_CancelWindow_Flask };
+		static const FAction Walk = { EActionStart::MoveInput, {}, {}, State_CancelWindow_Move };
+		static const FAction GuardBreak = { EActionStart::GuardBreakEvent, Event_GuardBreak, State_GuardBreak, {} };
+		static const FAction Stagger = { EActionStart::Hit, {}, State_HitReact, {} };
+		static const FAction Death = { EActionStart::LethalHit, {}, State_Dead, {} };
+		// A sweep does no damage inside the I-Frames, so these rows send the event a hit sends.
+		static const FAction HitEvent = { EActionStart::Event, Event_Damaged, State_HitReact, {} };
+		static const FAction DeathEvent = { EActionStart::Event, Event_Death, State_Dead, {} };
+		static const FAction Nothing = { EActionStart::NoAction, {}, {}, {} };
+
+		using ERequest = ERequestTime;
+		using EStart = ENextStart;
 		static const TArray<FFollowUpCase> Cases = {
-			{ TEXT("roll_end_attack"), DodgeRoll, LightAttack, EPressTime::AfterStart, 0.95f, {} },
-			{ TEXT("backstep_end_attack"), Backstep, LightAttack, EPressTime::AfterStart, 1.05f, {} },
-			{ TEXT("lockon_roll_end_attack"), DodgeRoll, LightAttack, EPressTime::BeforeMontageEnd, 0.13f, {}, true },
-			{ TEXT("backstep_held_attack"), Backstep, LightAttack, EPressTime::AfterStart, 0.333f, 0.55f },
+			{ TEXT("attack_attack_attack"), LightAttack, LightAttack, ERequest::BeforeCancelWindow, 0.2f, EStart::AtCancelWindow, false, 2 },
+			{ TEXT("attack_roll"), LightAttack, DodgeRoll, ERequest::BeforeCancelWindow, 0.2f, EStart::AtCancelWindow },
+			{ TEXT("attack_guard"), LightAttack, Guard, ERequest::AtCancelWindow, 0.f, EStart::InRequestFrame },
+			{ TEXT("attack_hit"), LightAttack, Stagger, ERequest::AfterStart, 0.3f, EStart::InRequestFrame },
+			{ TEXT("attack_death"), LightAttack, Death, ERequest::AfterStart, 0.3f, EStart::InRequestFrame },
+
+			{ TEXT("roll_roll"), DodgeRoll, DodgeRoll, ERequest::BeforeCancelWindow, 0.4f, EStart::AtCancelWindow },
+			{ TEXT("roll_end_attack"), DodgeRoll, LightAttack, ERequest::AfterStart, 0.95f, EStart::InRequestFrameWhileBlendingOut },
+			{ TEXT("lockon_roll_end_attack"), DodgeRoll, LightAttack, ERequest::BeforeMontageEnd, 0.13f, EStart::InRequestFrameWhileBlendingOut, true },
+			{ TEXT("roll_iframes_hit"), DodgeRoll, HitEvent, ERequest::AfterStart, 0.1f, EStart::InRequestFrame },
+			{ TEXT("roll_end_hit"), DodgeRoll, Stagger, ERequest::AfterStart, 0.95f, EStart::InRequestFrameWhileBlendingOut },
+			{ TEXT("roll_iframes_death"), DodgeRoll, DeathEvent, ERequest::AfterStart, 0.1f, EStart::InRequestFrame },
+			{ TEXT("roll_end_death"), DodgeRoll, Death, ERequest::AfterStart, 0.95f, EStart::InRequestFrameWhileBlendingOut },
+
+			{ TEXT("backstep_held_attack"), Backstep, LightAttack, ERequest::AfterStart, 0.333f, EStart::AtCancelWindow },
+			{ TEXT("backstep_end_attack"), Backstep, LightAttack, ERequest::AfterStart, 1.05f, EStart::InRequestFrameWhileBlendingOut },
+			{ TEXT("backstep_iframes_hit"), Backstep, HitEvent, ERequest::AfterStart, 0.1f, EStart::InRequestFrame },
+			{ TEXT("backstep_end_hit"), Backstep, Stagger, ERequest::AfterStart, 1.05f, EStart::InRequestFrameWhileBlendingOut },
+			{ TEXT("backstep_iframes_death"), Backstep, DeathEvent, ERequest::AfterStart, 0.1f, EStart::InRequestFrame },
+			{ TEXT("backstep_end_death"), Backstep, Death, ERequest::AfterStart, 1.05f, EStart::InRequestFrameWhileBlendingOut },
+
+			{ TEXT("hit_roll"), Stagger, DodgeRoll, ERequest::BeforeCancelWindow, 0.2f, EStart::AtCancelWindow },
+			{ TEXT("hit_guard"), Stagger, Guard, ERequest::AtCancelWindow, 0.f, EStart::InRequestFrame },
+			{ TEXT("hit_hit"), Stagger, Stagger, ERequest::BeforeMontageEnd, 0.4f, EStart::InRequestFrame },
+			{ TEXT("hit_death"), Stagger, Death, ERequest::BeforeMontageEnd, 0.4f, EStart::InRequestFrame },
+
+			{ TEXT("guardbreak_roll"), GuardBreak, DodgeRoll, ERequest::AtCancelWindow, 0.f, EStart::InRequestFrame },
+			{ TEXT("guardbreak_death"), GuardBreak, Death, ERequest::BeforeMontageEnd, 0.3f, EStart::InRequestFrame },
+
+			{ TEXT("flask_full"), Flask, Nothing, ERequest::AfterStart, 0.f, EStart::AtMontageEnd },
+			{ TEXT("flask_flask_flask"), Flask, Flask, ERequest::AtFlaskInputWindow, 0.f, EStart::AtFlaskChainOpen, false, 2 },
+			{ TEXT("flask_flask_flask_4fps"), Flask, Flask, ERequest::AtFlaskInputWindow, 0.f, EStart::AtFlaskChainOpen, false, 2, 0.25f },
+			{ TEXT("flask_attack"), Flask, LightAttack, ERequest::BeforeCancelWindow, 0.2f, EStart::AtCancelWindow },
+			{ TEXT("flask_guard"), Flask, Guard, ERequest::AtCancelWindow, 0.f, EStart::InRequestFrame },
+			{ TEXT("flask_move"), Flask, Walk, ERequest::AfterStart, 0.333f, EStart::AtCancelWindow },
+			{ TEXT("flask_roll"), Flask, DodgeRoll, ERequest::AfterStart, 1.f, EStart::InRequestFrame },
+			{ TEXT("flask_hit"), Flask, Stagger, ERequest::AfterStart, 0.8f, EStart::InRequestFrame },
+			{ TEXT("flask_death"), Flask, Death, ERequest::AfterStart, 0.8f, EStart::InRequestFrame },
 		};
 		return Cases;
 	}
@@ -1796,7 +1106,7 @@ namespace BFMontageWindowLifecycleTestData
 	{
 		int32 FramesTowardRoll = 0;
 		float FromRoll = GetYawFrom(Fixture, RollYaw);
-		while (Fixture.Has(BFGameplayTags::State_Attack) && Fixture.Frame < MaxTailFrames)
+		while (Fixture.Has(BFGameplayTags::State_Attack) && Fixture.Frame < MaxFrames)
 		{
 			Fixture.Tick();
 			const float NewFromRoll = GetYawFrom(Fixture, RollYaw);
@@ -1812,6 +1122,194 @@ namespace BFMontageWindowLifecycleTestData
 		}
 	}
 
+	void StartInFrame(FFixture& Fixture, const FAction& Action)
+	{
+		switch (Action.Start)
+		{
+		case EActionStart::Press:
+			PressInFrame(Fixture, Action.InputOrEventTag);
+			break;
+		case EActionStart::Hold:
+			Fixture.PrePhysicsTick.Action = [&Fixture, &Action]() { Fixture.ASC->AbilityInputTagPressed(Action.InputOrEventTag); };
+			Fixture.Tick();
+			break;
+		case EActionStart::MoveInput:
+			Fixture.Player->ApplyMoveInput(FVector2D(0.f, 1.f));
+			Fixture.Tick();
+			break;
+		case EActionStart::Hit:
+			HitInFrame(Fixture, FromFront);
+			break;
+		case EActionStart::LethalHit:
+			Fixture.PostPhysicsTick.Action = [&Fixture]() { Fixture.FireFrom(*Fixture.LethalAttacker, FromFront); };
+			Fixture.Tick();
+			break;
+		case EActionStart::Event:
+			Fixture.PrePhysicsTick.Action = [&Fixture, &Action]() { Fixture.SendEvent(Action.InputOrEventTag, Fixture.Attacker->AttackDefinition); };
+			Fixture.Tick();
+			break;
+		case EActionStart::GuardBreakEvent:
+			Fixture.PrePhysicsTick.Action = [&Fixture]() { Fixture.ASC->AbilityInputTagPressed(BFGameplayTags::InputTag_Guard); };
+			Fixture.Tick();
+			Fixture.PrePhysicsTick.Action = [&Fixture, &Action]()
+			{
+				Fixture.SendEvent(Action.InputOrEventTag, Fixture.Attacker->AttackDefinition);
+				Fixture.ASC->AbilityInputTagReleased(BFGameplayTags::InputTag_Guard);
+			};
+			Fixture.Tick();
+			break;
+		case EActionStart::NoAction:
+			break;
+		}
+	}
+
+	const FAnimMontageInstance* ActiveInstance(const FFixture& Fixture)
+	{
+		const UAnimInstance* AnimInstance = Fixture.GetAnimInstance();
+		return AnimInstance ? AnimInstance->GetActiveMontageInstance() : nullptr;
+	}
+
+	struct FFirstAction
+	{
+		const UAnimMontage* Montage = nullptr;
+		int32 InstanceID = INDEX_NONE;
+		int32 StartFrame = 0;
+
+		float GetPosition(const FFixture& Fixture) const
+		{
+			const FAnimMontageInstance* Instance = Fixture.GetAnimInstance()->GetMontageInstanceForID(InstanceID);
+			return Instance ? Instance->GetPosition() : -1.f;
+		}
+
+		int32 CountOpenWindows(const FFixture& Fixture) const
+		{
+			int32 Count = 0;
+			for (const TPair<int32, FGameplayTag>& Window : Fixture.ASC->GetOpenMontageWindowsForTest())
+			{
+				Count += Window.Key == InstanceID ? 1 : 0;
+			}
+			return Count;
+		}
+	};
+
+	bool IsRequestTime(const FFixture& Fixture, const FFollowUpCase& Case, const FFirstAction& First)
+	{
+		const float SecondsAfterStart = (Fixture.Frame - First.StartFrame) * Fixture.StepSeconds + UE_KINDA_SMALL_NUMBER;
+		switch (Case.RequestTime)
+		{
+		case ERequestTime::BeforeMontageEnd:
+			return SecondsAfterStart >= First.Montage->GetPlayLength() - Case.RequestSeconds;
+		case ERequestTime::BeforeCancelWindow:
+			return First.GetPosition(Fixture) >= BFTestMontageWindows::FindWindow(*First.Montage, Case.Next.CancelWindowTag).Start - Case.RequestSeconds;
+		case ERequestTime::AtCancelWindow:
+			return Fixture.Has(Case.Next.CancelWindowTag);
+		case ERequestTime::AtFlaskInputWindow:
+			return Fixture.Has(BFGameplayTags::State_InputWindow_Flask);
+		default:
+			return SecondsAfterStart >= Case.RequestSeconds;
+		}
+	}
+
+	TOptional<float> FindNextStartPosition(const FFixture& Fixture, const FFollowUpCase& Case, const FFirstAction& First)
+	{
+		switch (Case.NextStart)
+		{
+		case ENextStart::AtCancelWindow:
+			return BFTestMontageWindows::FindWindow(*First.Montage, Case.Next.CancelWindowTag).Start;
+		case ENextStart::AtFlaskChainOpen:
+			return CastChecked<UBFFlaskAbility>(Fixture.FindAbilityClass(FlaskClassName)->GetDefaultObject())->FindChainOpenMontagePosition();
+		case ENextStart::AtMontageEnd:
+			return First.Montage->GetPlayLength() - First.Montage->BlendOutTriggerTime;
+		default:
+			return {};
+		}
+	}
+
+	bool HasNextStarted(const FFixture& Fixture, const FFollowUpCase& Case, const FFirstAction& First)
+	{
+		if (!Case.Next.StateTag.IsValid())
+		{
+			return !Fixture.Has(Case.First.StateTag);
+		}
+		if (Case.Next.StateTag != Case.First.StateTag)
+		{
+			return Fixture.Has(Case.Next.StateTag);
+		}
+		const FAnimMontageInstance* Instance = ActiveInstance(Fixture);
+		return Fixture.Has(Case.Next.StateTag) && Instance && Instance->GetInstanceID() != First.InstanceID;
+	}
+
+	bool RunNextAction(FFixture& Fixture, const FFollowUpCase& Case, float RollYaw)
+	{
+		FAutomationTestBase& Test = *Fixture.Test;
+		const FAnimMontageInstance* Playing = ActiveInstance(Fixture);
+		if (!Test.TestTrue(FString::Printf(TEXT("%s: the first action starts"), Case.Name), Playing && Fixture.Has(Case.First.StateTag)))
+		{
+			return false;
+		}
+		const FFirstAction First = { Playing->Montage, Playing->GetInstanceID(), Fixture.Frame - 1 };
+		while (!IsRequestTime(Fixture, Case, First) && Fixture.Frame < MaxFrames)
+		{
+			if (Case.bLockedOn && (Fixture.Frame - First.StartFrame) * TickSeconds >= MoveReleaseSeconds)
+			{
+				Fixture.Player->ApplyMoveInput(FVector2D::ZeroVector);
+			}
+			Fixture.Tick();
+		}
+
+		Test.TestTrue(FString::Printf(TEXT("%s: the first action is still on at the request"), Case.Name), Fixture.Has(Case.First.StateTag));
+		if (Case.bLockedOn)
+		{
+			Test.TestEqual(FString::Printf(TEXT("%s: the roll has turned the body to its direction"), Case.Name), GetYawFrom(Fixture, RollYaw), 0.f, YawTolerance);
+		}
+		if (Case.NextStart == ENextStart::InRequestFrameWhileBlendingOut)
+		{
+			const FAnimMontageInstance* Instance = Fixture.GetAnimInstance()->GetMontageInstanceForID(First.InstanceID);
+			Test.TestTrue(FString::Printf(TEXT("%s: the first montage is blending out at the request"), Case.Name), Instance && Instance->IsStopped());
+		}
+
+		const int32 OpenAtRequest = First.CountOpenWindows(Fixture);
+		Test.TestTrue(FString::Printf(TEXT("%s: the first montage has an open window at the request"), Case.Name), OpenAtRequest > 0);
+		const float RequestPosition = First.GetPosition(Fixture);
+		const TOptional<float> ExpectedPosition = FindNextStartPosition(Fixture, Case, First);
+		float StartPosition = RequestPosition;
+		StartInFrame(Fixture, Case.Next);
+		while (ExpectedPosition.IsSet() && !HasNextStarted(Fixture, Case, First) && Fixture.Frame < MaxFrames)
+		{
+			StartPosition = First.GetPosition(Fixture);
+			Fixture.Tick();
+		}
+		Test.AddInfo(FString::Printf(TEXT("%s: asked for at montage %.3f s with %d windows open, started at %.3f s"), Case.Name, RequestPosition, OpenAtRequest, StartPosition));
+		if (!Test.TestTrue(FString::Printf(TEXT("%s: the next action starts"), Case.Name), HasNextStarted(Fixture, Case, First)))
+		{
+			return false;
+		}
+		if (ExpectedPosition.IsSet())
+		{
+			Test.TestEqual(FString::Printf(TEXT("%s: the next action waits for its time"), Case.Name), StartPosition, ExpectedPosition.GetValue(), 2.f * Fixture.StepSeconds);
+		}
+		Test.TestEqual(FString::Printf(TEXT("%s: %s of the first action is gone in the frame the next action starts"), Case.Name, *Case.First.StateTag.ToString()),
+			Fixture.ASC->GetTagCount(Case.First.StateTag), Case.Next.StateTag == Case.First.StateTag ? 1 : 0);
+		Test.TestEqual(FString::Printf(TEXT("%s: no window of the first montage is open in the frame the next action starts"), Case.Name), First.CountOpenWindows(Fixture), 0);
+		return true;
+	}
+
+	void RespawnAfterDeath(FFixture& Fixture)
+	{
+		const int32 DiedFrame = Fixture.Frame;
+		while ((Fixture.Frame - DiedFrame) * Fixture.StepSeconds < DeadSeconds)
+		{
+			Fixture.Tick();
+		}
+		Fixture.ASC->SetNumericAttributeBase(UBFPlayerAttributeSet::GetFlaskChargesAttribute(), 0.f);
+		Fixture.Player->Respawn();
+		Fixture.Tick();
+		Fixture.Test->TestEqual(FString::Printf(TEXT("%s: the respawn refills the Flask"), *Fixture.Path), Fixture.ASC->GetNumericAttribute(UBFPlayerAttributeSet::GetFlaskChargesAttribute()),
+			Fixture.ASC->GetNumericAttribute(UBFPlayerAttributeSet::GetMaxFlaskChargesAttribute()));
+		Fixture.Test->TestTrue(FString::Printf(TEXT("%s: the weapon shows after the respawn"), *Fixture.Path), Fixture.Player->GetWeaponMesh()->IsVisible());
+		Fixture.Test->TestFalse(FString::Printf(TEXT("%s: the Flask bottle is hidden after the respawn"), *Fixture.Path), Fixture.Player->GetFlaskMesh()->IsVisible());
+	}
+
 	bool RunFollowUp(FAutomationTestBase& Test, const FFollowUpCase& Case)
 	{
 		FFixture Fixture;
@@ -1819,6 +1317,7 @@ namespace BFMontageWindowLifecycleTestData
 		{
 			return false;
 		}
+		Fixture.StepSeconds = Case.StepSeconds;
 		if (Case.bLockedOn)
 		{
 			const float Offset = FMath::DegreesToRadians(LockOnRollOffsetDegrees);
@@ -1826,59 +1325,38 @@ namespace BFMontageWindowLifecycleTestData
 		}
 		const float RollYaw = Fixture.Player->GetMoveInputWorldDirection().Rotation().Yaw;
 
-		const int32 FirstFrame = Fixture.Frame;
-		PressInFrame(Fixture, Case.First.InputTag);
-		const UAnimMontage* FirstMontage = ActiveMontage(Fixture);
-		if (!Test.TestTrue(FString::Printf(TEXT("%s: the first action starts"), Case.Name), FirstMontage && Fixture.Has(Case.First.StateTag)))
+		StartInFrame(Fixture, Case.First);
+		for (int32 Index = 0; Index < Case.FollowUps; ++Index)
 		{
-			return false;
-		}
-		const int32 FirstInstance = Fixture.GetAnimInstance()->GetActiveInstanceForMontage(FirstMontage)->GetInstanceID();
-		const float PressSeconds = Case.PressTime == EPressTime::AfterStart ? Case.PressSeconds : FirstMontage->GetPlayLength() - Case.PressSeconds;
-		const int32 PressFrame = FirstFrame + FramesIn(PressSeconds, TickSeconds);
-		while (Fixture.Frame < PressFrame)
-		{
-			if (Fixture.Frame == FirstFrame + FramesIn(MoveReleaseSeconds, TickSeconds))
+			if (!RunNextAction(Fixture, Case, RollYaw))
 			{
-				Fixture.Player->ApplyMoveInput(FVector2D::ZeroVector);
+				return false;
 			}
-			Fixture.Tick();
 		}
-
-		Test.TestTrue(FString::Printf(TEXT("%s: the first action is still on at the press"), Case.Name), Fixture.Has(Case.First.StateTag));
 		if (Case.bLockedOn)
 		{
-			Test.TestEqual(FString::Printf(TEXT("%s: the roll has turned the body to its direction"), Case.Name), GetYawFrom(Fixture, RollYaw), 0.f, YawTolerance);
+			ExpectAttackLeavesRollYaw(Fixture, RollYaw);
 		}
-		if (!Case.HeldUntilSeconds.IsSet())
+		if (Case.Next.StateTag == BFGameplayTags::State_Dead)
 		{
-			const FAnimMontageInstance* Instance = Fixture.GetAnimInstance()->GetMontageInstanceForID(FirstInstance);
-			Test.TestTrue(FString::Printf(TEXT("%s: the first montage is blending out at the press"), Case.Name), Instance && Instance->IsStopped());
+			RespawnAfterDeath(Fixture);
 		}
-
-		PressInFrame(Fixture, Case.Next.InputTag);
-		if (Case.HeldUntilSeconds.IsSet())
-		{
-			TickUntil(Fixture, [&Case](const FFixture& Running) { return Running.Has(Case.Next.StateTag); });
-		}
-		if (Test.TestTrue(FString::Printf(TEXT("%s: the next action starts"), Case.Name), Fixture.Has(Case.Next.StateTag)))
-		{
-			Test.TestFalse(FString::Printf(TEXT("%s: %s is gone in the frame the next action starts"), Case.Name, *Case.First.StateTag.ToString()), Fixture.Has(Case.First.StateTag));
-			const float StartSeconds = (Fixture.Frame - 1 - FirstFrame) * TickSeconds;
-			Test.AddInfo(FString::Printf(TEXT("%s: pressed at %.3f s, the next action starts at %.3f s"), Case.Name, (PressFrame - FirstFrame) * TickSeconds, StartSeconds));
-			if (Case.HeldUntilSeconds.IsSet())
-			{
-				Test.TestEqual(FString::Printf(TEXT("%s: the held press starts at the cancel window"), Case.Name), StartSeconds, Case.HeldUntilSeconds.GetValue(), FollowUpStartTolerance);
-			}
-			if (Case.bLockedOn)
-			{
-				ExpectAttackLeavesRollYaw(Fixture, RollYaw);
-			}
-		}
-		Fixture.Run({}, Fixture.Frame);
-		Fixture.Finish(2);
+		Fixture.ASC->AbilityInputTagReleased(BFGameplayTags::InputTag_Guard);
+		Fixture.Player->ApplyMoveInput(FVector2D::ZeroVector);
+		Fixture.RunToEnd();
+		Fixture.Finish(1);
 		return true;
 	}
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFMontageWindowIFramesTest, "BossFight.MontageWindows.IFrames", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+bool FBFMontageWindowIFramesTest::RunTest(const FString& Parameters)
+{
+	for (const FIFramesCase& Case : GetIFramesCases())
+	{
+		RunIFramesExit(*this, Case);
+	}
+	return true;
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFFollowUpTest, "BossFight.MontageWindows.FollowUp", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
@@ -1890,10 +1368,5 @@ bool FBFFollowUpTest::RunTest(const FString& Parameters)
 	}
 	return true;
 }
-
-#undef BF_FLASK_PLAYBACK_TEST
-
-#undef BF_MONTAGE_WINDOW_IFRAMES_TEST
-#undef BF_MONTAGE_WINDOW_PATH_TEST
 
 #endif

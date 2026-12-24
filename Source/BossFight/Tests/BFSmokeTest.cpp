@@ -2512,8 +2512,7 @@ bool FBFSmokeOneRunTest::RunTest(const FString& Parameters)
 	});
 	UE_LOG(LogBossFight, Log, TEXT("BFSmoke begin map=%s skip_headless_drawing=%d->0"), TitleMap, SkipHeadlessDrawingBefore);
 
-	// Loads the map in the editor and starts PIE; the queued commands wait until the match has started.
-	if (!TestTrue(TEXT("The Title map opens"), AutomationOpenMap(TitleMap)))
+	if (!TestTrue(TEXT("The Title map opens"), BFTestPIE::OpenMap(TitleMap)))
 	{
 		SkipHeadlessDrawing->Set(SkipHeadlessDrawingBefore, ECVF_SetByCode);
 		ReleaseCursor(PinHandle);

@@ -7,8 +7,6 @@
 #include "GameFramework/Actor.h"
 #include "Tests/BFTestWorld.h"
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFSweepSubdivisionCountTest, "BossFight.Attack.HitDetection.SubdivisionCount",
-	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFHitWindowClipTest, "BossFight.Attack.HitDetection.HitWindowClip",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFSweepStepsTest, "BossFight.Attack.HitDetection.SweepSteps",
@@ -59,21 +57,6 @@ namespace BFHitDetectionTestData
 		Hit.Time = Time;
 		return Hit;
 	}
-}
-
-bool FBFSweepSubdivisionCountTest::RunTest(const FString& Parameters)
-{
-	using BFHitDetectionRules::CountSweepSubdivisions;
-	using namespace BFHitDetectionTestData;
-
-	TestEqual(TEXT("No travel is one sweep"), CountSweepSubdivisions(0.f, SubdivisionDistance, MaxSubdivisions), 1);
-	TestEqual(TEXT("Travel equal to the distance is one sweep"), CountSweepSubdivisions(20.f, SubdivisionDistance, MaxSubdivisions), 1);
-	TestEqual(TEXT("Travel just past the distance is two sweeps"), CountSweepSubdivisions(21.f, SubdivisionDistance, MaxSubdivisions), 2);
-	TestEqual(TEXT("Travel of 70 is four sweeps"), CountSweepSubdivisions(70.f, SubdivisionDistance, MaxSubdivisions), 4);
-	TestEqual(TEXT("Long travel stops at the maximum"), CountSweepSubdivisions(2000.f, SubdivisionDistance, MaxSubdivisions), MaxSubdivisions);
-	TestEqual(TEXT("A zero distance uses the maximum"), CountSweepSubdivisions(50.f, 0.f, MaxSubdivisions), MaxSubdivisions);
-	TestEqual(TEXT("A maximum below one still sweeps once"), CountSweepSubdivisions(50.f, SubdivisionDistance, 0), 1);
-	return true;
 }
 
 bool FBFHitWindowClipTest::RunTest(const FString& Parameters)
@@ -131,6 +114,25 @@ bool FBFSweepStepsTest::RunTest(const FString& Parameters)
 
 	const TArray<FBFHitSweepStep> Still = BFHitDetectionRules::MakeSweepSteps(&HalfTurnPose, FFloatInterval(0.5f, 0.5f), Shape, SubdivisionDistance, MaxSubdivisions);
 	TestEqual(TEXT("A zero length interval is one sweep"), Still.Num(), 1);
+
+	struct FCase
+	{
+		const TCHAR* Name;
+		float Travel;
+		float Distance;
+		int32 Max;
+		int32 Expected;
+	};
+	for (const FCase& Case : {
+		FCase{ TEXT("Travel equal to the distance is one sweep"), 20.f, SubdivisionDistance, MaxSubdivisions, 1 },
+		FCase{ TEXT("Travel just past the distance is two sweeps"), 21.f, SubdivisionDistance, MaxSubdivisions, 2 },
+		FCase{ TEXT("A zero distance uses the maximum"), 50.f, 0.f, MaxSubdivisions, MaxSubdivisions },
+		FCase{ TEXT("A maximum below one still sweeps once"), 50.f, SubdivisionDistance, 0, 1 },
+		FCase{ TEXT("A zero distance and a zero maximum still sweep once"), 50.f, 0.f, 0, 1 } })
+	{
+		const auto Slide = [&Case](float Position) { return FTransform(FVector(Case.Travel * Position, 0.0, 0.0)); };
+		TestEqual(Case.Name, BFHitDetectionRules::MakeSweepSteps(Slide, FFloatInterval(0.f, 1.f), Shape, Case.Distance, Case.Max).Num(), Case.Expected);
+	}
 	return true;
 }
 

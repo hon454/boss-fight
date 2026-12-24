@@ -4,23 +4,6 @@
 
 #include "Combat/BFBoneSweepRules.h"
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFBoneSweepShapesTest, "BossFight.Attack.BoneSweep.Shapes",
-	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
-
-bool FBFBoneSweepShapesTest::RunTest(const FString& Parameters)
-{
-	using namespace BFBoneSweepRules;
-
-	const FBFBoneSweepSegment Capsule{ FVector(0.f, 0.f, 0.f), FVector(200.f, 0.f, 0.f) };
-	TestEqual(TEXT("Capsule center is the midpoint"), GetCenter(Capsule), FVector(100.f, 0.f, 0.f));
-	TestEqual(TEXT("Capsule half height covers the segment and the radius"), GetHalfHeight(Capsule, 30.f), 130.f);
-	TestTrue(TEXT("Capsule axis follows the segment"), GetRotation(Capsule).GetUpVector().Equals(FVector::ForwardVector, 1.e-4f));
-
-	const FBFBoneSweepSegment Sphere{ FVector(10.f, 20.f, 30.f), FVector(10.f, 20.f, 30.f) };
-	TestEqual(TEXT("Sphere half height equals the radius"), GetHalfHeight(Sphere, 40.f), 40.f);
-	TestTrue(TEXT("Sphere rotation is identity"), GetRotation(Sphere).Equals(FQuat::Identity));
-	return true;
-}
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFBoneSweepStepsTest, "BossFight.Attack.BoneSweep.Steps",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
@@ -46,6 +29,10 @@ bool FBFBoneSweepStepsTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("The first step starts at the window start"), Steps[0].StartPosition, 0.f);
 	TestEqual(TEXT("The last step ends at the window end"), Steps.Last().EndPosition, 1.f);
 	TestEqual(TEXT("Each shape keeps its radius"), Steps[1].Radius, 80.f);
+	TestEqual(TEXT("The capsule starts at the middle of its segment"), Steps[0].Start, FVector(750.f, 0.f, 0.f));
+	TestEqual(TEXT("The capsule covers its segment and the radius"), Steps[0].HalfHeight, 300.f);
+	TestTrue(TEXT("The capsule lies along its segment"), FMath::IsNearlyEqual(FMath::Abs(Steps[0].Rotation.GetUpVector() | ArcAt(Steps[0].EndPosition)[0].End.GetSafeNormal()), 1.0, 1.e-4));
+	TestEqual(TEXT("A shape on one point is a sphere"), Steps[1].HalfHeight, Steps[1].Radius);
 	float MaxCenterGap = 0.f;
 	for (int32 Index = 2; Index < Steps.Num(); ++Index)
 	{

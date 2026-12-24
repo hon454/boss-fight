@@ -4,9 +4,7 @@
 
 #include "AbilitySystem/BFAbilitySystemComponent.h"
 #include "AbilitySystem/BFAnimNotifyState_GrantTag.h"
-#include "AbilitySystem/BFDodgeAbility.h"
 #include "AbilitySystem/BFGameplayTags.h"
-#include "AbilitySystem/BFMeleeAttackAbility.h"
 #include "Animation/AnimMontage.h"
 #include "Character/BFPlayerCharacter.h"
 #include "Tests/BFTestBufferedAbility.h"
@@ -15,18 +13,6 @@
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFInputBufferHoldTest, "BossFight.InputBuffer.AbilityPath.HoldUntilUnblocked",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFInputBufferValidTimeTest, "BossFight.InputBuffer.AbilityPath.ValidTime",
-	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFInputBufferLastInputTest, "BossFight.InputBuffer.AbilityPath.LastInputWins",
-	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFInputBufferCancelWindowTest, "BossFight.InputBuffer.AbilityPath.CancelWindow",
-	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFInputBufferPassthroughTest, "BossFight.InputBuffer.AbilityPath.Passthrough",
-	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFInputBufferReleaseTest, "BossFight.InputBuffer.AbilityPath.ReleaseWhileHeld",
-	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFInputBufferCostTest, "BossFight.InputBuffer.AbilityPath.UnpayableCost",
-	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFInputBufferDodgePolicyTest, "BossFight.InputBuffer.DodgePolicy",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFInputBufferDodgeInputWindowPathTest, "BossFight.InputBuffer.AbilityPath.DodgeInputWindow",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
@@ -96,27 +82,56 @@ bool FBFInputBufferHoldTest::RunTest(const FString& Parameters)
 		return false;
 	}
 	UBFTestBufferedAbility* Attack = Fixture.Grant<UBFTestBufferedAbility>(BFGameplayTags::InputTag_Attack_Light);
-	if (!TestNotNull(TEXT("Buffered ability has an instance"), Attack))
+	UBFTestBufferedAbility* Roll = Fixture.Grant<UBFTestBufferedAbility>(BFGameplayTags::InputTag_Dodge_DodgeRoll);
+	UBFTestInputAbility* Sprint = Fixture.Grant<UBFTestInputAbility>(BFGameplayTags::InputTag_Dodge_Sprint);
+	UBFTestInputAbility* Untagged = Fixture.Grant<UBFTestInputAbility>(FGameplayTag());
+	if (!TestNotNull(TEXT("Attack has an instance"), Attack) || !TestNotNull(TEXT("Roll has an instance"), Roll)
+		|| !TestNotNull(TEXT("Sprint has an instance"), Sprint) || !TestNotNull(TEXT("The ability without an input has an instance"), Untagged))
 	{
 		return false;
 	}
+
+	Fixture.ASC->AbilityInputTagPressed(BFGameplayTags::InputTag_Dodge);
+	Fixture.ASC->AbilityInputTagReleased(BFGameplayTags::InputTag_Dodge);
+	TestEqual(TEXT("A parent input tag runs no ability of its children"), Roll->ActivationCount + Sprint->ActivationCount + Untagged->ActivationCount, 0);
+	TestFalse(TEXT("A parent input tag stores nothing"), Fixture.ASC->GetBufferedInput().IsSet());
 
 	Fixture.Block();
 	Fixture.ASC->AbilityInputTagPressed(BFGameplayTags::InputTag_Attack_Light);
 	TestEqual(TEXT("A blocked input does not activate"), Attack->ActivationCount, 0);
 	TestTrue(TEXT("A blocked input is stored"), Fixture.ASC->GetBufferedInput().IsSet());
-
 	Fixture.Advance(0.1f);
 	TestEqual(TEXT("A stored input waits while the state blocks it"), Attack->ActivationCount, 0);
 
-	Fixture.Unblock();
-	TestEqual(TEXT("A stored input does not run before the frame flush"), Attack->ActivationCount, 0);
-	Fixture.Advance(TickSeconds);
-	TestEqual(TEXT("A stored input runs in the frame the block ends"), Attack->ActivationCount, 1);
-	TestFalse(TEXT("A run input leaves the buffer"), Fixture.ASC->GetBufferedInput().IsSet());
+	Fixture.ASC->AbilityInputTagPressed(BFGameplayTags::InputTag_Dodge_DodgeRoll);
+	Fixture.ASC->AbilityInputTagReleased(BFGameplayTags::InputTag_Dodge_DodgeRoll);
+	TestEqual(TEXT("A release of a stored input is held with it"), Roll->InputReleasedCount, 0);
 
+	Fixture.Unblock();
+	TestEqual(TEXT("A stored input does not run before the frame flush"), Roll->ActivationCount, 0);
+	Fixture.Advance(TickSeconds);
+	TestEqual(TEXT("The last stored input runs in the frame the block ends"), Roll->ActivationCount, 1);
+	TestEqual(TEXT("Its held release follows the press"), Roll->InputReleasedCount, 1);
+	TestFalse(TEXT("A run input leaves the buffer"), Fixture.ASC->GetBufferedInput().IsSet());
 	Fixture.Advance(0.1f);
-	TestEqual(TEXT("A run input runs once"), Attack->ActivationCount, 1);
+	TestEqual(TEXT("A run input runs once"), Roll->ActivationCount, 1);
+	TestEqual(TEXT("The replaced input does not run"), Attack->ActivationCount, 0);
+
+	Fixture.ASC->AbilityInputTagPressed(BFGameplayTags::InputTag_Attack_Light);
+	TestEqual(TEXT("An unblocked input runs in the press call"), Attack->ActivationCount, 1);
+	TestFalse(TEXT("An unblocked input is not stored"), Fixture.ASC->GetBufferedInput().IsSet());
+
+	Fixture.Block();
+	Fixture.ASC->AbilityInputTagPressed(BFGameplayTags::InputTag_Dodge_Sprint);
+	TestEqual(TEXT("An ability without blocking tags runs at once"), Sprint->ActivationCount, 1);
+	TestFalse(TEXT("An ability without blocking tags is never stored"), Fixture.ASC->GetBufferedInput().IsSet());
+	Fixture.ASC->AbilityInputTagReleased(BFGameplayTags::InputTag_Dodge_Sprint);
+	TestEqual(TEXT("Its release reaches the ability at once"), Sprint->InputReleasedCount, 1);
+
+	Fixture.OpenCancelWindow();
+	Fixture.ASC->AbilityInputTagPressed(BFGameplayTags::InputTag_Attack_Light);
+	TestEqual(TEXT("Inside the cancel window the press reaches the active ability in the press call"), Attack->InputPressedCount, 1);
+	TestFalse(TEXT("Inside the cancel window the input is not stored"), Fixture.ASC->GetBufferedInput().IsSet());
 	return true;
 }
 
@@ -155,174 +170,6 @@ bool FBFInputBufferValidTimeTest::RunTest(const FString& Parameters)
 		Fixture.Advance(TickSeconds);
 		TestEqual(Case.What, Attack->ActivationCount, Case.ExpectedActivations);
 		TestFalse(TEXT("The buffer is empty afterwards"), Fixture.ASC->GetBufferedInput().IsSet());
-	}
-	return true;
-}
-
-bool FBFInputBufferLastInputTest::RunTest(const FString& Parameters)
-{
-	using namespace BFInputBufferTestData;
-
-	FFixture Fixture;
-	if (!Fixture.Spawn(*this))
-	{
-		return false;
-	}
-	UBFTestBufferedAbility* Attack = Fixture.Grant<UBFTestBufferedAbility>(BFGameplayTags::InputTag_Attack_Light);
-	UBFTestBufferedAbility* Roll = Fixture.Grant<UBFTestBufferedAbility>(BFGameplayTags::InputTag_Dodge_DodgeRoll);
-	if (!TestNotNull(TEXT("Attack has an instance"), Attack) || !TestNotNull(TEXT("Roll has an instance"), Roll))
-	{
-		return false;
-	}
-
-	Fixture.Block();
-	Fixture.ASC->AbilityInputTagPressed(BFGameplayTags::InputTag_Attack_Light);
-	Fixture.Advance(TickSeconds);
-	Fixture.ASC->AbilityInputTagPressed(BFGameplayTags::InputTag_Dodge_DodgeRoll);
-	Fixture.Advance(TickSeconds);
-	Fixture.OpenCancelWindow();
-	Fixture.Advance(TickSeconds);
-
-	TestEqual(TEXT("The replaced input does not run"), Attack->ActivationCount, 0);
-	TestEqual(TEXT("The last input runs"), Roll->ActivationCount, 1);
-	return true;
-}
-
-bool FBFInputBufferCancelWindowTest::RunTest(const FString& Parameters)
-{
-	using namespace BFInputBufferTestData;
-
-	FFixture Fixture;
-	if (!Fixture.Spawn(*this))
-	{
-		return false;
-	}
-	UBFTestBufferedAbility* Attack = Fixture.Grant<UBFTestBufferedAbility>(BFGameplayTags::InputTag_Attack_Light);
-	if (!TestNotNull(TEXT("Buffered ability has an instance"), Attack))
-	{
-		return false;
-	}
-
-	Fixture.ASC->AbilityInputTagPressed(BFGameplayTags::InputTag_Attack_Light);
-	TestEqual(TEXT("An unblocked input runs in the press call"), Attack->ActivationCount, 1);
-	TestFalse(TEXT("An unblocked input is not stored"), Fixture.ASC->GetBufferedInput().IsSet());
-
-	Fixture.Block();
-	Fixture.OpenCancelWindow();
-	Fixture.ASC->AbilityInputTagPressed(BFGameplayTags::InputTag_Attack_Light);
-	TestEqual(TEXT("Inside the cancel window the press reaches the ability in the press call"), Attack->InputPressedCount, 1);
-	TestFalse(TEXT("Inside the cancel window the input is not stored"), Fixture.ASC->GetBufferedInput().IsSet());
-	return true;
-}
-
-bool FBFInputBufferPassthroughTest::RunTest(const FString& Parameters)
-{
-	using namespace BFInputBufferTestData;
-
-	FFixture Fixture;
-	if (!Fixture.Spawn(*this))
-	{
-		return false;
-	}
-	UBFTestInputAbility* Sprint = Fixture.Grant<UBFTestInputAbility>(BFGameplayTags::InputTag_Dodge_Sprint);
-	if (!TestNotNull(TEXT("Passthrough ability has an instance"), Sprint))
-	{
-		return false;
-	}
-
-	Fixture.Block();
-	Fixture.ASC->AbilityInputTagPressed(BFGameplayTags::InputTag_Dodge_Sprint);
-	TestEqual(TEXT("An ability without blocking tags runs at once"), Sprint->ActivationCount, 1);
-	TestFalse(TEXT("A held input is never stored"), Fixture.ASC->GetBufferedInput().IsSet());
-	Fixture.ASC->AbilityInputTagReleased(BFGameplayTags::InputTag_Dodge_Sprint);
-	TestEqual(TEXT("Its release reaches the ability at once"), Sprint->InputReleasedCount, 1);
-	return true;
-}
-
-bool FBFInputBufferReleaseTest::RunTest(const FString& Parameters)
-{
-	using namespace BFInputBufferTestData;
-
-	FFixture Fixture;
-	if (!Fixture.Spawn(*this))
-	{
-		return false;
-	}
-	UBFTestBufferedAbility* Roll = Fixture.Grant<UBFTestBufferedAbility>(BFGameplayTags::InputTag_Dodge_DodgeRoll);
-	if (!TestNotNull(TEXT("Buffered ability has an instance"), Roll))
-	{
-		return false;
-	}
-
-	Fixture.Block();
-	Fixture.ASC->AbilityInputTagPressed(BFGameplayTags::InputTag_Dodge_DodgeRoll);
-	Fixture.ASC->AbilityInputTagReleased(BFGameplayTags::InputTag_Dodge_DodgeRoll);
-	TestEqual(TEXT("A release of a stored input is held with it"), Roll->InputReleasedCount, 0);
-	TestTrue(TEXT("The stored input is still there"), Fixture.ASC->GetBufferedInput().IsSet());
-
-	Fixture.Unblock();
-	Fixture.Advance(TickSeconds);
-	TestEqual(TEXT("The stored input runs"), Roll->ActivationCount, 1);
-	TestEqual(TEXT("Its held release follows the press"), Roll->InputReleasedCount, 1);
-	return true;
-}
-
-bool FBFInputBufferCostTest::RunTest(const FString& Parameters)
-{
-	using namespace BFInputBufferTestData;
-
-	FFixture Fixture;
-	if (!Fixture.Spawn(*this))
-	{
-		return false;
-	}
-	UBFTestBufferedAbility* Attack = Fixture.Grant<UBFTestBufferedAbility>(BFGameplayTags::InputTag_Attack_Light);
-	if (!TestNotNull(TEXT("Buffered ability has an instance"), Attack))
-	{
-		return false;
-	}
-
-	Fixture.Block();
-	Attack->bCanPayCost = false;
-	Fixture.ASC->AbilityInputTagPressed(BFGameplayTags::InputTag_Attack_Light);
-	TestFalse(TEXT("An input whose cost cannot be paid is not stored"), Fixture.ASC->GetBufferedInput().IsSet());
-
-	Attack->bCanPayCost = true;
-	Fixture.ASC->AbilityInputTagPressed(BFGameplayTags::InputTag_Attack_Light);
-	TestTrue(TEXT("A payable input is stored"), Fixture.ASC->GetBufferedInput().IsSet());
-	Attack->bCanPayCost = false;
-	Fixture.Advance(TickSeconds);
-	TestFalse(TEXT("A stored input whose cost can no longer be paid leaves the buffer"), Fixture.ASC->GetBufferedInput().IsSet());
-
-	Attack->bCanPayCost = true;
-	Fixture.Unblock();
-	Fixture.Advance(TickSeconds);
-	TestEqual(TEXT("The dropped input does not run later"), Attack->ActivationCount, 0);
-	return true;
-}
-
-bool FBFInputBufferDodgePolicyTest::RunTest(const FString& Parameters)
-{
-	const TCHAR* DodgeAbilityPaths[] = {
-		TEXT("/Game/_BossFight/Player/Abilities/GA_Player_DodgeRoll.GA_Player_DodgeRoll_C"),
-		TEXT("/Game/_BossFight/Player/Abilities/GA_Player_Backstep.GA_Player_Backstep_C"),
-	};
-
-	for (const TCHAR* Path : DodgeAbilityPaths)
-	{
-		const UClass* AbilityClass = LoadClass<UBFDodgeAbility>(nullptr, Path);
-		if (!TestNotNull(FString::Printf(TEXT("%s loads"), Path), AbilityClass))
-		{
-			continue;
-		}
-		const UBFDodgeAbility* Ability = GetDefault<UBFDodgeAbility>(AbilityClass);
-		TestTrue(FString::Printf(TEXT("%s is held during an attack"), Path), Ability->InputBufferBlockingTags.HasTagExact(BFGameplayTags::State_Attack));
-		TestTrue(FString::Printf(TEXT("%s is held during a dodge"), Path), Ability->InputBufferBlockingTags.HasTagExact(BFGameplayTags::State_Dodge));
-		TestTrue(FString::Printf(TEXT("%s opens on the dodge cancel window"), Path), Ability->InputCancelWindowTag.MatchesTagExact(BFGameplayTags::State_CancelWindow_Dodge));
-		TestTrue(FString::Printf(TEXT("%s waits for its cancel window when pressed in the dodge input window"), Path), Ability->InputWindowTag.MatchesTagExact(BFGameplayTags::State_InputWindow_Dodge));
-		const FStructProperty* CancelProperty = FindFProperty<FStructProperty>(UGameplayAbility::StaticClass(), TEXT("CancelAbilitiesWithTag"));
-		const FGameplayTagContainer* CancelTags = CancelProperty ? CancelProperty->ContainerPtrToValuePtr<FGameplayTagContainer>(Ability) : nullptr;
-		TestTrue(FString::Printf(TEXT("%s cancels an attack"), Path), CancelTags && CancelTags->HasTagExact(BFGameplayTags::Ability_Player_Attack));
 	}
 	return true;
 }

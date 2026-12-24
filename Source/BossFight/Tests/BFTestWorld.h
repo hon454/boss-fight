@@ -14,6 +14,7 @@
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/GameModeBase.h"
 #include "GameFramework/WorldSettings.h"
+#include "Tests/BFTestCues.h"
 
 namespace BFTestWorldData
 {
@@ -28,6 +29,8 @@ public:
 	explicit FBFTestWorld(TSubclassOf<AGameModeBase> GameModeClass = nullptr)
 	{
 		World = UWorld::CreateWorld(EWorldType::Game, false);
+		// After the world: the cue manager may read its set anew as a world starts.
+		BFTestCues::FinishLoading();
 		FWorldContext& WorldContext = GEngine->CreateNewWorldContext(EWorldType::Game);
 		WorldContext.SetCurrentWorld(World);
 

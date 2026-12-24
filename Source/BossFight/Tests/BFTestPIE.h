@@ -7,6 +7,8 @@
 #include "Engine/GameViewportClient.h"
 #include "Engine/World.h"
 #include "Framework/Docking/TabManager.h"
+#include "Tests/AutomationCommon.h"
+#include "Tests/BFTestCues.h"
 #include "Widgets/SWindow.h"
 
 namespace BFTestPIE
@@ -21,6 +23,14 @@ namespace BFTestPIE
 			}
 		}
 		return nullptr;
+	}
+
+	// Loads the map in the editor and starts PIE on it, with the cue classes in. The latent commands queued after it wait until the match
+	// has started.
+	inline bool OpenMap(const FString& Map)
+	{
+		BFTestCues::FinishLoading();
+		return AutomationOpenMap(Map);
 	}
 
 	// Asks the editor to end PIE the way the close button of the PIE window does. The editor's override on that window only requests
