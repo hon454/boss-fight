@@ -9,9 +9,11 @@
 #include "Boss/BFBossAnimInstance.h"
 #include "Boss/BFBossBodyPushOutComponent.h"
 #include "Boss/BFBossCombatComponent.h"
+#include "Boss/BFBossHitReactionSettings.h"
 #include "Boss/BFBossLocomotionComponent.h"
 #include "Boss/BFBossProjectileComponent.h"
 #include "BossFight.h"
+#include "Combat/BFAttackDefinition.h"
 #include "Combat/BFCollisionChannels.h"
 #include "Combat/BFHitSweepComponent.h"
 #include "Combat/BFLockOnPointSet.h"
@@ -54,6 +56,17 @@ TConstArrayView<FBFLockOnPoint> ABFBossCharacter::GetLockOnPoints() const
 	return LockOnPoints ? TConstArrayView<FBFLockOnPoint>(LockOnPoints->Points) : TConstArrayView<FBFLockOnPoint>();
 }
 
+FVector ABFBossCharacter::SteadyLockOnPoint(FName BoneName, const FVector& Location) const
+{
+	const UBFBossAnimInstance* AnimInstance = GetBossAnimInstance();
+	return AnimInstance && HitReaction && !HitReaction->bLockOnFollowsFlinch ? AnimInstance->GetFlinchRemoval(BoneName).TransformPosition(Location) : Location;
+}
+
+UBFBossAnimInstance* ABFBossCharacter::GetBossAnimInstance() const
+{
+	return Cast<UBFBossAnimInstance>(GetMesh()->GetAnimInstance());
+}
+
 void ABFBossCharacter::BeginPlay()
 {
 	Super::BeginPlay();
@@ -89,6 +102,10 @@ void ABFBossCharacter::ResetForRetry()
 	if (UAnimInstance* AnimInstance = GetMesh()->GetAnimInstance())
 	{
 		AnimInstance->StopAllMontages(0.f);
+	}
+	if (UBFBossAnimInstance* BossAnimInstance = GetBossAnimInstance())
+	{
+		BossAnimInstance->ResetHitReaction();
 	}
 	ASC->RemoveActiveEffectsWithGrantedTags(FGameplayTagContainer(BFGameplayTags::Cooldown));
 	// A tree started with State.Dead on goes to Dead.
@@ -173,7 +190,7 @@ bool ABFBossCharacter::PlaySleepToEndIn(float Seconds)
 
 void ABFBossCharacter::SetEyes(float OpenAlpha, const FRotator& Look) const
 {
-	if (UBFBossAnimInstance* AnimInstance = Cast<UBFBossAnimInstance>(GetMesh()->GetAnimInstance()))
+	if (UBFBossAnimInstance* AnimInstance = GetBossAnimInstance())
 	{
 		AnimInstance->SetEyes(OpenAlpha, Look);
 	}
@@ -188,9 +205,41 @@ void ABFBossCharacter::SendStateTreeEvent(const FGameplayTag& EventTag) const
 	}
 }
 
+void ABFBossCharacter::PrepareHitReaction(const UBFBossAttackDefinition& Attack) const
+{
+	UBFBossAnimInstance* AnimInstance = GetBossAnimInstance();
+	if (AnimInstance && HitReaction)
+	{
+		AnimInstance->SetHitReactionAttack(*HitReaction, Attack);
+	}
+}
+
+void ABFBossCharacter::Flinch(const FGameplayEffectContextHandle& Context) const
+{
+	const FHitResult* Hit = Context.GetHitResult();
+	const UBFAttackDefinition* Attack = Cast<UBFAttackDefinition>(Context.GetSourceObject());
+	UBFBossAnimInstance* AnimInstance = GetBossAnimInstance();
+	// The entrance plays as it was made: a hit wakes the sleeping boss and does not bend it.
+	if (!HitReaction || !Hit || !Attack || !AnimInstance || IsInState(TEXT("Dormant")) || IsInState(TEXT("Awaken")))
+	{
+		return;
+	}
+	const AActor* Attacker = Context.GetEffectCauser() ? Context.GetEffectCauser() : Context.GetInstigator();
+	FBFBossHitReactionHit Reaction;
+	Reaction.Bone = Hit->BoneName;
+	Reaction.Weight = Attack->Weight;
+	Reaction.AttackerLocation = Attacker ? Attacker->GetActorLocation() : FVector(Hit->TraceStart);
+	Reaction.ImpactPoint = Hit->ImpactPoint;
+	Reaction.ImpactNormal = Hit->ImpactNormal;
+	const bool bFlinches = AnimInstance->AddHitReaction(*HitReaction, Reaction);
+	UE_LOG(LogBossFight, Log, TEXT("BFBossFlinch bone=%s attack=%s flinches=%d frame=%llu time=%.4f"), *Hit->BoneName.ToString(), *Attack->GetName(), bFlinches ? 1 : 0, GFrameCounter,
+		GetWorld()->GetTimeSeconds());
+}
+
 void ABFBossCharacter::HandleDamaged(const FGameplayEffectContextHandle& Context, float Damage)
 {
 	Super::HandleDamaged(Context, Damage);
+	Flinch(Context);
 	if (UBFIntroSubsystem* Intro = GetWorld()->GetSubsystem<UBFIntroSubsystem>())
 	{
 		Intro->HandleBossDamaged(*this);
@@ -204,6 +253,10 @@ void ABFBossCharacter::HandleOutOfHP(const FGameplayEffectContextHandle& Context
 
 	UBFAbilitySystemComponent* ASC = GetBFAbilitySystemComponent();
 	ASC->AddLooseGameplayTag(BFGameplayTags::State_Dead);
+	if (UBFBossAnimInstance* AnimInstance = GetBossAnimInstance())
+	{
+		AnimInstance->LetGoOfHitReaction();
+	}
 	// Cancel here so an attack in flight ends even without a StateTree (tests, cheats).
 	ASC->CancelAllAbilities();
 	// The tree goes to Dead on this event. A tree started later sees State.Dead and enters Dead too.

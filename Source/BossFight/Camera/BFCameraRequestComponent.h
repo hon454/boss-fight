@@ -42,6 +42,9 @@ public:
 	EBFCameraRig GetRequestedRig() const { return RequestedRig; }
 	AActor* GetLockOnTarget() const { return LockOnTarget.Get(); }
 	FName GetLockOnPointName() const { return LockOnPointName; }
+	// An invisible actor at Location that the lock-on rig looks at. The rig reads places from actors and bones only, and a bone
+	// shakes when its owner is hit.
+	AActor* PlaceLockOnMark(const FVector& Location);
 	const FBFCameraYawDeadZone& GetLockOnYawDeadZone() const { return LockOnYawDeadZone; }
 
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
@@ -58,4 +61,5 @@ private:
 	FName LockOnPointName;
 	FBFCameraYawDeadZone LockOnYawDeadZone;
 	TWeakObjectPtr<AActor> CameraActor;
+	TWeakObjectPtr<AActor> LockOnMark;
 };

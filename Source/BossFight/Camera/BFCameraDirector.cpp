@@ -22,7 +22,7 @@ protected:
 	virtual void OnRun(const UE::Cameras::FCameraDirectorEvaluationParams& Params, UE::Cameras::FCameraDirectorEvaluationResult& OutResult) override;
 
 private:
-	bool WriteLockOnTarget(const UBFCameraDirector& Director, AActor& Target, FName PointName);
+	bool WriteLockOnTarget(const UBFCameraDirector& Director, UBFCameraRequestComponent& Request, AActor& Target);
 
 	const UCameraRigAsset* LastRig = nullptr;
 	bool bReportedWriteFailure = false;
@@ -41,12 +41,12 @@ void FBFCameraDirectorEvaluator::OnRun(const UE::Cameras::FCameraDirectorEvaluat
 
 	const APlayerController* PlayerController = Context->GetPlayerController();
 	const APawn* Pawn = PlayerController ? PlayerController->GetPawn() : nullptr;
-	const UBFCameraRequestComponent* Request = Pawn ? Pawn->FindComponentByClass<UBFCameraRequestComponent>() : nullptr;
+	UBFCameraRequestComponent* Request = Pawn ? Pawn->FindComponentByClass<UBFCameraRequestComponent>() : nullptr;
 
 	const UCameraRigAsset* ChosenRig = Director->FreeRig;
 	AActor* Target = Request ? Request->GetLockOnTarget() : nullptr;
 	if (Request && Request->GetRequestedRig() == EBFCameraRig::LockOn && Target && Director->LockOnRig
-		&& WriteLockOnTarget(*Director, *Target, Request->GetLockOnPointName()))
+		&& WriteLockOnTarget(*Director, *Request, *Target))
 	{
 		ChosenRig = Director->LockOnRig;
 	}
@@ -63,17 +63,13 @@ void FBFCameraDirectorEvaluator::OnRun(const UE::Cameras::FCameraDirectorEvaluat
 	}
 }
 
-bool FBFCameraDirectorEvaluator::WriteLockOnTarget(const UBFCameraDirector& Director, AActor& Target, FName PointName)
+bool FBFCameraDirectorEvaluator::WriteLockOnTarget(const UBFCameraDirector& Director, UBFCameraRequestComponent& Request, AActor& Target)
 {
 	FCameraObjectInterfaceParameterDefinition Definition;
 	const bool bFoundDefinition = Director.LockOnRig->FindParameterDefinitionByName(Director.LockOnTargetsParameterName, Definition);
 
 	FCameraActorTargetInfo TargetInfo;
-	TargetInfo.Actor = &Target;
-	if (BFLockOnTargeting::FindPointMesh(Target, PointName))
-	{
-		TargetInfo.BoneName = PointName;
-	}
+	TargetInfo.Actor = Request.PlaceLockOnMark(BFLockOnTargeting::GetPointLocation(Target, Request.GetLockOnPointName()));
 
 	UE::Cameras::FCameraContextDataTable& Table = GetEvaluationContext()->GetInitialResult().ContextDataTable;
 	const UScriptStruct* TargetInfoStruct = FCameraActorTargetInfo::StaticStruct();

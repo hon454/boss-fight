@@ -24,4 +24,7 @@ class BOSSFIGHT_API IBFTargetable
 
 public:
 	virtual TConstArrayView<FBFLockOnPoint> GetLockOnPoints() const = 0;
+
+	// Where a lock-on to the bone looks, given where the bone is. A target that shakes from hits can keep the camera out of it.
+	virtual FVector SteadyLockOnPoint(FName BoneName, const FVector& Location) const { return Location; }
 };

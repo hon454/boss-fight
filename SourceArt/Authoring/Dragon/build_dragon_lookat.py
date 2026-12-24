@@ -6,7 +6,7 @@
 #   result = build_lookat_control_rig()
 #   result = await insert_lookat_node(call_tool)
 # Saves only the assets it builds, by path. Re-running rebuilds the rig graph and the node.
-# Run build_dragon_eyelids.py again afterwards.
+# A rerun puts the new node in the place of the old one. The nodes of build_dragon_eyelids.py and build_dragon_hit_reaction.py stay.
 import json
 
 import unreal
@@ -166,22 +166,32 @@ async def insert_lookat_node(call_tool):
     blueprint = unreal.load_asset(ANIM_BLUEPRINT)
     graph = {'refPath': blueprint.get_path_name() + ':AnimGraph'}
     nodes = await call_tool(BLUEPRINT_TOOLS + 'FindNodes', graph=graph)
-    root = slot = None
-    for node in nodes:
-        ref = node['refPath']
-        if 'AnimGraphNode_Root' in ref:
-            root = ref
-        elif 'AnimGraphNode_Slot' in ref:
-            slot = ref
-        elif 'AnimGraphNode_ControlRig' in ref or 'K2Node_VariableGet' in ref:
-            await call_tool(BLUEPRINT_TOOLS + 'DeleteNode', node={'refPath': ref})
+    refs = [node['refPath'] for node in nodes]
+    root = next((ref for ref in refs if 'AnimGraphNode_Root' in ref), None)
+    slot = next((ref for ref in refs if 'AnimGraphNode_Slot' in ref), None)
     if not root or not slot:
         raise RuntimeError('ABP_Dragon needs the slot and the output pose; run build_dragon_base.py first')
 
-    slot_info = (await call_tool(BLUEPRINT_TOOLS + 'GetNodeInfos', nodes=[{'refPath': slot}]))[0]
-    if slot_info['outputPins'][0]['connectedPins']:
-        await call_tool(BLUEPRINT_TOOLS + 'DisconnectPins', outputPin=_pin(slot, 0, 'EGPD_Output'), inputPin=_pin(root, 0, 'EGPD_Input'))
-    rig_node = (await call_tool(BLUEPRINT_TOOLS + 'CreateNode', graph=graph, typeId='Misc.|ControlRig', pos={'x': 50, 'y': 0}))['refPath']
+    async def info(ref):
+        return (await call_tool(BLUEPRINT_TOOLS + 'GetNodeInfos', nodes=[{'refPath': ref}]))[0]
+
+    before, after = _pin(slot, 0, 'EGPD_Output'), _pin(root, 0, 'EGPD_Input')
+    old_rig = next((ref for ref in refs if 'AnimGraphNode_ControlRig' in ref), None)
+    if old_rig:
+        # The new node takes the old one's place: what other scripts put before and after the rig stays.
+        old = await info(old_rig)
+        after = (old['outputPins'][0]['connectedPins'] or [after])[0]
+        for pin in old['inputPins']:
+            for linked in pin['connectedPins']:
+                if pin['name'] == 'Source':
+                    before = linked
+                elif 'K2Node_VariableGet' in linked['node']['refPath']:
+                    await call_tool(BLUEPRINT_TOOLS + 'DeleteNode', node={'refPath': linked['node']['refPath']})
+        await call_tool(BLUEPRINT_TOOLS + 'DeleteNode', node={'refPath': old_rig})
+    elif (await info(slot))['outputPins'][0]['connectedPins']:
+        await call_tool(BLUEPRINT_TOOLS + 'DisconnectPins', outputPin=before, inputPin=after)
+    graph_object = unreal.find_object(None, graph['refPath'])
+    rig_node = unreal.BFAnimationAuthoringLibrary.add_anim_graph_node(graph_object, unreal.AnimGraphNode_ControlRig, unreal.Vector2D(50, 0)).get_path_name()
     rig = unreal.load_asset(DRAGON_FOLDER + '/' + CONTROL_RIG)
     node_object = unreal.find_object(None, rig_node)
     anim_node = node_object.get_editor_property('node')
@@ -194,19 +204,18 @@ async def insert_lookat_node(call_tool):
     if len(names) != len(set(names)):
         raise RuntimeError('two input pins share a name: %s' % names)
     inputs = {pin['name']: pin['pinId']['indexId'] for pin in infos[0]['inputPins']}
-    await call_tool(BLUEPRINT_TOOLS + 'ConnectPins', outputPin=_pin(slot, 0, 'EGPD_Output'), inputPin=_pin(rig_node, inputs['Source'], 'EGPD_Input'))
-    await call_tool(BLUEPRINT_TOOLS + 'ConnectPins', outputPin=_pin(rig_node, 0, 'EGPD_Output'), inputPin=_pin(root, 0, 'EGPD_Input'))
+    await call_tool(BLUEPRINT_TOOLS + 'ConnectPins', outputPin=before, inputPin=_pin(rig_node, inputs['Source'], 'EGPD_Input'))
+    await call_tool(BLUEPRINT_TOOLS + 'ConnectPins', outputPin=_pin(rig_node, 0, 'EGPD_Output'), inputPin=after)
 
     getters = {}
     for offset, (rig_variable, source) in enumerate(list(PIN_SOURCES.items()) + [('Alpha', NODE_ALPHA_SOURCE)]):
-        # Getter ids look like 'Variables|LookAt|GetLookatTarget': the palette changes the case.
-        types = await call_tool(BLUEPRINT_TOOLS + 'FindNodeTypes', graph=graph, typeIdFilter=source)
-        exact = [t for t in types if t.startswith('Variables|') and t.split('|')[-1].lower() == ('Get' + source).lower()]
-        if not exact:
-            raise RuntimeError('no getter for %s: %s' % (source, types[:8]))
-        getter = (await call_tool(BLUEPRINT_TOOLS + 'CreateNode', graph=graph, typeId=exact[0], pos={'x': -250, 'y': 200 + offset * 60}))['refPath']
+        found = await call_tool(BLUEPRINT_TOOLS + 'FindNodeReferences', graph=graph, query=source)
+        reference = next((f['reference'] for f in found if f['reference'] == 'self.' + source), None)
+        if not reference:
+            raise RuntimeError('no getter for ' + source)
+        getter = (await call_tool(BLUEPRINT_TOOLS + 'CreateNode', graph=graph, reference=reference, pos={'x': -250, 'y': 200 + offset * 60}))['refPath']
         await call_tool(BLUEPRINT_TOOLS + 'ConnectPins', outputPin=_pin(getter, 0, 'EGPD_Output'), inputPin=_pin(rig_node, inputs[rig_variable], 'EGPD_Input'))
-        getters[rig_variable] = exact[0]
+        getters[rig_variable] = reference
 
     compiled = await call_tool(BLUEPRINT_TOOLS + 'CompileBlueprint', blueprint={'refPath': blueprint.get_path_name()}, bWarningsAsErrors=True)
     saved = unreal.EditorAssetLibrary.save_loaded_asset(blueprint, False)

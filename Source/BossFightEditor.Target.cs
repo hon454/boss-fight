@@ -12,5 +12,6 @@ public class BossFightEditorTarget : TargetRules
 		IncludeOrderVersion = EngineIncludeOrderVersion.Unreal5_9;
 		ExtraModuleNames.Add("BossFight");
 		ExtraModuleNames.Add("BossFightEditor");
+		ExtraModuleNames.Add("BossFightUncookedOnly");
 	}
 }

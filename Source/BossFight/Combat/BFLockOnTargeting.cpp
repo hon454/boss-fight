@@ -1,6 +1,7 @@
 #include "Combat/BFLockOnTargeting.h"
 
 #include "BossFight.h"
+#include "Combat/BFTargetable.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "GameFramework/Actor.h"
 
@@ -284,7 +285,13 @@ bool IsMissingBone(const AActor& Target, FName BoneName)
 FVector GetPointLocation(const AActor& Target, FName BoneName)
 {
 	const USkeletalMeshComponent* Mesh = FindPointMesh(Target, BoneName);
-	return Mesh ? Mesh->GetBoneLocation(BoneName) : Target.GetActorLocation();
+	if (!Mesh)
+	{
+		return Target.GetActorLocation();
+	}
+	const FVector Location = Mesh->GetBoneLocation(BoneName);
+	const IBFTargetable* Targetable = Cast<IBFTargetable>(&Target);
+	return Targetable ? Targetable->SteadyLockOnPoint(BoneName, Location) : Location;
 }
 
 TOptional<float> GetFacingYaw(const FVector& PlayerLocation, const FVector& PointLocation, float MinHorizontalDistance)

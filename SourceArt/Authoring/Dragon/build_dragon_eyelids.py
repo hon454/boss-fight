@@ -7,11 +7,11 @@
 # UBFIntroSubsystem decides when and where to; UBFBossAnimInstance holds the two values. At 0 the lids and the gaze are the slot's.
 # The roll is always on: the mesh has the slit of the pupil lying aslant, and the roll stands it up on a level head (the user, 2026-12-22).
 # It comes after the look and after the clip, so it turns the eyeball about the pupil wherever the eye points.
-# Order: build_dragon_base.py, build_dragon_lookat.py, this script. Run this again after either of the others.
+# Order: build_dragon_base.py, build_dragon_lookat.py, this script. Run this again after build_dragon_base.py.
 # Run in the editor with Tools\Editor.ps1 python from the workspace that should own the result:
 #   exec(open(unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_dir()) + 'SourceArt/Authoring/Dragon/build_dragon_eyelids.py', encoding='utf-8').read())
 #   result = await insert_eye_nodes(call_tool)
-# Saves only ABP_Dragon. A rerun deletes the nodes of the last run first.
+# Saves only ABP_Dragon. A rerun deletes the nodes of the last run first. What stands after the rig (build_dragon_hit_reaction.py) stays.
 import unreal
 
 ANIM_BLUEPRINT = '/Game/_BossFight/Dragon/ABP_Dragon'
@@ -66,8 +66,19 @@ async def insert_eye_nodes(call_tool):
         reference = next(f['reference'] for f in found if f['reference'] == 'self.' + variable)
         return (await call_tool(BLUEPRINT_TOOLS + 'CreateNode', graph=graph, reference=reference, pos={'x': x, 'y': y}))['refPath']
 
-    removed = []
+    async def after_the_rig():
+        found, ref = [], next((ref for ref in await nodes() if 'AnimGraphNode_ControlRig' in ref), None)
+        while ref:
+            linked = (await info(ref))['outputPins']
+            linked = linked[0]['connectedPins'] if linked else []
+            ref = linked[0]['node']['refPath'] if linked else None
+            found.append(ref)
+        return found
+
+    removed, kept = [], await after_the_rig()
     for ref in await nodes():
+        if ref in kept:
+            continue
         own_getter = 'K2Node_VariableGet' in ref and any(pin['name'] in (OPEN_SOURCE, LOOK_SOURCE) for pin in (await info(ref))['outputPins'])
         if own_getter or any(name in ref for name in OWN_CLASSES):
             removed.append(ref.rsplit('.', 1)[-1])

@@ -2,6 +2,7 @@
 
 #include "BossFight.h"
 #include "Camera/BFCameraSettings.h"
+#include "Components/SceneComponent.h"
 #include "Engine/World.h"
 #include "GameFramework/GameplayCameraActor.h"
 #include "GameFramework/GameplayCameraComponent.h"
@@ -58,6 +59,29 @@ void UBFCameraRequestComponent::ClearLockOn()
 	RequestFreeRig();
 }
 
+AActor* UBFCameraRequestComponent::PlaceLockOnMark(const FVector& Location)
+{
+	AActor* Mark = LockOnMark.Get();
+	if (!Mark)
+	{
+		FActorSpawnParameters Params;
+		Params.Owner = GetOwner();
+		Params.ObjectFlags |= RF_Transient;
+		Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+		Mark = GetWorld()->SpawnActor<AActor>(Params);
+		if (!Mark)
+		{
+			return nullptr;
+		}
+		USceneComponent* Root = NewObject<USceneComponent>(Mark);
+		Mark->SetRootComponent(Root);
+		Root->RegisterComponent();
+		LockOnMark = Mark;
+	}
+	Mark->SetActorLocation(Location);
+	return Mark;
+}
+
 void UBFCameraRequestComponent::AddStickLookInput(const FVector2D& Axis, float DeltaSeconds)
 {
 	if (Settings)
@@ -79,6 +103,10 @@ void UBFCameraRequestComponent::EndPlay(const EEndPlayReason::Type EndPlayReason
 	if (AActor* Existing = CameraActor.Get())
 	{
 		Existing->Destroy();
+	}
+	if (AActor* Mark = LockOnMark.Get())
+	{
+		Mark->Destroy();
 	}
 	Super::EndPlay(EndPlayReason);
 }

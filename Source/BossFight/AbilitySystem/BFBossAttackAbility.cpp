@@ -14,6 +14,7 @@
 #include "Boss/BFBossLocomotionRules.h"
 #include "Boss/BFBossProjectileComponent.h"
 #include "BossFight.h"
+#include "Character/BFBossCharacter.h"
 #include "Combat/BFAttackDefinition.h"
 #include "Combat/BFDamageApplication.h"
 #include "Combat/BFHitSweepComponent.h"
@@ -84,6 +85,11 @@ void UBFBossAttackAbility::ActivateAbility(const FGameplayAbilitySpecHandle Hand
 	if (UBFBossProjectileComponent* Projectiles = GetAvatarActorFromActorInfo()->FindComponentByClass<UBFBossProjectileComponent>())
 	{
 		Projectiles->ResetHitHistory();
+	}
+
+	if (const ABFBossCharacter* Boss = Cast<ABFBossCharacter>(GetAvatarActorFromActorInfo()))
+	{
+		Boss->PrepareHitReaction(*CurrentAttack);
 	}
 
 	UAbilityTask_WaitGameplayEvent* HitTask = UAbilityTask_WaitGameplayEvent::WaitGameplayEvent(this, BFGameplayTags::Event_Hit, nullptr, false, true);

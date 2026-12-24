@@ -4,7 +4,7 @@
 #   result = await build_dragon_anim_blueprint(call_tool)
 #   result = await build_dragon_blueprint(call_tool)
 # Saves only the assets it builds, by path. Re-running rebuilds the anim graph and rewrites the blueprint values.
-# Run build_dragon_eyelids.py again afterwards.
+# The anim graph starts from nothing: run build_dragon_lookat.py, build_dragon_eyelids.py and build_dragon_hit_reaction.py again afterwards.
 import json
 
 import unreal
@@ -33,8 +33,9 @@ async def _connect(call_tool, source, source_index, target, target_index):
     await call_tool(BLUEPRINT_TOOLS + 'ConnectPins', outputPin=_pin(source, source_index, 'EGPD_Output'), inputPin=_pin(target, target_index, 'EGPD_Input'))
 
 
-async def _create(call_tool, graph, type_id, x, y):
-    return await call_tool(BLUEPRINT_TOOLS + 'CreateNode', graph=graph, typeId=type_id, pos={'x': x, 'y': y})
+def _create(graph, node_class, x, y):
+    graph_object = unreal.find_object(None, graph['refPath'])
+    return {'refPath': unreal.BFAnimationAuthoringLibrary.add_anim_graph_node(graph_object, node_class, unreal.Vector2D(x, y)).get_path_name()}
 
 
 async def _set(call_tool, ref_path, values):
@@ -71,9 +72,9 @@ async def build_dragon_anim_blueprint(call_tool):
     if not root:
         raise RuntimeError('AnimGraph has no output pose')
 
-    idle = await _create(call_tool, graph, 'Animation|Sequences|SequencePlayer', -600, 0)
+    idle = _create(graph, unreal.AnimGraphNode_SequencePlayer, -600, 0)
     await _set(call_tool, idle['refPath'], {'Node': {'Sequence': IDLE_CLIP, 'bLoopAnimation': True}})
-    slot = await _create(call_tool, graph, "Animation|Montage|Slot'DefaultSlot'", -250, 0)
+    slot = _create(graph, unreal.AnimGraphNode_Slot, -250, 0)
     await _connect(call_tool, idle, 0, slot, 0)
     await _connect(call_tool, slot, 0, root, 0)
 

@@ -4,9 +4,12 @@
 #include "Combat/BFTargetable.h"
 #include "BFBossCharacter.generated.h"
 
+class UBFBossAnimInstance;
+class UBFBossAttackDefinition;
 class UBFBossAttributeSet;
 class UBFBossBodyPushOutComponent;
 class UBFBossCombatComponent;
+class UBFBossHitReactionSettings;
 class UBFBossLocomotionComponent;
 class UBFCombatAttributeSet;
 class UBFHitSweepComponent;
@@ -30,6 +33,7 @@ public:
 	bool bStartAIOnBeginPlay = true;
 
 	virtual TConstArrayView<FBFLockOnPoint> GetLockOnPoints() const override;
+	virtual FVector SteadyLockOnPoint(FName BoneName, const FVector& Location) const override;
 
 	UBFBossCombatComponent* GetCombat() const { return Combat; }
 	UBFBossLocomotionComponent* GetLocomotion() const { return Locomotion; }
@@ -48,9 +52,15 @@ public:
 	bool PlaySleepToEndIn(float Seconds);
 	void SetEyes(float OpenAlpha, const FRotator& Look) const;
 	bool IsInState(FName StateName) const;
+	// Tells the hit reaction which parts the attack needs to be still, and when.
+	void PrepareHitReaction(const UBFBossAttackDefinition& Attack) const;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Lock-On")
 	TObjectPtr<const UBFLockOnPointSet> LockOnPoints;
+
+	// Empty keeps the boss from flinching.
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Hit Reaction")
+	TObjectPtr<const UBFBossHitReactionSettings> HitReaction;
 
 protected:
 	virtual void BeginPlay() override;
@@ -58,6 +68,8 @@ protected:
 	virtual void HandleOutOfHP(const FGameplayEffectContextHandle& Context, float Damage) override;
 
 private:
+	UBFBossAnimInstance* GetBossAnimInstance() const;
+	void Flinch(const FGameplayEffectContextHandle& Context) const;
 	// The montage of the boss's state. Null when the boss is not in the state or plays nothing.
 	UAnimMontage* GetMontageIn(FName StateName) const;
 	// Does nothing while the tree does not run: the engine warns about an event sent to a stopped tree.

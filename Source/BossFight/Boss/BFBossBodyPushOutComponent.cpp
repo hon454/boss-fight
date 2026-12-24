@@ -1,5 +1,6 @@
 #include "Boss/BFBossBodyPushOutComponent.h"
 
+#include "Boss/BFBossAnimInstance.h"
 #include "Boss/BFBossBodyPushOutSettings.h"
 #include "Boss/BFBossCombatComponent.h"
 #include "BossFight.h"
@@ -100,7 +101,7 @@ void UBFBossBodyPushOutComponent::Follow(ACharacter* Character)
 	}
 }
 
-void UBFBossBodyPushOutComponent::GetBlockingBodies(TArray<FBFPushBody>& OutBodies) const
+void UBFBossBodyPushOutComponent::GetBlockingBodies(TArray<FBFPushBody>& OutBodies, EBFFlinchBodies Flinch) const
 {
 	OutBodies.Reset();
 	const USkeletalMeshComponent* Mesh = GetBossMesh();
@@ -109,13 +110,15 @@ void UBFBossBodyPushOutComponent::GetBlockingBodies(TArray<FBFPushBody>& OutBodi
 	{
 		return;
 	}
+	const UBFBossAnimInstance* AnimInstance = Flinch == EBFFlinchBodies::Without ? Cast<UBFBossAnimInstance>(Mesh->GetAnimInstance()) : nullptr;
 	for (const USkeletalBodySetup* Setup : Asset->SkeletalBodySetups)
 	{
 		if (!Setup || (Settings && Settings->PassThroughBones.Contains(Setup->BoneName)))
 		{
 			continue;
 		}
-		const FTransform Bone = Mesh->GetSocketTransform(Setup->BoneName);
+		const FTransform Shown = Mesh->GetSocketTransform(Setup->BoneName);
+		const FTransform Bone = AnimInstance ? Shown * AnimInstance->GetFlinchRemoval(Setup->BoneName) : Shown;
 		const float Scale = Bone.GetMinimumAxisScale();
 		for (const FKSphylElem& Capsule : Setup->AggGeom.SphylElems)
 		{
@@ -146,9 +149,19 @@ float UBFBossBodyPushOutComponent::PushOut(ACharacter& Character, float DeltaSec
 		MoveAgainstWorld(Character, BFBossBodyPushOutRules::LimitPush(Push, Settings->bLimitPushSpeed ? Settings->MaxPushSpeed : 0.f, DeltaSeconds));
 	}
 
-	// The engine's own depenetration lifts the player onto the body, so movement ignores the boss until the push has finished.
+	// The engine's own depenetration lifts the player onto the body, so movement ignores the boss until the push has finished and
+	// while a flinching part passes over the player.
 	const FBFPushCapsule Moved = Shape();
-	SetMovesThroughBoss(Character, Bodies.ContainsByPredicate([&Moved](const FBFPushBody& Body) { return BFBossBodyPushOutRules::PenetrationDepth(Body, Moved) > 0.f; }));
+	const auto Overlaps = [&Moved](const FBFPushBody& Body) { return BFBossBodyPushOutRules::PenetrationDepth(Body, Moved) > 0.f; };
+	bool bOverlaps = Bodies.ContainsByPredicate(Overlaps);
+	const USkeletalMeshComponent* Mesh = GetBossMesh();
+	const UBFBossAnimInstance* AnimInstance = Mesh ? Cast<UBFBossAnimInstance>(Mesh->GetAnimInstance()) : nullptr;
+	if (!bOverlaps && AnimInstance && AnimInstance->IsHitReacting())
+	{
+		GetBlockingBodies(Bodies, EBFFlinchBodies::With);
+		bOverlaps = Bodies.ContainsByPredicate(Overlaps);
+	}
+	SetMovesThroughBoss(Character, bOverlaps);
 	return FVector::Dist(Start, Capsule->GetComponentLocation());
 }
 

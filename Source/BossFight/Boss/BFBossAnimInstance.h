@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Animation/AnimInstance.h"
+#include "Boss/BFBossHitReaction.h"
 #include "Boss/BFBossLookAtRules.h"
 #include "Boss/BFBossLookAtSettings.h"
 #include "BFBossAnimInstance.generated.h"
@@ -12,6 +13,7 @@ class BOSSFIGHT_API UBFBossAnimInstance : public UAnimInstance
 
 public:
 	virtual void NativeUpdateAnimation(float DeltaSeconds) override;
+	virtual void NativePostEvaluateAnimation() override;
 
 	void SetLookAtTarget(AActor* Target);
 	void SetLookAtEnabled(bool bEnabled);
@@ -29,6 +31,19 @@ public:
 
 	// The eyes of a clip with shut eyes: 0 leaves the clip's eyelids, 1 opens them. Look turns both eyeballs in their bone's own space.
 	void SetEyes(float OpenAlpha, const FRotator& Look);
+
+	// Makes the part that Hit struck flinch. Hit is in world space. False when no part flinches.
+	bool AddHitReaction(const UBFBossHitReactionSettings& Settings, const FBFBossHitReactionHit& Hit);
+	// Names the attack that starts, so the parts it hits or breathes fire with hold still in time.
+	void SetHitReactionAttack(const UBFBossHitReactionSettings& Settings, const UBFBossAttackDefinition& Attack);
+	// Fades the flinches out and takes no more hits, until the reset.
+	void LetGoOfHitReaction();
+	void ResetHitReaction();
+	bool IsHitReacting() const { return HitReaction.IsReacting(); }
+	// Turns a place that rides on the bone or socket, in world space, into the one it has in the animation without the flinch.
+	FTransform GetFlinchRemoval(FName BoneOrSocket) const;
+	// For the anim nodes.
+	FBFBossHitReactionPose& GetHitReactionPose() { return HitReactionPose; }
 
 	UPROPERTY(BlueprintReadOnly, Category = "Eyes")
 	float EyesOpenAlpha = 0.f;
@@ -69,6 +84,8 @@ public:
 private:
 	AActor* ResolveLookAtTarget() const;
 	void UpdateLookAt(float DeltaSeconds);
+	void UpdateHitReaction(float DeltaSeconds);
+	bool ConfigureHitReaction(const UBFBossHitReactionSettings& Settings);
 
 	UPROPERTY(EditDefaultsOnly, Category = "Look At")
 	TObjectPtr<const UBFBossLookAtSettings> LookAtSettings;
@@ -85,4 +102,9 @@ private:
 	// The look-at weight before easing; LookAtAlpha is this eased.
 	float LookAtBlend = 0.f;
 	bool bLookAtEnabled = true;
+
+	FBFBossHitReaction HitReaction;
+	FBFBossHitReactionPose HitReactionPose;
+	// The moves in the pose the mesh shows now. The nodes write those of the next pose while the graph runs.
+	TArray<FBFBossHitReactionMove> ShownMoves;
 };

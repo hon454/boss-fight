@@ -8,6 +8,12 @@ class ACharacter;
 class UBFBossBodyPushOutSettings;
 class USkeletalMeshComponent;
 
+enum class EBFFlinchBodies : uint8
+{
+	Without,
+	With
+};
+
 // Moves the player out of the boss's physics asset bodies after the boss's pose and before the player's own movement.
 UCLASS(ClassGroup = Boss, meta = (BlueprintSpawnableComponent))
 class BOSSFIGHT_API UBFBossBodyPushOutComponent : public UActorComponent
@@ -23,8 +29,9 @@ public:
 	// Returns the distance the character was moved.
 	float PushOut(ACharacter& Character, float DeltaSeconds);
 
-	// The bodies that block a character, at the mesh's current pose.
-	void GetBlockingBodies(TArray<FBFPushBody>& OutBodies) const;
+	// The bodies that block a character, at the mesh's current pose. They push from where the animation has them, so a flinch does not
+	// push the player.
+	void GetBlockingBodies(TArray<FBFPushBody>& OutBodies, EBFFlinchBodies Flinch = EBFFlinchBodies::Without) const;
 
 	virtual void TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;
 
