@@ -5,17 +5,21 @@
 #include "AbilitySystemComponent.h"
 #include "AbilitySystem/BFAbilitySystemComponent.h"
 #include "AbilitySystem/BFCombatAttributeSet.h"
+#include "AbilitySystem/BFDeathAbility.h"
 #include "AbilitySystem/BFGameplayTags.h"
 #include "AbilitySystem/BFPlayerAttributeSet.h"
 #include "ActiveSound.h"
 #include "Animation/AnimInstance.h"
 #include "Animation/AnimMontage.h"
+#include "AnimNotifies/AnimNotify_PlayMontageNotify.h"
 #include "AudioDevice.h"
 #include "AudioThread.h"
 #include "BossFight.h"
 #include "Boss/BFBossCombatComponent.h"
 #include "Boss/BFBossCombatSettings.h"
 #include "Character/BFBossCharacter.h"
+#include "Character/BFDamageReactionSettings.h"
+#include "Character/BFDeathRules.h"
 #include "Character/BFPlayerCharacter.h"
 #include "Character/BFPlayerMovementSettings.h"
 #include "Combat/BFLockOnComponent.h"
@@ -158,6 +162,28 @@ namespace BFSmokeTestData
 		FCriticalSection Lock;
 		TSet<FName> Now;
 		TMap<FName, double> LastHeardAt;
+		// The start of the frame that last heard the sound plus the length of the frame before it: how far the device's fade reaches in that frame.
+		TMap<FName, double> FadeReach;
+	};
+
+	// What the run saw while a banner showed, for the result menu that opens after it.
+	struct FBannerWatch
+	{
+		// How often the run found the banner on screen. Long frames can step over a short one.
+		int32 Looks = 0;
+		uint64 LastLookFrame = 0;
+		int32 Menus = 0;
+		// From the frame that ended the banner: how late the menu after it may open.
+		float LongestFrameSeconds = 0.f;
+	};
+
+	// How a dead body dissolved, looked at once a frame from the death on. The times are world seconds.
+	struct FDissolveWatch
+	{
+		double DiedAt = -1.0;
+		double DissolvedAt = -1.0;
+		// Of the frames from the death to the end of the dissolve.
+		float LongestFrameSeconds = 0.f;
 	};
 
 	struct FRun
@@ -167,6 +193,10 @@ namespace BFSmokeTestData
 		TWeakObjectPtr<ABFBossCharacter> Dragon;
 		FVector PlayerStartLocation = FVector::ZeroVector;
 		FVector DragonStartLocation = FVector::ZeroVector;
+		// The last retry as it ended its call, before any frame moved the player on.
+		int32 RetrySeen = 0;
+		float PlayerOffsetAtRetry = -1.f;
+		double RetryWorldSeconds = 0.0;
 		double StartedAt = 0.0;
 		double KilledAt = 0.0;
 		double DragonKilledAt = 0.0;
@@ -175,7 +205,8 @@ namespace BFSmokeTestData
 		// What the run saw when a banner left the screen.
 		int32 RetriesWhenDeathBannerEnded = -1;
 		bool bDeathBannerEndedOnItsOwn = false;
-		int32 MenusWhenVictoryBannerEnded = -1;
+		FBannerWatch BannerWatch;
+		FDissolveWatch DissolveWatch;
 		// The result menu's blackout when the menu was first seen active, and its black image, to see it gone after the retry.
 		float BlackoutWhenMenuOpened = -1.f;
 		TWeakObjectPtr<UImage> ResultBlackout;
@@ -187,6 +218,8 @@ namespace BFSmokeTestData
 		// What the banners' sounds did since the last look, in order, with the map loads between them (Q-024).
 		TArray<FString> ResultSounds;
 		double ResultSoundFadingAt = 0.0;
+		// The start of the frame before the one the fade starts in.
+		double ResultSoundFadingFrom = 0.0;
 		TSharedRef<FHeardSounds, ESPMode::ThreadSafe> Heard = MakeShared<FHeardSounds, ESPMode::ThreadSafe>();
 		int32 QuitRequests = 0;
 		uint64 QuitRequestFrame = 0;
@@ -613,6 +646,31 @@ namespace BFSmokeTestData
 		return Layer ? Layer->GetMenuCount() : -1;
 	}
 
+	// For a wait until the banner leaves the screen. The menus are counted while the banner shows and in the frame that ends it. A frame as
+	// long as the menu's delay can end the banner and open the menu at once, so such a frame is not counted.
+	bool WatchBanner(FRun& Run)
+	{
+		if (!IsBannerOnScreen(Run))
+		{
+			const float FrameSeconds = Run.World.IsValid() ? Run.World->GetDeltaSeconds() : 0.f;
+			Run.BannerWatch.LongestFrameSeconds = FMath::Max(Run.BannerWatch.LongestFrameSeconds, FrameSeconds);
+			const ABFHUD* HUD = FindHUD(Run);
+			const UBFResultSettings* Settings = HUD ? HUD->ResultSettings.Get() : nullptr;
+			const bool bEndedInThisFrame = Run.BannerWatch.Looks > 0 && GFrameCounter == Run.BannerWatch.LastLookFrame + 1;
+			if (bEndedInThisFrame && Settings && FrameSeconds < Settings->MenuDelaySeconds)
+			{
+				Run.BannerWatch.LastLookFrame = 0;
+				Run.BannerWatch.Menus = FMath::Max(Run.BannerWatch.Menus, MenuCount(Run));
+				UE_LOG(LogBossFight, Log, TEXT("BFSmoke banner ended in this frame menus=%d frame=%.4f menu_delay=%.4f"), MenuCount(Run), FrameSeconds, Settings->MenuDelaySeconds);
+			}
+			return false;
+		}
+		++Run.BannerWatch.Looks;
+		Run.BannerWatch.LastLookFrame = GFrameCounter;
+		Run.BannerWatch.Menus = FMath::Max(Run.BannerWatch.Menus, MenuCount(Run));
+		return true;
+	}
+
 	UCommonUIActionRouterBase* FindRouter(const FRun& Run)
 	{
 		const APlayerController* Controller = FindController(Run);
@@ -687,8 +745,15 @@ namespace BFSmokeTestData
 		const float MaxFlask = PlayerASC->GetNumericAttribute(UBFPlayerAttributeSet::GetMaxFlaskChargesAttribute());
 		Test.TestTrue(TEXT("The player's max Flask charges are above 0"), MaxFlask > 0.f);
 		Test.TestEqual(TEXT("The player's Flask charges are full"), Flask, MaxFlask);
+		// A stick held through the death walks the player on from the next frame, farther in a longer one. So the place is taken in the
+		// retry's own call, and here the player is no farther than it could have walked since with the stick still held.
+		Test.TestEqual(TEXT("The retry that placed the player"), Run.RetrySeen, ExpectedRetries);
+		Test.TestTrue(FString::Printf(TEXT("The retry puts the player at the player start (off by %.1f cm, limit %.0f)"), Run.PlayerOffsetAtRetry, LocationTolerance),
+			Run.PlayerOffsetAtRetry >= 0.f && Run.PlayerOffsetAtRetry <= LocationTolerance);
 		const float PlayerOffset = FVector::Dist(Player->GetActorLocation(), Run.PlayerStartLocation);
-		Test.TestTrue(FString::Printf(TEXT("The player stands at the player start (off by %.1f cm, limit %.0f)"), PlayerOffset, LocationTolerance), PlayerOffset <= LocationTolerance);
+		const float WalkedSeconds = Player->GetMoveInput().IsZero() ? 0.f : static_cast<float>(World->GetTimeSeconds() - Run.RetryWorldSeconds);
+		const float OffsetLimit = LocationTolerance + Player->GetCharacterMovement()->GetMaxSpeed() * WalkedSeconds;
+		Test.TestTrue(FString::Printf(TEXT("The player is still by the player start (off by %.1f cm, limit %.1f)"), PlayerOffset, OffsetLimit), PlayerOffset <= OffsetLimit);
 
 		int32 BossCount = 0;
 		for (TActorIterator<ABFBossCharacter> It(World); It; ++It)
@@ -702,8 +767,8 @@ namespace BFSmokeTestData
 		const float DragonOffset = FVector::Dist(Dragon->GetActorLocation(), Run.DragonStartLocation);
 		Test.TestTrue(FString::Printf(TEXT("The dragon stands at its start (off by %.1f cm, limit %.0f)"), DragonOffset, LocationTolerance), DragonOffset <= LocationTolerance);
 
-		UE_LOG(LogBossFight, Log, TEXT("BFSmoke after retry retries=%d death_to_check=%.2f player_offset=%.1f player_hp=%.2f/%.2f flask=%.0f/%.0f dragon_offset=%.1f dragon_hp=%.2f/%.2f dragon_states=%s"),
-			Flow ? Flow->GetRetryCount() : -1, FPlatformTime::Seconds() - Run.KilledAt, PlayerOffset, HP(*PlayerASC), MaxHP(*PlayerASC), Flask, MaxFlask, DragonOffset,
+		UE_LOG(LogBossFight, Log, TEXT("BFSmoke after retry retries=%d death_to_check=%.2f player_offset_at_retry=%.1f player_offset=%.1f/%.1f player_hp=%.2f/%.2f flask=%.0f/%.0f dragon_offset=%.1f dragon_hp=%.2f/%.2f dragon_states=%s"),
+			Flow ? Flow->GetRetryCount() : -1, FPlatformTime::Seconds() - Run.KilledAt, Run.PlayerOffsetAtRetry, PlayerOffset, OffsetLimit, HP(*PlayerASC), MaxHP(*PlayerASC), Flask, MaxFlask, DragonOffset,
 			HP(*DragonASC), MaxHP(*DragonASC), *DragonStates(Run));
 		return true;
 	}
@@ -734,8 +799,9 @@ namespace BFSmokeTestResultSound
 	const TCHAR* const PlayVictory = TEXT("Play SW_UI_Result_Victory");
 	const TCHAR* const PlayDeath = TEXT("Play SW_UI_Result_Death");
 	const TCHAR* const MapLoad = TEXT("MapLoad");
-	// From the start of the fade to the last frame the device plays the sound. A sound that is cut off leaves at once.
-	constexpr double MinFadeShare = 0.6;
+	// The device moves a fade on once a frame, by the length of the frame before, and ends it in the frame where one more such step would finish
+	// it (FVolumeFader::Update). So the fade is measured in the device's steps and not by when the sound is gone, which depends on the frames.
+	constexpr double FadeTolerance = 0.02;
 	constexpr double MaxSecondsAfterFade = 1.0;
 
 	FString Fade(const FName& Sound) { return FString::Printf(TEXT("Fade %s %.2f"), *Sound.ToString(), ResultSettingsAsset().SoundFadeOutSeconds); }
@@ -750,7 +816,7 @@ namespace BFSmokeTestResultSound
 		{
 			return;
 		}
-		FAudioThread::RunCommandOnAudioThread([Device, Heard = Run.Heard]()
+		FAudioThread::RunCommandOnAudioThread([Device, Heard = Run.Heard, Reach = FApp::GetCurrentTime() + FApp::GetDeltaTime()]()
 		{
 			TSet<FName> Now;
 			for (const FActiveSound* Sound : Device->GetActiveSounds())
@@ -765,6 +831,7 @@ namespace BFSmokeTestResultSound
 			for (const FName& Name : Now)
 			{
 				Heard->LastHeardAt.Add(Name, Seconds);
+				Heard->FadeReach.Add(Name, Reach);
 			}
 			Heard->Now = MoveTemp(Now);
 		});
@@ -780,6 +847,13 @@ namespace BFSmokeTestResultSound
 	{
 		FScopeLock Lock(&Run.Heard->Lock);
 		const double* Seconds = Run.Heard->LastHeardAt.Find(Sound);
+		return Seconds ? *Seconds : 0.0;
+	}
+
+	double FadeReach(const FRun& Run, FName Sound)
+	{
+		FScopeLock Lock(&Run.Heard->Lock);
+		const double* Seconds = Run.Heard->FadeReach.Find(Sound);
 		return Seconds ? *Seconds : 0.0;
 	}
 
@@ -823,9 +897,11 @@ namespace BFSmokeTestResultSound
 		ADD_LATENT_AUTOMATION_COMMAND(FWaitFor(Test, Run, FString::Printf(TEXT("the faded %s leaves the audio device (%s)"), *Sound.ToString(), *What), StateTimeout, [Run, Sound]() { return !IsPlaying(*Run, Sound); }));
 		AddStep(Run, [&Test, Run, What, Sound]()
 		{
-			const double Seconds = LastHeardAt(*Run, Sound) - Run->ResultSoundFadingAt;
-			Test.TestTrue(FString::Printf(TEXT("%s: %s plays on through its fade and then ends (%.3f s)"), *What, *Sound.ToString(), Seconds), Seconds >= MinFadeShare * ResultSettingsAsset().SoundFadeOutSeconds
-				&& Seconds <= ResultSettingsAsset().SoundFadeOutSeconds + MaxSecondsAfterFade);
+			const double Heard = LastHeardAt(*Run, Sound) - Run->ResultSoundFadingAt;
+			const double Faded = FadeReach(*Run, Sound) - Run->ResultSoundFadingFrom;
+			UE_LOG(LogBossFight, Log, TEXT("BFSmoke fade %s %s heard=%.3f faded=%.3f"), *What, *Sound.ToString(), Heard, Faded);
+			Test.TestTrue(FString::Printf(TEXT("%s: %s plays on through its fade and then ends (heard %.3f s, faded %.3f s)"), *What, *Sound.ToString(), Heard, Faded),
+				Faded >= ResultSettingsAsset().SoundFadeOutSeconds - FadeTolerance && Heard <= ResultSettingsAsset().SoundFadeOutSeconds + MaxSecondsAfterFade);
 			return true;
 		});
 	}
@@ -2264,16 +2340,76 @@ namespace BFSmokeTestDeathMenu
 {
 	using namespace BFSmokeTestData;
 
-	// The menu is first seen a frame or two after it opens.
+	// The menu opens in the first frame past its time and is first seen a frame or two later, so the longest frame comes on top of this.
 	constexpr float OpenTolerance = 0.25f;
 
 	struct FState
 	{
 		TSharedRef<FResultMenuEarlyInput> EarlyInput = MakeShared<FResultMenuEarlyInput>();
 		int32 Retries = -1;
-		int32 MenusWhenBannerEnded = -1;
 		float OpenedAfterSeconds = -1.f;
 	};
+
+	// The rest notify, the timer of the lying body and the end of the dissolve each come up to a frame late.
+	constexpr float DissolveLateFrames = 3.f;
+
+	void WatchDissolve(FRun& Run)
+	{
+		FDissolveWatch& Watch = Run.DissolveWatch;
+		const UWorld* World = Run.World.Get();
+		const ABFPlayerCharacter* Player = Run.Player.Get();
+		if (!World || !Player || Watch.DiedAt < 0.0 || Watch.DissolvedAt >= 0.0 || World->GetTimeSeconds() <= Watch.DiedAt)
+		{
+			return;
+		}
+		Watch.LongestFrameSeconds = FMath::Max(Watch.LongestFrameSeconds, World->GetDeltaSeconds());
+		if (BFTestDissolve::GetLowestAmount(*Player) >= 1.f)
+		{
+			Watch.DissolvedAt = World->GetTimeSeconds();
+		}
+	}
+
+	// The seconds from the death to the end of the dissolve, from the player's own death ability and settings.
+	TOptional<float> FindDissolveEndSeconds(const ABFPlayerCharacter& Player)
+	{
+		const UBFDamageReactionSettings* Settings = Player.DamageReactionSettings;
+		for (const FGameplayAbilitySpec& Spec : Player.GetAbilitySystemComponent()->GetActivatableAbilities())
+		{
+			const UBFDeathAbility* Death = Cast<UBFDeathAbility>(Spec.Ability);
+			if (!Settings || !Death || !Death->DeathMontage)
+			{
+				continue;
+			}
+			for (const FAnimNotifyEvent& Event : Death->DeathMontage->Notifies)
+			{
+				const UAnimNotify_PlayMontageNotify* Notify = Cast<UAnimNotify_PlayMontageNotify>(Event.Notify);
+				if (Notify && !Death->RestNotifyName.IsNone() && FName(Notify->GetNotifyName()) == Death->RestNotifyName)
+				{
+					return BFDeathRules::MakeDeathSequence(BFDeathRules::GetRestSeconds(Event.GetTriggerTime(), Death->DeathMontage->RateScale), Settings->LieSeconds,
+						Settings->DissolveSeconds).DissolveEndSeconds;
+				}
+			}
+		}
+		return {};
+	}
+
+	bool CheckDissolvedInTime(FAutomationTestBase& Test, const FRun& Run, const TCHAR* When)
+	{
+		const FDissolveWatch& Watch = Run.DissolveWatch;
+		const ABFPlayerCharacter* Player = Run.Player.Get();
+		const TOptional<float> Expected = Player ? FindDissolveEndSeconds(*Player) : TOptional<float>();
+		if (!Test.TestTrue(FString::Printf(TEXT("%s: the death ability tells when the dissolve ends"), When), Expected.IsSet())
+			|| !Test.TestTrue(FString::Printf(TEXT("%s: the run saw the body dissolve"), When), Watch.DiedAt >= 0.0 && Watch.DissolvedAt >= 0.0))
+		{
+			return false;
+		}
+		const float Seconds = static_cast<float>(Watch.DissolvedAt - Watch.DiedAt);
+		const float Limit = *Expected + DissolveLateFrames * Watch.LongestFrameSeconds;
+		UE_LOG(LogBossFight, Log, TEXT("BFSmoke dissolve watch %s died_at=%.4f dissolved_at=%.4f seconds=%.4f expected=%.4f longest_frame=%.4f limit=%.4f"), When, Watch.DiedAt,
+			Watch.DissolvedAt, Seconds, *Expected, Watch.LongestFrameSeconds, Limit);
+		return Test.TestTrue(FString::Printf(TEXT("%s: the body has dissolved in time (%.3f s after the death, expected %.3f s, longest frame %.3f s, limit %.3f s)"), When, Seconds,
+			*Expected, Watch.LongestFrameSeconds, Limit), Seconds <= Limit);
+	}
 
 	// The player is still dead, no retry has started, and the result is the death's and not a victory.
 	bool CheckStillDead(FAutomationTestBase& Test, const FRun& Run, int32 Retries, EBFResultPhase Phase, const TCHAR* When, bool bDissolved = false)
@@ -2298,8 +2434,8 @@ namespace BFSmokeTestDeathMenu
 		return bOk;
 	}
 
-	// From the death banner on screen to the menu's first choice. The presses in the blackout choose nothing. The body is only gone by then
-	// when the death banner took its whole time.
+	// From the death banner on screen to the menu's first choice. The presses in the blackout choose nothing. bDissolved also waits for
+	// the body to dissolve, for a death banner that takes its whole time.
 	TSharedRef<FState> AddOpens(FAutomationTestBase& Test, const TSharedRef<FRun>& Run, const TCHAR* When, bool bDissolved = false)
 	{
 		const TSharedRef<FState> State = MakeShared<FState>();
@@ -2311,11 +2447,11 @@ namespace BFSmokeTestDeathMenu
 		});
 		ADD_LATENT_AUTOMATION_COMMAND(FWaitFor(Test, Run, FString::Printf(TEXT("the death banner is gone (%s)"), When), StateTimeout, [Run, State]()
 		{
-			State->MenusWhenBannerEnded = MenuCount(*Run);
-			return !IsBannerOnScreen(*Run);
+			return !WatchBanner(*Run);
 		}));
 		ADD_LATENT_AUTOMATION_COMMAND(FWaitFor(Test, Run, FString::Printf(TEXT("the result menu opens after the death (%s)"), When), StateTimeout, [Run, State]()
 		{
+			WatchBanner(*Run);
 			const ABFHUD* HUD = FindHUD(*Run);
 			if (!HUD || !HUD->GetResultMenu() || !HUD->GetResultMenu()->IsOpen())
 			{
@@ -2330,7 +2466,7 @@ namespace BFSmokeTestDeathMenu
 			const UBFResultMenuWidget* Menu = FindResultMenu(*Run);
 			return Menu && Menu->IsActivated();
 		}));
-		AddStep(Run, [&Test, Run, State, When]()
+		AddStep(Run, [&Test, Run, State, When, bDissolved]()
 		{
 			const UBFResultSettings* Settings = FindHUD(*Run)->ResultSettings.Get();
 			APlayerController* Controller = FindController(*Run);
@@ -2339,8 +2475,17 @@ namespace BFSmokeTestDeathMenu
 				return false;
 			}
 			const float Expected = BFResultBannerRules::GetTotalSeconds(Settings->DeathBanner.GetTiming()) + Settings->MenuDelaySeconds;
-			bool bOk = Test.TestEqual(FString::Printf(TEXT("%s: no menu is open while the death banner is on screen"), When), State->MenusWhenBannerEnded, 0);
-			bOk &= Test.TestEqual(FString::Printf(TEXT("%s: the menu opens the victory's delay after the banner's end"), When), State->OpenedAfterSeconds, Expected, OpenTolerance);
+			bool bOk = Test.TestEqual(FString::Printf(TEXT("%s: no menu is open while the death banner is on screen or as it ends"), When), Run->BannerWatch.Menus, 0);
+			bOk &= Test.TestTrue(FString::Printf(TEXT("%s: the menu opens the victory's delay after the banner's end (%.3f s, expected %.3f s, longest frame %.3f s)"), When,
+				State->OpenedAfterSeconds, Expected, Run->BannerWatch.LongestFrameSeconds), State->OpenedAfterSeconds >= Expected - OpenTolerance
+				&& State->OpenedAfterSeconds <= Expected + OpenTolerance + Run->BannerWatch.LongestFrameSeconds);
+			UE_LOG(LogBossFight, Log, TEXT("BFSmoke banner watch %s looks=%d menus=%d longest_frame=%.3f"), When, Run->BannerWatch.Looks, Run->BannerWatch.Menus,
+				Run->BannerWatch.LongestFrameSeconds);
+			if (bDissolved)
+			{
+				bOk &= Test.TestTrue(FString::Printf(TEXT("%s: the run saw the death banner"), When), Run->BannerWatch.Looks > 0);
+			}
+			Run->BannerWatch = {};
 			bOk &= CheckResultMenuWaits(Test, *Run, *FString::Printf(TEXT("%s, in the blackout"), When));
 			PressKey(*Controller, EKeys::Gamepad_DPad_Right);
 			PressKey(*Controller, EKeys::Enter);
@@ -2356,6 +2501,16 @@ namespace BFSmokeTestDeathMenu
 			const UBFResultMenuWidget* Menu = FindResultMenu(*Run);
 			return Menu && IsResultPromptShown(*Run) && InputModeName(*Run) == TEXT("Menu") && HasFocus(Menu->GetRetryButton(), FindController(*Run));
 		}));
+		// The dissolve starts from the frame the fallen body rests in, which long frames of a fast banner put off.
+		if (bDissolved)
+		{
+			ADD_LATENT_AUTOMATION_COMMAND(FWaitFor(Test, Run, FString::Printf(TEXT("the dead body has dissolved (%s)"), When), StateTimeout, [Run]()
+			{
+				const ABFPlayerCharacter* Player = Run->Player.Get();
+				return Player && BFTestDissolve::GetLowestAmount(*Player) >= 1.f;
+			}));
+			AddStep(Run, [&Test, Run, When]() { return CheckDissolvedInTime(Test, *Run, When); });
+		}
 		AddStep(Run, [&Test, Run, State, When, bDissolved]()
 		{
 			bool bOk = CheckResultMenuScreen(Test, *Run, When);
@@ -2487,6 +2642,7 @@ bool FBFSmokeOneRunTest::RunTest(const FString& Parameters)
 	{
 		PinCursor();
 		BFSmokeTestResultSound::Listen(*Run);
+		BFSmokeTestDeathMenu::WatchDissolve(*Run);
 	});
 	const FDelegateHandle ResultSoundPlayedHandle = ABFHUD::OnResultSoundPlayed.AddLambda([Run](const USoundBase& Sound, float)
 	{
@@ -2496,6 +2652,7 @@ bool FBFSmokeOneRunTest::RunTest(const FString& Parameters)
 	{
 		Run->ResultSounds.Add(FString::Printf(TEXT("Fade %s %.2f"), *Sound.GetName(), Seconds));
 		Run->ResultSoundFadingAt = FPlatformTime::Seconds();
+		Run->ResultSoundFadingFrom = FApp::GetCurrentTime() - FApp::GetDeltaTime();
 	});
 	const FDelegateHandle SoundHandle = UBFMenuScreenWidget::OnMenuSound.AddLambda([Run](const UBFMenuScreenWidget&, EBFMenuSound Which)
 	{
@@ -2591,6 +2748,18 @@ bool FBFSmokeOneRunTest::RunTest(const FString& Parameters)
 		}
 		Run->Dragon = Bosses[0];
 		Run->DragonStartLocation = Bosses[0]->GetActorLocation();
+		UBFFightFlowSubsystem* Flow = World->GetSubsystem<UBFFightFlowSubsystem>();
+		if (!TestNotNull(TEXT("The Arena map has the fight flow"), Flow))
+		{
+			return false;
+		}
+		Flow->OnRetryStarted.AddLambda([Run](int32 Retries)
+		{
+			const ABFPlayerCharacter* Respawned = Run->Player.Get();
+			Run->RetrySeen = Retries;
+			Run->PlayerOffsetAtRetry = Respawned ? FVector::Dist(Respawned->GetActorLocation(), Run->PlayerStartLocation) : -1.f;
+			Run->RetryWorldSeconds = Run->World.IsValid() ? Run->World->GetTimeSeconds() : 0.0;
+		});
 		BFTestArenaBoundary::CheckMap(*this, *World);
 		TestTrue(TEXT("The PIE viewport client is CommonUI's, so the menus can block game input"), World->GetGameViewport() && World->GetGameViewport()->IsA<UCommonGameViewportClient>());
 		const ABFHUD* HUD = Cast<ABFHUD>(Controller->GetHUD());
@@ -2904,6 +3073,8 @@ bool FBFSmokeOneRunTest::RunTest(const FString& Parameters)
 			return Menu && BFSmokeTestMenu::IsClickable(*Menu->GetContinueButton());
 		}));
 		BFSmokeTestMenu::AddSoundCheck(*this, Run, FString::Printf(TEXT("The pause menu opens for %s"), What), TEXT("Open"));
+		// CommonUI moves the pad's cursor onto the focused button a frame after the focus. A long frame ends the fade before that.
+		BFSmokeTestMenu::Settle(*this, Run, FString::Printf(TEXT("the pause menu took a click for %s"), What));
 		AddStep(Run, [Choose]() { Choose(true); return true; });
 		BFSmokeTestMenu::Settle(*this, Run, FString::Printf(TEXT("%s went down"), What));
 		BFSmokeTestMenu::AddSoundCheck(*this, Run, FString::Printf(TEXT("%s went down"), What), DownSounds);
@@ -3013,6 +3184,8 @@ bool FBFSmokeOneRunTest::RunTest(const FString& Parameters)
 
 		Run->KilledAt = FPlatformTime::Seconds();
 		Run->ResultSounds.Reset();
+		Run->DissolveWatch = {};
+		Run->DissolveWatch.DiedAt = Run->World->GetTimeSeconds();
 		GEngine->Exec(Run->World.Get(), TEXT("bf.Cheat.KillPlayer"));
 		return TestEqual(TEXT("The player's HP after bf.Cheat.KillPlayer"), HP(*PlayerASC), 0.f);
 	});
@@ -3059,7 +3232,7 @@ bool FBFSmokeOneRunTest::RunTest(const FString& Parameters)
 	});
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitFor(*this, Run, TEXT("the death banner leaves the screen"), RetryTimeout, [Run]()
 	{
-		if (IsBannerOnScreen(*Run) && RetryCount(*Run) == 0)
+		if (WatchBanner(*Run) && RetryCount(*Run) == 0)
 		{
 			return false;
 		}
@@ -3245,12 +3418,7 @@ bool FBFSmokeOneRunTest::RunTest(const FString& Parameters)
 	});
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitFor(*this, Run, TEXT("the victory banner leaves the screen"), StateTimeout, [Run]()
 	{
-		if (IsBannerOnScreen(*Run))
-		{
-			return false;
-		}
-		Run->MenusWhenVictoryBannerEnded = MenuCount(*Run);
-		return true;
+		return !WatchBanner(*Run);
 	}));
 	// The blackout starts when the HUD opens the menu. The menu widget is active at once, or after the stack's transition from the pause
 	// menu the race opened.
@@ -3372,7 +3540,9 @@ bool FBFSmokeOneRunTest::RunTest(const FString& Parameters)
 	BFSmokeTestMenu::AddSoundCheck(*this, Run, TEXT("The first selection and the Menu button on the result menu"), TEXT(""));
 	AddStep(Run, [this, Run]()
 	{
-		TestEqual(TEXT("No menu is open while the victory banner is on screen"), Run->MenusWhenVictoryBannerEnded, 0);
+		UE_LOG(LogBossFight, Log, TEXT("BFSmoke banner watch victory looks=%d menus=%d"), Run->BannerWatch.Looks, Run->BannerWatch.Menus);
+		TestEqual(TEXT("No menu is open while the victory banner is on screen or as it ends"), Run->BannerWatch.Menus, 0);
+		Run->BannerWatch = {};
 		UBFResultMenuWidget* Menu = FindResultMenu(*Run);
 		UBFTextButton* RetryButton = Menu ? Menu->GetRetryButton() : nullptr;
 		if (!TestNotNull(TEXT("The result menu has its retry button"), RetryButton))
@@ -3531,8 +3701,11 @@ bool FBFSmokeOneRunTest::RunTest(const FString& Parameters)
 	AddStep(Run, [this, Run, LockOnKey]() { return BFSmokeTestPadSwitch::PressLockOn(*this, *Run, *LockOnKey); });
 	BFSmokeTestPadSwitch::AddSettle(*this, Run, PadSwitch, TEXT("the Lock-On button"));
 	AddStep(Run, [this, Run, LockOnKey]() { return BFSmokeTestPadSwitch::CheckLockedOnToDragon(*this, *Run, *LockOnKey); });
+	// The dragon is waking. Its spine carries the lock-on point out of the yaw dead zone, and the look follows it, farther in longer frames. Held
+	// in its pose, only the switches and the menu below could turn the look.
 	AddStep(Run, [Run, PadSwitch]()
 	{
+		Run->Dragon->GetMesh()->bPauseAnims = true;
 		BFSmokeTestPadSwitch::Remember(*Run, *PadSwitch);
 		return true;
 	});
@@ -3587,6 +3760,7 @@ bool FBFSmokeOneRunTest::RunTest(const FString& Parameters)
 		const bool bLock = BFSmokeTestPadSwitch::CheckLockOnStays(*this, *Run, *PadSwitch, TEXT("The pause menu closed with the pad locked on after the mouse"));
 		const bool bLook = BFSmokeTestPadSwitch::CheckLookStays(*this, *Run, *PadSwitch, TEXT("The pause menu closed with the pad locked on after the mouse"), true);
 		Run->Player->GetLockOn()->ClearLockOn();
+		Run->Dragon->GetMesh()->bPauseAnims = false;
 		return bLock && bLook;
 	});
 	// The keyboard: the switch from the pad to it, and the pause menu opened with Esc and closed with Enter on the continue button.
@@ -4265,7 +4439,9 @@ bool FBFSmokeOneRunTest::RunTest(const FString& Parameters)
 			return false;
 		}
 		Short->VictoryBanner.DelaySeconds = Short->VictoryBanner.FadeInSeconds = 0.f;
-		Short->VictoryBanner.HoldSeconds = Short->VictoryBanner.FadeOutSeconds = 0.1f;
+		// The hold lasts the longest frame of the world. A banner that ends in its first frame plays no sound.
+		Short->VictoryBanner.HoldSeconds = Run->World->GetWorldSettings()->MaxUndilatedFrameTime;
+		Short->VictoryBanner.FadeOutSeconds = 0.1f;
 		Short->MenuDelaySeconds = Short->BlackoutSeconds = Short->PromptFadeInSeconds = 0.1f;
 		*RetriesBeforeBannerDeath = RetryCount(*Run);
 		SetHP(*Dragon->GetAbilitySystemComponent(), 0.f);
