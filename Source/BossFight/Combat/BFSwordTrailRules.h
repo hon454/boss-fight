@@ -26,6 +26,8 @@ namespace BFSwordTrailRules
 	BOSSFIGHT_API FBFSwordTrailPoint Interpolate(TConstArrayView<FBFSwordTrailSample> Samples, int32 Index, float Alpha, double Now);
 
 	// The trail edges, newest first, from the newest sample back to Lifetime ago. Each gap between samples is split so the
-	// blade turns at most MaxStepDegrees between edges. The last edge is cut at exactly Lifetime.
-	BOSSFIGHT_API TArray<FBFSwordTrailPoint> BuildPoints(TConstArrayView<FBFSwordTrailSample> Samples, double Now, float Lifetime, float MaxStepDegrees);
+	// blade turns at most MaxStepDegrees between edges, and neither end travels more than MaxStepDistance cm between edges when that
+	// is above 0. The last edge is cut at exactly Lifetime.
+	BOSSFIGHT_API TArray<FBFSwordTrailPoint> BuildPoints(TConstArrayView<FBFSwordTrailSample> Samples, double Now, float Lifetime, float MaxStepDegrees,
+		float MaxStepDistance = 0.f);
 }

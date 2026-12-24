@@ -117,11 +117,10 @@ void UBFSwordTrailComponent::StopTrail()
 void UBFSwordTrailComponent::ClearTrail()
 {
 	ActiveCount = 0;
-	Samples.Reset();
-	if (bHasSection)
+	Ribbon.Reset();
+	if (GetNumSections() > 0)
 	{
 		ClearAllMeshSections();
-		bHasSection = false;
 	}
 }
 
@@ -143,7 +142,7 @@ void UBFSwordTrailComponent::UnbindPoseMesh()
 
 void UBFSwordTrailComponent::OnPoseFinalized()
 {
-	if (!IsRecording() && Samples.IsEmpty())
+	if (!IsRecording() && Ribbon.IsEmpty())
 	{
 		return;
 	}
@@ -158,64 +157,9 @@ void UBFSwordTrailComponent::OnPoseFinalized()
 	{
 		const FTransform Weapon = WeaponMesh->GetRelativeTransform() * PoseMesh->GetSocketTransform(WeaponMesh->GetAttachSocketName());
 		const FVector Blade = (Shape.End - Shape.Start).GetSafeNormal();
-		const FBFSwordTrailSample Sample{Weapon.TransformPosition(Shape.Start + Blade * GetHiltOffset()), Weapon.TransformPosition(Shape.End + Blade * Tuned.TipExtension), Clock};
-		// The pose can be finalized twice in one frame; keep one sample per moment.
-		if (!Samples.IsEmpty() && Samples.Last().Time >= Clock)
-		{
-			Samples.Last() = Sample;
-		}
-		else
-		{
-			Samples.Add(Sample);
-		}
+		Ribbon.Add({Weapon.TransformPosition(Shape.Start + Blade * GetHiltOffset()), Weapon.TransformPosition(Shape.End + Blade * Tuned.TipExtension), Clock});
 	}
 
-	// Keep one sample past the lifetime for the cut and one more as the curve's neighbour.
-	while (Samples.Num() >= 3 && Clock - Samples[2].Time > Tuned.Lifetime)
-	{
-		Samples.RemoveAt(0, EAllowShrinking::No);
-	}
-	if (!IsRecording() && !Samples.IsEmpty() && Clock - Samples.Last().Time > Tuned.Lifetime)
-	{
-		Samples.Reset();
-	}
-	RebuildMesh(Tuned);
-}
-
-void UBFSwordTrailComponent::RebuildMesh(const FBFWeaponTrail& Tuned)
-{
-	const TArray<FBFSwordTrailPoint> Points = BFSwordTrailRules::BuildPoints(Samples, Clock, Tuned.Lifetime, Tuned.MaxStepDegrees);
-	if (Points.Num() < 2)
-	{
-		if (bHasSection)
-		{
-			ClearAllMeshSections();
-			bHasSection = false;
-		}
-		return;
-	}
-
-	TArray<FVector> Vertices;
-	TArray<FVector2D> UVs;
-	TArray<FLinearColor> Colors;
-	TArray<int32> Triangles;
-	Vertices.Reserve(Points.Num() * 2);
-	UVs.Reserve(Points.Num() * 2);
-	Colors.Init(Tuned.Color, Points.Num() * 2);
-	Triangles.Reserve((Points.Num() - 1) * 6);
-	for (int32 Index = 0; Index < Points.Num(); ++Index)
-	{
-		const float U = FMath::Clamp(Points[Index].Age / Tuned.Lifetime, 0.f, 1.f);
-		Vertices.Add(Points[Index].Hilt);
-		Vertices.Add(Points[Index].Tip);
-		UVs.Add(FVector2D(U, 0.f));
-		UVs.Add(FVector2D(U, 1.f));
-		if (Index > 0)
-		{
-			const int32 Hilt = Index * 2;
-			Triangles.Append({Hilt - 2, Hilt - 1, Hilt, Hilt - 1, Hilt + 1, Hilt});
-		}
-	}
-	CreateMeshSection_LinearColor(0, Vertices, Triangles, {}, UVs, Colors, {}, false);
-	bHasSection = true;
+	Ribbon.Prune(Clock, Tuned.Lifetime, IsRecording());
+	Ribbon.Draw(*this, BFSwordTrailRules::BuildPoints(Ribbon.GetSamples(), Clock, Tuned.Lifetime, Tuned.MaxStepDegrees), Tuned.Lifetime, Tuned.Color);
 }

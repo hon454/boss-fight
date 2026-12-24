@@ -8,6 +8,7 @@
 #include "Boss/AI/BFBossAIController.h"
 #include "Boss/BFBossAnimInstance.h"
 #include "Boss/BFBossBodyPushOutComponent.h"
+#include "Boss/BFBossClawTrailComponent.h"
 #include "Boss/BFBossCombatComponent.h"
 #include "Boss/BFBossHitReactionSettings.h"
 #include "Boss/BFBossLocomotionComponent.h"
@@ -35,6 +36,8 @@ ABFBossCharacter::ABFBossCharacter(const FObjectInitializer& ObjectInitializer)
 	Locomotion = CreateDefaultSubobject<UBFBossLocomotionComponent>(TEXT("Locomotion"));
 	Combat = CreateDefaultSubobject<UBFBossCombatComponent>(TEXT("Combat"));
 	BodyPushOut = CreateDefaultSubobject<UBFBossBodyPushOutComponent>(TEXT("BodyPushOut"));
+	ClawTrail = CreateDefaultSubobject<UBFBossClawTrailComponent>(TEXT("ClawTrail"));
+	ClawTrail->SetupAttachment(GetMesh());
 	MotionWarping = CreateDefaultSubobject<UMotionWarpingComponent>(TEXT("MotionWarping"));
 	AIControllerClass = ABFBossAIController::StaticClass();
 
@@ -115,6 +118,7 @@ void ABFBossCharacter::ResetForRetry()
 
 	Locomotion->ResetForRetry();
 	HitSweep->StopHitWindow();
+	ClawTrail->ClearTrail();
 	if (UBFBossProjectileComponent* Projectiles = FindComponentByClass<UBFBossProjectileComponent>())
 	{
 		Projectiles->ClearAll();

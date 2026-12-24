@@ -15,6 +15,36 @@ namespace
 		const FVector DirB = (B.Tip - B.Hilt).GetSafeNormal();
 		return FMath::RadiansToDegrees(FMath::Acos(FMath::Clamp(FVector::DotProduct(DirA, DirB), -1.f, 1.f)));
 	}
+
+	constexpr int32 MaxSteps = 64;
+
+	double LongestStep(TConstArrayView<FBFSwordTrailSample> Samples, int32 Index, int32 Steps)
+	{
+		double Longest = 0.0;
+		FBFSwordTrailPoint From = BFSwordTrailRules::Interpolate(Samples, Index, 0.f, 0.0);
+		for (int32 Step = 1; Step <= Steps; ++Step)
+		{
+			const FBFSwordTrailPoint To = BFSwordTrailRules::Interpolate(Samples, Index, static_cast<float>(Step) / Steps, 0.0);
+			Longest = FMath::Max3(Longest, FVector::Dist(From.Hilt, To.Hilt), FVector::Dist(From.Tip, To.Tip));
+			From = To;
+		}
+		return Longest;
+	}
+
+	// The curve does not run at an even pace between two samples, so the split is checked and made finer until it fits.
+	int32 SplitByDistance(TConstArrayView<FBFSwordTrailSample> Samples, int32 Index, int32 Steps, float MaxStepDistance)
+	{
+		while (Steps < MaxSteps)
+		{
+			const double Longest = LongestStep(Samples, Index, Steps);
+			if (Longest <= MaxStepDistance)
+			{
+				break;
+			}
+			Steps = FMath::Clamp(FMath::CeilToInt(Steps * Longest / MaxStepDistance), Steps + 1, MaxSteps);
+		}
+		return Steps;
+	}
 }
 
 FBFSwordTrailPoint BFSwordTrailRules::Interpolate(TConstArrayView<FBFSwordTrailSample> Samples, int32 Index, float Alpha, double Now)
@@ -39,7 +69,7 @@ FBFSwordTrailPoint BFSwordTrailRules::Interpolate(TConstArrayView<FBFSwordTrailS
 	return Point;
 }
 
-TArray<FBFSwordTrailPoint> BFSwordTrailRules::BuildPoints(TConstArrayView<FBFSwordTrailSample> Samples, double Now, float Lifetime, float MaxStepDegrees)
+TArray<FBFSwordTrailPoint> BFSwordTrailRules::BuildPoints(TConstArrayView<FBFSwordTrailSample> Samples, double Now, float Lifetime, float MaxStepDegrees, float MaxStepDistance)
 {
 	TArray<FBFSwordTrailPoint> Points;
 	if (Samples.IsEmpty() || Lifetime <= 0.f)
@@ -71,7 +101,11 @@ TArray<FBFSwordTrailPoint> BFSwordTrailRules::BuildPoints(TConstArrayView<FBFSwo
 	}
 	for (int32 Index = Samples.Num() - 2; Index >= 0; --Index)
 	{
-		const int32 Steps = FMath::Clamp(FMath::CeilToInt(AngleDegrees(Samples[Index], Samples[Index + 1]) / StepDegrees - 1e-3f), 1, 64);
+		int32 Steps = FMath::Clamp(FMath::CeilToInt(AngleDegrees(Samples[Index], Samples[Index + 1]) / StepDegrees - 1e-3f), 1, MaxSteps);
+		if (MaxStepDistance > 0.f)
+		{
+			Steps = SplitByDistance(Samples, Index, Steps, MaxStepDistance);
+		}
 		for (int32 Step = Steps - 1; Step >= 0; --Step)
 		{
 			if (!Add(Interpolate(Samples, Index, static_cast<float>(Step) / Steps, Now)))

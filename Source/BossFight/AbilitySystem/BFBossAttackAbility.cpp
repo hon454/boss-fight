@@ -10,6 +10,7 @@
 #include "Animation/AnimMontage.h"
 #include "Boss/BFAnimNotifyState_BossProjectile.h"
 #include "Boss/BFBossAttackDefinition.h"
+#include "Boss/BFBossClawTrailComponent.h"
 #include "Boss/BFBossLocomotionComponent.h"
 #include "Boss/BFBossLocomotionRules.h"
 #include "Boss/BFBossProjectileComponent.h"
@@ -92,6 +93,11 @@ void UBFBossAttackAbility::ActivateAbility(const FGameplayAbilitySpecHandle Hand
 		Boss->PrepareHitReaction(*CurrentAttack);
 	}
 
+	if (UBFBossClawTrailComponent* ClawTrail = GetAvatarActorFromActorInfo()->FindComponentByClass<UBFBossClawTrailComponent>())
+	{
+		ClawTrail->BeginAttack(*CurrentAttack);
+	}
+
 	UAbilityTask_WaitGameplayEvent* HitTask = UAbilityTask_WaitGameplayEvent::WaitGameplayEvent(this, BFGameplayTags::Event_Hit, nullptr, false, true);
 	HitTask->EventReceived.AddDynamic(this, &ThisClass::OnHitEvent);
 	HitTask->ReadyForActivation();
@@ -150,6 +156,10 @@ void UBFBossAttackAbility::EndAbility(const FGameplayAbilitySpecHandle Handle, c
 		if (UBFBossProjectileComponent* Projectiles = GetAvatarActorFromActorInfo()->FindComponentByClass<UBFBossProjectileComponent>())
 		{
 			Projectiles->StopEmitting();
+		}
+		if (UBFBossClawTrailComponent* ClawTrail = GetAvatarActorFromActorInfo()->FindComponentByClass<UBFBossClawTrailComponent>())
+		{
+			ClawTrail->EndAttack();
 		}
 		UE_LOG(LogBossFight, Log, TEXT("BFBossAttack ended attack=%s cancelled=%d frame=%llu time=%.4f"), *GetNameSafe(CurrentAttack), bWasCancelled ? 1 : 0, GFrameCounter, GetWorld()->GetTimeSeconds());
 	}

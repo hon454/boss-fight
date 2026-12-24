@@ -1,6 +1,6 @@
 #pragma once
 
-#include "Combat/BFSwordTrailRules.h"
+#include "Combat/BFTrailRibbon.h"
 #include "Combat/BFWeaponDefinition.h"
 #include "ProceduralMeshComponent.h"
 #include "BFSwordTrailComponent.generated.h"
@@ -26,7 +26,7 @@ public:
 	void ClearTrail();
 
 	bool IsRecording() const { return ActiveCount > 0; }
-	int32 GetSampleCount() const { return Samples.Num(); }
+	int32 GetSampleCount() const { return Ribbon.GetSamples().Num(); }
 	// Logs the values in use, console overrides applied (bf.Trail.Print).
 	void PrintTunedTrail() const;
 
@@ -34,7 +34,6 @@ public:
 
 private:
 	void OnPoseFinalized();
-	void RebuildMesh(const FBFWeaponTrail& Tuned);
 	// The weapon's trail settings with any bf.Trail.* console overrides applied (not in Shipping).
 	FBFWeaponTrail GetTunedTrail() const;
 	// How far the sheet's hilt edge moves along the blade from the sweep start (bf.Trail.HiltOffset), in cm.
@@ -49,9 +48,8 @@ private:
 
 	FBFWeaponSweepShape Shape;
 	FBFWeaponTrail Trail;
-	TArray<FBFSwordTrailSample> Samples;
+	FBFTrailRibbon Ribbon;
 	double Clock = 0.0;
 	int32 ActiveCount = 0;
-	bool bHasSection = false;
 	FDelegateHandle PoseFinalizedHandle;
 };

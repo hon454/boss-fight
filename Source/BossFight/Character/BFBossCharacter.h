@@ -8,6 +8,7 @@ class UBFBossAnimInstance;
 class UBFBossAttackDefinition;
 class UBFBossAttributeSet;
 class UBFBossBodyPushOutComponent;
+class UBFBossClawTrailComponent;
 class UBFBossCombatComponent;
 class UBFBossHitReactionSettings;
 class UBFBossLocomotionComponent;
@@ -94,6 +95,9 @@ private:
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Boss", meta = (AllowPrivateAccess = true))
 	TObjectPtr<UBFBossBodyPushOutComponent> BodyPushOut;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Boss", meta = (AllowPrivateAccess = true))
+	TObjectPtr<UBFBossClawTrailComponent> ClawTrail;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Boss", meta = (AllowPrivateAccess = true))
 	TObjectPtr<UMotionWarpingComponent> MotionWarping;
