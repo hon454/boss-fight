@@ -6,7 +6,6 @@
 namespace BFBossBodyPushOutRules
 {
 	static constexpr int32 BisectionSteps = 20;
-	static constexpr int32 LookAheadSteps = 8;
 
 	static void ClosestPoints(const FBFPushBody& Body, const FBFPushCapsule& Capsule, FVector& OnBody, FVector& OnCapsule)
 	{
@@ -193,62 +192,6 @@ namespace BFBossBodyPushOutRules
 		}
 		HeldExit = Chosen->Exit;
 		return Chosen->Direction * Chosen->Distance;
-	}
-
-	FVector EarlyPushVelocity(TConstArrayView<FBFPushBody> Bodies, const FBFPushCapsule& Capsule, const FBFPushEarlyParams& Params, float DeltaSeconds, EBFPushExit& HeldExit)
-	{
-		if (HeldExit == EBFPushExit::Behind || Params.LookAheadSeconds <= 0.f || DeltaSeconds <= 0.f)
-		{
-			return FVector::ZeroVector;
-		}
-
-		const float MinMotion = FMath::Max(Params.MinBodySpeed * DeltaSeconds, UE_KINDA_SMALL_NUMBER);
-		for (int32 Step = 1; Step <= LookAheadSteps; ++Step)
-		{
-			const float Seconds = Params.LookAheadSeconds * Step / LookAheadSteps;
-			FBFPushBody Arriving;
-			float Depth = 0.f;
-			for (const FBFPushBody& Body : Bodies)
-			{
-				if (FMath::Max(Body.StartMotion.SizeSquared2D(), Body.EndMotion.SizeSquared2D()) < FMath::Square(MinMotion))
-				{
-					continue;
-				}
-				FBFPushBody Later = Body;
-				Later.Start += Body.StartMotion * (Seconds / DeltaSeconds);
-				Later.End += Body.EndMotion * (Seconds / DeltaSeconds);
-				const float LaterDepth = PenetrationDepth(Later, Capsule);
-				if (LaterDepth > Depth)
-				{
-					Depth = LaterDepth;
-					Arriving = Later;
-				}
-			}
-			if (Depth <= 0.f)
-			{
-				continue;
-			}
-
-			const FVector Motion = HorizontalMotionAtContact(Arriving, Capsule);
-			if (Motion.Size() < MinMotion)
-			{
-				return FVector::ZeroVector;
-			}
-			const FVector Ahead = Motion.GetUnsafeNormal();
-			const FVector Right(-Ahead.Y, Ahead.X, 0.f);
-			const float LeftDistance = DistanceToLeavePath(Arriving, Capsule, Ahead, -Right, Params.Separation);
-			const float RightDistance = DistanceToLeavePath(Arriving, Capsule, Ahead, Right, Params.Separation);
-			const bool bRight = HeldExit == EBFPushExit::None ? RightDistance < LeftDistance : HeldExit == EBFPushExit::Right;
-			const float Distance = bRight ? RightDistance : LeftDistance;
-			if (Distance > Params.MaxDistance)
-			{
-				return FVector::ZeroVector;
-			}
-			HeldExit = bRight ? EBFPushExit::Right : EBFPushExit::Left;
-			const float Nearness = 1.f - float(Step - 1) / LookAheadSteps;
-			return (bRight ? Right : -Right) * (FMath::Min(Params.Strength * Distance / Seconds, Params.MaxSpeed) * Nearness);
-		}
-		return FVector::ZeroVector;
 	}
 
 	FVector LimitPush(const FVector& Push, float MaxSpeed, float DeltaSeconds)

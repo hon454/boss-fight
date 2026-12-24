@@ -2,8 +2,6 @@
 
 #if WITH_EDITOR && WITH_DEV_AUTOMATION_TESTS
 
-#include "AbilitySystem/BFGameplayTags.h"
-#include "AbilitySystemComponent.h"
 #include "Boss/BFBossBodyPushOutComponent.h"
 #include "Boss/BFBossBodyPushOutRules.h"
 #include "Boss/BFBossBodyPushOutSettings.h"
@@ -27,12 +25,6 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFBossBodyPushOutRulesTest, "BossFight.Dragon.
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFBossBodyPushAroundRulesTest, "BossFight.Dragon.BodyPushOut.AroundMotionRules",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFBossBodyPushAroundTest, "BossFight.Dragon.BodyPushOut.AroundMotion",
-	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFBossBodyEarlyPushRulesTest, "BossFight.Dragon.BodyPushOut.EarlyPushRules",
-	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFBossBodySoftPushTest, "BossFight.Dragon.BodyPushOut.SoftPush",
-	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFBossBodyEarlyPushInAttacksTest, "BossFight.Dragon.BodyPushOut.EarlyPushInAttacks",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFBossBodyShapesTest, "BossFight.Dragon.BodyPushOut.Shapes",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
@@ -229,7 +221,6 @@ bool FBFBossBodyPushAroundTest::RunTest(const FString& Parameters)
 		UBFBossBodyPushOutSettings* Settings = DuplicateObject<UBFBossBodyPushOutSettings>(PushOut->Settings, GetTransientPackage());
 		Settings->PushDirection = Direction;
 		Settings->bLimitPushSpeed = false;
-		Settings->EarlyLookAheadSeconds = 0.f;
 		PushOut->Settings = Settings;
 		++GFrameCounter;
 		World.Get()->Tick(LEVELTICK_All, Frame);
@@ -256,159 +247,6 @@ bool FBFBossBodyPushAroundTest::RunTest(const FString& Parameters)
 		Carried[int32(Direction)] = Player->GetActorLocation().X - Before.X;
 	}
 	TestTrue(FString::Printf(TEXT("Around the motion carries the player less far ahead (%.0f cm, away %.0f cm)"), Carried[1], Carried[0]), Carried[1] < Carried[0] * 0.5f);
-	return true;
-}
-
-bool FBFBossBodyEarlyPushRulesTest::RunTest(const FString& Parameters)
-{
-	using namespace BFBossBodyPushOutRules;
-	using namespace BFBossBodyPushOutTestData;
-
-	constexpr float Frame = 1.f / 60.f;
-	const FBFPushEarlyParams Params{ 0.3f, 1.5f, 1200.f, 300.f, 200.f, Separation };
-	const FBFPushCapsule Standing = Player(FVector::ZeroVector);
-	const auto LegAt = [](float X, const FVector& Motion) { return Moving(FVector(X, -10.f, -88.f), FVector(X, -10.f, 212.f), 40.f, Motion); };
-	const FVector Ahead(20.f, 0.f, 0.f);
-	const auto Velocity = [&](const FBFPushBody& Body, EBFPushExit& Exit) { return EarlyPushVelocity({ Body }, Standing, Params, Frame, Exit); };
-
-	EBFPushExit Exit = EBFPushExit::None;
-	const FVector Far = Velocity(LegAt(-350.f, Ahead), Exit);
-	TestEqual(TEXT("The nearer side is chosen"), Exit, EBFPushExit::Right);
-	TestTrue(TEXT("The push goes to the side only"), Far.Y > 0.f && Far.X == 0.f && Far.Z == 0.f);
-	const FVector Near = Velocity(LegAt(-150.f, Ahead), Exit);
-	TestTrue(TEXT("A nearer leg pushes harder"), Near.Y > Far.Y);
-	TestTrue(TEXT("The speed stays under its limit"), Velocity(LegAt(-80.f, Ahead), Exit).Size() <= Params.MaxSpeed + Tolerance);
-
-	Exit = EBFPushExit::Left;
-	TestTrue(TEXT("The chosen side is kept"), Velocity(LegAt(-150.f, Ahead), Exit).Y < 0.f && Exit == EBFPushExit::Left);
-	Exit = EBFPushExit::Behind;
-	TestTrue(TEXT("A body that is let past does not push early"), Velocity(LegAt(-150.f, Ahead), Exit).IsZero());
-
-	const TPair<const TCHAR*, FBFPushBody> Harmless[] = {
-		{ TEXT("A still leg"), LegAt(-80.f, FVector::ZeroVector) },
-		{ TEXT("A slow leg"), LegAt(-80.f, FVector(4.f, 0.f, 0.f)) },
-		{ TEXT("A leg that goes away"), LegAt(-80.f, -Ahead) },
-		{ TEXT("A leg that is too far"), LegAt(-600.f, Ahead) },
-		{ TEXT("A leg that passes beside"), Moving(FVector(-150.f, -90.f, -88.f), FVector(-150.f, -90.f, 212.f), 40.f, Ahead) },
-		{ TEXT("A body over the head"), Moving(FVector(-150.f, -100.f, 250.f), FVector(-150.f, 100.f, 250.f), 60.f, Ahead) },
-		{ TEXT("A body too wide to step around"), Moving(FVector(-150.f, -500.f, 0.f), FVector(-150.f, 500.f, 0.f), 60.f, Ahead) } };
-	for (const TPair<const TCHAR*, FBFPushBody>& Case : Harmless)
-	{
-		Exit = EBFPushExit::None;
-		TestTrue(FString::Printf(TEXT("%s does not push early"), Case.Key), Velocity(Case.Value, Exit).IsZero() && Exit == EBFPushExit::None);
-	}
-	FBFPushEarlyParams Off = Params;
-	Off.LookAheadSeconds = 0.f;
-	TestTrue(TEXT("No look-ahead, no early push"), EarlyPushVelocity({ LegAt(-150.f, Ahead) }, Standing, Off, Frame, Exit).IsZero());
-	return true;
-}
-
-bool FBFBossBodySoftPushTest::RunTest(const FString& Parameters)
-{
-	using namespace BFBossBodyPushOutTestData;
-
-	constexpr float Frame = 1.f / 60.f;
-	const FVector Step(20.f, 0.f, 0.f);
-	float LargestMove[2] = {};
-	for (const bool bEarly : { false, true })
-	{
-		FBFTestWorld World;
-		ABFBossCharacter* Dragon = SpawnBlueprint<ABFBossCharacter>(World.Get(), DragonClassPath);
-		ABFPlayerCharacter* Player = SpawnBlueprint<ABFPlayerCharacter>(World.Get(), PlayerClassPath, FTransform(FVector(5000.f, 0.f, 0.f)));
-		if (!TestNotNull(TEXT("Dragon spawns"), Dragon) || !TestNotNull(TEXT("Player spawns"), Player))
-		{
-			return false;
-		}
-		UBFBossBodyPushOutComponent* PushOut = Dragon->GetBodyPushOut();
-		TestTrue(TEXT("The dragon lets the player around a moving body and pushes only on contact"), PushOut->Settings->PushDirection == EBFBodyPushDirection::AroundMotion && PushOut->Settings->EarlyLookAheadSeconds == 0.f);
-		UBFBossBodyPushOutSettings* Settings = DuplicateObject<UBFBossBodyPushOutSettings>(PushOut->Settings, GetTransientPackage());
-		Settings->PushDirection = EBFBodyPushDirection::AroundMotion;
-		Settings->bLimitPushSpeed = false;
-		Settings->EarlyLookAheadSeconds = bEarly ? 0.3f : 0.f;
-		PushOut->Settings = Settings;
-		++GFrameCounter;
-		World.Get()->Tick(LEVELTICK_All, Frame);
-
-		TArray<FBFPushBody> Bodies;
-		PushOut->GetBlockingBodies(Bodies);
-		const FBFPushBody* Foreleg = Bodies.FindByPredicate([](const FBFPushBody& Body) { return Body.BoneName == ForelegBone; });
-		if (!TestNotNull(TEXT("The foreleg blocks"), Foreleg))
-		{
-			return false;
-		}
-		Player->SetActorLocation((Foreleg->Start + Foreleg->End) * 0.5f + FVector(Foreleg->Radius + 235.f, 10.f, 0.f));
-		const FVector Waiting = Player->GetActorLocation();
-		for (int32 Index = 0; Index < 10; ++Index)
-		{
-			PushOut->PushOut(*Player, Frame);
-		}
-		TestEqual(TEXT("A still dragon does not push a player in front of its leg"), Player->GetActorLocation(), Waiting);
-
-		for (int32 Index = 0; Index < 40; ++Index)
-		{
-			if (Index < 14)
-			{
-				Dragon->SetActorLocation(Dragon->GetActorLocation() + Step);
-			}
-			const FVector Before = Player->GetActorLocation();
-			PushOut->PushOut(*Player, Frame);
-			LargestMove[bEarly] = FMath::Max(LargestMove[bEarly], float(FVector::Dist(Before, Player->GetActorLocation())));
-		}
-		TestTrue(TEXT("The push happened"), LargestMove[bEarly] > 1.f);
-		PushOut->GetBlockingBodies(Bodies);
-		TestEqual(TEXT("The player is outside every body after the leg stopped"), DeepestPenetration(Bodies, *Player), 0.f);
-	}
-	TestTrue(FString::Printf(TEXT("The early push spreads the move (%.1f cm in a frame, %.1f cm without)"), LargestMove[1], LargestMove[0]), LargestMove[1] < LargestMove[0]);
-	return true;
-}
-
-bool FBFBossBodyEarlyPushInAttacksTest::RunTest(const FString& Parameters)
-{
-	using namespace BFBossBodyPushOutTestData;
-
-	constexpr float Frame = 1.f / 60.f;
-	const FVector Step(20.f, 0.f, 0.f);
-	// The leg closes in on the player but stops short, so only the early push can move them.
-	const auto EarlyMove = [&](bool bNoEarlyPushInAttacks, bool bAttacking) -> float
-	{
-		FBFTestWorld World;
-		ABFBossCharacter* Dragon = SpawnBlueprint<ABFBossCharacter>(World.Get(), DragonClassPath);
-		ABFPlayerCharacter* Player = SpawnBlueprint<ABFPlayerCharacter>(World.Get(), PlayerClassPath, FTransform(FVector(5000.f, 0.f, 0.f)));
-		if (!TestNotNull(TEXT("Dragon spawns"), Dragon) || !TestNotNull(TEXT("Player spawns"), Player))
-		{
-			return -1.f;
-		}
-		UBFBossBodyPushOutComponent* PushOut = Dragon->GetBodyPushOut();
-		TestFalse(TEXT("The dragon keeps its early push in attacks"), PushOut->Settings->bNoEarlyPushInAttacks);
-		UBFBossBodyPushOutSettings* Settings = DuplicateObject<UBFBossBodyPushOutSettings>(PushOut->Settings, GetTransientPackage());
-		Settings->PushDirection = EBFBodyPushDirection::AroundMotion;
-		Settings->EarlyLookAheadSeconds = 0.3f;
-		Settings->bNoEarlyPushInAttacks = bNoEarlyPushInAttacks;
-		PushOut->Settings = Settings;
-		++GFrameCounter;
-		World.Get()->Tick(LEVELTICK_All, Frame);
-
-		TArray<FBFPushBody> Bodies;
-		PushOut->GetBlockingBodies(Bodies);
-		const FBFPushBody* Foreleg = Bodies.FindByPredicate([](const FBFPushBody& Body) { return Body.BoneName == ForelegBone; });
-		if (!TestNotNull(TEXT("The foreleg blocks"), Foreleg))
-		{
-			return -1.f;
-		}
-		const FVector Waiting = (Foreleg->Start + Foreleg->End) * 0.5f + FVector(Foreleg->Radius + 200.f, 10.f, 0.f);
-		Player->SetActorLocation(Waiting);
-		Dragon->GetAbilitySystemComponent()->SetLooseGameplayTagCount(BFGameplayTags::State_Attack, bAttacking ? 1 : 0);
-		PushOut->PushOut(*Player, Frame);
-		for (int32 Index = 0; Index < 4; ++Index)
-		{
-			Dragon->SetActorLocation(Dragon->GetActorLocation() + Step);
-			PushOut->PushOut(*Player, Frame);
-		}
-		return FVector::Dist(Waiting, Player->GetActorLocation());
-	};
-	TestTrue(TEXT("An attack pushes early when the setting is off"), EarlyMove(false, true) > 1.f);
-	TestTrue(TEXT("Other motions push early when the setting is on"), EarlyMove(true, false) > 1.f);
-	TestEqual(TEXT("An attack does not push early when the setting is on"), EarlyMove(true, true), 0.f);
 	return true;
 }
 
@@ -487,6 +325,7 @@ bool FBFBossBodyResponsesTest::RunTest(const FString& Parameters)
 		return false;
 	}
 	TestEqual(TEXT("The settings are DA_Dragon_BodyPushOut"), Settings->GetName(), FString(TEXT("DA_Dragon_BodyPushOut")));
+	TestTrue(TEXT("The dragon lets the player around a moving body"), Settings->PushDirection == EBFBodyPushDirection::AroundMotion);
 	for (const FName Bone : Settings->PassThroughBones)
 	{
 		TestTrue(FString::Printf(TEXT("Pass-through bone %s has a body"), *Bone.ToString()), Mesh->GetBodyInstance(Bone) != nullptr);

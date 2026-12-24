@@ -44,22 +44,6 @@ struct FBFPushAroundParams
 	float MaxDetour = 0.f;
 };
 
-struct FBFPushEarlyParams
-{
-	float LookAheadSeconds = 0.f;
-
-	// Multiplies the speed that would leave the body's path just as the body arrives.
-	float Strength = 0.f;
-	float MaxSpeed = 0.f;
-
-	// A body slower than this is not stepped away from.
-	float MinBodySpeed = 0.f;
-
-	// A longer way to the side is left to the push at contact.
-	float MaxDistance = 0.f;
-	float Separation = 0.f;
-};
-
 namespace BFBossBodyPushOutRules
 {
 	// How far the capsule's surface reaches into the body. Zero when they are apart.
@@ -74,10 +58,6 @@ namespace BFBossBodyPushOutRules
 	// Horizontal move that lets the fastest overlapping body go past: to its left, to its right or behind it, never ahead of it.
 	// HeldExit is the way chosen earlier in the same contact. It changes only from a side to behind, so the player does not shake.
 	BOSSFIGHT_API FVector ResolvePushAroundMotion(TConstArrayView<FBFPushBody> Bodies, const FBFPushCapsule& Capsule, const FBFPushAroundParams& Params, EBFPushExit& HeldExit);
-
-	// Velocity that starts to take the capsule to the side of the path of the body that arrives first, if its motion goes on.
-	// It is weak at the end of the look-ahead and grows as the body comes near.
-	BOSSFIGHT_API FVector EarlyPushVelocity(TConstArrayView<FBFPushBody> Bodies, const FBFPushCapsule& Capsule, const FBFPushEarlyParams& Params, float DeltaSeconds, EBFPushExit& HeldExit);
 
 	// MaxSpeed of zero or less means no limit.
 	BOSSFIGHT_API FVector LimitPush(const FVector& Push, float MaxSpeed, float DeltaSeconds);

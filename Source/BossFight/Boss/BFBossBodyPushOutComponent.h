@@ -44,7 +44,6 @@ private:
 	void MoveAgainstWorld(ACharacter& Character, const FVector& Push) const;
 	void SetMovesThroughBoss(ACharacter& Character, bool bMovesThrough);
 	USkeletalMeshComponent* GetBossMesh() const;
-	bool IsBossAttacking() const;
 
 	FVector ChoosePush(TArray<FBFPushBody>& Bodies, const FBFPushCapsule& Capsule, float DeltaSeconds);
 	void ForgetMotion();
@@ -53,6 +52,5 @@ private:
 	TArray<FBFPushBody> PreviousBodies;
 	EBFPushExit HeldExit = EBFPushExit::None;
 	float SecondsSinceContact = 0.f;
-	FVector EarlyVelocity = FVector::ZeroVector;
 	bool bMovesThroughBoss = false;
 };

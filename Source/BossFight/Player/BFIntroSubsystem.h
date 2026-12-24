@@ -98,5 +98,4 @@ private:
 	bool bAwakenTimed = false;
 	bool bAtFullSpeed = false;
 	bool bResumed = false;
-	bool bAwakenSkipped = false;
 };

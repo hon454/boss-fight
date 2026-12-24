@@ -87,8 +87,7 @@ bool UBFIntroSubsystem::Arm(ABFBossCharacter& InBoss)
 {
 	const UBFBossCombatSettings* CombatSettings = InBoss.GetCombat()->GetSettings();
 	const UBFBossIntroSettings* IntroSettings = CombatSettings ? CombatSettings->Intro.Get() : nullptr;
-	const FBFBossIntroTake* Take = IntroSettings ? IntroSettings->GetActiveTake() : nullptr;
-	if (Phase != EBFIntroPhase::Done || !Take || !Take->Sequence)
+	if (Phase != EBFIntroPhase::Done || !IntroSettings || !IntroSettings->Take.Sequence)
 	{
 		return false;
 	}
@@ -102,7 +101,6 @@ bool UBFIntroSubsystem::Arm(ABFBossCharacter& InBoss)
 	bWakeAsked = false;
 	bAwakenTimed = false;
 	bAtFullSpeed = false;
-	bAwakenSkipped = false;
 	bResumed = false;
 	SetBossTag(BFGameplayTags::State_IntroPending, true);
 	SetPhase(EBFIntroPhase::Waiting);
@@ -161,7 +159,7 @@ void UBFIntroSubsystem::Tick(float DeltaTime)
 		break;
 	case EBFIntroPhase::Playing:
 		FollowTake(DeltaTime);
-		if (BFIntroRules::ShouldEnd(Camera->GetSeconds(), UBFIntroCameraPlayer::GetLengthSeconds(*Settings->GetActiveTake()->Sequence), FadeSeconds))
+		if (BFIntroRules::ShouldEnd(Camera->GetSeconds(), UBFIntroCameraPlayer::GetLengthSeconds(*Settings->Take.Sequence), FadeSeconds))
 		{
 			SetPhase(EBFIntroPhase::Ending);
 		}
@@ -249,7 +247,7 @@ void UBFIntroSubsystem::PlayTake()
 		EndForGood();
 		return;
 	}
-	const FBFBossIntroTake& Take = *Settings->GetActiveTake();
+	const FBFBossIntroTake& Take = Settings->Take;
 	const TOptional<float> Wake = UBFIntroCameraPlayer::FindMarkSeconds(*Take.Sequence, WakeMark);
 	WakeSeconds = Wake.Get(0.f);
 	EyeCutSeconds = UBFIntroCameraPlayer::FindMarkSeconds(*Take.Sequence, EyeCutMark);
@@ -284,7 +282,7 @@ void UBFIntroSubsystem::FollowTake(float DeltaTime)
 		return;
 	}
 	const float NextSeconds = Camera->GetSeconds() + DeltaTime;
-	const FBFBossIntroTake& Take = *Settings->GetActiveTake();
+	const FBFBossIntroTake& Take = Settings->Take;
 	MoveEyes(NextSeconds);
 	PlayCues();
 	// The awakening begins on the sleep's last pose. The breathing of the sleep is placed so that it gets there as the boss wakes.
@@ -310,12 +308,6 @@ void UBFIntroSubsystem::FollowTake(float DeltaTime)
 		bAtFullSpeed = Boss->PlayAwakenFrom(MontageSeconds, 1.f);
 		UE_LOG(LogBossFight, Log, TEXT("BFIntro awakening at full speed from=%.3f take_seconds=%.3f"), MontageSeconds, Camera->GetSeconds());
 	}
-	if (bWakeAsked && !bAwakenSkipped && Take.SkipsInAwaken() && NextSeconds >= WakeSeconds + Take.AwakenSkipFromSeconds)
-	{
-		bAwakenSkipped = true;
-		const bool bJumped = Boss->PlayAwakenFrom(Take.AwakenSkipToSeconds, 1.f);
-		UE_LOG(LogBossFight, Log, TEXT("BFIntro awakening jumps to=%.3f done=%d take_seconds=%.3f"), Take.AwakenSkipToSeconds, bJumped ? 1 : 0, Camera->GetSeconds());
-	}
 }
 
 void UBFIntroSubsystem::MoveEyes(float TakeSeconds) const
@@ -324,13 +316,13 @@ void UBFIntroSubsystem::MoveEyes(float TakeSeconds) const
 	{
 		const float SinceOpening = TakeSeconds - EyesOpenSeconds.GetValue();
 		Boss->SetEyes(BFIntroRules::EyesOpenAlpha(SinceOpening, Settings->EyesOpenSeconds),
-			BFIntroRules::EyeLook(Settings->GetActiveTake()->EyeLooks, SinceOpening, Settings->EyeDartSeconds));
+			BFIntroRules::EyeLook(Settings->Take.EyeLooks, SinceOpening, Settings->EyeDartSeconds));
 	}
 }
 
 void UBFIntroSubsystem::PlayCues()
 {
-	const TArray<FBFIntroCue>& Cues = Settings->GetActiveTake()->Cues;
+	const TArray<FBFIntroCue>& Cues = Settings->Take.Cues;
 	for (; Cues.IsValidIndex(NumCuesPlayed) && Camera->GetSeconds() >= Cues[NumCuesPlayed].Seconds; ++NumCuesPlayed)
 	{
 		const FBFIntroCue& Cue = Cues[NumCuesPlayed];
@@ -348,10 +340,9 @@ void UBFIntroSubsystem::PlayCues()
 
 void UBFIntroSubsystem::EndCues()
 {
-	const FBFBossIntroTake* Take = Settings->GetActiveTake();
-	for (; Boss.IsValid() && Take && NumCuesPlayed > 0; --NumCuesPlayed)
+	for (; Boss.IsValid() && NumCuesPlayed > 0; --NumCuesPlayed)
 	{
-		UGameplayCueManager::RemoveGameplayCue_NonReplicated(Boss.Get(), Take->Cues[NumCuesPlayed - 1].Cue, FGameplayCueParameters());
+		UGameplayCueManager::RemoveGameplayCue_NonReplicated(Boss.Get(), Settings->Take.Cues[NumCuesPlayed - 1].Cue, FGameplayCueParameters());
 	}
 }
 

@@ -1,16 +1,16 @@
-# Builds the dragon's intro (specs Q-008-intro-minimum and Q-028-longer-intro-and-eye): one level sequence per take in Content/_BossFight/Dragon/Intro/, and
-# DA_Dragon_Intro, which DA_Dragon_Combat points at. TAKES below is the source of the shots.
+# Builds the dragon's intro (specs Q-008-intro-minimum and Q-028-longer-intro-and-eye): the level sequence of the take in Content/_BossFight/Dragon/Intro/, and
+# DA_Dragon_Intro, which DA_Dragon_Combat points at. TAKE below is the source of the shots.
 # Run in the editor with Tools\Editor.ps1 python after the editor target is built:
 #   g = {}; exec(open(PATH, encoding='utf-8').read(), g); g['build']()   -> builds and saves every asset, returns what it set
-# A rerun makes the sequences' bindings, tracks and marks again. build_dragon_roar_fx.py builds the effects that A shows and must have run.
+# A rerun makes the sequence's bindings, tracks and marks again. build_dragon_roar_fx.py builds the effects that the take shows and must have run.
 #
 # A sequence holds spawned cameras with their shakes and the ripple of the screen, a camera cut track and the mark Wake, where the game
 # wakes the dragon. It holds no fade, no particles and no dragon: UBFIntroSubsystem darkens the screen, plays the take's cues of
 # DA_Dragon_Intro, which bring the particles, and wakes the dragon, which plays its own montage from the mark on.
-# A take with eyes has three more marks. EyeCut is the start of the cut to the eye: the game places the sleep there so that Stand ends at
+# The take has three more marks. EyeCut is the start of the cut to the eye: the game places the sleep there so that Stand ends at
 # Wake. EyesOpen is where the eyes open. FullSpeed is the start of the last cut: the awakening runs at the take's rate from Wake to there.
 # Points are in cm from the dragon's capsule centre: x ahead, y to its right, z up. The floor is at z -88. The sequence player is given the
-# dragon as the origin of its transforms, so the same take works wherever the dragon stands.
+# dragon as the origin of its transforms, so the take works wherever the dragon stands.
 # An aim is a point or a bone. A bone's place is read from the clip the dragon plays at that time (Stand before the mark, Equip after it)
 # and at the take's speed, and baked into the camera's keys: both clips play without root motion or look-at while the intro runs. A camera is a point, or it rides
 # with the right eye (_ride), so that the eye keeps its size while the head swings through 6 m in the first 1.6 s of Equip.
@@ -43,11 +43,11 @@ def _ride(side, ahead, height, distance):
 EYE_LOOKS = [(-0.1, 0.0, 0.0, -30.0), (0.45, 30.0, -10.0, -50.0), (0.77, -3.0, -35.0, -10.0)]
 PUPIL_AXIS = (-0.315, -0.949, -0.006)  # of the eye the camera sees, as in build_dragon_eyelids.py
 
-# How fast the camera of A's last cut draws back, as (second of the cut, speed). A speed counts only against the others. The head swings up
+# How fast the camera of the last cut draws back, as (second of the cut, speed). A speed counts only against the others. The head swings up
 # from 0.5 to 1.0 and is up at 1.1, so the camera starts gently, is fastest at 1.2 and slows down until the cut ends (the user, 2026-12-22).
 ROAR_SPEEDS = [(0.0, 0.0), (0.9, 0.15), (1.2, 1.0), (1.5, 0.6), (2.0, 0.25), (2.6, 0.07), (3.2, 0.0)]
 
-# The shakes of A's roar: camera shake blueprints in FOLDER. An amplitude is in degrees or cm, a frequency in Hz (the user, 2026-12-22). The
+# The shakes of the roar: camera shake blueprints in FOLDER. An amplitude is in degrees or cm, a frequency in Hz (the user, 2026-12-22). The
 # noise starts at a random place, so no two plays shake alike, and the camera moves by about half of the amplitude.
 SHAKES = {
     'CS_Dragon_Intro_RoarBurst': {'duration': 0.7, 'blend_in_time': 0.03, 'blend_out_time': 0.6,
@@ -55,7 +55,7 @@ SHAKES = {
     'CS_Dragon_Intro_RoarTail': {'duration': 2.6, 'blend_in_time': 0.1, 'blend_out_time': 2.4,
                                  'pitch': (0.8, 14.0), 'yaw': (0.5, 13.0), 'roll': (0.2, 9.0), 'z': (4.0, 14.0)},
 }
-# The roar breaks out at 6.3 of Equip, 1.1 s into A's last cut. A shake is (name, second of the cut). The ripple is the second at which the
+# The roar breaks out at 6.3 of Equip, 1.1 s into the last cut. A shake is (name, second of the cut). The ripple is the second at which the
 # wavefront starts out for the camera.
 ROAR = {'shakes': [('CS_Dragon_Intro_RoarBurst', 1.1), ('CS_Dragon_Intro_RoarTail', 1.1)], 'ripple': 1.1}
 MOUTH = (HEAD, (0.0, 110.0, 0.0))
@@ -64,40 +64,17 @@ ROAR_CUES = [(17.4, 'GameplayCue.Dragon.IntroRoarWave', False), (17.6, 'Gameplay
 # The ripple is strongest as the wavefront reaches the camera, and is there while it is this many cm away or closer.
 RIPPLE_WIDTH = 450.0
 
-# take: (Wake, awakening jump (from, to) or None, cuts, eyes). A take without eyes leaves the last out.
+# (Wake, cuts, eyes).
 # cut: (name, start, end, lens in mm, exposure bias, keys, effects). Effects are as in ROAR. A cut without them leaves the last out.
 # key: (time, camera, aim). Times are seconds of the sequence. Between two keys the camera eases in and out. A key that ends with a list of speeds, as in ROAR_SPEEDS, is reached at those speeds instead.
-TAKES = {
-    # The eyes open 0.7 s into the eye cut. The dragon rises at 0.65 of the clip's speed (the user, 2026-12-22).
-    'A': (8.3, None, [
-        ('Asleep', 0.0, 3.6, 24.0, 0.0, [(0.0, (3100, -1000, 130), (100, 120, 150)), (3.6, (2700, -850, 105), (100, 120, 150))]),
-        ('ShutFace', 3.6, 6.2, 35.0, -1.0, [(3.6, (1320, -300, -15), (600, 130, 100)), (6.2, (1200, -230, -15), (600, 130, 100))]),
-        ('Eye', 6.2, 9.9, 100.0, -1.2, [(6.2, _ride(0.95, 0.35, 20, 540), EYE), (9.9, _ride(0.95, 0.35, 20, 500), EYE)]),
-        ('Uncoil', 9.9, 16.3, 24.0, 0.0, [(9.9, (2300, 900, 20), HEAD), (16.3, (2350, 750, 10), HEAD)]),
-        ('Roar', 16.3, 19.5, 18.0, 0.0, [(16.3, (2420, -460, 0), 'Neck_03'), (19.5, (4010, -1040, 62), (0, -230, 900), ROAR_SPEEDS)], ROAR),
-    ], {'eye_cut': 6.2, 'eyes_open': 6.9, 'full_speed': 16.3, 'rate': 0.65, 'looks': EYE_LOOKS + [(9.9 - 6.9, 0.0, 0.0, 0.0)], 'cues': ROAR_CUES}),
-    'B': (3.0, None, [
-        ('B1_FromAbove', 0.0, 3.0, 24.0, 0.0, [(0.0, (300, -200, 4000), (150, 0, 0)), (3.0, (2000, -1800, 1050), (300, 0, 80))]),
-        ('B2_Eye', 3.0, 4.6, 35.0, -1.0, [(3.0, _ride(0.8, 0.6, 15, 620), EYE), (4.6, _ride(0.8, 0.6, 30, 560), EYE)]),
-        ('B3_FromTheSide', 4.6, 8.5, 28.0, 0.0, [(4.6, (900, -3100, 380), (500, 0, 200)), (8.5, (1500, -3000, 300), (700, 0, 230))]),
-        ('B4_Roar', 8.5, 11.0, 24.0, 0.0, [(8.5, (4300, 1500, 500), (200, 0, 750)), (11.0, (4300, -300, 350), (0, 0, 960))]),
-    ]),
-    # The short take. The cut at 3.8 hides a jump of 2.7 s in the awakening.
-    'C': (1.6, (2.2, 4.9), [
-        ('C1_BuriedHead', 0.0, 0.8, 50.0, -0.8, [(0.0, (900, -1500, 60), (560, 100, 100)), (0.8, (860, -1420, 60), (560, 100, 100))]),
-        ('C2_ShutFace', 0.8, 1.6, 35.0, -1.0, [(0.8, (1250, -250, -15), (640, 100, 80)), (1.6, (1180, -230, -15), (640, 100, 80))]),
-        ('C3_Eye', 1.6, 3.0, 65.0, -1.2, [(1.6, _ride(0.95, 0.35, 15, 620), EYE), (3.0, _ride(0.9, 0.45, 20, 560), EYE)]),
-        ('C4_Teeth', 3.0, 3.8, 35.0, 0.0, [(3.0, (2300, -500, 0), HEAD), (3.8, (2300, -500, 0), HEAD)]),
-        ('C5_Rise', 3.8, 5.0, 28.0, 0.0, [(3.8, (2300, 900, 20), HEAD), (5.0, (2200, 900, 20), HEAD)]),
-        ('C6_UnderTheNeck', 5.0, 5.7, 16.0, 0.0, [(5.0, (1300, -700, -20), (200, 0, 1450)), (5.7, (1300, -700, -20), (100, 0, 1500))]),
-        ('C7_Roar', 5.7, 7.0, 24.0, 0.0, [(5.7, (4200, 900, 300), (0, 0, 850)), (7.0, (4400, 950, 320), (0, 0, 850))]),
-    ]),
-    'D': (3.0, None, [
-        ('D1_OneShot', 0.0, 11.0, 28.0, -0.4, [(0.0, (2600, 900, 350), (300, 100, 100)), (3.0, _ride(0.95, 0.35, 20, 560), EYE), (4.6, _ride(0.9, 0.45, 25, 500), EYE),
-                                               (8.0, (3400, 900, 60), HEAD), (9.6, (4600, 700, 60), (0, 0, 900)), (11.0, (4900, 650, 60), (0, 0, 930))]),
-    ]),
-}
-ACTIVE_TAKE = 'A'
+# The eyes open 0.7 s into the eye cut. The dragon rises at 0.65 of the clip's speed (the user, 2026-12-22).
+TAKE = (8.3, [
+    ('Asleep', 0.0, 3.6, 24.0, 0.0, [(0.0, (3100, -1000, 130), (100, 120, 150)), (3.6, (2700, -850, 105), (100, 120, 150))]),
+    ('ShutFace', 3.6, 6.2, 35.0, -1.0, [(3.6, (1320, -300, -15), (600, 130, 100)), (6.2, (1200, -230, -15), (600, 130, 100))]),
+    ('Eye', 6.2, 9.9, 100.0, -1.2, [(6.2, _ride(0.95, 0.35, 20, 540), EYE), (9.9, _ride(0.95, 0.35, 20, 500), EYE)]),
+    ('Uncoil', 9.9, 16.3, 24.0, 0.0, [(9.9, (2300, 900, 20), HEAD), (16.3, (2350, 750, 10), HEAD)]),
+    ('Roar', 16.3, 19.5, 18.0, 0.0, [(16.3, (2420, -460, 0), 'Neck_03'), (19.5, (4010, -1040, 62), (0, -230, 900), ROAR_SPEEDS)], ROAR),
+], {'eye_cut': 6.2, 'eyes_open': 6.9, 'full_speed': 16.3, 'rate': 0.65, 'looks': EYE_LOOKS + [(9.9 - 6.9, 0.0, 0.0, 0.0)], 'cues': ROAR_CUES})
 SETTINGS_VALUES = {'fade_seconds': 0.4, 'black_seconds': 0.5, 'max_black_seconds': 1.5, 'hide_player': True, 'eyes_open_seconds': 0.15,
                    'eye_dart_seconds': 0.07, 'resume_awaken_at_seconds': 7.5}
 
@@ -148,15 +125,12 @@ class _Bones:
         return self.to_capsule.transform_location(bone.transform_location(unreal.Vector(*MOUTH[1])))
 
 
-def _montage_seconds(time, wake, skip, eyes):
+def _montage_seconds(time, wake, eyes):
     seconds = time - wake
     if seconds < 0.0:
-        # Without the eyes' marks the game does not place the sleep, so its last pose stands for it.
-        return seconds if eyes else -0.0001
-    if eyes:
-        slow = min(seconds, eyes['full_speed'] - wake)
-        return slow * eyes['rate'] + seconds - slow
-    return seconds + skip[1] - skip[0] if skip and seconds >= skip[0] else seconds
+        return seconds
+    slow = min(seconds, eyes['full_speed'] - wake)
+    return slow * eyes['rate'] + seconds - slow
 
 
 def _look(camera, aim):
@@ -271,7 +245,7 @@ def _add_ripple(sequence, component, cut, ripple, camera_at, montage_seconds_at,
     return peak
 
 
-def _add_cut(sequence, cuts, cut, wake, skip, eyes, bones):
+def _add_cut(sequence, cuts, cut, wake, eyes, bones):
     name, start, end, lens, exposure, keys = cut[:6]
     first, last = round(start * FPS), round(end * FPS)
     binding = sequence.add_spawnable_from_class(unreal.CineCameraActor)
@@ -293,9 +267,9 @@ def _add_cut(sequence, cuts, cut, wake, skip, eyes, bones):
     channels = section.get_all_channels()
     old_yaw = None
     for frame in range(first, last + 1):
-        # The bones are read just before the cut's end, on this side of a jump of the awakening.
+        # The bones are read just before the cut's end.
         time = min(frame / FPS, end - 0.001)
-        camera, aim = _camera_at(keys, time, _montage_seconds(time, wake, skip, eyes), bones)
+        camera, aim = _camera_at(keys, time, _montage_seconds(time, wake, eyes), bones)
         pitch, yaw = _look(camera, aim)
         if old_yaw is not None:
             yaw = old_yaw + (yaw - old_yaw + 180.0) % 360.0 - 180.0
@@ -306,8 +280,8 @@ def _add_cut(sequence, cuts, cut, wake, skip, eyes, bones):
     ripple = None
     if len(cut) > 6:
         _add_shakes(binding, start, cut[6]['shakes'])
-        ripple = _add_ripple(sequence, component, cut, cut[6]['ripple'], lambda time: _camera_at(keys, time, _montage_seconds(time, wake, skip, eyes), bones),
-                             lambda time: _montage_seconds(time, wake, skip, eyes), bones)
+        ripple = _add_ripple(sequence, component, cut, cut[6]['ripple'], lambda time: _camera_at(keys, time, _montage_seconds(time, wake, eyes), bones),
+                             lambda time: _montage_seconds(time, wake, eyes), bones)
 
     shot = cuts.add_section()
     shot.set_range(first, last)
@@ -315,10 +289,9 @@ def _add_cut(sequence, cuts, cut, wake, skip, eyes, bones):
     return [name, first, last, ripple]
 
 
-def _build_sequence(take, bones):
-    wake, skip, cuts = TAKES[take][:3]
-    eyes = TAKES[take][3] if len(TAKES[take]) > 3 else None
-    name = 'LS_Dragon_Intro_' + take
+def _build_sequence(bones):
+    wake, cuts, eyes = TAKE
+    name = 'LS_Dragon_Intro_A'
     path = FOLDER + '/' + name
     if EAL.does_asset_exist(path):
         sequence = EAL.load_asset(path)
@@ -335,16 +308,14 @@ def _build_sequence(take, bones):
     sequence.set_playback_end(round(cuts[-1][2] * FPS))
     # Marks count in ticks of the sequence, not in its display frames.
     ticks = sequence.get_tick_resolution()
-    marks = [(WAKE, wake)]
-    if eyes:
-        marks += [(EYE_CUT, eyes['eye_cut']), (EYES_OPEN, eyes['eyes_open']), (FULL_SPEED, eyes['full_speed'])]
+    marks = [(WAKE, wake), (EYE_CUT, eyes['eye_cut']), (EYES_OPEN, eyes['eyes_open']), (FULL_SPEED, eyes['full_speed'])]
     for label, seconds in marks:
         mark = unreal.MovieSceneMarkedFrame()
         mark.set_editor_property('label', label)
         mark.set_editor_property('frame_number', unreal.FrameNumber(round(seconds * ticks.numerator / ticks.denominator)))
         sequence.add_marked_frame(mark)
     track = sequence.add_track(unreal.MovieSceneCameraCutTrack)
-    shots = [_add_cut(sequence, track, cut, wake, skip, eyes, bones) for cut in cuts]
+    shots = [_add_cut(sequence, track, cut, wake, eyes, bones) for cut in cuts]
     return sequence, {'shots': shots, 'saved': EAL.save_loaded_asset(sequence, False),
                       'marks': [(str(m.get_editor_property('label')), m.get_editor_property('frame_number').value) for m in sequence.get_marked_frames()]}
 
@@ -359,30 +330,20 @@ def _cue(seconds, cue, on_floor):
     return '(Seconds=%f,Cue=(TagName="%s"),Bone="%s",Offset=(X=%f,Y=%f,Z=%f),bOnFloor=%s)' % ((seconds, cue, MOUTH[0]) + MOUTH[1] + (on_floor,))
 
 
-def build(only=None):
+def build():
     res = {'shakes': {name: build_shake(FOLDER, name, values) for name, values in SHAKES.items()}}
-    bones = _Bones()
-    takes = []
-    for take in TAKES:
-        if only and take not in only:
-            sequence = EAL.load_asset(FOLDER + '/LS_Dragon_Intro_' + take)
-        else:
-            sequence, res[take] = _build_sequence(take, bones)
-        skip = TAKES[take][1] or (0.0, 0.0)
-        eyes = TAKES[take][3] if len(TAKES[take]) > 3 else None
-        looks = ','.join(_eye_look(*look) for look in eyes['looks']) if eyes else ''
-        # set_editor_property refuses the EditDefaultsOnly members of a struct.
-        entry = unreal.BFBossIntroTake()
-        entry.import_text('(Name="%s",Sequence="%s",AwakenSkipFromSeconds=%f,AwakenSkipToSeconds=%f,AwakenPlayRate=%f,EyeLooks=(%s),Cues=(%s))'
-                          % ((take, sequence.get_path_name()) + skip + (eyes['rate'] if eyes else 1.0, looks, ','.join(_cue(*cue) for cue in eyes['cues']) if eyes else '')))
-        takes.append(entry)
+    sequence, res['sequence'] = _build_sequence(_Bones())
+    eyes = TAKE[2]
+    # set_editor_property refuses the EditDefaultsOnly members of a struct.
+    take = unreal.BFBossIntroTake()
+    take.import_text('(Name="A",Sequence="%s",AwakenPlayRate=%f,EyeLooks=(%s),Cues=(%s))'
+                     % (sequence.get_path_name(), eyes['rate'], ','.join(_eye_look(*look) for look in eyes['looks']), ','.join(_cue(*cue) for cue in eyes['cues'])))
 
     settings = _data_asset(unreal.BFBossIntroSettings, D + '/Data', 'DA_Dragon_Intro')
-    settings.set_editor_property('takes', takes)
-    settings.set_editor_property('active_take', list(TAKES).index(ACTIVE_TAKE))
+    settings.set_editor_property('take', take)
     for name, value in SETTINGS_VALUES.items():
         settings.set_editor_property(name, value)
-    res['settings'] = [[take.export_text() for take in settings.get_editor_property('takes')], EAL.save_loaded_asset(settings, False)]
+    res['settings'] = [settings.get_editor_property('take').export_text(), EAL.save_loaded_asset(settings, False)]
 
     combat = EAL.load_asset(D + '/Data/DA_Dragon_Combat')
     combat.set_editor_property('intro', settings)

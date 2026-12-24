@@ -78,7 +78,7 @@ namespace BFIntroFlowTestData
 	constexpr float TickSeconds = 1.f / 60.f;
 	// Two frames.
 	constexpr float TimeTolerance = 2.f * TickSeconds + 0.001f;
-	// The longest take, with its first fade and its black screen.
+	// The take, with its first fade and its black screen.
 	constexpr float MaxSecondsToControl = 20.5f;
 	// Longer than any intro.
 	constexpr float MaxIntroSeconds = 30.f;
@@ -676,9 +676,9 @@ bool FBFIntroByDistanceTest::RunTest(const FString& Parameters)
 		return false;
 	}
 	const UBFBossIntroSettings& Settings = *Scene.Dragon->GetCombat()->GetSettings()->Intro;
-	const FBFBossIntroTake& ActiveTake = *Settings.GetActiveTake();
-	const ULevelSequence& Sequence = *ActiveTake.Sequence;
-	if (!TestEqual(TEXT("The active take has the wave and the dust"), ActiveTake.Cues.Num(), 2))
+	const FBFBossIntroTake& IntroTake = Settings.Take;
+	const ULevelSequence& Sequence = *IntroTake.Sequence;
+	if (!TestEqual(TEXT("The take has the wave and the dust"), IntroTake.Cues.Num(), 2))
 	{
 		return false;
 	}
@@ -700,7 +700,7 @@ bool FBFIntroByDistanceTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("The player is out of the take"), Scene.Player->IsHidden());
 	TestTrue(TEXT("The take plays from its first cut"), Scene.Intro->GetCamera()->IsActive() && Scene.Intro->GetCamera()->GetSeconds() < TimeTolerance);
 
-	FTakeWatch Watch(Scene, ActiveTake);
+	FTakeWatch Watch(Scene, IntroTake);
 	const auto WatchWhile = [&Scene, &Watch](TFunctionRef<bool()> Goes)
 	{
 		return Scene.TickWhile([&]()
@@ -767,7 +767,7 @@ bool FBFIntroByDamageTest::RunTest(const FString& Parameters)
 	{
 		return false;
 	}
-	const FTakeTimes Times(*LoadIntro()->GetActiveTake());
+	const FTakeTimes Times(LoadIntro()->Take);
 	DamageDragon(Scene);
 	Scene.Tick();
 	TestTrue(TEXT("A hit starts the intro from any distance"), Scene.Intro->GetPhase() == EBFIntroPhase::FadingOut);
@@ -780,7 +780,7 @@ bool FBFIntroByDamageTest::RunTest(const FString& Parameters)
 	});
 	TestEqual(TEXT("The dragon is awake in no frame while the screen darkens"), AwakeFrames, 0);
 	TestEqual(TEXT("The take begins at the cut to the dragon's eye"), Scene.Intro->GetCamera()->GetSeconds(), Times.EyeCut, TimeTolerance);
-	TestTrue(TEXT("The active take has the eye open before the dragon wakes"), Times.bHasEyes);
+	TestTrue(TEXT("The take has the eye open before the dragon wakes"), Times.bHasEyes);
 	TestEqual(TEXT("The eyes are shut then"), Scene.Eyes().EyesOpenAlpha, 0.f);
 	const float Asleep = Scene.TickWhile([&Scene]() { return Scene.IsIn(Dormant); });
 	TestEqual(TEXT("The dragon wakes at the take's mark"), Asleep, Times.Wake - Times.EyeCut, TimeTolerance);
@@ -878,7 +878,7 @@ bool FBFIntroSkipTest::RunTest(const FString& Parameters)
 {
 	using namespace BFIntroFlowTestData;
 
-	const FTakeTimes Times(*LoadIntro()->GetActiveTake());
+	const FTakeTimes Times(LoadIntro()->Take);
 	const FMoment Moments[] = {
 		{ TEXT("Skipped while the screen darkens"), EBFIntroPhase::FadingOut, 0.2f },
 		{ TEXT("Skipped as the take lights up"), EBFIntroPhase::Playing, 0.1f },
@@ -962,9 +962,9 @@ bool FBFIntroRetryDuringTest::RunTest(const FString& Parameters)
 {
 	using namespace BFIntroFlowTestData;
 
-	const FBFBossIntroTake& Take = *LoadIntro()->GetActiveTake();
+	const FBFBossIntroTake& Take = LoadIntro()->Take;
 	const FTakeTimes Times(Take);
-	if (!TestFalse(TEXT("The active take has cues"), Take.Cues.IsEmpty()))
+	if (!TestFalse(TEXT("The take has cues"), Take.Cues.IsEmpty()))
 	{
 		return false;
 	}
@@ -1033,7 +1033,7 @@ bool FBFIntroWorldEndTest::RunTest(const FString& Parameters)
 	TStrongObjectPtr<UBFIntroSubsystem> Intro;
 	{
 		FIntroScene Scene;
-		if (!SetUp(*this, Scene) || !RunTo(*this, Scene, { TEXT("Roaring in the take"), EBFIntroPhase::Playing, FTakeTimes(*LoadIntro()->GetActiveTake()).FullSpeed + 1.5f }))
+		if (!SetUp(*this, Scene) || !RunTo(*this, Scene, { TEXT("Roaring in the take"), EBFIntroPhase::Playing, FTakeTimes(LoadIntro()->Take).FullSpeed + 1.5f }))
 		{
 			return false;
 		}
@@ -1199,10 +1199,10 @@ bool FBFIntroTakesTest::RunTest(const FString& Parameters)
 	using namespace BFIntroFlowTestData;
 
 	const UBFBossIntroSettings* Settings = LoadIntro();
-	const FBFBossIntroTake* Take = Settings ? Settings->GetActiveTake() : nullptr;
+	const FBFBossIntroTake* Take = Settings ? &Settings->Take : nullptr;
 	const UMovieScene* MovieScene = Take && Take->Sequence ? Take->Sequence->GetMovieScene() : nullptr;
 	const UMovieSceneCameraCutTrack* Track = MovieScene ? Cast<UMovieSceneCameraCutTrack>(MovieScene->GetCameraCutTrack()) : nullptr;
-	if (!TestNotNull(TEXT("The active take has a sequence with a camera cut track"), Track))
+	if (!TestNotNull(TEXT("The take has a sequence with a camera cut track"), Track))
 	{
 		return false;
 	}
@@ -1238,10 +1238,6 @@ bool FBFIntroTakesTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("A cut hides the change of speed"), CutStartsAt(Times.FullSpeed));
 	TestTrue(TEXT("The eyes open and the dragon wakes in the eye cut, after a cut on the sleeping dragon"),
 		0.f < Times.EyeCut && Times.EyeCut < Times.EyesOpen && Times.EyesOpen < Times.Wake && Times.Wake < Times.EyeCutEnd && Times.EyeCutEnd < Times.Length);
-	if (Take->SkipsInAwaken())
-	{
-		TestTrue(TEXT("A cut hides the jump in the awakening"), CutStartsAt(Times.Wake + Take->AwakenSkipFromSeconds));
-	}
 	return true;
 }
 

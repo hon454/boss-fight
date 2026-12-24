@@ -682,9 +682,7 @@ void ABFPlayerCharacter::UpdateMovementMode()
 
 	const bool bLockedOn = HasStateTag(BFGameplayTags::State_LockOn);
 	const bool bSprinting = HasStateTag(BFGameplayTags::State_Sprint);
-	const bool bDodging = HasStateTag(BFGameplayTags::State_Dodge);
-	const bool bAttacking = HasStateTag(BFGameplayTags::State_Attack) || HasStateTag(BFGameplayTags::State_HitReact) || HasStateTag(BFGameplayTags::State_Dead)
-		|| HasStateTag(BFGameplayTags::State_GuardHit) || HasStateTag(BFGameplayTags::State_GuardBreak);
+	const bool bActing = IsActing();
 	FGameplayTagContainer OwnedTags;
 	GetBFAbilitySystemComponent()->GetOwnedGameplayTags(OwnedTags);
 	const bool bForceWalk = BFFlaskRules::ShouldForceWalk(OwnedTags, BFGameplayTags::State_Guard, BFGameplayTags::State_Recovering);
@@ -701,9 +699,9 @@ void ABFPlayerCharacter::UpdateMovementMode()
 	Movement->MaxAcceleration = MovementSettings->MaxAcceleration;
 	UpdateBraking();
 
-	bFacingLockOnTarget = bLockedOn && !bSprinting && !bDodging && !bAttacking;
+	bFacingLockOnTarget = bLockedOn && !bSprinting && !bActing;
 	Movement->bUseControllerDesiredRotation = false;
-	Movement->bOrientRotationToMovement = !bFacingLockOnTarget && !bDodging && !bAttacking;
+	Movement->bOrientRotationToMovement = !bFacingLockOnTarget && !bActing;
 	Movement->RotationRate = FRotator(0.f, MovementSettings->RotationRateYaw, 0.f);
 }
 

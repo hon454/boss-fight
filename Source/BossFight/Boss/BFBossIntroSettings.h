@@ -47,7 +47,7 @@ struct BOSSFIGHT_API FBFIntroCue
 	bool bOnFloor = false;
 };
 
-// One way to film the intro. The sequence holds the cameras, the camera cuts and the marks:
+// How the intro is filmed. The sequence holds the cameras, the camera cuts and the marks:
 // Wake, where the boss wakes. EyeCut, where the cut to its eye begins: a boss that was hit starts there. EyesOpen, where its eyes open
 // while it still sleeps. FullSpeed, where the awakening goes back to its own speed. Only Wake must be there.
 USTRUCT(BlueprintType)
@@ -62,13 +62,6 @@ struct BOSSFIGHT_API FBFBossIntroTake
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Intro")
 	TObjectPtr<ULevelSequence> Sequence;
 
-	// The awakening montage jumps from this time to AwakenSkipToSeconds. A camera cut at the same time hides the jump. Equal times jump nowhere.
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Intro", meta = (ClampMin = 0.0, Units = "s"))
-	float AwakenSkipFromSeconds = 0.f;
-
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Intro", meta = (ClampMin = 0.0, Units = "s"))
-	float AwakenSkipToSeconds = 0.f;
-
 	// The speed of the awakening from the mark Wake to the mark FullSpeed.
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Intro", meta = (ClampMin = 0.1))
 	float AwakenPlayRate = 1.f;
@@ -80,25 +73,17 @@ struct BOSSFIGHT_API FBFBossIntroTake
 	// In the order of their times.
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Intro", meta = (TitleProperty = "Cue"))
 	TArray<FBFIntroCue> Cues;
-
-	bool SkipsInAwaken() const { return AwakenSkipToSeconds > AwakenSkipFromSeconds; }
 };
 
-// The intro of a boss: the takes it can play and the times of the black screens around them.
+// The intro of a boss: the take it plays and the times of the black screens around them.
 UCLASS(BlueprintType, Const)
 class BOSSFIGHT_API UBFBossIntroSettings : public UDataAsset
 {
 	GENERATED_BODY()
 
 public:
-	const FBFBossIntroTake* GetActiveTake() const { return Takes.IsValidIndex(ActiveTake) ? &Takes[ActiveTake] : nullptr; }
-
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Intro", meta = (TitleProperty = "Name"))
-	TArray<FBFBossIntroTake> Takes;
-
-	// The index in Takes of the take the game plays.
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Intro", meta = (ClampMin = 0))
-	int32 ActiveTake = 0;
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Intro")
+	FBFBossIntroTake Take;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Intro")
 	bool bHidePlayer = true;

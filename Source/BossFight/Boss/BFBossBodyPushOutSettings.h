@@ -41,29 +41,6 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Push Out|Around Motion", meta = (ClampMin = 0.0, Units = "s", EditCondition = "PushDirection == EBFBodyPushDirection::AroundMotion"))
 	float ContactMemory = 0.2f;
 
-	// Starts to move the player aside before a moving body arrives. Zero waits for the contact.
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Push Out|Early", meta = (ClampMin = 0.0, Units = "s", EditCondition = "PushDirection == EBFBodyPushDirection::AroundMotion"))
-	float EarlyLookAheadSeconds = 0.f;
-
-	// While the boss attacks, its bodies push at contact only.
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Push Out|Early", meta = (EditCondition = "EarlyLookAheadSeconds > 0"))
-	bool bNoEarlyPushInAttacks = false;
-
-	// Multiplies the speed that would leave the body's path just as the body arrives.
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Push Out|Early", meta = (ClampMin = 0.0, EditCondition = "EarlyLookAheadSeconds > 0"))
-	float EarlyStrength = 1.5f;
-
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Push Out|Early", meta = (ClampMin = 0.0, Units = "cm/s", EditCondition = "EarlyLookAheadSeconds > 0"))
-	float EarlyMaxSpeed = 1200.f;
-
-	// How fast the early push starts and stops, in cm/s per second.
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Push Out|Early", meta = (ClampMin = 1.0, EditCondition = "EarlyLookAheadSeconds > 0"))
-	float EarlyAcceleration = 15000.f;
-
-	// A longer way to the side is left to the push at contact.
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Push Out|Early", meta = (ClampMin = 0.0, Units = "cm", EditCondition = "EarlyLookAheadSeconds > 0"))
-	float EarlyMaxDistance = 200.f;
-
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Push Out", meta = (ClampMin = 0.0, Units = "cm"))
 	float Separation = 0.5f;
 

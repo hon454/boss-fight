@@ -2,7 +2,6 @@
 
 #include "Boss/BFBossAnimInstance.h"
 #include "Boss/BFBossBodyPushOutSettings.h"
-#include "Boss/BFBossCombatComponent.h"
 #include "BossFight.h"
 #include "Components/CapsuleComponent.h"
 #include "Components/SkeletalMeshComponent.h"
@@ -61,12 +60,6 @@ USkeletalMeshComponent* UBFBossBodyPushOutComponent::GetBossMesh() const
 {
 	const ACharacter* Boss = Cast<ACharacter>(GetOwner());
 	return Boss ? Boss->GetMesh() : nullptr;
-}
-
-bool UBFBossBodyPushOutComponent::IsBossAttacking() const
-{
-	const UBFBossCombatComponent* Combat = GetOwner()->FindComponentByClass<UBFBossCombatComponent>();
-	return Combat && Combat->IsAttacking();
 }
 
 void UBFBossBodyPushOutComponent::TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction)
@@ -189,20 +182,8 @@ FVector UBFBossBodyPushOutComponent::ChoosePush(TArray<FBFPushBody>& Bodies, con
 		HeldExit = EBFPushExit::None;
 	}
 
-	const float LookAheadSeconds = Settings->bNoEarlyPushInAttacks && IsBossAttacking() ? 0.f : Settings->EarlyLookAheadSeconds;
-	const FBFPushEarlyParams EarlyParams{ LookAheadSeconds, Settings->EarlyStrength, Settings->EarlyMaxSpeed, Settings->MinMotionSpeed, Settings->EarlyMaxDistance, Settings->Separation };
-	const FVector Wanted = BFBossBodyPushOutRules::EarlyPushVelocity(Bodies, Capsule, EarlyParams, DeltaSeconds, HeldExit);
-	EarlyVelocity = FMath::VInterpConstantTo(EarlyVelocity, Wanted, DeltaSeconds, Settings->EarlyAcceleration);
-	const FVector EarlyPush = EarlyVelocity * DeltaSeconds;
-	FBFPushCapsule Moved = Capsule;
-	Moved.Center += EarlyPush;
-
 	const FBFPushAroundParams Params{ Settings->Separation, Settings->MaxIterations, Settings->MinMotionSpeed * DeltaSeconds, Settings->MaxDetour };
-	const FVector Push = EarlyPush + BFBossBodyPushOutRules::ResolvePushAroundMotion(Bodies, Moved, Params, HeldExit);
-	if (HeldExit == EBFPushExit::Behind)
-	{
-		EarlyVelocity = FVector::ZeroVector;
-	}
+	const FVector Push = BFBossBodyPushOutRules::ResolvePushAroundMotion(Bodies, Capsule, Params, HeldExit);
 	if (!Push.IsNearlyZero())
 	{
 		SecondsSinceContact = 0.f;
@@ -213,7 +194,6 @@ FVector UBFBossBodyPushOutComponent::ChoosePush(TArray<FBFPushBody>& Bodies, con
 void UBFBossBodyPushOutComponent::ForgetMotion()
 {
 	PreviousBodies.Reset();
-	EarlyVelocity = FVector::ZeroVector;
 	HeldExit = EBFPushExit::None;
 	SecondsSinceContact = 0.f;
 }
