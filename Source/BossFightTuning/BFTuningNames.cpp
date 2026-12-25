@@ -77,6 +77,7 @@ namespace
 		{ TEXT("BFBossProjectileDefinition"), TEXT(""), EBFTuningTiming::NextAction },
 		{ TEXT("BFDamageReactionSettings"), TEXT(""), EBFTuningTiming::NextAction },
 		{ TEXT("BFFootstepSettings"), TEXT(""), EBFTuningTiming::NextAction },
+		{ TEXT("BFSlashEffectSettings"), TEXT(""), EBFTuningTiming::NextAction },
 		{ TEXT("BFFlaskDefinition"), TEXT("HealCueHeight"), EBFTuningTiming::NextAction },
 		{ TEXT("BFResultSettings"), TEXT(""), EBFTuningTiming::NextAction },
 		{ TEXT("BFMusicSettings"), TEXT("Volume"), EBFTuningTiming::Now },
@@ -95,7 +96,7 @@ namespace
 		{
 			return EBFTuningCategory::Camera;
 		}
-		if (Class == TEXT("BFHitFeelSettings"))
+		if (Class == TEXT("BFHitFeelSettings") || Class == TEXT("BFSlashEffectSettings"))
 		{
 			return EBFTuningCategory::HitFeel;
 		}

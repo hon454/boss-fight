@@ -5,8 +5,11 @@
 # A rerun fills the same assets again.
 #
 # Spawn the system at the hit with its X axis along the cut and its Z axis up, and set User.Seed to a random number, or every hit looks the
-# same. User.Scale makes the whole effect larger or smaller. The textures are those of the Fab assets, which stay as they are.
+# same. User.Scale makes the whole effect larger or smaller. The textures are copies of those of the Fab assets, which
+# stay as they are. The copies are always loaded whole: a texture that streams waits at 64 x 64 until it is seen, so the first blood of a fight,
+# and the first after a while without any, had blurred edges for its first 0.1 s (measured on 2026-12-25).
 import importlib
+import os
 import sys
 
 import unreal
@@ -36,11 +39,11 @@ SHEETS = {
 LAYERS = {
     'Haze': {'Sheet': 'Puff', 'Count': 5, 'Spread': (12.0, 8.0, 12.0), 'Speed': (60.0, 300.0), 'Cone': 0.4, 'Lift': 20.0, 'Size': (40.0, 40.0), 'Grow': 1.5, 'Life': 0.4,
              'Opacity': 0.6, 'Drag': 5.0, 'Gravity': 0.0, 'Hold': 0.45, 'Erode': 0.35, 'Align': None},
-    'Spray': {'Sheet': 'Spray', 'Count': 3, 'Spread': (0.0, 4.0, 4.0), 'Speed': (60.0, 140.0), 'Cone': 0.4, 'Lift': 0.0, 'Size': (110.0, 195.0), 'Grow': 1.25, 'Life': 0.6,
+    'Spray': {'Sheet': 'Spray', 'Count': 3, 'Spread': (0.0, 4.0, 4.0), 'Speed': (60.0, 140.0), 'Cone': 0.4, 'Lift': 0.0, 'Size': (110.0, 195.0), 'Grow': 1.25, 'Life': 0.54,
               'Opacity': 1.0, 'Drag': 3.0, 'Gravity': 200.0, 'Hold': 0.6, 'Erode': 0.3, 'Align': 'Foot'},
-    'Jet': {'Sheet': 'Splash', 'Count': 8, 'Spread': (12.0, 8.0, 10.0), 'Speed': (300.0, 850.0), 'Cone': 0.4, 'Lift': 130.0, 'Size': (55.0, 110.0), 'Grow': 1.4, 'Life': 0.55,
+    'Jet': {'Sheet': 'Splash', 'Count': 8, 'Spread': (12.0, 8.0, 10.0), 'Speed': (300.0, 850.0), 'Cone': 0.4, 'Lift': 130.0, 'Size': (55.0, 110.0), 'Grow': 1.4, 'Life': 0.495,
             'Opacity': 1.0, 'Drag': 2.2, 'Gravity': 800.0, 'Hold': 0.5, 'Erode': 0.6, 'Align': 'Velocity'},
-    'Drops': {'Sheet': None, 'Count': 44, 'Spread': (8.0, 8.0, 10.0), 'Speed': (300.0, 1000.0), 'Cone': 0.45, 'Lift': 170.0, 'Size': (3.2, 20.0), 'Grow': 0.7, 'Life': 0.65,
+    'Drops': {'Sheet': None, 'Count': 44, 'Spread': (8.0, 8.0, 10.0), 'Speed': (300.0, 1000.0), 'Cone': 0.45, 'Lift': 170.0, 'Size': (3.2, 20.0), 'Grow': 0.7, 'Life': 0.46,
               'Opacity': 1.0, 'Drag': 1.2, 'Gravity': 980.0, 'Hold': 0.8, 'Erode': 0.0, 'Align': 'Velocity'},
 }
 
@@ -68,10 +71,46 @@ class _Graph(roar._Graph):
         return self.finish({'MP_EMISSIVE_COLOR': color, 'MP_OPACITY': self.node('Multiply', {'A': alpha, 'B': self.node('DepthFade', fade_distance_default=fade_distance)})})
 
 
+def _pixels(texture, name):
+    folder = unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_saved_dir()) + 'BloodFX/'
+    os.makedirs(folder, exist_ok=True)
+    task = unreal.AssetExportTask()
+    task.set_editor_properties({'object': texture, 'exporter': unreal.TextureExporterTGA(), 'filename': folder + name + '.tga', 'automated': True, 'prompt': False,
+                                'replace_identical': True})
+    if not unreal.Exporter.run_asset_export_task(task):
+        raise RuntimeError('could not export ' + texture.get_path_name())
+    with open(task.filename, 'rb') as file:
+        return task.filename, file.read()
+
+
+def texture_copy(sheet):
+    name = 'T_Blood_' + sheet
+    path = FOLDER + '/' + name
+    source = EAL.load_asset(SHEETS[sheet][0])
+    texture = EAL.load_asset(path) if EAL.does_asset_exist(path) else EAL.duplicate_asset(SHEETS[sheet][0], path)
+    if not source or not texture:
+        raise RuntimeError('could not copy ' + SHEETS[sheet][0])
+    filename, pixels = _pixels(source, name)
+    if pixels != _pixels(texture, name + '_Copy')[1]:
+        # An import over the asset keeps the object, and with it every reference to it.
+        task = unreal.AssetImportTask()
+        task.set_editor_properties({'filename': filename, 'destination_path': FOLDER, 'destination_name': name, 'automated': True, 'replace_existing': True, 'save': False,
+                                    'factory': unreal.TextureFactory()})
+        AT.import_asset_tasks([task])
+        texture = EAL.load_asset(path)
+        if pixels != _pixels(texture, name + '_Copy')[1]:
+            raise RuntimeError('the copy differs from ' + SHEETS[sheet][0])
+    for key in ('srgb', 'compression_settings', 'mip_gen_settings', 'lod_group', 'address_x', 'address_y', 'filter'):
+        texture.set_editor_property(key, source.get_editor_property(key))
+    texture.set_editor_property('never_stream', True)
+    EAL.save_loaded_asset(texture, True)
+    return texture
+
+
 def sheet_material(sheet):
-    texture, channel, _, hardness = SHEETS[sheet]
+    _, channel, _, hardness = SHEETS[sheet]
     g = _Graph('M_Blood_' + sheet)
-    cell = g.node('ParticleSubUV', texture=EAL.load_asset(texture), blend=True)
+    cell = g.node('ParticleSubUV', texture=texture_copy(sheet), blend=True)
     v = g.values({'Hardness': hardness})
     # Param1 of the particle eats the edge of the mask away.
     mask = g.code('return saturate((Cell - Erode) * Hardness / max(1 - Erode, 0.05));', 1, {'Cell': (cell, channel), 'Erode': (g.node('DynamicParameter'), 'Param1'), 'Hardness': v['Hardness']})

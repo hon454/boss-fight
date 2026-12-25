@@ -1,6 +1,7 @@
 # Builds the sounds of hits that cut and of the dragon's claw slams (spec Q-083):
 # - Content/_BossFight/Shared/Audio/Hit: five waves of one cut, MS_Hit_Slash that picks one at random without repeating the last one, and its
 #   attenuation. Content/_BossFight/Shared/GC_Hit_Slash plays it where the attack struck (GameplayCue.Hit.Slash, executed by BFDamageApplication).
+#   HitEffects/build_hit_effects.py puts the flash and the blood on the same cue.
 #   The sword on the dragon and the claws on the player share it. An attack cuts when its definition's Contact is Slash.
 # - Content/_BossFight/Dragon/Audio/Slam: the waves of the two strikes. Dragon/build_dragon_slam_fx.py puts them into the cues of the strikes.
 # Run in the editor with Tools\Editor.ps1 python:
@@ -67,7 +68,7 @@ def _slash_cue(sound_path):
     blueprint = unreal.load_asset(path) if unreal.EditorAssetLibrary.does_asset_exist(path) else None
     if not blueprint:
         factory = unreal.BlueprintFactory()
-        factory.set_editor_property('parent_class', unreal.GameplayCueNotify_Burst)
+        factory.set_editor_property('parent_class', unreal.BFGameplayCueNotify_Slash)
         blueprint = unreal.AssetToolsHelpers.get_asset_tools().create_asset(SLASH_CUE, SHARED, unreal.Blueprint, factory)
     cdo = unreal.get_default_object(blueprint.generated_class())
     cdo.set_editor_property('gameplay_cue_tag', sfx._tag('GameplayCue.Hit.Slash'))
