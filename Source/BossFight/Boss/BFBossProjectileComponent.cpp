@@ -98,7 +98,7 @@ void UBFBossProjectileComponent::TickComponent(float DeltaTime, ELevelTick TickT
 	for (FEmitter& Emitter : Emitters)
 	{
 		const UBFBossProjectileDefinition* Definition = Emitter.Definition.Get();
-		const USkeletalMeshComponent* Mesh = Emitter.Mesh.Get();
+		USkeletalMeshComponent* Mesh = Emitter.Mesh.Get();
 		const float Previous = Emitter.Age;
 		Emitter.Age += DeltaTime;
 		if (!Definition || !Mesh)
@@ -152,7 +152,7 @@ FVector UBFBossProjectileComponent::FindLandingPoint() const
 	return Target->GetActorLocation() - FVector(0.f, 0.f, HalfHeight);
 }
 
-void UBFBossProjectileComponent::Launch(const UBFBossProjectileDefinition& Definition, const USkeletalMeshComponent& Mesh)
+void UBFBossProjectileComponent::Launch(const UBFBossProjectileDefinition& Definition, USkeletalMeshComponent& Mesh)
 {
 	const FTransform Bone = Mesh.GetSocketTransform(Definition.SpawnBone);
 	const FVector Origin = Bone.TransformPosition(Definition.SpawnOffset);
@@ -173,6 +173,17 @@ void UBFBossProjectileComponent::Launch(const UBFBossProjectileDefinition& Defin
 	for (int32 Index = 0; Index < FanCount; ++Index)
 	{
 		LaunchSphere(Definition, Origin, BFBossProjectileRules::FanDirection(Direction, FanSide, Definition.FanDegrees, Index, FanCount), Landing);
+	}
+	if (Definition.LaunchCue.IsValid())
+	{
+		FGameplayCueParameters Parameters;
+		Parameters.Location = Origin;
+		Parameters.Normal = Direction;
+		Parameters.SourceObject = &Definition;
+		Parameters.Instigator = GetOwner();
+		Parameters.EffectCauser = GetOwner();
+		Parameters.TargetAttachComponent = &Mesh;
+		UGameplayCueManager::ExecuteGameplayCue_NonReplicated(GetOwner(), Definition.LaunchCue, Parameters);
 	}
 }
 

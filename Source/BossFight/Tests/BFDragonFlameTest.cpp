@@ -4,9 +4,18 @@
 
 #include "AbilitySystem/BFGameplayCueNotify_Looping.h"
 #include "AbilitySystem/BFGameplayTags.h"
+#include "AbilitySystemGlobals.h"
+#include "Boss/BFBossProjectileComponent.h"
 #include "Boss/BFBossProjectileDefinition.h"
+#include "Character/BFBossCharacter.h"
+#include "Components/SkeletalMeshComponent.h"
+#include "GameplayCueManager.h"
+#include "GameplayCueNotify_Burst.h"
+#include "Tests/BFTestWorld.h"
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFDragonFlameOriginTest, "BossFight.Dragon.FlameAndHitsShareOrigin",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFDragonFireballLaunchCueTest, "BossFight.Dragon.FireballLaunchCueStaysAtTheMouth",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
 
 namespace BFDragonFlameTestData
@@ -70,6 +79,74 @@ bool FBFDragonFlameOriginTest::RunTest(const FString& Parameters)
 	ExpectFlameAndHitsShareOrigin(*this, TEXT("Breath"), BFGameplayTags::GameplayCue_Dragon_Breath);
 	ExpectFlameAndHitsShareOrigin(*this, TEXT("FlameSweep"), BFGameplayTags::GameplayCue_Dragon_FlameSweep);
 	ExpectFlameAndHitsShareOrigin(*this, TEXT("BackJumpBreath"), BFGameplayTags::GameplayCue_Dragon_BackJumpBreath);
+	return true;
+}
+
+// The burst of fire at the mouth is placed by the shot and held by a bone the cue names. A cue on another bone, or on none, leaves the
+// fire in the air when the head moves on.
+bool FBFDragonFireballLaunchCueTest::RunTest(const FString& Parameters)
+{
+	using namespace BFDragonFlameTestData;
+
+	const UBFBossProjectileDefinition* Fireball = LoadObject<UBFBossProjectileDefinition>(nullptr, *FString::Format(ProjectilePath, { TEXT("Fireball") }));
+	const UClass* CueClass = LoadClass<UGameplayCueNotify_Burst>(nullptr, *FString::Format(CuePath, { TEXT("FireballLaunch") }));
+	UClass* DragonClass = LoadClass<ABFBossCharacter>(nullptr, TEXT("/Game/_BossFight/Dragon/BP_Dragon.BP_Dragon_C"));
+	UGameplayCueManager* Manager = UAbilitySystemGlobals::Get().GetGameplayCueManager();
+	if (!TestNotNull(TEXT("The fireball loads"), Fireball) || !TestNotNull(TEXT("The cue loads"), CueClass) || !TestNotNull(TEXT("The dragon loads"), DragonClass)
+		|| !TestNotNull(TEXT("There is a cue manager"), Manager))
+	{
+		return false;
+	}
+
+	const UGameplayCueNotify_Burst* Cue = GetDefault<UGameplayCueNotify_Burst>(CueClass);
+	TestEqual(TEXT("The fireball asks for the cue"), Fireball->LaunchCue, Cue->GameplayCueTag);
+	const FStructProperty* EffectsProperty = FindFProperty<FStructProperty>(CueClass, TEXT("BurstEffects"));
+	const FArrayProperty* ParticlesProperty = EffectsProperty ? FindFProperty<FArrayProperty>(EffectsProperty->Struct, TEXT("BurstParticles")) : nullptr;
+	if (!TestNotNull(TEXT("The cue has burst particles"), ParticlesProperty))
+	{
+		return false;
+	}
+	const TArray<FGameplayCueNotify_ParticleInfo>& Particles = *ParticlesProperty->ContainerPtrToValuePtr<TArray<FGameplayCueNotify_ParticleInfo>>(EffectsProperty->ContainerPtrToValuePtr<void>(Cue));
+	TestTrue(TEXT("The cue has an effect"), Particles.Num() > 0);
+	for (const FGameplayCueNotify_ParticleInfo& Particle : Particles)
+	{
+		const FGameplayCueNotify_PlacementInfo& Placement = Particle.PlacementInfoOverride;
+		TestTrue(TEXT("The fire has its own placement"), Particle.bOverridePlacementInfo);
+		TestTrue(TEXT("The fire rides the bone"), Placement.AttachPolicy == EGameplayCueNotify_AttachPolicy::AttachToTarget);
+		TestTrue(TEXT("The fire starts where the ball left"), Placement.AttachmentRule == EAttachmentRule::KeepWorld);
+		TestEqual(TEXT("The fire rides the bone the ball leaves from"), Placement.SocketName, Fireball->SpawnBone);
+	}
+
+	FBFTestWorld World;
+	ABFBossCharacter* Dragon = World.Get()->SpawnActor<ABFBossCharacter>(DragonClass);
+	UBFBossProjectileComponent* Projectiles = Dragon ? Dragon->FindComponentByClass<UBFBossProjectileComponent>() : nullptr;
+	if (!TestNotNull(TEXT("The dragon can shoot"), Projectiles))
+	{
+		return false;
+	}
+	TArray<FGameplayCueParameters> Launches;
+	const FDelegateHandle Handle = Manager->OnGameplayCueRouted().AddLambda(
+		[&](AActor* Target, FGameplayTag Tag, EGameplayCueEvent::Type Event, const FGameplayCueParameters& CueParameters, EGameplayCueExecutionOptions)
+		{
+			if (Target == Dragon && Tag == Fireball->LaunchCue && Event == EGameplayCueEvent::Executed)
+			{
+				Launches.Add(CueParameters);
+			}
+		});
+	Projectiles->LaunchOnce(Fireball, Dragon->GetMesh());
+	UBFBossProjectileDefinition* Fan = DuplicateObject<UBFBossProjectileDefinition>(Fireball, GetTransientPackage());
+	Fan->FanCount = 3;
+	Fan->FanDegrees = 40.f;
+	Projectiles->LaunchOnce(Fan, Dragon->GetMesh());
+	Manager->OnGameplayCueRouted().Remove(Handle);
+
+	if (TestEqual(TEXT("One burst for a ball and one for a fan of balls"), Launches.Num(), 2))
+	{
+		const FVector Mouth = Dragon->GetMesh()->GetSocketTransform(Fireball->SpawnBone).TransformPosition(Fireball->SpawnOffset);
+		TestEqual(TEXT("The fire starts where the ball leaves"), FVector(Launches[0].Location), Mouth, 1.f);
+		TestTrue(TEXT("The fire rides the dragon's mesh"), Launches[0].TargetAttachComponent.Get() == Dragon->GetMesh());
+	}
+	Projectiles->ClearAll();
 	return true;
 }
 

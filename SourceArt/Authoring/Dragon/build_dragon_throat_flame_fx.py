@@ -13,6 +13,10 @@
 #   - From 0.025 s on the particles collide, the sprites with the dragon's bodies and the GPU ones with the scene depth. Smoke and fire
 #     stick to the cheek and the neck.
 #   - Its opacity rises from 0 at birth to 1 at a third of its life, which is over 15 m from the mouth. The start is pale.
+#
+# Ground_Burn, the soot the fire leaves where it hits, is the emitter that dropped black scraps after a breath (spec Q-079; turned off alone,
+# the scraps were gone). It drew masked sprites up to 37 cm above the floor or on a body and let them sink for two seconds. Here it draws
+# decals where the fire hit a level floor, and nothing where it hit a body.
 
 import asyncio
 import json
@@ -45,13 +49,39 @@ SHAPES = {
     'NS_Dragon_SweepFlame': {'cone': 15.0, 'size': [(0.0, 0.12), (0.05, 0.22), (0.28, 0.75), (0.6, 1.2)]},
     'NS_Dragon_LineFlame': {'cone': 12.0, 'size': [(0.0, 0.12), (0.05, 0.2), (0.6, 1.0)]},
     'NS_Dragon_BackJumpFlame': {'cone': 12.0, 'size': [(0.0, 0.12), (0.05, 0.2), (0.6, 1.0)],
-                                'flight': {'speed': (1800.0, 3600.0), 'drag': (0.5, 1.4), 'life': 1.55}},
+                                'flight': {'speed': (1800.0, 3600.0), 'drag': (0.5, 1.4), 'life': 1.55},
+                                # The seven lines hit the floor together in front of the mouth, and their marks piled up into a black patch. The
+                                # flames are still small there and touch the floor from under 20 cm (see SOOT_EVENTS). Those leave no mark.
+                                'soot': '(Particles.UniqueID & 3) == 0 && length(Particles.SpriteFacing) > 1.2'},
     'NS_Dragon_RushFlame': {'cone': 14.0, 'size': [(0.0, 0.12), (0.2, 0.3), (0.6, 0.7)],
                             'flight': {'speed': (900.0, 1700.0), 'drag': (3.5, 5.5), 'life': 1.0}},
 }
 # The smoke and the haze show only outside the mouth.
 SMOKE_ALPHA = [(0.0, 0.0), (0.08, 0.0), (0.3, 1.0), (1.0, 0.0)]
 HAZE_SIZE = [(0.0, 0.0), (0.05, 0.0), (0.8, 1.0)]
+# SOOT is the emitter. SOOT_COLOR keys are (share of the mark's life, value). A mark fades out over most of its life.
+SOOT = 'Ground_Burn'
+SOOT_MATERIAL = '/Game/_BossFight/Dragon/Materials/M_Dragon_FlameSoot'
+SOOT_MASK = '/Game/Fab/NiagaraExamples/Textures/Decals/ExplosionDecalMasks'
+SOOT_COLOR = {'RedCurve': [(0.0, 0.03), (1.0, 0.03)], 'GreenCurve': [(0.0, 0.026), (1.0, 0.026)], 'BlueCurve': [(0.0, 0.023), (1.0, 0.023)],
+              'AlphaCurve': [(0.0, 0.0), (0.05, 0.85), (0.35, 0.75), (1.0, 0.0)]}
+# The collision event writes the normal of what the fire hit into SpriteFacing (see SOOT_EVENTS). Every second hit leaves a mark
+# (SOOT_SHARE, or 'soot' of the shape): more of them cost GPU time and only pile up. The decal box is thin, 8 cm up and down,
+# because it colours every surface inside it, feet too.
+SOOT_SHARE = '(Particles.UniqueID & 1) == 0'
+SOOT_SIZE = ('normalize(Particles.SpriteFacing).z > 0.9 && %s ? '
+             'float3(16, Particles.Initial.SpriteSize.x, Particles.Initial.SpriteSize.x) : float3(0, 0, 0)')
+# (emitter, module, input, HLSL). The collision event sends the middle of the flame sprite, which floats up to 40 cm above the floor. The
+# soot needs the point the flame touched. Ground_fire, Ground_Ember and Ground_Haze are born where Ground_Burn is, and from the floor they
+# would come out flat, so the soot hands them the old height again. That height travels in the length of the normal: 1 + metres.
+# In the Fab flame Ground_Burn sinks under GravityForce, 20 cm/s2.
+SOOT_EVENTS = (
+    ('Main_Flame', 'GenerateCollisionEvent', 'Vector to Send as Vector 1 (Position)', 'Transient.CollisionWorldPosition'),
+    ('Main_Flame', 'GenerateCollisionEvent', 'Vector to Send as Vector 3 (Collision Normal)',
+     'Transient.CollisionNormal * (1 + 0.01 * max(dot(Particles.Position - Transient.CollisionWorldPosition, Transient.CollisionNormal), 0))'),
+    (SOOT, 'GenerateLocationEvent', 'Vector to Send as Vector 1 (Position)',
+     'Particles.Position + normalize(Particles.SpriteFacing) * max(100 * (length(Particles.SpriteFacing) - 1) - 10 * Particles.Age * Particles.Age, 0)'),
+)
 
 
 def _plain(o):
@@ -119,6 +149,79 @@ async def _flight(call_tool, name, flight):
             await _scale(call_tool, name, emitter, spawn, 'InitializeParticle', (end, 'A'), flight['life'])
 
 
+async def _enable(call_tool, name, emitter, script, module, on):
+    await call_tool(T + 'SetModuleEnabled', moduleRef={'system': _system(name), 'emitterName': emitter, 'scriptName': script, 'moduleName': module}, bEnabled=on)
+    await asyncio.sleep(0.7)  # the compile starts a few ticks later
+    await _compiled(call_tool, name)
+
+
+def _soot_material():
+    """The decal renderer hands the particle's colour and alpha over as DecalColor. The decals in NiagaraExamples do not read it:
+    they stay black at full strength and vanish in one frame. The mask is the first of the texture's 2x2 marks."""
+    mel = unreal.MaterialEditingLibrary
+    folder, name = SOOT_MATERIAL.rsplit('/', 1)
+    material = unreal.load_asset(SOOT_MATERIAL) if unreal.EditorAssetLibrary.does_asset_exist(SOOT_MATERIAL) else \
+        unreal.AssetToolsHelpers.get_asset_tools().create_asset(name, folder, unreal.Material, unreal.MaterialFactoryNew())
+    mel.delete_all_material_expressions(material)
+    material.set_editor_property('material_domain', unreal.MaterialDomain.MD_DEFERRED_DECAL)
+    material.set_editor_property('blend_mode', unreal.BlendMode.BLEND_TRANSLUCENT)
+
+    def node(cls, x, y, **values):
+        made = mel.create_material_expression(material, cls, x, y)
+        for key, value in values.items():
+            made.set_editor_property(key, value)
+        return made
+    color = node(unreal.MaterialExpressionDecalColor, -600, 0)
+    uv = node(unreal.MaterialExpressionTextureCoordinate, -900, 250, u_tiling=0.5, v_tiling=0.5)
+    mask = node(unreal.MaterialExpressionTextureSample, -600, 250, texture=unreal.load_asset(SOOT_MASK),
+                sampler_type=unreal.MaterialSamplerType.SAMPLERTYPE_COLOR)
+    opacity = node(unreal.MaterialExpressionMultiply, -250, 200)
+    rough = node(unreal.MaterialExpressionConstant, -250, 400, r=0.95)
+    links = [mel.connect_material_expressions(uv, '', mask, 'UVs'), mel.connect_material_expressions(mask, 'R', opacity, 'A'),
+             mel.connect_material_expressions(color, 'A', opacity, 'B'),
+             mel.connect_material_property(color, 'RGB', unreal.MaterialProperty.MP_BASE_COLOR),
+             mel.connect_material_property(opacity, '', unreal.MaterialProperty.MP_OPACITY),
+             mel.connect_material_property(rough, '', unreal.MaterialProperty.MP_ROUGHNESS)]
+    if not all(links):
+        raise RuntimeError('%s: a pin does not connect %s' % (name, links))
+    mel.recompile_material(material)
+    unreal.EditorAssetLibrary.save_loaded_asset(material)
+
+
+async def _soot(call_tool, name):
+    update, emitter = 'ParticleUpdateScript', {'system': _system(name), 'emitterName': SOOT}
+    vector = {'refPath': '/Script/CoreUObject.Vector3f'}
+
+    async def size_module():
+        stack = _plain(await call_tool(T + 'GetScriptStackInputValues', scriptRef=dict(emitter, scriptName=update)))
+        return next((m['moduleName'] for m in stack if any(i['name'] == 'Particles.DecalSize' for i in m['inputs'])), None)
+    _soot_material()
+    material = {'propertyValues': json.dumps({'Material': {'refPath': '%s.%s' % (SOOT_MATERIAL, SOOT_MATERIAL.rsplit('/', 1)[1])}})}
+    if not await size_module():
+        added = _plain(await call_tool(T + 'AddRenderer', newRendererLocation=emitter, rendererClass={'refPath': '/Script/Niagara.NiagaraDecalRendererProperties'}))
+        await call_tool(T + 'SetRendererData', rendererRef=dict(emitter, rendererIndex=added.get('returnValue', added)['rendererIndex']), rendererData=material)
+        await call_tool(T + 'RemoveRenderer', rendererRef=dict(emitter, rendererIndex=0))
+        await call_tool(T + 'AddSetParametersModule', moduleLocationRef=dict(emitter, scriptName=update), parameters=[
+            {'variable': {'name': 'Particles.DecalSize', 'type': {'classStructOrEnum': vector, 'bIsStatic': False}},
+             'defaultValue': {'struct': vector, 'value': {'x': 0, 'y': 0, 'z': 0}}}])
+    await call_tool(T + 'SetRendererData', rendererRef=dict(emitter, rendererIndex=0), rendererData=material)
+    # ScaleColor would scale a colour that Color, later in the stack, writes over.
+    for module in ('GravityForce', 'Collision', 'ScaleColor'):
+        await _enable(call_tool, name, SOOT, update, module, False)
+    for curve, keys in SOOT_COLOR.items():
+        await _curve(call_tool, _ref(name, SOOT, update, 'Color', 'Color', 'ColorCurve'), curve, keys)
+    module = await size_module()
+    await _set(call_tool, _ref(name, SOOT, update, module, 'Particles.DecalSize'),
+               {'struct': {'refPath': '/Script/NiagaraEditor.NiagaraExt_StackInputData_HlslExpression'}, 'value': {'hlslExpression': SOOT_SIZE % SHAPES[name].get('soot', SOOT_SHARE)}})
+    for owner, event, value, expression in SOOT_EVENTS:
+        await _set(call_tool, _ref(name, owner, update, event, value),
+                   {'struct': {'refPath': '/Script/NiagaraEditor.NiagaraExt_StackInputData_HlslExpression'}, 'value': {'hlslExpression': expression}})
+    # Writing an expression does not make its script compile again. Turning the module off and on does.
+    for owner, changed in ((SOOT, module), ('Main_Flame', 'GenerateCollisionEvent'), (SOOT, 'GenerateLocationEvent')):
+        for on in (False, True):
+            await _enable(call_tool, name, owner, update, changed, on)
+
+
 async def build(call_tool, name):
     path = SYSTEM_DIR + '/' + name
     if not unreal.EditorAssetLibrary.does_asset_exist(path):
@@ -142,6 +245,7 @@ async def build(call_tool, name):
     await _set(call_tool, _ref(name, 'Heat_Haze', spawn, 'AddVelocity', 'Cone Angle'), cone)
     await _curve(call_tool, _ref(name, 'Smoke', update, 'Color', 'Color', 'ColorCurve'), 'AlphaCurve', SMOKE_ALPHA)
     await _curve(call_tool, _ref(name, 'Heat_Haze', update, 'ScaleSpriteSize', 'Uniform Curve Sprite Scale'), 'Curve', HAZE_SIZE)
+    await _soot(call_tool, name)
     await _compiled(call_tool, name)
     unreal.EditorAssetLibrary.save_asset(path, only_if_is_dirty=False)
     return path

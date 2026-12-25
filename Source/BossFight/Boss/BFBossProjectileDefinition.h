@@ -120,6 +120,11 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Damage")
 	TSubclassOf<UGameplayEffect> DamageEffect;
 
+	// Executed once each time spheres leave, a fan once, at the point they leave from and facing their way. The cue can attach its effect
+	// to SpawnBone. Empty for none.
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Cue", meta = (Categories = "GameplayCue"))
+	FGameplayTag LaunchCue;
+
 	// Active on the boss from launch to impact, attached to the sphere's point. Empty for none.
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Cue", meta = (Categories = "GameplayCue"))
 	FGameplayTag FlightCue;

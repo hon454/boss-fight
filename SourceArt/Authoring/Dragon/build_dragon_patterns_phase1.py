@@ -500,7 +500,7 @@ def fireballs():
                       speed=FIRE_SPEED, start_radius=FIRE_RADIUS, end_radius=FIRE_RADIUS, range=FIRE_RANGE, explode_on_impact=True,
                       flight_radius=FIRE_RADIUS, explosion_radius=FIRE_EXPLOSION_RADIUS, explosion_seconds=0.3,
                       min_hit_interval=0.75, hit_attack=explosion, damage_effect=ge_class(),
-                      flight_cue=tag_of('GameplayCue.Dragon.Fireball'), explosion_cue=tag_of('GameplayCue.Dragon.FireballExplosion'))
+                      launch_cue=tag_of('GameplayCue.Dragon.FireballLaunch'), flight_cue=tag_of('GameplayCue.Dragon.Fireball'), explosion_cue=tag_of('GameplayCue.Dragon.FireballExplosion'))
     set_mouth(proj)
     projectile_shots(m, [starts[i] + FIRE_LAUNCH for i in (1, 2, 3)], proj)
     look_at_windows(m, [(starts[1], starts[4], FOLLOW, fireball_look_at(loop))], FIRE_LOOK_AT_ALPHA)
@@ -926,13 +926,14 @@ def save_rush_combo():
 #   breath flame NS_Dragon_LineFlame and sweep flame NS_Dragon_SweepFlame (build_dragon_throat_flame_fx.py), changed copies of
 #   NS_DragonFlame_Fire01 that can start in the throat.
 #   BREATH_FLAME_LIFETIME has the measured length of the line flame.
-#   fireball NS_Dragon_Fireball (build_dragon_fireball_fx.py), a flipbook ball with a burning wake, sized in that script to the
-#   100 cm hit sphere (FIRE_RADIUS). Until 2026-12-17 it was NS_DragonFlame_Fire01 cut short and pointed back along the flight,
+#   fireball NS_Dragon_Fireball (build_dragon_fireball_fx.py), the breath's fire balled up with a wake of it. That script holds its size.
+#   The fire is larger than the 100 cm hit sphere (FIRE_RADIUS), as the user chose (2026-12-25). NS_Dragon_FireballLaunch is the burst at the mouth. Until 2026-12-17 it was NS_DragonFlame_Fire01 cut short and pointed back along the flight,
 #   which read as a jet from the mouth, not a ball (user, 2026-12-17).
 #   explosion NS_Explosion_Fire_01: radius about 130 cm per unit scale (explosion_side_0.35.png), so scale 2 for the 250 cm blast
 #   (FIRE_EXPLOSION_RADIUS; scale 3 for the 400 cm blast of the lobbed fireball before 2026-12-17).
 EXPLOSION = '/Game/Fab/DarkSoulsFX/FX/Explosion/NS_Explosion_Fire_01'
 FIREBALL = '/Game/_BossFight/Dragon/FX/NS_Dragon_Fireball'
+FIREBALL_LAUNCH = '/Game/_BossFight/Dragon/FX/NS_Dragon_FireballLaunch'
 EXPLOSION_SCALE = 2.0
 
 def particle(system, socket='None', attach=False, rule='SnapToTarget', scale=1.0):
@@ -961,11 +962,17 @@ def cues():
     cue_notify('GC_Dragon_Fireball', looping_cls, 'GameplayCue.Dragon.Fireball',
                lambda c: looping(c, particle(FIREBALL, 'None', True), {}, rotation=unreal.Rotator(0, 0, 0)))
 
-    def burst(c):
-        effects = unreal.GameplayCueNotify_BurstEffects()
-        effects.import_text('(BurstParticles=(%s))' % particle(EXPLOSION, scale=EXPLOSION_SCALE))
-        c.set_editor_property('burst_effects', effects)
-    cue_notify('GC_Dragon_FireballExplosion', unreal.GameplayCueNotify_Burst, 'GameplayCue.Dragon.FireballExplosion', burst)
+    def burst(info):
+        def fill(c):
+            effects = unreal.GameplayCueNotify_BurstEffects()
+            effects.import_text('(BurstParticles=(%s))' % info)
+            c.set_editor_property('burst_effects', effects)
+        return fill
+    cue_notify('GC_Dragon_FireballExplosion', unreal.GameplayCueNotify_Burst, 'GameplayCue.Dragon.FireballExplosion',
+               burst(particle(EXPLOSION, scale=EXPLOSION_SCALE)))
+    # The fire at the mouth starts where the ball leaves, facing its way, and then rides the bone it left from.
+    cue_notify('GC_Dragon_FireballLaunch', unreal.GameplayCueNotify_Burst, 'GameplayCue.Dragon.FireballLaunch',
+               burst(particle(FIREBALL_LAUNCH, FIRE_MOUTH['lower_jaw_bone'], True, rule='KeepWorld')))
     return {'fireball': FIREBALL}
 
 # --- Follow-through of the first two attacks (AC11). Part speeds (impl-1/clip_poses.json):
@@ -1018,7 +1025,7 @@ PATHS = ['/Montages/AM_Dragon_RightClawAndBiteCombo', '/Montages/AM_Dragon_Roar'
          '/Data/DA_Dragon_Attack_RightClawAndBiteCombo', '/Data/DA_Dragon_Attack_Roar',
          '/Data/DA_Dragon_Attack_RearingFireballs', '/Data/DA_Dragon_Attack_LineBreath', '/Data/DA_Dragon_Attack_FlameSweep', '/Data/DA_Dragon_Attack_RightClawSwipe', '/Data/DA_Dragon_Attack_LeftClawSwipe',
          '/Data/DA_Dragon_Attack_TailSwipeDouble',
-         '/Cues/GC_Dragon_Roar', '/Cues/GC_Dragon_Breath', '/Cues/GC_Dragon_FlameSweep', '/Cues/GC_Dragon_Fireball', '/Cues/GC_Dragon_FireballExplosion', '/BP_Dragon'] + \
+         '/Cues/GC_Dragon_Roar', '/Cues/GC_Dragon_Breath', '/Cues/GC_Dragon_FlameSweep', '/Cues/GC_Dragon_Fireball', '/Cues/GC_Dragon_FireballLaunch', '/Cues/GC_Dragon_FireballExplosion', '/BP_Dragon'] + \
         ['/Animations/AS_Dragon_' + n + '_RootMotion' for n in COPIES] + SLAM_PATHS + BACK_JUMP_PATHS + DIVE_PATHS + RUSH_PATHS
 
 def save_all():
