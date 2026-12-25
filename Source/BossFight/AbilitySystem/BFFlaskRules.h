@@ -18,6 +18,16 @@ enum class EBFFlaskFill : uint8
 	Full
 };
 
+struct FBFFlaskChainMotionInput
+{
+	float MontagePosition = 0.f;
+	float JoinPosition = 0.f;
+	float LeavePosition = 0.f;
+	float ChainOpenPosition = 0.f;
+	bool bChainedDrink = false;
+	bool bNextDrinkWaits = false;
+};
+
 namespace BFFlaskRules
 {
 	BOSSFIGHT_API bool HasCharge(float FlaskCharges);
@@ -27,6 +37,10 @@ namespace BFFlaskRules
 	BOSSFIGHT_API EBFFlaskPress DecideFlaskPress(bool bFlaskInHand, bool bHeldBeforeChainOpen, float FlaskCharges);
 	// Full only at the maximum, Half from half the maximum, Quarter for any charge below that, Empty at 0.
 	BOSSFIGHT_API EBFFlaskFill GetFill(float FlaskCharges, float MaxFlaskCharges);
+	// Until its heal, the running drink still has its own charge to spend.
+	BOSSFIGHT_API bool IsNextDrinkWaiting(bool bPressHeldForChain, bool bHealedThisDrink, float FlaskCharges);
+	// Only the drink clip draws the bottle and puts it away.
+	BOSSFIGHT_API bool ShouldShowChainMotion(const FBFFlaskChainMotionInput& Input);
 	BOSSFIGHT_API bool ShouldHeal(bool bHealedThisDrink, float FlaskCharges);
 	BOSSFIGHT_API bool ShouldForceWalk(const FGameplayTagContainer& OwnedTags, const FGameplayTag& GuardTag, const FGameplayTag& RecoveringTag);
 }

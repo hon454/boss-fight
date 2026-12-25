@@ -98,6 +98,13 @@ LOCOMOTION_CACHE = 'Locomotion'
 GUARD_STATE_MACHINE = 'Guard'
 UPPER_BODY_ROOT_BONE = 'spine_01'
 UPPER_BODY_SLOT = 'UpperBody'
+# The change between the two Flask slots goes through a Dead Blending node of its own: the Inertialization node at the end of the graph
+# drops the speed that runs past the target, so a press late in the stow stopped the hand in one frame. The guard's requests must not
+# reach that node. A cached pose updates through the first of its users with the same weight, so the Flask layer updates its base pose
+# first (bUpdateBasePoseFirst) and the end node does not forward (bForwardRequestsThroughSkippedCachedPoseNodes).
+UPPER_BODY_CHAIN_SLOT = 'UpperBodyChain'
+FLASK_CHAIN_BLEND_SECONDS = 0.25
+FLASK_CHAIN_VARIABLE = 'bFlaskChaining'
 UPPER_BODY_CACHE = 'UpperBodyBase'
 # Flask layer weights: a ramp up the spine in mesh space, after Lyra's upper body mask (ABP_Mannequin_Base, SK_Mannequin
 # UpperBodyLowerBodySplitMask, mesh space rotation: spine_01..05 0.2..0.6, clavicles and neck_01 0.75, arms and head 1.0).
@@ -550,6 +557,73 @@ async def _build_upper_body_layer(call_tool, blueprint, graph, source):
     return flask, guard_graph
 
 
+async def _insert_flask_chain_slot(call_tool, graph):
+    # Replaces its own nodes on a second run.
+    authoring = unreal.BFAnimationAuthoringLibrary
+    anim_graph = unreal.load_object(None, graph['refPath'])
+
+    async def nodes(class_name):
+        return [n for n in await call_tool(BLUEPRINT_TOOLS + 'FindNodes', graph=graph) if class_name in n['refPath']]
+
+    async def linked(node, direction, index=0):
+        info = (await call_tool(BLUEPRINT_TOOLS + 'GetNodeInfos', nodes=[_node_path(node)]))[0]
+        pins = next(pin for pin in info[direction] if pin['pinId']['indexId'] == index)['connectedPins']
+        return pins[0] if pins else None
+
+    def anim_node(node):
+        return unreal.find_object(None, node['refPath']).get_editor_property('node')
+
+    slot = next(n for n in await nodes('AnimGraphNode_Slot') if str(anim_node(n).get_editor_property('slot_name')) == UPPER_BODY_SLOT)
+    target = await linked(slot, 'outputPins')
+    if 'AnimGraphNode_BlendListByBool' in target['node']['refPath']:
+        old = target['node']
+        old_slot, old_getter = await linked(old, 'inputPins', 0), await linked(old, 'inputPins', 4)
+        remove = [(await linked(old_slot['node'], 'inputPins'))['node'], old_slot['node'], old_getter['node'], old]
+        target = await linked(old, 'outputPins')
+        if 'AnimGraphNode_DeadBlending' in target['node']['refPath']:
+            remove.append(target['node'])
+            target = await linked(target['node'], 'outputPins')
+        for node in remove:
+            await call_tool(BLUEPRINT_TOOLS + 'DeleteNode', node=_node_path(node))
+    else:
+        await call_tool(BLUEPRINT_TOOLS + 'DisconnectPins', outputPin=_pin(slot, 0, 'EGPD_Output'), inputPin=target)
+
+    save = next(unreal.find_object(None, n['refPath']) for n in await nodes('AnimGraphNode_SaveCachedPose')
+                if str(unreal.find_object(None, n['refPath']).get_editor_property('cache_name')) == UPPER_BODY_CACHE)
+    source = {'refPath': authoring.add_use_cached_pose(anim_graph, save, unreal.Vector2D(650.0, 450.0)).get_path_name()}
+    chain_slot = _create_anim_node(graph, unreal.AnimGraphNode_Slot, 850, 450)
+    await _set_node(call_tool, chain_slot, {'Node': {'SlotName': UPPER_BODY_CHAIN_SLOT, 'bAlwaysUpdateSourcePose': True}})
+    await _connect(call_tool, source, 0, chain_slot, 0)
+    motion = _create_anim_node(graph, unreal.AnimGraphNode_BlendListByBool, 950, 300)
+    await _set_node(call_tool, motion, {'Node': {'TransitionType': 'Inertialization'}})
+    found = await call_tool(BLUEPRINT_TOOLS + 'FindNodeReferences', graph=graph, query=FLASK_CHAIN_VARIABLE)
+    reference = next(f['reference'] for f in found if f['reference'] == 'self.' + FLASK_CHAIN_VARIABLE)
+    chaining = await call_tool(BLUEPRINT_TOOLS + 'CreateNode', graph=graph, reference=reference, pos={'x': 700, 'y': 600})
+    await _connect(call_tool, chain_slot, 0, motion, 0)
+    await _connect(call_tool, slot, 0, motion, 1)
+    for blend_time_pin in (2, 3):
+        await call_tool(BLUEPRINT_TOOLS + 'SetPinValue', pin=_pin(motion, blend_time_pin, 'EGPD_Input'), value=str(FLASK_CHAIN_BLEND_SECONDS))
+    await _connect(call_tool, chaining, 0, motion, 4)
+    dead_blending = _create_anim_node(graph, unreal.AnimGraphNode_DeadBlending, 1000, 450)
+    await _connect(call_tool, motion, 0, dead_blending, 0)
+    await call_tool(BLUEPRINT_TOOLS + 'ConnectPins', outputPin=_pin(dead_blending, 0, 'EGPD_Output'), inputPin=target)
+    await _set_node(call_tool, target['node'], {'Node': {'bUpdateBasePoseFirst': True}})
+    layer = anim_node(target['node'])
+    for end in await nodes('AnimGraphNode_Inertialization'):
+        await _set_node(call_tool, end, {'Node': {'bForwardRequestsThroughSkippedCachedPoseNodes': False}})
+    info = (await call_tool(BLUEPRINT_TOOLS + 'GetNodeInfos', nodes=[_node_path(motion)]))[0]
+    return {'transition': anim_node(motion).export_text(), 'inputs': [(pin['name'], pin.get('value'), [c['node']['refPath'].rsplit('.', 1)[-1] for c in pin['connectedPins']]) for pin in info['inputPins']],
+            'output': target['node']['refPath'].rsplit('.', 1)[-1], 'layer': layer.export_text()[:600]}
+
+
+async def insert_flask_chain_slot(call_tool):
+    blueprint = unreal.load_asset(CLIP_FOLDER + '/' + ANIM_BLUEPRINT)
+    report = await _insert_flask_chain_slot(call_tool, {'refPath': blueprint.get_path_name() + ':AnimGraph'})
+    report['compiled'] = await call_tool(BLUEPRINT_TOOLS + 'CompileBlueprint', blueprint={'refPath': blueprint.get_path_name()}, bWarningsAsErrors=True)
+    report['saved'] = unreal.EditorAssetLibrary.save_loaded_asset(blueprint, False)
+    return report
+
+
 async def build_player_anim_blueprint(call_tool):
     blueprint = _find_or_create_anim_blueprint()
     movement = unreal.load_asset(MOVEMENT_DATA)
@@ -602,6 +676,7 @@ async def build_player_anim_blueprint(call_tool):
     await _connect(call_tool, layered, 0, slot, 0)
     await _connect(call_tool, slot, 0, inertialization, 0)
     await _connect(call_tool, inertialization, 0, root, 0)
+    await _insert_flask_chain_slot(call_tool, graph)
     for blend_time_pin in (2, 3):
         await call_tool(BLUEPRINT_TOOLS + 'SetPinValue', pin=_pin(strafe, blend_time_pin, 'EGPD_Input'), value=str(STRAFE_BLEND_SECONDS))
 

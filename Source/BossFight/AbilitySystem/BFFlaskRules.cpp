@@ -42,6 +42,24 @@ namespace BFFlaskRules
 		return bHeldBeforeChainOpen ? EBFFlaskPress::ChainDrink : EBFFlaskPress::Refuse;
 	}
 
+	bool IsNextDrinkWaiting(bool bPressHeldForChain, bool bHealedThisDrink, float FlaskCharges)
+	{
+		return bPressHeldForChain && HasCharge(FlaskCharges - (bHealedThisDrink ? 0.f : 1.f));
+	}
+
+	bool ShouldShowChainMotion(const FBFFlaskChainMotionInput& Input)
+	{
+		if (Input.MontagePosition >= Input.ChainOpenPosition)
+		{
+			return false;
+		}
+		if (Input.MontagePosition < Input.JoinPosition)
+		{
+			return Input.bChainedDrink;
+		}
+		return Input.bNextDrinkWaits || (Input.bChainedDrink && Input.MontagePosition < Input.LeavePosition);
+	}
+
 	bool ShouldHeal(bool bHealedThisDrink, float FlaskCharges)
 	{
 		return !bHealedThisDrink && HasCharge(FlaskCharges);

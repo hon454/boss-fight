@@ -35,6 +35,13 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Flask")
 	FName ChainOpenNotifyName;
 
+	// The hand stands still at the mouth at both notifies, so the change of clips starts from rest.
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Flask")
+	FName ChainMotionJoinNotifyName;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Flask")
+	FName ChainMotionLeaveNotifyName;
+
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Flask")
 	TSubclassOf<UGameplayEffect> HealEffect;
 
@@ -54,7 +61,11 @@ public:
 	TOptional<float> FindHealMontagePosition() const;
 	TOptional<float> FindChainRewindMontagePosition() const;
 	TOptional<float> FindChainOpenMontagePosition() const;
+	TOptional<float> FindChainMotionJoinMontagePosition() const;
+	TOptional<float> FindChainMotionLeaveMontagePosition() const;
 	int32 GetDrinkCount() const { return DrinkCount; }
+	bool ShouldShowChainMotion() const;
+	static const UBFFlaskAbility* FindActive(const UAbilitySystemComponent& ASC);
 
 protected:
 	virtual void ActivateAbility(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo, const FGameplayAbilityActivationInfo ActivationInfo, const FGameplayEventData* TriggerEventData) override;
@@ -88,4 +99,5 @@ private:
 	TWeakObjectPtr<UAnimInstance> BoundAnimInstance;
 	int32 DrinkCount = 0;
 	bool bHealedThisDrink = false;
+	bool bChainedDrink = false;
 };

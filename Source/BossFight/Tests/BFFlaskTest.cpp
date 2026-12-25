@@ -8,8 +8,11 @@
 #include "AbilitySystem/BFFlaskRules.h"
 #include "AbilitySystem/BFGameplayTags.h"
 #include "AbilitySystem/BFPlayerAttributeSet.h"
+#include "Animation/AnimClassInterface.h"
 #include "Animation/AnimInstance.h"
 #include "Animation/AnimMontage.h"
+#include "Animation/AnimNode_DeadBlending.h"
+#include "Character/BFPlayerAnimInstance.h"
 #include "Character/BFPlayerCharacter.h"
 #include "Character/BFPlayerMovementSettings.h"
 #include "Combat/BFAttackDefinition.h"
@@ -34,6 +37,8 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFFlaskHitInterruptTest, "BossFight.Flask.HitI
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFFlaskBlockedTest, "BossFight.Flask.BlockedByActions",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFFlaskChainTest, "BossFight.Flask.ChainDrink",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFFlaskChainMotionTest, "BossFight.Flask.ChainMotion",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFFlaskPressInChainedDrinkTest, "BossFight.Flask.PressInAChainedDrinkAlwaysChains",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
@@ -85,6 +90,21 @@ namespace BFFlaskTestData
 		virtual FString DiagnosticMessage() override { return TEXT("BFFlaskTest action"); }
 	};
 
+	struct FHandSpeedLimits
+	{
+		// A hand that never moves passes every upper limit.
+		float SlowestPeak = 0.f;
+		float FastestPeak = 0.f;
+		float ChangePerFrame = 0.f;
+	};
+
+	// Set these again when the clip of the chained drinks changes: each run writes the measured speeds to the log.
+	// Without the Dead Blending node a press in the last frame before the chain changes the hand's speed by 410 cm/s in a frame.
+	constexpr FHandSpeedLimits GulpLimits = { 40.f, 150.f, 40.f };
+	constexpr FHandSpeedLimits LatePressLimits = { 40.f, 450.f, 200.f };
+	constexpr FHandSpeedLimits LastGulpLeaveLimits = { 30.f, 180.f, 80.f };
+	constexpr FHandSpeedLimits PressAfterLeaveLimits = { 40.f, 150.f, 45.f };
+
 	// Montage positions of the drink, read from its notifies and windows.
 	struct FTimes
 	{
@@ -95,6 +115,8 @@ namespace BFFlaskTestData
 		float AttackOpens = 0.f;
 		float GuardOpens = 0.f;
 		float ChainOpens = 0.f;
+		float ChainMotionJoins = 0.f;
+		float ChainMotionLeaves = 0.f;
 		float WeaponShows = 0.f;
 		float MoveOpens = 0.f;
 	};
@@ -244,6 +266,8 @@ namespace BFFlaskTestData
 			Times.AttackOpens = FindWindow(Montage, BFGameplayTags::State_CancelWindow_Attack).Start;
 			Times.GuardOpens = FindWindow(Montage, BFGameplayTags::State_CancelWindow_Guard).Start;
 			Times.ChainOpens = Flask.FindChainOpenMontagePosition().Get(-1.f);
+			Times.ChainMotionJoins = Flask.FindChainMotionJoinMontagePosition().Get(-1.f);
+			Times.ChainMotionLeaves = Flask.FindChainMotionLeaveMontagePosition().Get(-1.f);
 			Times.WeaponShows = FindWindow(Montage, BFGameplayTags::State_WeaponHidden).End;
 			Times.MoveOpens = FindWindow(Montage, BFGameplayTags::State_CancelWindow_Move).Start;
 			return Times;
@@ -280,6 +304,31 @@ namespace BFFlaskTestData
 			return AnimInstance && Montage && AnimInstance->Montage_IsActive(Montage) ? AnimInstance->Montage_GetPosition(Montage) : -1.f;
 		}
 
+		bool ShowsChainMotion() const
+		{
+			const UBFPlayerAnimInstance* AnimInstance = Cast<UBFPlayerAnimInstance>(Player->GetMesh()->GetAnimInstance());
+			return AnimInstance && AnimInstance->bFlaskChaining;
+		}
+
+		FVector HandInBody() const { return Player->GetMesh()->GetSocketTransform(TEXT("hand_r"), RTS_Component).GetLocation(); }
+
+		// The node keeps its state private: its debug line is the only way to read it.
+		bool IsFlaskBlendRunning() const
+		{
+			UAnimInstance* AnimInstance = Player->GetMesh()->GetAnimInstance();
+			for (const FStructProperty* Property : IAnimClassInterface::GetFromClass(AnimInstance->GetClass())->GetAnimNodeProperties())
+			{
+				if (Property->Struct == FAnimNode_DeadBlending::StaticStruct())
+				{
+					FNodeDebugData DebugData(AnimInstance);
+					Property->ContainerPtrToValuePtr<FAnimNode_DeadBlending>(AnimInstance)->GatherDebugData(DebugData);
+					const TArray<FNodeDebugData::FFlattenedDebugData> Lines = DebugData.GetFlattenedDebugData();
+					return Lines.ContainsByPredicate([](const FNodeDebugData::FFlattenedDebugData& Line) { return Line.DebugLine.Contains(TEXT("DeadBlending")) && Line.DebugLine.Contains(TEXT("::Active")); });
+				}
+			}
+			return false;
+		}
+
 		bool IsFlaskPressHeld() const
 		{
 			const TOptional<FBFBufferedInput>& Stored = ASC->GetBufferedInput();
@@ -291,6 +340,52 @@ namespace BFFlaskTestData
 			Press(BFGameplayTags::InputTag_Flask);
 			Tick();
 			return Test.TestTrue(TEXT("The Flask starts"), IsDrinking());
+		}
+	};
+
+	struct FHandSpeedMeter
+	{
+		FVector LastHand;
+		TOptional<FVector> LastVelocity;
+		float Fastest = 0.f;
+		float LargestChange = 0.f;
+		float LargestChangeAt = 0.f;
+		FFixture& Fixture;
+
+		explicit FHandSpeedMeter(FFixture& InFixture) : LastHand(InFixture.HandInBody()), Fixture(InFixture) {}
+
+		template<typename PredicateType>
+		void TickUntil(PredicateType Predicate, double MaxSeconds)
+		{
+			const double End = Fixture.Now() + MaxSeconds;
+			while (!Predicate() && Fixture.Now() < End)
+			{
+				Fixture.Tick();
+				Sample();
+			}
+		}
+
+		void Sample()
+		{
+			const FVector Hand = Fixture.HandInBody();
+			const FVector Velocity = (Hand - LastHand) / TickSeconds;
+			Fastest = FMath::Max(Fastest, static_cast<float>(Velocity.Size()));
+			const float Change = LastVelocity.IsSet() ? static_cast<float>((Velocity - *LastVelocity).Size()) : 0.f;
+			if (Change > LargestChange)
+			{
+				LargestChange = Change;
+				LargestChangeAt = Fixture.FlaskPosition();
+			}
+			LastHand = Hand;
+			LastVelocity = Velocity;
+		}
+
+		void Check(FAutomationTestBase& Test, const FString& What, const FHandSpeedLimits& Limits) const
+		{
+			Test.AddInfo(FString::Printf(TEXT("%s: fastest hand %.0f cm/s, largest change in a frame %.0f cm/s at montage %.4f s"), *What, Fastest, LargestChange, LargestChangeAt));
+			Test.TestTrue(FString::Printf(TEXT("%s: the hand moves, at %.0f cm/s or more (%.0f)"), *What, Limits.SlowestPeak, Fastest), Fastest >= Limits.SlowestPeak);
+			Test.TestTrue(FString::Printf(TEXT("%s: the hand stays below %.0f cm/s (%.0f)"), *What, Limits.FastestPeak, Fastest), Fastest < Limits.FastestPeak);
+			Test.TestTrue(FString::Printf(TEXT("%s: the hand's speed changes by less than %.0f cm/s in a frame (%.0f)"), *What, Limits.ChangePerFrame, LargestChange), LargestChange < Limits.ChangePerFrame);
 		}
 	};
 }
@@ -329,6 +424,33 @@ bool FBFFlaskRulesTest::RunTest(const FString& Parameters)
 
 	FGameplayTagContainer Drinking;
 	Drinking.AddTag(BFGameplayTags::State_Recovering);
+
+	TestTrue(TEXT("A press held after the heal waits for the next drink"), IsNextDrinkWaiting(true, true, 1.f));
+	TestTrue(TEXT("Before the heal, a press waits when a charge is left after the running drink's own"), IsNextDrinkWaiting(true, false, 2.f));
+	TestFalse(TEXT("Before the heal, the last charge is the running drink's own"), IsNextDrinkWaiting(true, false, 1.f));
+	TestFalse(TEXT("No next drink without a charge"), IsNextDrinkWaiting(true, true, 0.f));
+	TestFalse(TEXT("No next drink without a press"), IsNextDrinkWaiting(false, true, 3.f));
+
+	const auto ShowsChainMotion = [](float Position, bool bChainedDrink, bool bNextDrinkWaits)
+	{
+		FBFFlaskChainMotionInput Input;
+		Input.JoinPosition = 1.f;
+		Input.LeavePosition = 1.4f;
+		Input.ChainOpenPosition = 1.75f;
+		Input.MontagePosition = Position;
+		Input.bChainedDrink = bChainedDrink;
+		Input.bNextDrinkWaits = bNextDrinkWaits;
+		return ShouldShowChainMotion(Input);
+	};
+	TestFalse(TEXT("The first drink draws the bottle with the drink clip, also with a press held"), ShowsChainMotion(0.8f, false, true));
+	TestTrue(TEXT("A held press joins the chain clip once the bottle is at the mouth"), ShowsChainMotion(1.f, false, true));
+	TestTrue(TEXT("A press after the join joins at once"), ShowsChainMotion(1.7f, false, true));
+	TestFalse(TEXT("A single drink never shows the chain clip"), ShowsChainMotion(1.2f, false, false));
+	TestTrue(TEXT("A chained drink starts in the chain clip"), ShowsChainMotion(0.6f, true, false));
+	TestTrue(TEXT("The last chained drink gulps in the chain clip"), ShowsChainMotion(1.39f, true, false));
+	TestFalse(TEXT("The last chained drink puts the bottle away with the drink clip"), ShowsChainMotion(1.4f, true, false));
+	TestTrue(TEXT("A chained drink with a press held stays in the chain clip"), ShowsChainMotion(1.7f, true, true));
+	TestFalse(TEXT("Past the chain open no drink chains, so the drink clip puts the bottle away"), ShowsChainMotion(1.75f, true, true));
 
 	TestTrue(TEXT("The first heal of a drink heals"), ShouldHeal(false, 2.f));
 	TestFalse(TEXT("A drink heals once"), ShouldHeal(true, 2.f));
@@ -586,6 +708,156 @@ bool FBFFlaskChainTest::RunTest(const FString& Parameters)
 		TestTrue(FString::Printf(TEXT("Press at %.2f s: the drink plays to its end"), PressAt), Last >= Times.WeaponShows);
 		TestEqual(FString::Printf(TEXT("Press at %.2f s: no heal after the last charge"), PressAt), HPAtEnd, HPAfterHeal);
 	}
+	return true;
+}
+
+bool FBFFlaskChainMotionTest::RunTest(const FString& Parameters)
+{
+	using namespace BFFlaskTestData;
+
+	{
+		FFixture Fixture;
+		if (!Fixture.Spawn(*this) || !Fixture.Drink(*this))
+		{
+			return false;
+		}
+		const FTimes Times = Fixture.Times();
+		if (!TestTrue(TEXT("The montage has its times in order"), Times.Rewind < Times.ChainMotionJoins && Times.ChainMotionJoins <= Times.ChainMotionLeaves && Times.ChainMotionLeaves < Times.ChainOpens))
+		{
+			return false;
+		}
+		bool bShown = false;
+		Fixture.TickUntil([&]() { bShown |= Fixture.ShowsChainMotion(); return !Fixture.IsDrinking(); }, 4.0);
+		TestFalse(TEXT("A single drink never shows the chain motion"), bShown);
+	}
+
+	FFixture Fixture;
+	if (!Fixture.Spawn(*this) || !Fixture.Drink(*this))
+	{
+		return false;
+	}
+	const FTimes Times = Fixture.Times();
+	const UBFFlaskAbility* Flask = Fixture.FlaskInstance();
+	Fixture.TickUntil([&]() { return Fixture.FlaskPosition() >= Times.InputOpens + 0.05f; }, 2.0);
+	Fixture.Press(BFGameplayTags::InputTag_Flask);
+	Fixture.TickUntil([&]() { return Fixture.FlaskPosition() >= Times.ChainMotionJoins - 2.f * TickSeconds; }, 2.0);
+	TestFalse(TEXT("The first drink brings the bottle to the mouth with the drink clip"), Fixture.ShowsChainMotion());
+	FHandSpeedMeter Gulps(Fixture);
+
+	int32 LastDrink = 1;
+	int32 DropFrames = 0;
+	Gulps.TickUntil([&]() { return Fixture.FlaskPosition() >= Times.ChainMotionJoins + TickSeconds; }, 2.0);
+	Gulps.TickUntil([&]()
+	{
+		if (Flask->GetDrinkCount() > LastDrink)
+		{
+			LastDrink = Flask->GetDrinkCount();
+			if (LastDrink < static_cast<int32>(MaxCharges))
+			{
+				Fixture.Press(BFGameplayTags::InputTag_Flask);
+			}
+		}
+		DropFrames += Fixture.ShowsChainMotion() ? 0 : 1;
+		return LastDrink == static_cast<int32>(MaxCharges) && Fixture.FlaskPosition() + 2.f * TickSeconds >= Times.ChainMotionLeaves;
+	}, 8.0);
+	TestEqual(TEXT("Every charge was drunk in one chain"), LastDrink, static_cast<int32>(MaxCharges));
+	TestEqual(TEXT("The chain motion shows in every frame from the first gulp to the last"), DropFrames, 0);
+	Gulps.Check(*this, TEXT("Chained drinks"), GulpLimits);
+
+	FHandSpeedMeter LastGulpLeaves(Fixture);
+	LastGulpLeaves.TickUntil([&]() { return Fixture.FlaskPosition() >= Times.AttackOpens; }, 1.0);
+	TestFalse(TEXT("The last chained drink puts the bottle away with the drink clip"), Fixture.ShowsChainMotion());
+	LastGulpLeaves.Check(*this, TEXT("After the last gulp"), LastGulpLeaveLimits);
+
+	for (const float PressAt : { Times.AttackOpens, (Times.AttackOpens + Times.ChainOpens) * 0.5f, Times.ChainOpens - TickSeconds })
+	{
+		FFixture Late;
+		if (!Late.Spawn(*this) || !Late.Drink(*this))
+		{
+			return false;
+		}
+		Late.TickUntil([&]() { return Late.FlaskPosition() >= PressAt - 2.f * TickSeconds; }, 3.0);
+		FHandSpeedMeter Meter(Late);
+		Meter.TickUntil([&]() { return Late.FlaskPosition() >= PressAt - 0.5f * TickSeconds; }, 1.0);
+		const FString What = FString::Printf(TEXT("Late press at %.4f s"), Late.FlaskPosition());
+		Late.Press(BFGameplayTags::InputTag_Flask);
+		bool bBlendRan = false;
+		Meter.TickUntil([&]()
+		{
+			bBlendRan |= Late.IsFlaskBlendRunning();
+			return Late.FlaskInstance()->GetDrinkCount() == 2 && Late.FlaskPosition() >= Times.ChainMotionJoins;
+		}, 2.0);
+		TestEqual(What + TEXT(": the press chains"), Late.FlaskInstance()->GetDrinkCount(), 2);
+		TestTrue(What + TEXT(": the Flask blend runs"), bBlendRan);
+		Meter.Check(*this, What, LatePressLimits);
+	}
+
+	// A press made once the heal is seen comes after a chained drink went back to the drink clip, and calls the chain clip again.
+	for (const float AfterLeave : { 0.05f, 0.1f, 0.2f, 0.35f })
+	{
+		FFixture Again;
+		if (!Again.Spawn(*this) || !Again.Drink(*this))
+		{
+			return false;
+		}
+		Again.TickUntil([&]() { return Again.FlaskPosition() >= Times.InputOpens + 0.05f; }, 2.0);
+		Again.Press(BFGameplayTags::InputTag_Flask);
+		Again.TickUntil([&]() { return Again.FlaskInstance()->GetDrinkCount() == 2 && Again.FlaskPosition() >= Times.ChainMotionLeaves - 2.f * TickSeconds; }, 3.0);
+		const FString What = FString::Printf(TEXT("Press %.2f s after the chained drinks leave"), AfterLeave);
+		FHandSpeedMeter Meter(Again);
+		for (const int32 Drink : { 2, 3 })
+		{
+			Meter.TickUntil([&]() { return Again.FlaskInstance()->GetDrinkCount() == Drink && Again.FlaskPosition() >= Times.ChainMotionLeaves + AfterLeave - 0.5f * TickSeconds; }, 2.0);
+			TestFalse(What + TEXT(": the drink clip shows before the press"), Again.ShowsChainMotion());
+			Again.Press(BFGameplayTags::InputTag_Flask);
+			Meter.TickUntil([&]() { return Again.ShowsChainMotion(); }, 2.f * TickSeconds);
+			TestTrue(What + TEXT(": the chain motion shows again"), Again.ShowsChainMotion());
+		}
+		Meter.TickUntil([&]() { return Again.FlaskInstance()->GetDrinkCount() == 4 && Again.FlaskPosition() >= Times.Heal; }, 2.0);
+		TestEqual(What + TEXT(": every press chains"), Again.FlaskInstance()->GetDrinkCount(), 4);
+		Meter.Check(*this, What, PressAfterLeaveLimits);
+	}
+
+	FFixture Guard;
+	if (!Guard.Spawn(*this))
+	{
+		return false;
+	}
+	int32 FramesInFlaskBlend = 0;
+	for (int32 Transition = 0; Transition < 4; ++Transition)
+	{
+		if (Transition % 2 == 0)
+		{
+			Guard.ASC->AbilityInputTagPressed(BFGameplayTags::InputTag_Guard);
+		}
+		else
+		{
+			Guard.ASC->AbilityInputTagReleased(BFGameplayTags::InputTag_Guard);
+		}
+		for (int32 Frame = 0; Frame < 30; ++Frame)
+		{
+			Guard.Tick();
+			FramesInFlaskBlend += Guard.IsFlaskBlendRunning() ? 1 : 0;
+		}
+		TestEqual(TEXT("The guard goes up and down"), Guard.Has(BFGameplayTags::State_Guard), Transition % 2 == 0);
+	}
+	TestEqual(TEXT("The guard's transitions do not go through the Flask blend"), FramesInFlaskBlend, 0);
+
+	FFixture Cancelled;
+	if (!Cancelled.Spawn(*this) || !Cancelled.Drink(*this))
+	{
+		return false;
+	}
+	Cancelled.TickUntil([&]() { return Cancelled.FlaskPosition() >= Times.Heal + 0.1f; }, 2.0);
+	Cancelled.Press(BFGameplayTags::InputTag_Flask);
+	Cancelled.TickUntil([&]() { return Cancelled.FlaskInstance()->GetDrinkCount() == 2 && Cancelled.FlaskPosition() >= Times.Rewind + 0.1f; }, 2.0);
+	TestTrue(TEXT("The chained drink shows the chain motion"), Cancelled.ShowsChainMotion());
+	Cancelled.Press(BFGameplayTags::InputTag_Dodge_DodgeRoll);
+	Cancelled.Tick();
+	TestFalse(TEXT("The roll ends the drink"), Cancelled.IsDrinking());
+	TestTrue(TEXT("The cancelled drink blends out from the chain motion"), Cancelled.ShowsChainMotion());
+	Cancelled.AdvanceFor(1.0);
+	TestFalse(TEXT("The chain motion ends with the blend out"), Cancelled.ShowsChainMotion());
 	return true;
 }
 

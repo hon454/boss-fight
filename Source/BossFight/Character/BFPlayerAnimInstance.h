@@ -5,6 +5,7 @@
 #include "Animation/AnimExecutionContext.h"
 #include "BFPlayerAnimInstance.generated.h"
 
+class UAbilitySystemComponent;
 class UAnimSequence;
 class UAnimSequenceBase;
 
@@ -41,6 +42,9 @@ public:
 
 	UPROPERTY(BlueprintReadOnly, Category = "Guard")
 	bool bGuardLowered = true;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Flask")
+	bool bFlaskChaining = false;
 
 	UPROPERTY(BlueprintReadOnly, Category = "Locomotion")
 	float LockOnClipDirection = 0.f;
@@ -97,6 +101,7 @@ public:
 	void OnStopUpdate(const FAnimUpdateContext& Context, const FAnimNodeReference& Node);
 
 private:
+	void UpdateFlaskMotion(const UAbilitySystemComponent* ASC);
 	void UpdateLockOnStrafeClip(const APawn* Pawn);
 	void UpdateLocomotionState(const APawn* Pawn);
 

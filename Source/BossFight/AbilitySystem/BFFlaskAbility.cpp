@@ -12,6 +12,7 @@
 #include "BossFight.h"
 #include "Engine/World.h"
 #include "GameplayEffect.h"
+#include "Input/BFInputBufferRules.h"
 
 UBFFlaskAbility::UBFFlaskAbility()
 {
@@ -73,6 +74,7 @@ void UBFFlaskAbility::ActivateAbility(const FGameplayAbilitySpecHandle Handle, c
 	}
 	DrinkCount = 0;
 	bHealedThisDrink = false;
+	bChainedDrink = false;
 	UE_LOG(LogBossFight, Log, TEXT("BFFlask activated ability=%s montage=%s charges=%.0f frame=%llu time=%.4f"), *GetName(), *GetNameSafe(FlaskMontage), GetFlaskCharges(), GFrameCounter,
 		GetWorld() ? GetWorld()->GetTimeSeconds() : 0.0);
 	if (!PlayDrink(0.f, nullptr))
@@ -138,6 +140,7 @@ void UBFFlaskAbility::RunPress(bool bHeldBeforeChainOpen, float UsedThisFrame)
 		UE_LOG(LogBossFight, Log, TEXT("BFFlask chain ability=%s from=%.4f used_this_frame=%.4f frame=%llu time=%.4f"), *GetName(), RewindPosition.GetValue(), UsedThisFrame, GFrameCounter,
 			GetWorld()->GetTimeSeconds());
 		bHealedThisDrink = false;
+		bChainedDrink = true;
 		if (PlayDrink(StartPosition, &ChainBlendIn))
 		{
 			// This frame the engine merges the new play's notify states with the old play's, so their NotifyBegin comes a frame late.
@@ -152,6 +155,7 @@ void UBFFlaskAbility::RunPress(bool bHeldBeforeChainOpen, float UsedThisFrame)
 	case EBFFlaskPress::DrawAgain:
 		UE_LOG(LogBossFight, Log, TEXT("BFFlask draw again ability=%s frame=%llu time=%.4f"), *GetName(), GFrameCounter, GetWorld()->GetTimeSeconds());
 		bHealedThisDrink = false;
+		bChainedDrink = false;
 		PlayDrink(0.f, nullptr);
 		break;
 	case EBFFlaskPress::Refuse:
@@ -170,6 +174,40 @@ bool UBFFlaskAbility::IsFlaskInHand() const
 		return false;
 	}
 	return UBFAnimNotifyState_GrantTag::GetTagsOpenAt(*FlaskMontage, AnimInstance->Montage_GetPosition(FlaskMontage)).HasTagExact(BFGameplayTags::State_FlaskVisible);
+}
+
+bool UBFFlaskAbility::ShouldShowChainMotion() const
+{
+	const UAnimInstance* AnimInstance = CurrentActorInfo ? CurrentActorInfo->GetAnimInstance() : nullptr;
+	const UBFAbilitySystemComponent* ASC = Cast<UBFAbilitySystemComponent>(GetAbilitySystemComponentFromActorInfo());
+	const TOptional<float> Join = FindChainMotionJoinMontagePosition();
+	const TOptional<float> Leave = FindChainMotionLeaveMontagePosition();
+	const TOptional<float> ChainOpen = FindChainOpenMontagePosition();
+	if (!AnimInstance || !ASC || !Join || !Leave || !ChainOpen || !AnimInstance->Montage_IsActive(FlaskMontage))
+	{
+		return false;
+	}
+	FBFFlaskChainMotionInput Input;
+	Input.MontagePosition = AnimInstance->Montage_GetPosition(FlaskMontage);
+	Input.JoinPosition = *Join;
+	Input.LeavePosition = *Leave;
+	Input.ChainOpenPosition = *ChainOpen;
+	Input.bChainedDrink = bChainedDrink;
+	Input.bNextDrinkWaits = BFFlaskRules::IsNextDrinkWaiting(BFInputBufferRules::IsHeldForCancelWindow(ASC->GetBufferedInput(), BFGameplayTags::InputTag_Flask), bHealedThisDrink, GetFlaskCharges());
+	return BFFlaskRules::ShouldShowChainMotion(Input);
+}
+
+const UBFFlaskAbility* UBFFlaskAbility::FindActive(const UAbilitySystemComponent& ASC)
+{
+	for (const FGameplayAbilitySpec& Spec : ASC.GetActivatableAbilities())
+	{
+		const UBFFlaskAbility* Flask = Spec.IsActive() ? Cast<UBFFlaskAbility>(Spec.GetPrimaryInstance()) : nullptr;
+		if (Flask)
+		{
+			return Flask;
+		}
+	}
+	return nullptr;
 }
 
 bool UBFFlaskAbility::PlayDrink(float StartPosition, const FMontageBlendSettings* BlendIn)
@@ -306,6 +344,16 @@ TOptional<float> UBFFlaskAbility::FindChainRewindMontagePosition() const
 TOptional<float> UBFFlaskAbility::FindChainOpenMontagePosition() const
 {
 	return FindNotifyMontagePosition(ChainOpenNotifyName);
+}
+
+TOptional<float> UBFFlaskAbility::FindChainMotionJoinMontagePosition() const
+{
+	return FindNotifyMontagePosition(ChainMotionJoinNotifyName);
+}
+
+TOptional<float> UBFFlaskAbility::FindChainMotionLeaveMontagePosition() const
+{
+	return FindNotifyMontagePosition(ChainMotionLeaveNotifyName);
 }
 
 TOptional<float> UBFFlaskAbility::FindNotifyMontagePosition(FName NotifyName) const

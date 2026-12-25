@@ -2,6 +2,7 @@
 
 #include "AbilitySystemComponent.h"
 #include "AbilitySystemGlobals.h"
+#include "AbilitySystem/BFFlaskAbility.h"
 #include "AbilitySystem/BFGameplayTags.h"
 #include "AnimCharacterMovementLibrary.h"
 #include "AnimDistanceMatchingLibrary.h"
@@ -20,6 +21,7 @@ namespace
 	const FName StopDistanceCurveName(TEXT("Distance"));
 	const FName LocomotionStateMachineName(TEXT("Locomotion"));
 	const FName StopStateName(TEXT("Stop"));
+	const FName FlaskChainSlotName(TEXT("UpperBodyChain"));
 
 	float PredictStopDistance(const UCharacterMovementComponent& Movement)
 	{
@@ -59,8 +61,24 @@ void UBFPlayerAnimInstance::NativeUpdateAnimation(float DeltaSeconds)
 	bGuardRaised = ASC && ASC->HasMatchingGameplayTag(BFGameplayTags::State_Guard);
 	bGuardLowered = !bGuardRaised;
 
+	UpdateFlaskMotion(ASC);
 	UpdateLockOnStrafeClip(Pawn);
 	UpdateLocomotionState(Pawn);
+}
+
+void UBFPlayerAnimInstance::UpdateFlaskMotion(const UAbilitySystemComponent* ASC)
+{
+	if (const UBFFlaskAbility* Flask = ASC ? UBFFlaskAbility::FindActive(*ASC) : nullptr)
+	{
+		bFlaskChaining = Flask->ShouldShowChainMotion();
+		return;
+	}
+	// A cancelled drink blends out from the clip it showed.
+	const bool bBlendingOut = MontageInstances.ContainsByPredicate([](const FAnimMontageInstance* Instance)
+	{
+		return Instance && Instance->Montage && Instance->Montage->IsValidSlot(FlaskChainSlotName);
+	});
+	bFlaskChaining = bFlaskChaining && bBlendingOut;
 }
 
 void UBFPlayerAnimInstance::UpdateLocomotionState(const APawn* Pawn)
