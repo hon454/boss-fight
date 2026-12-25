@@ -20,6 +20,7 @@ public:
 
 	bool IsHeld(const FKey& Key) const { return Held.Contains(Key); }
 	bool IsInert(const FKey& Key) const { return Inert.Contains(Key); }
+	const TSet<FKey>& GetHeldKeys() const { return Held; }
 	const TSet<FKey>& GetInertKeys() const { return Inert; }
 
 private:

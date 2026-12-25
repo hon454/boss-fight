@@ -3,9 +3,11 @@
 #include "AbilitySystem/BFGameplayTags.h"
 #include "BossFight.h"
 #include "Character/BFPlayerCharacter.h"
+#include "Character/BFPlayerMovementRules.h"
 #include "EnhancedPlayerInput.h"
 #include "Engine/LocalPlayer.h"
 #include "Framework/Application/SlateApplication.h"
+#include "Input/BFCursorHolder.h"
 #include "Input/BFCursorMoveFilter.h"
 #include "Input/BFHeldKeyInputProcessor.h"
 #include "Input/BFHeldKeyRules.h"
@@ -19,7 +21,7 @@ ABFPlayerController::ABFPlayerController()
 void ABFPlayerController::BeginPlay()
 {
 	Super::BeginPlay();
-	const ULocalPlayer* LocalPlayer = GetLocalPlayer();
+	ULocalPlayer* LocalPlayer = GetLocalPlayer();
 	if (LocalPlayer && LocalPlayer->GetSlateUser() && FSlateApplication::IsInitialized())
 	{
 		HeldKeys = MakeShared<FBFHeldKeyInputProcessor>(LocalPlayer->GetSlateUser()->GetUserIndex());
@@ -27,6 +29,12 @@ void ABFPlayerController::BeginPlay()
 		ActivationHandle = FSlateApplication::Get().OnApplicationActivationStateChanged().AddSP(HeldKeys.ToSharedRef(), &FBFHeldKeyInputProcessor::HandleApplicationActivationChanged);
 		CursorMoves = MakeShared<FBFCursorMoveFilter>();
 		FSlateApplication::Get().RegisterInputPreProcessor(CursorMoves);
+		// The editor gives the cursor back with Shift+F1 and takes it again on a click.
+		if (!GIsEditor)
+		{
+			CursorHolder = MakeShared<FBFCursorHolder>(*LocalPlayer);
+			FSlateApplication::Get().RegisterInputPreProcessor(CursorHolder);
+		}
 	}
 }
 
@@ -41,9 +49,41 @@ void ABFPlayerController::EndPlay(const EEndPlayReason::Type EndPlayReason)
 	{
 		FSlateApplication::Get().UnregisterInputPreProcessor(CursorMoves);
 	}
+	if (CursorHolder && FSlateApplication::IsInitialized())
+	{
+		FSlateApplication::Get().UnregisterInputPreProcessor(CursorHolder);
+	}
 	HeldKeys.Reset();
 	CursorMoves.Reset();
+	CursorHolder.Reset();
 	Super::EndPlay(EndPlayReason);
+}
+
+void ABFPlayerController::PlayerTick(float DeltaTime)
+{
+	Super::PlayerTick(DeltaTime);
+	LogMoveSources();
+}
+
+void ABFPlayerController::LogMoveSources()
+{
+	const ABFPlayerCharacter* PlayerCharacter = Cast<ABFPlayerCharacter>(GetPawn());
+	const UEnhancedPlayerInput* Input = Cast<UEnhancedPlayerInput>(PlayerInput);
+	const UInputAction* MoveAction = PlayerCharacter && PlayerCharacter->InputConfig ? PlayerCharacter->InputConfig->FindNativeInputAction(BFGameplayTags::InputTag_Move) : nullptr;
+	const bool bMoving = MoveAction && Input && BFPlayerMovementRules::HasMoveInput(PlayerCharacter->GetMoveInput());
+	if (!bMoving && LastMoveSources.IsEmpty())
+	{
+		return;
+	}
+	const TArray<FKey> Sources = bMoving ? BFHeldKeyRules::FindMoveSources(Input->GetEnhancedActionMappingsView(), *MoveAction, [Input](const FKey& Key) { return Input->IsPressed(Key); }) : TArray<FKey>();
+	if (Sources == LastMoveSources)
+	{
+		return;
+	}
+	LastMoveSources = Sources;
+	const auto NameOf = [](const FKey& Key) { return Key.ToString(); };
+	UE_LOG(LogBossFight, Log, TEXT("BFMove by=[%s] keys_down=[%s] frame=%llu"), *FString::JoinBy(Sources, TEXT(", "), NameOf),
+		HeldKeys ? *FString::JoinBy(HeldKeys->GetKeys().GetHeldKeys(), TEXT(", "), NameOf) : TEXT("?"), GFrameCounter);
 }
 
 // Why not the player input alone (UE 5.9):

@@ -117,6 +117,11 @@ bool FBFHeldKeyRulesTest::RunTest(const FString& Parameters)
 		TArray<FKey>({ EKeys::RightMouseButton, EKeys::Gamepad_LeftShoulder }));
 	TestFalse(TEXT("An analog key of a Boolean action is left out"), Keys.Contains(EKeys::Gamepad_LeftTriggerAxis));
 	TestFalse(TEXT("A digital key of an Axis1D action is left out"), Keys.Contains(EKeys::Gamepad_DPad_Up));
+	TestEqual(TEXT("The pressed move keys move the pawn"),
+		BFHeldKeyRules::FindMoveSources(Context->GetMappings(), *Move, [](const FKey& Key) { return Key == EKeys::W || Key == EKeys::D || Key == EKeys::SpaceBar; }),
+		TArray<FKey>({ EKeys::W, EKeys::D }));
+	TestEqual(TEXT("With no move key pressed the stick does"), BFHeldKeyRules::FindMoveSources(Context->GetMappings(), *Move, [](const FKey&) { return false; }),
+		TArray<FKey>({ EKeys::Gamepad_Left2D }));
 	return true;
 }
 

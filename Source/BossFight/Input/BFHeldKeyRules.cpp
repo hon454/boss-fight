@@ -28,3 +28,21 @@ TArray<FKey> BFHeldKeyRules::FindActionKeys(TConstArrayView<FEnhancedActionKeyMa
 	}
 	return Keys;
 }
+
+TArray<FKey> BFHeldKeyRules::FindMoveSources(TConstArrayView<FEnhancedActionKeyMapping> Mappings, const UInputAction& MoveAction, TFunctionRef<bool(const FKey&)> IsPressed)
+{
+	TArray<FKey> Pressed = FindActionKeys(Mappings, MoveAction).FilterByPredicate(IsPressed);
+	if (!Pressed.IsEmpty())
+	{
+		return Pressed;
+	}
+	TArray<FKey> Sticks;
+	for (const FEnhancedActionKeyMapping& Mapping : Mappings)
+	{
+		if (Mapping.Action == &MoveAction && !Mapping.Key.IsDigital())
+		{
+			Sticks.AddUnique(Mapping.Key);
+		}
+	}
+	return Sticks;
+}

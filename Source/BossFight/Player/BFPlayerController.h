@@ -3,6 +3,7 @@
 #include "GameFramework/PlayerController.h"
 #include "BFPlayerController.generated.h"
 
+class FBFCursorHolder;
 class FBFCursorMoveFilter;
 class FBFHeldKeyInputProcessor;
 class UInputAction;
@@ -36,14 +37,21 @@ public:
 	// For the tests: the key is kept inert.
 	bool IsKeyKeptInert(const FKey& Key) const;
 
+	virtual void PlayerTick(float DeltaTime) override;
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 
 protected:
 	virtual void BeginPlay() override;
 
 private:
+	// Logs what moves the pawn when it changes: the move keys or the stick, and every key that is down for the raw key events. A move key
+	// in the first list and not in the second one is stuck.
+	void LogMoveSources();
+
 	TSharedPtr<FBFHeldKeyInputProcessor> HeldKeys;
 	TSharedPtr<FBFCursorMoveFilter> CursorMoves;
+	TSharedPtr<FBFCursorHolder> CursorHolder;
 	FDelegateHandle ActivationHandle;
 	TSet<EBFInputHoldReason> InputHoldReasons;
+	TArray<FKey> LastMoveSources;
 };

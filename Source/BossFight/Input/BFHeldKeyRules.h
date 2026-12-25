@@ -14,4 +14,6 @@ namespace BFHeldKeyRules
 	BOSSFIGHT_API TArray<FKey> FindButtonKeys(TConstArrayView<FEnhancedActionKeyMapping> Mappings, const UInputAction* LiveAction = nullptr);
 	// The digital keys of one action, each once.
 	BOSSFIGHT_API TArray<FKey> FindActionKeys(TConstArrayView<FEnhancedActionKeyMapping> Mappings, const UInputAction& Action);
+	// What moves the pawn while the Move action has a value: the digital keys that are pressed, or the action's sticks when none is.
+	BOSSFIGHT_API TArray<FKey> FindMoveSources(TConstArrayView<FEnhancedActionKeyMapping> Mappings, const UInputAction& MoveAction, TFunctionRef<bool(const FKey&)> IsPressed);
 }
