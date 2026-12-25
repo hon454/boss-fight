@@ -4,8 +4,9 @@
 #   exec(open(unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_dir())+'SourceArt/Authoring/Footstep/build_player_footstep.py', encoding='utf-8').read())
 #   result = await build_player_footstep(call_tool)
 # Dust values start from the approved shape (spec 2026-12-11-knight-footstep-vfx-sfx, "승인 때 정할 것"): the NS_Footstep_Gravel
-# defaults are dirt Heavy (scale 1), Medium is 0.6 and Light 0.3, and stone is one step weaker than dirt of the same strength.
-# Count, size and speed share the scale. A scale of 0 makes no dust. The M2 gate judges the numbers.
+# defaults are dirt Heavy (scale 1) and Medium is 0.6. Light is 0.45, so that a walk shows from the game camera. Stone is weaker. The
+# default surface is the arena's floor and has the dust of dirt without its debris.
+# Count, size and speed share the scale. A scale of 0 makes no dust. A roll lands with two Heavy steps at once, so it raises the most dust.
 import json
 import os
 
@@ -27,14 +28,14 @@ CONCURRENCY = SHARED + '/SCON_Footstep'
 SURFACES = {'Stone': 'SURFACE_TYPE1', 'Dirt': 'SURFACE_TYPE2', 'Default': 'SURFACE_TYPE_DEFAULT'}
 STRENGTHS = ('Light', 'Medium', 'Heavy')
 
-DUST_PER_SCALE = 2
+DUST_PER_SCALE = 20
 DEBRIS_PER_SCALE = 100
 DUST_SCALE = {
-    ('Dirt', 'Heavy'): 1.0, ('Dirt', 'Medium'): 0.6, ('Dirt', 'Light'): 0.3,
-    ('Stone', 'Heavy'): 0.6, ('Stone', 'Medium'): 0.3, ('Stone', 'Light'): 0.0,
-    ('Default', 'Heavy'): 0.6, ('Default', 'Medium'): 0.3, ('Default', 'Light'): 0.0,
+    ('Dirt', 'Heavy'): 1.0, ('Dirt', 'Medium'): 0.6, ('Dirt', 'Light'): 0.45,
+    ('Stone', 'Heavy'): 0.6, ('Stone', 'Medium'): 0.3, ('Stone', 'Light'): 0.25,
+    ('Default', 'Heavy'): 1.0, ('Default', 'Medium'): 0.6, ('Default', 'Light'): 0.45,
 }
-NO_DEBRIS = {('Dirt', 'Light'), ('Default', 'Heavy'), ('Default', 'Medium'), ('Default', 'Light')}
+NO_DEBRIS = {('Dirt', 'Light'), ('Stone', 'Light'), ('Default', 'Heavy'), ('Default', 'Medium'), ('Default', 'Light')}
 DUST_COLOR = {'Stone': (0.35, 0.35, 0.35, 0.5), 'Dirt': (0.36, 0.26, 0.16, 0.5), 'Default': (0.5, 0.5, 0.5, 0.5)}
 
 TRACE_LENGTH_CM = 30.0
