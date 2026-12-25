@@ -1,19 +1,19 @@
 #pragma once
 
 #include "Engine/DataAsset.h"
-#include "BFBattleMusicSettings.generated.h"
+#include "BFMusicSettings.generated.h"
 
 class USoundBase;
 class USoundWave;
 
-// The music of one fight and how it comes and goes (spec Q-082).
+// One piece of music and how it comes and goes (specs Q-082 and Q-084).
 UCLASS(BlueprintType, Const)
-class BOSSFIGHT_API UBFBattleMusicSettings : public UDataAsset
+class BOSSFIGHT_API UBFMusicSettings : public UDataAsset
 {
 	GENERATED_BODY()
 
 public:
-	// The MetaSound that plays the track. Its inputs are in BFBattleMusicComponent.cpp.
+	// The MetaSound that plays the track. Its inputs are in BFMusicComponent.cpp.
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Track")
 	TObjectPtr<USoundBase> Sound;
 
@@ -34,6 +34,10 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Volume", meta = (ClampMin = 0.0, ClampMax = 1.0))
 	float PausedShare = 1.f;
 
+	// From silence, as the track starts.
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Fades", meta = (ClampMin = 0.0, Units = "s"))
+	float FadeInSeconds = 0.f;
+
 	// Into the pause and out of it.
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Fades", meta = (ClampMin = 0.0, Units = "s"))
 	float PauseFadeSeconds = 0.f;
@@ -46,8 +50,8 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Fades", meta = (ClampMin = 0.0, Units = "s"))
 	float DeathFadeSeconds = 0.f;
 
-	// At a restart and on the way to the title. No longer than the wait before the title's map opens (ABFMenuHUD::OpenMapDelaySeconds): the
-	// load cuts what is left.
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Fades", meta = (ClampMin = 0.0, Units = "s"))
+	// At a restart and on the way to another map. It goes on while the map loads, and has to end before the next screen shows. The clamp is
+	// for the shortest way from the title into the fight. BossFight.Music.EndsInTime holds each track to its own limit.
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Fades", meta = (ClampMin = 0.0, ClampMax = 0.25, Units = "s"))
 	float LeaveFadeSeconds = 0.f;
 };

@@ -14,8 +14,8 @@
 #include "AnimNotifies/AnimNotify_PlayMontageNotify.h"
 #include "AudioDevice.h"
 #include "AudioThread.h"
-#include "Audio/BFBattleMusicComponent.h"
-#include "Audio/BFBattleMusicSettings.h"
+#include "Audio/BFMusicComponent.h"
+#include "Audio/BFMusicSettings.h"
 #include "BossFight.h"
 #include "Boss/BFBossCombatComponent.h"
 #include "Boss/BFBossCombatSettings.h"
@@ -26,6 +26,7 @@
 #include "Character/BFPlayerMovementSettings.h"
 #include "Combat/BFLockOnComponent.h"
 #include "Combat/BFLockOnSettings.h"
+#include "Components/AudioComponent.h"
 #include "Components/StateTreeAIComponent.h"
 #include "Engine/Engine.h"
 #include "Engine/GameViewportClient.h"
@@ -2567,19 +2568,47 @@ namespace BFSmokeTestMusic
 
 	const FName Sound(TEXT("MS_Music"));
 
-	bool IsCue(const FRun& Run, EBFBattleMusicCue Cue)
+	bool IsCue(const FRun& Run, EBFMusicCue Cue)
 	{
 		const UWorld* World = Run.World.Get();
 		const ABFGameMode* GameMode = World ? World->GetAuthGameMode<ABFGameMode>() : nullptr;
 		return GameMode && GameMode->GetBattleMusic()->GetCue() == Cue;
 	}
 
-	void AddWait(FAutomationTestBase& Test, const TSharedRef<FRun>& Run, const TCHAR* What, EBFBattleMusicCue Cue)
+	void AddWait(FAutomationTestBase& Test, const TSharedRef<FRun>& Run, const TCHAR* What, EBFMusicCue Cue)
 	{
 		ADD_LATENT_AUTOMATION_COMMAND(FWaitFor(Test, Run, What, StateTimeout, [Run, Cue]()
 		{
-			return IsCue(*Run, Cue) && BFSmokeTestResultSound::IsPlaying(*Run, Sound) == BFBattleMusicRules::IsPlaying(Cue);
+			return IsCue(*Run, Cue) && BFSmokeTestResultSound::IsPlaying(*Run, Sound) == BFMusicRules::IsPlaying(Cue);
 		}));
+	}
+
+	const UBFMusicComponent* FindTitleMusic()
+	{
+		const UWorld* World = FindStartedPIEWorld(TitleMap);
+		const ABFTitleHUD* HUD = World ? Cast<ABFTitleHUD>(World->GetFirstPlayerController()->GetHUD()) : nullptr;
+		return HUD ? HUD->GetTitleMusic() : nullptr;
+	}
+
+	void AddTitleWait(FAutomationTestBase& Test, const TSharedRef<FRun>& Run, const TCHAR* What)
+	{
+		ADD_LATENT_AUTOMATION_COMMAND(FWaitFor(Test, Run, What, StateTimeout, []()
+		{
+			const UBFMusicComponent* Music = FindTitleMusic();
+			return Music && Music->GetCue() == EBFMusicCue::Play && Music->GetMusic() && Music->GetMusic()->IsPlaying();
+		}));
+	}
+
+	// The title's music plays its fade to the end over the load of the fight's map. A sound the load's garbage collection cuts never reports
+	// that it finished.
+	TSharedRef<bool> WatchTitleMusicFinish()
+	{
+		TSharedRef<bool> bFinished = MakeShared<bool>(false);
+		if (const UBFMusicComponent* Music = FindTitleMusic(); Music && Music->GetMusic())
+		{
+			Music->GetMusic()->OnAudioFinishedNative.AddLambda([bFinished](UAudioComponent*) { *bFinished = true; });
+		}
+		return bFinished;
 	}
 
 	// The music of a victory that began at DiedAt ends as the death's does. A slow frame ends a fade late, so the limit is halfway to the
@@ -2588,11 +2617,11 @@ namespace BFSmokeTestMusic
 	{
 		ADD_LATENT_AUTOMATION_COMMAND(FWaitFor(Test, Run, TEXT("the battle music leaves the audio device after the death in the victory's fade"), StateTimeout, [Run]()
 		{
-			return IsCue(*Run, EBFBattleMusicCue::Death) && !BFSmokeTestResultSound::IsPlaying(*Run, Sound);
+			return IsCue(*Run, EBFMusicCue::Death) && !BFSmokeTestResultSound::IsPlaying(*Run, Sound);
 		}));
 		AddStep(Run, [&Test, Run, DiedAt]()
 		{
-			const UBFBattleMusicSettings& Settings = *Run->World->GetAuthGameMode<ABFGameMode>()->GetBattleMusic()->Settings;
+			const UBFMusicSettings& Settings = *Run->World->GetAuthGameMode<ABFGameMode>()->GetBattleMusic()->Settings;
 			const double Heard = BFSmokeTestResultSound::LastHeardAt(*Run, Sound) - *DiedAt;
 			const double Limit = (Settings.DeathFadeSeconds + Settings.VictoryFadeSeconds) * 0.5;
 			UE_LOG(LogBossFight, Log, TEXT("BFSmoke music after the death in the victory's fade heard=%.3f limit=%.3f"), Heard, Limit);
@@ -2663,7 +2692,7 @@ namespace BFSmokeTestIntro
 		}
 		Test.TestTrue(FString::Printf(TEXT("%s: the fight HUD is hidden"), When), HUD->IsPlayerHUDHidden() && !HUD->GetPlayerHUDWidget()->IsVisible());
 		Test.TestEqual(FString::Printf(TEXT("%s: the boss bar has not come in"), When), HUD->GetBossHealthBar()->GetOpacity(), 0.f);
-		Test.TestTrue(FString::Printf(TEXT("%s: no battle music"), When), BFSmokeTestMusic::IsCue(Run, EBFBattleMusicCue::None)
+		Test.TestTrue(FString::Printf(TEXT("%s: no battle music"), When), BFSmokeTestMusic::IsCue(Run, EBFMusicCue::None)
 			&& !BFSmokeTestResultSound::IsPlaying(Run, BFSmokeTestMusic::Sound));
 		Test.TestFalse(FString::Printf(TEXT("%s: no pause menu and no pause"), When), HUD->IsPauseMenuOpen() || BFSmokeTestPause::IsWorldPaused(Run));
 		Test.TestTrue(FString::Printf(TEXT("%s: the held stick does not move the player"), When), Player->GetMoveInput().IsZero());
@@ -2740,9 +2769,12 @@ bool FBFSmokeOneRunTest::RunTest(const FString& Parameters)
 		return BFSmokeTestTitle::IsTitleScreenReady(*Run);
 	}));
 	BFSmokeTestMenu::AddSoundCheck(*this, Run, TEXT("The title screen shows"), TEXT(""));
+	BFSmokeTestMusic::AddTitleWait(*this, Run, TEXT("the title music plays"));
 	// Q-006 AC2: the start button, pressed with an Accept key (Enter), opens the Arena map.
-	AddStep(Run, [this, Run]()
+	TSharedRef<TSharedPtr<bool>> TitleMusicFinished = MakeShared<TSharedPtr<bool>>();
+	AddStep(Run, [this, Run, TitleMusicFinished]()
 	{
+		*TitleMusicFinished = BFSmokeTestMusic::WatchTitleMusicFinish();
 		const bool bTexts = BFSmokeTestTitle::CheckTitleScreenShowsSettings(*this, *Run, TEXT("At the start"));
 		APlayerController* Controller = FindController(*Run);
 		if (!bTexts || !TestNotNull(TEXT("The title has a player controller to press start"), Controller))
@@ -2752,6 +2784,11 @@ bool FBFSmokeOneRunTest::RunTest(const FString& Parameters)
 		PressKey(*Controller, EKeys::Enter);
 		return true;
 	});
+	AddStep(Run, [this]()
+	{
+		const UBFMusicComponent* Music = BFSmokeTestMusic::FindTitleMusic();
+		return TestTrue(TEXT("The start button ends the title music at once, before the map load"), Music && Music->GetCue() == EBFMusicCue::None);
+	});
 	BFSmokeTestPause::AddPressesBeforeMapLoad(*this, Run, TitleMap, false, TEXT("After the start button"));
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitFor(*this, Run, TEXT("the start button opens the Arena map with the player character"), TravelTimeout, []()
 	{
@@ -2760,6 +2797,7 @@ bool FBFSmokeOneRunTest::RunTest(const FString& Parameters)
 	}));
 
 	BFSmokeTestMenu::AddSoundCheck(*this, Run, TEXT("The start button chosen with Enter"), TEXT("Confirm"));
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitFor(*this, Run, TEXT("the title music finishes its fade over the load of the Arena map"), StateTimeout, [TitleMusicFinished]() { return **TitleMusicFinished; }));
 	// AC1: the real map, its game mode, the player character under the player controller, one dragon.
 	AddStep(Run, [this, Run]()
 	{
@@ -4536,7 +4574,7 @@ bool FBFSmokeOneRunTest::RunTest(const FString& Parameters)
 		BFSmokeTestIntro::BringNear(*Run);
 		return true;
 	});
-	BFSmokeTestMusic::AddWait(*this, Run, TEXT("the battle music plays before the death before the victory banner"), EBFBattleMusicCue::Play);
+	BFSmokeTestMusic::AddWait(*this, Run, TEXT("the battle music plays before the death before the victory banner"), EBFMusicCue::Play);
 	TSharedRef<double> DiedInVictoryAt = MakeShared<double>(0.0);
 	AddStep(Run, [this, Run, DiedInVictoryAt]()
 	{
@@ -4547,7 +4585,7 @@ bool FBFSmokeOneRunTest::RunTest(const FString& Parameters)
 		}
 		SetHP(*Run->Dragon->GetAbilitySystemComponent(), 0.f);
 		TestTrue(TEXT("The victory waits for its banner when the player dies"), FindHUD(*Run)->GetResultPhase() == EBFResultPhase::Victory && !IsBannerOnScreen(*Run));
-		TestTrue(TEXT("The victory fades the battle music when the player dies"), BFSmokeTestMusic::IsCue(*Run, EBFBattleMusicCue::Victory));
+		TestTrue(TEXT("The victory fades the battle music when the player dies"), BFSmokeTestMusic::IsCue(*Run, EBFMusicCue::Victory));
 		SetHP(*Run->Player->GetAbilitySystemComponent(), 0.f);
 		*DiedInVictoryAt = FPlatformTime::Seconds();
 		return true;
@@ -4821,6 +4859,7 @@ bool FBFSmokeOneRunTest::RunTest(const FString& Parameters)
 	}));
 
 	BFSmokeTestMenu::AddSoundCheck(*this, Run, TEXT("The title screen shows again"), TEXT(""));
+	BFSmokeTestMusic::AddTitleWait(*this, Run, TEXT("the title music plays again"));
 	// Q-007 AC4: the Menu button does nothing on the Title map, which has no game HUD to take it.
 	AddStep(Run, [this, Run, Pause]()
 	{
@@ -5134,7 +5173,7 @@ bool FBFSmokeOneRunTest::RunTest(const FString& Parameters)
 	});
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitFor(*this, Run, TEXT("the fight lights up"), StateTimeout, [Run, Intro]()
 	{
-		Intro->bMusicBehindBlack |= BFSmokeTestIntro::IsIn(*Run, EBFIntroPhase::Black) && !BFSmokeTestMusic::IsCue(*Run, EBFBattleMusicCue::None);
+		Intro->bMusicBehindBlack |= BFSmokeTestIntro::IsIn(*Run, EBFIntroPhase::Black) && !BFSmokeTestMusic::IsCue(*Run, EBFMusicCue::None);
 		return BFSmokeTestIntro::IsIn(*Run, EBFIntroPhase::FadingIn);
 	}));
 	// AC2: the fight as it lights up.
@@ -5164,10 +5203,10 @@ bool FBFSmokeOneRunTest::RunTest(const FString& Parameters)
 		const ABFHUD* HUD = FindHUD(*Run);
 		return HUD && HUD->GetBossHealthBar()->GetOpacity() >= 1.f;
 	}));
-	BFSmokeTestMusic::AddWait(*this, Run, TEXT("the battle music plays in the fight"), EBFBattleMusicCue::Play);
+	BFSmokeTestMusic::AddWait(*this, Run, TEXT("the battle music plays in the fight"), EBFMusicCue::Play);
 	AddStep(Run, [this, Run]() { return BFSmokeTestPause::Press(*this, *Run, BFSmokeTestPause::PauseKey(), TEXT("in the fight after the intro")); });
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitFor(*this, Run, TEXT("the pause button opens the pause menu again after the intro"), StateTimeout, [Run]() { return BFSmokeTestPause::IsPauseMenuReady(*Run); }));
-	BFSmokeTestMusic::AddWait(*this, Run, TEXT("the battle music goes on under the pause menu"), EBFBattleMusicCue::PlayPaused);
+	BFSmokeTestMusic::AddWait(*this, Run, TEXT("the battle music goes on under the pause menu"), EBFMusicCue::PlayPaused);
 	AddStep(Run, [this, Run]() { return BFSmokeTestPause::Press(*this, *Run, BFSmokeTestPause::PauseKey(), TEXT("to close the menu after the intro")); });
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitFor(*this, Run, TEXT("the pause menu after the intro closes"), StateTimeout, [Run]() { return BFSmokeTestPause::IsPauseClosed(*Run); }));
 	BFSmokeTestMenu::AddSoundCheck(*this, Run, TEXT("The intro, then the pause menu opened and closed"), TEXT("Open Cancel"));
@@ -5182,7 +5221,7 @@ bool FBFSmokeOneRunTest::RunTest(const FString& Parameters)
 		return TestTrue(TEXT("The dragon waits for one more intro"), BFSmokeTestIntro::Find(*Run)->Arm(*Run->Dragon));
 	});
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitFor(*this, Run, TEXT("the dragon sleeps before the last intro"), StateTimeout, [Run]() { return IsDragonIn(*Run, DormantState); }));
-	BFSmokeTestMusic::AddWait(*this, Run, TEXT("the retry ends the battle music"), EBFBattleMusicCue::None);
+	BFSmokeTestMusic::AddWait(*this, Run, TEXT("the retry ends the battle music"), EBFMusicCue::None);
 	AddStep(Run, [Run]()
 	{
 		BFSmokeTestIntro::BringNear(*Run);

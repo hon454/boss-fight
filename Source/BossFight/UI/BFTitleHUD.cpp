@@ -1,5 +1,6 @@
 #include "UI/BFTitleHUD.h"
 
+#include "Audio/BFMusicComponent.h"
 #include "BossFight.h"
 #include "GameFramework/PlayerController.h"
 #include "Kismet/KismetSystemLibrary.h"
@@ -7,6 +8,12 @@
 #include "UI/BFTitleScreenViewModel.h"
 #include "UI/BFTitleScreenWidget.h"
 #include "UI/BFTitleSettings.h"
+
+ABFTitleHUD::ABFTitleHUD()
+{
+	TitleMusic = CreateDefaultSubobject<UBFMusicComponent>(TEXT("TitleMusic"));
+	TitleMusic->bOnTitle = true;
+}
 
 void ABFTitleHUD::BeginPlay()
 {
@@ -29,6 +36,7 @@ void ABFTitleHUD::HandleStartRequested()
 	UE_LOG(LogBossFight, Log, TEXT("BFTitleHUD start requested map=%s"), *FightMap.ToString());
 	if (!FightMap.IsNull())
 	{
+		TitleMusic->Leave();
 		OpenMapAfterSound(FightMap);
 	}
 }

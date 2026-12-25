@@ -78,8 +78,8 @@ namespace
 		{ TEXT("BFDamageReactionSettings"), TEXT(""), EBFTuningTiming::NextAction },
 		{ TEXT("BFFootstepSettings"), TEXT(""), EBFTuningTiming::NextAction },
 		{ TEXT("BFResultSettings"), TEXT(""), EBFTuningTiming::NextAction },
-		{ TEXT("BFBattleMusicSettings"), TEXT("Volume"), EBFTuningTiming::Now },
-		{ TEXT("BFBattleMusicSettings"), TEXT(""), EBFTuningTiming::NextAction },
+		{ TEXT("BFMusicSettings"), TEXT("Volume"), EBFTuningTiming::Now },
+		{ TEXT("BFMusicSettings"), TEXT(""), EBFTuningTiming::NextAction },
 		{ TEXT("BFMenuSoundSettings"), TEXT(""), EBFTuningTiming::NextAction },
 		{ TEXT("BFLockOnReticleSettings"), TEXT(""), EBFTuningTiming::Now },
 		{ TEXT("BFHealthBarSettings"), TEXT(""), EBFTuningTiming::Now },
@@ -98,7 +98,7 @@ namespace
 		{
 			return EBFTuningCategory::HitFeel;
 		}
-		if (Asset.Contains(TEXT("/UI/")) || Class == TEXT("BFFootstepSettings") || Class == TEXT("BFBattleMusicSettings"))
+		if (Asset.Contains(TEXT("/UI/")) || Class == TEXT("BFFootstepSettings") || Class == TEXT("BFMusicSettings"))
 		{
 			return EBFTuningCategory::UIAndSound;
 		}
