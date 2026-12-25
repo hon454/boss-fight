@@ -123,6 +123,8 @@ namespace BFGameplayTags
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(GameplayCue_Dragon_RushCombo, "GameplayCue.Dragon.RushCombo", "The short flame that starts the dragon's RushCombo, active while it comes from the open mouth. It deals no damage.");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(GameplayCue_Dragon_ClawSlam, "GameplayCue.Dragon.ClawSlam", "The first strike of the dragon's claw slams on the floor, executed once as the forepaw lands, on the floor under the paw. Holds its dust.");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(GameplayCue_Dragon_ClawSlamPress, "GameplayCue.Dragon.ClawSlamPress", "The second strike of the dragon's claw slams, executed once as the same forepaw presses the floor again, on the floor under the paw. Holds its dust.");
+	UE_DEFINE_GAMEPLAY_TAG_COMMENT(GameplayCue_Dragon_Footfall_Heavy, "GameplayCue.Dragon.Footfall.Heavy", "A paw of the dragon that pushes off or lands hard, executed once at the contact, on the floor under the paw. Holds its dust. It marks no hit area.");
+	UE_DEFINE_GAMEPLAY_TAG_COMMENT(GameplayCue_Dragon_Footfall_Light, "GameplayCue.Dragon.Footfall.Light", "A step of the dragon as it walks or turns in place, executed once as the paw is put down, on the floor under the paw. Holds its dust.");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(GameplayCue_Dragon_Fireball, "GameplayCue.Dragon.Fireball", "One fireball of the dragon in flight, active from launch to impact and attached to the fireball's point.");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(GameplayCue_Dragon_FireballExplosion, "GameplayCue.Dragon.FireballExplosion", "Explosion where a dragon fireball lands, executed once at the impact point.");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(GameplayCue_Dragon_RearingFireballsLanding, "GameplayCue.Dragon.RearingFireballsLanding", "The shock wave on the floor as the dragon's forepaws land after RearingFireballs. Holds its dust.");
@@ -152,7 +154,7 @@ namespace BFGameplayTags
 			GameplayCue_Player_Swing_Light1, GameplayCue_Player_Swing_Light2, GameplayCue_Player_Swing_Light3, GameplayCue_Player_DodgeRoll, GameplayCue_Player_Backstep,
 			GameplayCue_Player_Hit_Stagger, GameplayCue_Player_Hit_SmallBlow, GameplayCue_Player_Hit_LargeBlow, GameplayCue_Player_Hit_Faceplant,
 			GameplayCue_Player_Hit_Fire_Stagger, GameplayCue_Player_Hit_Fire_SmallBlow, GameplayCue_Player_Hit_Fire_LargeBlow, GameplayCue_Player_Hit_Fire_Faceplant, GameplayCue_Player_Death, GameplayCue_Player_GuardHit, GameplayCue_Player_GuardBreak,
-			GameplayCue_Dragon_Roar, GameplayCue_Dragon_Breath, GameplayCue_Dragon_FlameSweep, GameplayCue_Dragon_BackJumpBreath, GameplayCue_Dragon_DiveSlam, GameplayCue_Dragon_RushCombo, GameplayCue_Dragon_ClawSlam, GameplayCue_Dragon_ClawSlamPress, GameplayCue_Dragon_Fireball, GameplayCue_Dragon_FireballExplosion, GameplayCue_Dragon_RearingFireballsLanding, GameplayCue_Dragon_IntroRoarWave, GameplayCue_Dragon_IntroRoarDust };
+			GameplayCue_Dragon_Roar, GameplayCue_Dragon_Breath, GameplayCue_Dragon_FlameSweep, GameplayCue_Dragon_BackJumpBreath, GameplayCue_Dragon_DiveSlam, GameplayCue_Dragon_RushCombo, GameplayCue_Dragon_ClawSlam, GameplayCue_Dragon_ClawSlamPress, GameplayCue_Dragon_Footfall_Heavy, GameplayCue_Dragon_Footfall_Light, GameplayCue_Dragon_Fireball, GameplayCue_Dragon_FireballExplosion, GameplayCue_Dragon_RearingFireballsLanding, GameplayCue_Dragon_IntroRoarWave, GameplayCue_Dragon_IntroRoarDust };
 		return All;
 	}
 }
