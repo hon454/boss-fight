@@ -124,11 +124,13 @@ def look_at_windows(m, windows, alpha):
         state.set_editor_property('aim', aim)
 
 def cue_track(m, executes=(), actives=()):
-    # executes: [(time, tag)] instant cues; actives: [(start, end, tag)] cues kept on while the notify is open.
+    # executes: [(time, tag)] or [(time, tag, bone)] instant cues, with a bone on the floor under it; actives: [(start, end, tag)] cues kept
+    # on while the notify is open.
     reset_track(m, 'Cue')
-    for time, tag in executes:
+    for time, tag, *bone in executes:
         n = unreal.AnimationLibrary.add_animation_notify_event(m, 'Cue', time, unreal.BFAnimNotify_GameplayCue)
         n.set_editor_property('cue_tag', tag_of(tag))
+        n.set_editor_property('floor_bone', bone[0] if bone else 'None')
     for start, end, tag in actives:
         n = unreal.AnimationLibrary.add_animation_notify_state_event(m, 'Cue', start, end - start, unreal.BFAnimNotifyState_GameplayCue)
         n.set_editor_property('cue_tag', tag_of(tag))
@@ -188,7 +190,10 @@ def attack(name, montage, hit_attack, shapes, aim=0.0, tracking=(0.0, 0.2), hit_
 
 # Forepaw shapes of the claw: a forearm capsule and a large forepaw sphere, tuned by the user in the hit shape artifact
 # (2026-12-17). RightClawSwipe uses the same shapes (build_dragon_combat.py).
-CLAW_SHAPES = [('Lowerarm_r', 115.0, 'Carpals_r'), ('MetaCarpals_r', 200.0)]
+def claw_shapes(paw):
+    return [('Lowerarm_' + paw, 115.0, 'Carpals_' + paw), ('MetaCarpals_' + paw, 200.0)]
+
+CLAW_SHAPES = claw_shapes('r')
 
 # --- RightClawAndBiteCombo (AC1, AC5). Skill2_1_Combo then Skill2_2 in one montage, both at 1.0.
 # Windows from part speeds (impl/clip_poses.json, premise poses.json):
@@ -225,23 +230,51 @@ def combo():
                window_hits=hits, window_shapes=[claw_shapes, [shape(*s) for s in BITE_SHAPES]])
     return {'montage': m.get_path_name(), 'starts': starts, 'length': length, 'attack': a.get_path_name()}
 
-# --- RightClawSlam (AC6). The Skill4 copy and its montage are on main; this moves them from the tail to the forepaw.
-# Window from part speeds (premise poses.json): the right forepaw drops from 1,212 cm high at 1.73 s to the ground at 1.88 s,
-# 900-960 cm ahead and 7-8 degrees right of the root (P6). Window 1.72-1.95 s. The paw stays on the ground to 2.6 s;
-# follow-through ends at 2.30 s. Aim yaw +7: the paw lands right of the facing, so the dragon faces 7 degrees left of the target.
-SLAM_WINDOWS = [(1.72, 1.95)]
-SLAM_FOLLOW_THROUGH = 2.30
-SLAM_AIM = 7.0
-SLAM_HIT = ('DA_Dragon_RightClawSlamHit', 0.30, unreal.BFHitGrade.LARGE_BLOW, 50.0)
+# --- RightClawSlam and LeftClawSlam (AC6; spec Q-077 for the second strike). build_dragon_combat.py makes the clips and the right montage.
+# The left clip is the right one mirrored on the same beat, so both have the same times. Part speeds (editor, 2026-12-25), 24 frames a second:
+#   first strike: the forepaw drops from 1,221 cm high at 1.73 s to the ground at frame 45, 900-960 cm ahead and 7-8 degrees to its own side.
+#   second strike: the paw stays on the ground to 2.6 s, rises 143 cm by 3.38 s and is down again on the same place at frame 83.
+# The aim turns the dragon to the other side of the target by the angle at which the paw lands.
+# The cues read the paw of the frame before, and the paw still comes in fast at frame 45. So the first cue is a frame after the landing.
+SLAM_CUE_TIMES = (46 / 24.0, 83 / 24.0)
+SLAM_WINDOWS = [(1.72, 1.95), (3.44, 3.54)]
+SLAM_FOLLOW_THROUGH = 3.75
+SLAM_SIDES = {'Right': {'paw': 'r', 'clip': 'AS_Dragon_RightClawSlam_RootMotion', 'aim': 7.0},
+              'Left': {'paw': 'l', 'clip': 'AS_Dragon_LeftClawSlam', 'aim': -7.0}}
+# (name after DA_Dragon_<side>ClawSlam, share of the player's max HP, grade, guard Stamina cost). The second strike has the values of the
+# landing after RearingFireballs (LAND_HIT).
+SLAM_HITS = [('Hit', 0.30, unreal.BFHitGrade.LARGE_BLOW, 50.0), ('Hit2', 0.08, unreal.BFHitGrade.STAGGER, 25.0)]
+# The second strike hits the ground around the paw: a sphere on the bone that also holds the paw's sphere of the first strike.
+SLAM_PRESS_RADIUS = 300.0
+SLAM_PAW = 'MetaCarpals'
+# The dust of the strikes is built in build_dragon_slam_fx.py. A sound for a strike goes into the same cue.
+SLAM_CUES = ('GameplayCue.Dragon.ClawSlam', 'GameplayCue.Dragon.ClawSlamPress')
+
+def claw_slam(side):
+    v = SLAM_SIDES[side]
+    name = side + 'ClawSlam'
+    m = base.montage(EAL.load_asset(D + '/Animations/' + v['clip']), 'AM_Dragon_' + name)
+    right = EAL.load_asset(D + '/Montages/AM_Dragon_RightClawSlam')
+    if m != right:
+        for k in ('blend_in', 'blend_out', 'blend_out_trigger_time', 'enable_auto_blend_out'):
+            m.set_editor_property(k, right.get_editor_property(k))
+    hit_windows(m, SLAM_WINDOWS)
+    paw = SLAM_PAW + '_' + v['paw']
+    cue_track(m, executes=[(time, tag, paw) for time, tag in zip(SLAM_CUE_TIMES, SLAM_CUES)])
+    hits = [hit('DA_Dragon_%s%s' % (name, suffix), f, g, c) for suffix, f, g, c in SLAM_HITS]
+    claw = [shape(*s) for s in claw_shapes(v['paw'])]
+    a = attack('DA_Dragon_Attack_' + name, m, hits[0], claw, aim=v['aim'], tracking=(30.0, 0.2), follow_through=SLAM_FOLLOW_THROUGH,
+               window_hits=hits, window_shapes=[claw, [shape(paw, SLAM_PRESS_RADIUS)]])
+    return {'montage': m.get_path_name(), 'attack': a.get_path_name()}
 
 @writes_damage
 def slam():
-    m = EAL.load_asset(D + '/Montages/AM_Dragon_RightClawSlam')
-    hit_windows(m, SLAM_WINDOWS)
-    n, f, g, c = SLAM_HIT
-    h = hit(n, f, g, c)
-    a = attack('DA_Dragon_Attack_RightClawSlam', m, h, [shape(*s) for s in CLAW_SHAPES], aim=SLAM_AIM, tracking=(30.0, 0.2), follow_through=SLAM_FOLLOW_THROUGH)
-    return {'montage': m.get_path_name(), 'attack': a.get_path_name()}
+    return {side: claw_slam(side) for side in SLAM_SIDES}
+
+SLAM_PATHS = [folder % side for side in SLAM_SIDES for folder in ('/Montages/AM_Dragon_%sClawSlam', '/Data/DA_Dragon_%sClawSlamHit', '/Data/DA_Dragon_%sClawSlamHit2', '/Data/DA_Dragon_Attack_%sClawSlam')]
+
+def save_slam():
+    return {p: EAL.save_asset(D + p, only_if_is_dirty=False) for p in SLAM_PATHS}
 
 CUES = D + '/Cues'
 
@@ -345,7 +378,7 @@ FIRE_LAND_FACING_LOCK = 1.90
 FIRE_LAND_CUE = (2.30, 2.80)
 FIRE_FOLLOW_THROUGH = 2.60
 FIRE_RADIUS = 100.0
-FIRE_SPEED = 2200.0
+FIRE_SPEED = 3000.0
 FIRE_RANGE = 3500.0
 # The ball leaves along the line FIRE_MOUTH's lean picks between the upper jaw (Head to the nostrils) and the lower jaw (Jaw), and turns
 # at most FIRE_AIM_CONE toward the target. The look-at aims that same line, so a target the neck cannot reach is missed
@@ -977,16 +1010,16 @@ def build():
         json.dump(res, fh, indent=1, default=str)
     return res
 
-PATHS = ['/Montages/AM_Dragon_RightClawAndBiteCombo', '/Montages/AM_Dragon_RightClawSlam', '/Montages/AM_Dragon_Roar',
+PATHS = ['/Montages/AM_Dragon_RightClawAndBiteCombo', '/Montages/AM_Dragon_Roar',
          '/Montages/AM_Dragon_RearingFireballs', '/Montages/AM_Dragon_LineBreath', '/Montages/AM_Dragon_FlameSweep',
-         '/Data/DA_Dragon_RightClawAndBiteComboHit', '/Data/DA_Dragon_RightClawAndBiteComboHit2', '/Data/DA_Dragon_RightClawSlamHit',
+         '/Data/DA_Dragon_RightClawAndBiteComboHit', '/Data/DA_Dragon_RightClawAndBiteComboHit2',
          '/Data/DA_Dragon_RoarHit', '/Data/DA_Dragon_RearingFireballsExplosionHit', '/Data/DA_Dragon_RearingFireballsLandingHit',
          '/Data/DA_Dragon_LineBreathHit', '/Data/DA_Dragon_FlameSweepHit', '/Data/DA_Dragon_Projectile_FlameSweep', '/Data/DA_Dragon_Projectile_Fireball', '/Data/DA_Dragon_Projectile_Breath', '/Data/DA_Dragon_LookAt_Fireball', '/Data/DA_Dragon_LookAt_Breath', '/Data/DA_Dragon_LookAt_BreathFire',
-         '/Data/DA_Dragon_Attack_RightClawAndBiteCombo', '/Data/DA_Dragon_Attack_RightClawSlam', '/Data/DA_Dragon_Attack_Roar',
+         '/Data/DA_Dragon_Attack_RightClawAndBiteCombo', '/Data/DA_Dragon_Attack_Roar',
          '/Data/DA_Dragon_Attack_RearingFireballs', '/Data/DA_Dragon_Attack_LineBreath', '/Data/DA_Dragon_Attack_FlameSweep', '/Data/DA_Dragon_Attack_RightClawSwipe', '/Data/DA_Dragon_Attack_LeftClawSwipe',
          '/Data/DA_Dragon_Attack_TailSwipeDouble',
          '/Cues/GC_Dragon_Roar', '/Cues/GC_Dragon_Breath', '/Cues/GC_Dragon_FlameSweep', '/Cues/GC_Dragon_Fireball', '/Cues/GC_Dragon_FireballExplosion', '/BP_Dragon'] + \
-        ['/Animations/AS_Dragon_' + n + '_RootMotion' for n in COPIES] + BACK_JUMP_PATHS + DIVE_PATHS + RUSH_PATHS
+        ['/Animations/AS_Dragon_' + n + '_RootMotion' for n in COPIES] + SLAM_PATHS + BACK_JUMP_PATHS + DIVE_PATHS + RUSH_PATHS
 
 def save_all():
     out = {p: EAL.save_asset(D + p, only_if_is_dirty=False) for p in PATHS}

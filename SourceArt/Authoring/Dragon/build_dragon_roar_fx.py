@@ -263,15 +263,15 @@ def _random(index):
 
 
 class _System:
-    def __init__(self, call_tool, name):
-        self.call, self.name, self.path = call_tool, name, FX + '/' + name
+    def __init__(self, call_tool, name, folder=FX):
+        self.call, self.name, self.folder, self.path = call_tool, name, folder, folder + '/' + name
         self.ref = {'refPath': self.path + '.' + name}
         self.written, self.renderers = [], {}
 
     async def reset(self, user):
         # An existing system keeps its asset, because a cue points at it, and loses its emitters.
         if not EAL.does_asset_exist(self.path):
-            await self.call(T + 'CreateNiagaraSystem', assetName=self.name, assetPath=FX, templateSystem={'refPath': '/Niagara/DefaultAssets/DefaultSystem.DefaultSystem'})
+            await self.call(T + 'CreateNiagaraSystem', assetName=self.name, assetPath=self.folder, templateSystem={'refPath': '/Niagara/DefaultAssets/DefaultSystem.DefaultSystem'})
         for emitter in (await self.call(T + 'GetSystemSummary', system=self.ref))['emitters']:
             await self.call(T + 'RemoveEmitter', emitterRef={'system': self.ref, 'emitterName': emitter['emitterName']})
         await self.call(T + 'AddUserVariables', system=self.ref, variablesToAdd=[

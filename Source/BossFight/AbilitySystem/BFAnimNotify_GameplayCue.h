@@ -17,6 +17,10 @@ public:
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Cue", meta = (Categories = "GameplayCue"))
 	FGameplayTag CueTag;
+
+	// The cue happens on the floor under this bone. Without a bone it happens at the mesh's origin.
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Cue")
+	FName FloorBone;
 };
 
 // Keeps CueTag active on the mesh owner, locally, while the notify is open, and logs its start and end. The cue gets the seconds that the

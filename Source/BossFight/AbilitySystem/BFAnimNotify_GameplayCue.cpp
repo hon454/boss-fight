@@ -34,9 +34,16 @@ void UBFAnimNotify_GameplayCue::Notify(USkeletalMeshComponent* MeshComp, UAnimSe
 	{
 		return;
 	}
-	UE_LOG(LogBossFight, Log, TEXT("BFCue execute tag=%s owner=%s animation=%s frame=%llu time=%.4f"), *CueTag.ToString(), *GetNameSafe(MeshComp->GetOwner()), *GetNameSafe(Animation), GFrameCounter,
-		MeshComp->GetWorld()->GetTimeSeconds());
-	UGameplayCueManager::ExecuteGameplayCue_NonReplicated(MeshComp->GetOwner(), CueTag, MakeParameters(MeshComp));
+	FGameplayCueParameters Parameters = MakeParameters(MeshComp);
+	if (!FloorBone.IsNone())
+	{
+		// The mesh's origin is on the floor.
+		const FVector Bone = MeshComp->GetSocketLocation(FloorBone);
+		Parameters.Location = FVector(Bone.X, Bone.Y, Parameters.Location.Z);
+	}
+	UE_LOG(LogBossFight, Log, TEXT("BFCue execute tag=%s owner=%s animation=%s location=%s frame=%llu time=%.4f"), *CueTag.ToString(), *GetNameSafe(MeshComp->GetOwner()), *GetNameSafe(Animation),
+		*Parameters.Location.ToCompactString(), GFrameCounter, MeshComp->GetWorld()->GetTimeSeconds());
+	UGameplayCueManager::ExecuteGameplayCue_NonReplicated(MeshComp->GetOwner(), CueTag, Parameters);
 }
 
 FString UBFAnimNotify_GameplayCue::GetNotifyName_Implementation() const
