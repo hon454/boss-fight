@@ -21,6 +21,15 @@ namespace BFGuardRules
 		return GuardCancelWindowTag.IsValid() && OwnedTags.HasTagExact(GuardCancelWindowTag);
 	}
 
+	bool ShouldRaiseHeldGuard(const TOptional<double>& GuardPressedSeconds, const FGameplayTagContainer& OwnedTags, const FGameplayTag& GuardStateTag, const TOptional<double>& FollowUpPressedSeconds)
+	{
+		if (!GuardPressedSeconds.IsSet() || OwnedTags.HasTagExact(GuardStateTag))
+		{
+			return false;
+		}
+		return !FollowUpPressedSeconds.IsSet() || FollowUpPressedSeconds.GetValue() < GuardPressedSeconds.GetValue();
+	}
+
 	float GetGuardStaminaFloor(float MaxStamina, float GuardStaminaFloorScale)
 	{
 		return -FMath::Max(MaxStamina, 0.f) * FMath::Max(GuardStaminaFloorScale, 0.f);

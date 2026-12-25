@@ -101,7 +101,7 @@ void UBFFlaskAbility::ChainHeldPress()
 	}
 	// The notify fires inside this frame's montage advance, at the notify position. The new play is advanced by the whole frame
 	// right after, so it starts earlier by the part of the frame the old play already used to reach the notify: at the end of
-	// the frame it is where a chain exactly at 1.65 s would be, and the chain heal stays 0.8 s after the first at any frame length.
+	// the frame it is where a chain exactly at the notify would be, and the time between two chain heals is the same at any frame length.
 	float UsedThisFrame = 0.f;
 	const UAnimInstance* AnimInstance = CurrentActorInfo ? CurrentActorInfo->GetAnimInstance() : nullptr;
 	if (const FAnimMontageInstance* Playing = AnimInstance && FlaskMontage ? AnimInstance->GetActiveInstanceForMontage(FlaskMontage) : nullptr)
@@ -138,7 +138,15 @@ void UBFFlaskAbility::RunPress(bool bHeldBeforeChainOpen, float UsedThisFrame)
 		UE_LOG(LogBossFight, Log, TEXT("BFFlask chain ability=%s from=%.4f used_this_frame=%.4f frame=%llu time=%.4f"), *GetName(), RewindPosition.GetValue(), UsedThisFrame, GFrameCounter,
 			GetWorld()->GetTimeSeconds());
 		bHealedThisDrink = false;
-		PlayDrink(StartPosition, &ChainBlendIn);
+		if (PlayDrink(StartPosition, &ChainBlendIn))
+		{
+			// This frame the engine merges the new play's notify states with the old play's, so their NotifyBegin comes a frame late.
+			// Open the windows now, or a press in this frame would expire.
+			if (UBFAbilitySystemComponent* ASC = Cast<UBFAbilitySystemComponent>(GetAbilitySystemComponentFromActorInfo()))
+			{
+				ASC->OpenMontageWindowsAt(*FlaskMontage, RewindPosition.GetValue(), GetDrinkInstanceID());
+			}
+		}
 		break;
 	}
 	case EBFFlaskPress::DrawAgain:

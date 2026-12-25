@@ -2,7 +2,8 @@
 # Run in the editor with Tools\Editor.ps1 python after build_player_dodge.py and build_player_attacks.py:
 #   exec(open(unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_dir())+'SourceArt/Authoring/PlayerAbilities/build_player_stamina.py', encoding='utf-8').read())
 #   result = await build_player_stamina(call_tool)
-# The values are provisional. The user tunes them at the first game-feel check.
+# rebuild_stamina_pool(call_tool) rebuilds only MaxStamina and the two regen effects.
+# The values are provisional. The user raised the maximum by 20% on 2026-12-25.
 # Spending Stamina restarts GE_Player_StaminaRegenDelay from ABFPlayerCharacter. While it is active the target
 # carries State.StaminaRegenDelay and GE_Player_StaminaRegen is inhibited by its ongoing tag requirement.
 # While the player carries one of REGEN_HOLD_TAGS (an attack, Dodge Roll or Backstep in progress), ABFPlayerCharacter also
@@ -35,12 +36,16 @@ GUARD_TAG = 'State.Guard'
 CONTINUOUS_DRAIN_TAG = 'Effect.ContinuousDrain'
 ATTACK_COST_TAG = 'SetByCaller.StaminaCost'
 ATTACK_ABILITY = 'GA_Player_AttackLight'
+INIT_ATTRIBUTES_EFFECT = 'GE_Player_InitAttributes'
+POOL_EFFECTS = [INIT_ATTRIBUTES_EFFECT, 'GE_Player_StaminaRegen', 'GE_Player_StaminaRegenGuard']
 
 DODGE_ROLL_COST = 20.0
 BACKSTEP_COST = 12.0
 SPRINT_DRAIN_PER_SECOND = 15.0
 REGEN_DELAY_SECONDS = 1.0
-REGEN_PER_SECOND = 45.0
+# 126 at 54 per second fills in 2.33 s, the same as 105 at 45 (Q-076).
+MAX_STAMINA = 126.0
+REGEN_PER_SECOND = 54.0
 PERIOD_SECONDS = 0.1
 GUARD_REGEN_SCALE = 0.5
 
@@ -111,6 +116,67 @@ async def _effect(call_tool, name, values, saved):
     await _compile_and_save(call_tool, blueprint, saved)
 
 
+def _without_channels(value):
+    # SetProperties refuses the evaluation channel fields that GetProperties returns.
+    if isinstance(value, dict):
+        return {key: _without_channels(item) for key, item in value.items() if 'channel' not in key.lower()}
+    return [_without_channels(item) for item in value] if isinstance(value, list) else value
+
+
+async def _set_max_stamina(call_tool, saved):
+    # GE_Player_InitAttributes holds the start values of every player attribute and has no build script of its own. Only
+    # MaxStamina is changed; the other modifiers are written back as they were read.
+    cdo = _cdo(DATA_FOLDER, INIT_ATTRIBUTES_EFFECT)
+    modifiers = _without_channels((await _get(call_tool, cdo, ['Modifiers']))['Modifiers'])
+    pools = [m for m in modifiers if m['attribute']['attribute'] == STAMINA_OWNER + ':MaxStamina']
+    if len(pools) != 1:
+        raise RuntimeError('%s has %d MaxStamina modifiers' % (INIT_ATTRIBUTES_EFFECT, len(pools)))
+    pools[0]['modifierMagnitude']['scalableFloatMagnitude']['value'] = MAX_STAMINA
+    await _set(call_tool, cdo, {'Modifiers': modifiers})
+    await _compile_and_save(call_tool, unreal.load_asset('%s/%s' % (DATA_FOLDER, INIT_ATTRIBUTES_EFFECT)), saved)
+
+
+async def _build_pool(call_tool, saved):
+    await _set_max_stamina(call_tool, saved)
+
+    await _effect(call_tool, 'GE_Player_StaminaRegen', {
+        'DurationPolicy': 'Infinite',
+        'Period': {'value': PERIOD_SECONDS},
+        'bExecutePeriodicEffectOnApplication': False,
+        'PeriodicInhibitionPolicy': 'NeverReset',
+        'Modifiers': [_stamina_modifier(REGEN_PER_SECOND * PERIOD_SECONDS)],
+        'GEComponents': [{
+            'refPath': '/Script/GameplayAbilities.TargetTagRequirementsGameplayEffectComponent',
+            'OngoingTagRequirements': {'ignoreTags': {'gameplayTags': [{'tagName': REGEN_DELAY_TAG}, {'tagName': GUARD_TAG}]}},
+        }],
+    }, saved)
+
+    await _effect(call_tool, 'GE_Player_StaminaRegenGuard', {
+        'DurationPolicy': 'Infinite',
+        'Period': {'value': PERIOD_SECONDS},
+        'bExecutePeriodicEffectOnApplication': False,
+        'PeriodicInhibitionPolicy': 'ResetPeriod',
+        'Modifiers': [_stamina_modifier(REGEN_PER_SECOND * GUARD_REGEN_SCALE * PERIOD_SECONDS)],
+        'GEComponents': [{
+            'refPath': '/Script/GameplayAbilities.TargetTagRequirementsGameplayEffectComponent',
+            'OngoingTagRequirements': {'requireTags': {'gameplayTags': [{'tagName': GUARD_TAG}]},
+                                       'ignoreTags': {'gameplayTags': [{'tagName': REGEN_DELAY_TAG}]}},
+        }],
+    }, saved)
+
+
+async def _report_effects(call_tool, names):
+    return {name: await _get(call_tool, _cdo(DATA_FOLDER, name), ['DurationPolicy', 'Period', 'PeriodicInhibitionPolicy', 'bExecutePeriodicEffectOnApplication', 'DurationMagnitude', 'Modifiers', 'GEComponents'])
+            for name in names}
+
+
+async def rebuild_stamina_pool(call_tool):
+    # Rebuilds only the maximum and the two regen effects. The costs, the abilities and the player are not written.
+    saved = []
+    await _build_pool(call_tool, saved)
+    return {'saved': saved, **await _report_effects(call_tool, POOL_EFFECTS)}
+
+
 async def build_player_stamina(call_tool):
     saved = []
     for effect, ability, cost in COSTS:
@@ -155,30 +221,7 @@ async def build_player_stamina(call_tool):
         }],
     }, saved)
 
-    await _effect(call_tool, 'GE_Player_StaminaRegen', {
-        'DurationPolicy': 'Infinite',
-        'Period': {'value': PERIOD_SECONDS},
-        'bExecutePeriodicEffectOnApplication': False,
-        'PeriodicInhibitionPolicy': 'NeverReset',
-        'Modifiers': [_stamina_modifier(REGEN_PER_SECOND * PERIOD_SECONDS)],
-        'GEComponents': [{
-            'refPath': '/Script/GameplayAbilities.TargetTagRequirementsGameplayEffectComponent',
-            'OngoingTagRequirements': {'ignoreTags': {'gameplayTags': [{'tagName': REGEN_DELAY_TAG}, {'tagName': GUARD_TAG}]}},
-        }],
-    }, saved)
-
-    await _effect(call_tool, 'GE_Player_StaminaRegenGuard', {
-        'DurationPolicy': 'Infinite',
-        'Period': {'value': PERIOD_SECONDS},
-        'bExecutePeriodicEffectOnApplication': False,
-        'PeriodicInhibitionPolicy': 'ResetPeriod',
-        'Modifiers': [_stamina_modifier(REGEN_PER_SECOND * GUARD_REGEN_SCALE * PERIOD_SECONDS)],
-        'GEComponents': [{
-            'refPath': '/Script/GameplayAbilities.TargetTagRequirementsGameplayEffectComponent',
-            'OngoingTagRequirements': {'requireTags': {'gameplayTags': [{'tagName': GUARD_TAG}]},
-                                       'ignoreTags': {'gameplayTags': [{'tagName': REGEN_DELAY_TAG}]}},
-        }],
-    }, saved)
+    await _build_pool(call_tool, saved)
 
     player_cdo = '%s.Default__BP_PlayerCharacter_C' % PLAYER
     regen_classes = [_class(DATA_FOLDER, 'GE_Player_StaminaRegen'), _class(DATA_FOLDER, 'GE_Player_StaminaRegenGuard')]
@@ -192,10 +235,9 @@ async def build_player_stamina(call_tool):
     })
     await _compile_and_save(call_tool, unreal.load_asset(PLAYER), saved)
 
-    report = {'saved': saved}
-    for name in ['GE_Player_DodgeRollCost', 'GE_Player_BackstepCost', 'GE_Player_AttackCost', 'GE_Player_GuardCost', 'GE_Player_SprintDrain', 'GE_Player_StaminaRegenDelay',
-                 'GE_Player_StaminaRegen', 'GE_Player_StaminaRegenGuard']:
-        report[name] = await _get(call_tool, _cdo(DATA_FOLDER, name), ['DurationPolicy', 'Period', 'PeriodicInhibitionPolicy', 'bExecutePeriodicEffectOnApplication', 'DurationMagnitude', 'Modifiers', 'GEComponents'])
+    report = {'saved': saved, **await _report_effects(call_tool, [
+        'GE_Player_DodgeRollCost', 'GE_Player_BackstepCost', 'GE_Player_AttackCost', 'GE_Player_GuardCost', 'GE_Player_SprintDrain',
+        'GE_Player_StaminaRegenDelay', *POOL_EFFECTS])}
     report['abilities'] = {ability: await _get(call_tool, _cdo(ABILITY_FOLDER, ability), ['CostGameplayEffectClass']) for _, ability, _ in COSTS}
     report['attack'] = await _get(call_tool, _cdo(ABILITY_FOLDER, ATTACK_ABILITY), ['StaminaCostEffect', 'CostGameplayEffectClass'])
     report['sprint'] = await _get(call_tool, _cdo(ABILITY_FOLDER, 'GA_Player_Sprint'), ['StaminaDrainEffect'])

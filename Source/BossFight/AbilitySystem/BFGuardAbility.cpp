@@ -1,10 +1,11 @@
 #include "AbilitySystem/BFGuardAbility.h"
 
-#include "AbilitySystemComponent.h"
+#include "AbilitySystem/BFAbilitySystemComponent.h"
 #include "AbilitySystem/BFGameplayTags.h"
 #include "BossFight.h"
 #include "Combat/BFGuardRules.h"
 #include "Engine/World.h"
+#include "Input/BFInputBufferRules.h"
 
 UBFGuardAbility::UBFGuardAbility()
 {
@@ -47,6 +48,12 @@ void UBFGuardAbility::ActivateAbility(const FGameplayAbilitySpecHandle Handle, c
 	{
 		EndAbility(Handle, ActorInfo, ActivationInfo, true, true);
 		return;
+	}
+	// Only a press queued in a drink waits for the Flask cancel window, and this guard has just ended that drink.
+	UBFAbilitySystemComponent* ASC = Cast<UBFAbilitySystemComponent>(GetAbilitySystemComponentFromActorInfo());
+	if (ASC && BFInputBufferRules::IsHeldForCancelWindow(ASC->GetBufferedInput(), BFGameplayTags::InputTag_Flask))
+	{
+		ASC->ClearInputBuffer();
 	}
 	const AActor* Avatar = ActorInfo ? ActorInfo->AvatarActor.Get() : nullptr;
 	UE_LOG(LogBossFight, Log, TEXT("BFGuard raised ability=%s frame=%llu time=%.4f"), *GetName(), GFrameCounter, Avatar ? Avatar->GetWorld()->GetTimeSeconds() : 0.0);

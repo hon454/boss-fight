@@ -48,6 +48,15 @@ bool FBFGuardArcTest::RunTest(const FString& Parameters)
 	TestFalse(TEXT("The move window alone does not let a guard start"), CanStartGuard(DodgingMoveWindow, Dodge, Window));
 	TestTrue(TEXT("The guard window lets a guard start"), CanStartGuard(DodgingGuardWindow, Dodge, Window));
 	TestFalse(TEXT("Without a window tag an action always blocks"), CanStartGuard(DodgingGuardWindow, Dodge, FGameplayTag()));
+
+	const FGameplayTagContainer Drinking(BFGameplayTags::State_Recovering);
+	const FGameplayTag Guard = BFGameplayTags::State_Guard;
+	TestFalse(TEXT("Without the button held no guard is raised"), ShouldRaiseHeldGuard({}, Drinking, Guard, {}));
+	TestTrue(TEXT("A held guard is raised"), ShouldRaiseHeldGuard(1.0, Drinking, Guard, {}));
+	TestFalse(TEXT("A guard that is up is not raised again"), ShouldRaiseHeldGuard(1.0, Guarding, Guard, {}));
+	TestFalse(TEXT("A held guard waits for a follow-up pressed after it"), ShouldRaiseHeldGuard(1.0, Drinking, Guard, 2.0));
+	TestTrue(TEXT("A guard pressed after the follow-up does not wait for it"), ShouldRaiseHeldGuard(2.0, Drinking, Guard, 1.0));
+	TestFalse(TEXT("A guard pressed in the same frame as the follow-up waits for it"), ShouldRaiseHeldGuard(1.0, Drinking, Guard, 1.0));
 	return true;
 }
 

@@ -22,7 +22,7 @@ namespace BFFlaskRules
 {
 	BOSSFIGHT_API bool HasCharge(float FlaskCharges);
 	BOSSFIGHT_API bool CanStartFlask(const FGameplayTagContainer& OwnedTags, const FGameplayTagContainer& ActionTags, const FGameplayTag& FlaskCancelWindowTag);
-	// A chain drink needs a press the input buffer held from before the chain opens (State.InputWindow.Flask, 1.65 s). A press made
+	// A chain drink needs a press the input buffer held from before the chain opens (State.InputWindow.Flask, FlaskChainOpen). A press made
 	// later while the bottle is still in the hand never chains; the buffer keeps it until the bottle is put away and it draws again.
 	BOSSFIGHT_API EBFFlaskPress DecideFlaskPress(bool bFlaskInHand, bool bHeldBeforeChainOpen, float FlaskCharges);
 	// Full only at the maximum, Half from half the maximum, Quarter for any charge below that, Empty at 0.

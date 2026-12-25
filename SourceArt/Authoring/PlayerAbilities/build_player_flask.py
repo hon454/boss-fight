@@ -1,13 +1,14 @@
 # Builds the Flask: the mirrored Potion clip AS_Player_Potion_01, its montage AM_Player_Flask on the upper body slot, the heal
 # and charge effects, IA_Flask and its keys, GA_Player_Flask, GE_Player_InitFlask (MaxFlaskCharges), and grants the ability and the
 # effect to BP_PlayerCharacter (spec 2026-12-09-flask-stamina-bar AC1 ~ AC6, reworked by 2026-12-10-flask-draw-drink-stow).
-# MaxFlaskCharges is set by its own startup effect after GE_Player_InitAttributes. GE_Player_InitAttributes has no build script, and
-# writing its six modifiers back through SetProperties fails (EGameplayModEvaluationChannel 0 is refused for added elements).
+# MaxFlaskCharges is set by its own startup effect after GE_Player_InitAttributes, which has no build script of its own
+# (build_player_stamina.py writes only its MaxStamina).
 # Run in the editor with Tools\Editor.ps1 python after build_player_locomotion.py build_player_anim_blueprint (it registers the
 # UpperBody slot and puts it on the upper body layer):
 #   exec(open(unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_dir())+'SourceArt/Authoring/PlayerAbilities/build_player_flask.py', encoding='utf-8').read())
 #   result = await build_player_flask(call_tool)
-# rebuild_mirror_table() rebuilds only the Mirror Data Table.
+# rebuild_mirror_table() rebuilds only the Mirror Data Table. rebuild_flask_montage(call_tool) rebuilds only the montage (its
+# notifies and windows) and GA_Player_Flask on the saved clip: use it when a time above the clip changes.
 # The source clip drinks with the left (shield) hand. The user chose the right hand (2026-12-09), so the clip
 # is copied from the Fab original, moved to SKEL_DarkKnight, and mirrored left to right with a Mirror Data Table that pairs every
 # _l bone with its _r bone and maps each bone on the mirror plane (root, pelvis, spine, neck, head) to itself.
@@ -24,15 +25,15 @@
 #   is open (AC3, added by the user 2026-12-10). The bottle mesh, socket and materials come from build_player_flask_bottle.py.
 #   State.InputWindow.Flask from INPUT_OPEN_SECONDS to WEAPON_REVEAL_SECONDS: a Flask press there is held by the input buffer
 #   without expiring (spec 2026-12-10-flask-draw-drink-stow AC5, AC6).
-#   The FlaskChainOpen montage notify at ACTION_OPEN_SECONDS: UBFFlaskAbility takes a press the buffer holds there and chains the
+#   The FlaskChainOpen montage notify at CHAIN_OPEN_SECONDS: UBFFlaskAbility takes a press the buffer holds there and chains the
 #   drink. A montage notify is a branching point and fires at its position however long the frame is (impl-5: a 0.05 s cancel
 #   window pulse let a press inside it chain at once, and a 10 fps frame stepped over it).
-#   State.CancelWindow.Flask from WEAPON_REVEAL_SECONDS to the end: a press held from after 1.65 s runs there and draws the
+#   State.CancelWindow.Flask from WEAPON_REVEAL_SECONDS to the end: a press held from after CHAIN_OPEN_SECONDS runs there and draws the
 #   bottle again from 0.
 #   State.CancelWindow.Attack and .Guard from ACTION_OPEN_SECONDS to the end: attack and guard open (AC2).
 #   State.CancelWindow.Move from MOVE_OPEN_SECONDS to the end: a held move input ends the drink and running opens.
 # A chained drink plays the montage again from the FlaskChainRewind notify (CHAIN_REWIND_SECONDS) with an inertialization
-# blend in (premise 4) and heals at the FlaskHeal notify, 0.8 s after the previous heal (user 2026-12-10).
+# blend in (premise 4) and heals at the FlaskHeal notify, CHAIN_OPEN_SECONDS - CHAIN_REWIND_SECONDS (1.15 s) after the previous heal.
 # The heal is HEAL_MAX_HP_FRACTION of MaxHP, an attribute based magnitude on the target's MaxHP.
 # The stow (AC3, after START_SECONDS of the key file) is baked into the upper body (the key file's CHAIN_ROOT) after a save, from the played poses of the saved
 # clip. A played pose is not a key (the skeleton plays weapon_r at 1/6 of its key), so the translation keys written back are the
@@ -88,10 +89,15 @@ CHAIN_REWIND_TRACK = 'FlaskChainRewind'
 # A press held before this notify chains; a press after it draws again at WEAPON_REVEAL_SECONDS (spec AC5, AC6).
 CHAIN_OPEN_NOTIFY = 'FlaskChainOpen'
 CHAIN_OPEN_TRACK = 'FlaskChainOpen'
-# 1.65 -> 0.85 s makes the chain heal interval 0.8 s (user 2026-12-10). Pose difference 9.21 cm max (index_02_l), 3.61 cm mean (impl-1).
-CHAIN_REWIND_SECONDS = 0.85
-# A press from here is held until the chain (user 2026-12-10); before it the press expires after the 0.35 s buffer.
-INPUT_OPEN_SECONDS = 0.65
+# 1.75 -> 0.60 s: the stow has taken the hand 24 cm below the mouth and the draw brings it up again from 31 cm below, so the arm goes
+# down and up between drinks (Q-076, the user saw the old 1.65 -> 0.85 s as one long drink with the arm up). The hand is 7.8 cm apart
+# in the two poses (18.0 cm max over all bones, 7.2 cm mean). The chain heal interval is 1.15 s.
+CHAIN_OPEN_SECONDS = 1.75
+CHAIN_REWIND_SECONDS = 0.60
+# A press from here is held until the chain (user 2026-12-10); before it the press expires after the 0.35 s buffer. A chained drink
+# starts at CHAIN_REWIND_SECONDS, so the window must not open later than that: a press right after a chain would be lost (Q-076).
+INPUT_OPEN_SECONDS = CHAIN_REWIND_SECONDS
+# Attack and guard can cancel the drink from here. Apart from CHAIN_OPEN_SECONDS (Q-076).
 ACTION_OPEN_SECONDS = 1.65
 # The sword comes back 0.5 s after the actions open (user request 2026-12-10). An attack or guard cancel at or after
 # ACTION_OPEN_SECONDS ends the montage and its windows, so the sword shows at the cancel.
@@ -729,13 +735,26 @@ def _build_blend_out_curve():
     return curve
 
 
+def _montage_clip(montage):
+    tracks = montage.get_editor_property('slot_anim_tracks')
+    segments = tracks[0].get_editor_property('anim_track').get_editor_property('anim_segments') if tracks else []
+    return segments[0].get_editor_property('anim_reference') if segments else None
+
+
 async def _build_montage(call_tool, clip, report):
     path = '%s/%s' % (ANIMATION_FOLDER, MONTAGE)
-    _delete(path)
-    unreal.SystemLibrary.collect_garbage()
-    factory = unreal.AnimMontageFactory()
-    factory.set_editor_property('source_animation', clip)
-    montage = unreal.AssetToolsHelpers.get_asset_tools().create_asset(MONTAGE, ANIMATION_FOLDER, unreal.AnimMontage, factory)
+    # Like build_player_attacks.py, a montage that already plays the clip is edited in place: in a freshly started editor
+    # delete_asset can leave the file on disk, and create_asset then finds the old montage and fails (Q-076).
+    montage = unreal.load_asset(path) if EAL.does_asset_exist(path) else None
+    if montage and _montage_clip(montage) == clip:
+        unreal.AnimationLibrary.remove_all_animation_notify_tracks(montage)
+    else:
+        montage = None
+        _delete(path)
+        unreal.SystemLibrary.collect_garbage()
+        factory = unreal.AnimMontageFactory()
+        factory.set_editor_property('source_animation', clip)
+        montage = unreal.AssetToolsHelpers.get_asset_tools().create_asset(MONTAGE, ANIMATION_FOLDER, unreal.AnimMontage, factory)
     if not montage:
         raise RuntimeError('could not create ' + path)
     tracks = list(montage.get_editor_property('slot_anim_tracks'))
@@ -766,7 +785,7 @@ async def _build_montage(call_tool, clip, report):
         raise RuntimeError('could not add %s to %s' % (CHAIN_REWIND_NOTIFY, MONTAGE))
     rewind.set_editor_property('notify_name', CHAIN_REWIND_NOTIFY)
     anim.add_animation_notify_track(montage, CHAIN_OPEN_TRACK)
-    chain_open = anim.add_animation_notify_event(montage, CHAIN_OPEN_TRACK, ACTION_OPEN_SECONDS, unreal.AnimNotify_PlayMontageNotify)
+    chain_open = anim.add_animation_notify_event(montage, CHAIN_OPEN_TRACK, CHAIN_OPEN_SECONDS, unreal.AnimNotify_PlayMontageNotify)
     if not chain_open:
         raise RuntimeError('could not add %s to %s' % (CHAIN_OPEN_NOTIFY, MONTAGE))
     chain_open.set_editor_property('notify_name', CHAIN_OPEN_NOTIFY)
@@ -953,6 +972,16 @@ def rebuild_mirror_table():
     # so the saved clip gives the same rows as the copy the full build mirrors.
     table = _mirror_table()
     return _fill_mirror_rows(table, unreal.load_asset('%s/%s' % (ANIMATION_FOLDER, CLIP)))
+
+
+async def rebuild_flask_montage(call_tool):
+    # Rebuilds only MONTAGE and ABILITY on the saved clip. The clip, effects, input and player are not written.
+    saved = []
+    report = {}
+    montage = await _build_montage(call_tool, unreal.load_asset('%s/%s' % (ANIMATION_FOLDER, CLIP)), report)
+    await _build_ability(call_tool, montage, saved, report)
+    report['saved'] = saved
+    return report
 
 
 async def build_player_flask(call_tool):

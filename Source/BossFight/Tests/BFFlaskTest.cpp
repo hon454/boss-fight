@@ -35,6 +35,10 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFFlaskBlockedTest, "BossFight.Flask.BlockedBy
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFFlaskChainTest, "BossFight.Flask.ChainDrink",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFFlaskPressInChainedDrinkTest, "BossFight.Flask.PressInAChainedDrinkAlwaysChains",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFFlaskHeldGuardTest, "BossFight.Flask.HeldGuardWaitsForTheChain",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFFlaskEarlyPressTest, "BossFight.Flask.PressBeforeInputWindowExpires",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFFlaskDrawAgainEmptyTest, "BossFight.Flask.NoDrawAgainAtZeroCharges",
@@ -88,6 +92,8 @@ namespace BFFlaskTestData
 		float InputOpens = 0.f;
 		float Rewind = 0.f;
 		float Heal = 0.f;
+		float AttackOpens = 0.f;
+		float GuardOpens = 0.f;
 		float ChainOpens = 0.f;
 		float WeaponShows = 0.f;
 		float MoveOpens = 0.f;
@@ -235,6 +241,8 @@ namespace BFFlaskTestData
 			Times.InputOpens = FindWindow(Montage, BFGameplayTags::State_InputWindow_Flask).Start;
 			Times.Rewind = Flask.FindChainRewindMontagePosition().Get(-1.f);
 			Times.Heal = Flask.FindHealMontagePosition().Get(-1.f);
+			Times.AttackOpens = FindWindow(Montage, BFGameplayTags::State_CancelWindow_Attack).Start;
+			Times.GuardOpens = FindWindow(Montage, BFGameplayTags::State_CancelWindow_Guard).Start;
 			Times.ChainOpens = Flask.FindChainOpenMontagePosition().Get(-1.f);
 			Times.WeaponShows = FindWindow(Montage, BFGameplayTags::State_WeaponHidden).End;
 			Times.MoveOpens = FindWindow(Montage, BFGameplayTags::State_CancelWindow_Move).Start;
@@ -410,8 +418,9 @@ bool FBFFlaskHitInterruptTest::RunTest(const FString& Parameters)
 		if (Case.bAfterHeal)
 		{
 			Fixture.Player->ApplyMoveInput(FVector2D(0.f, 1.f));
-			const float Late = Fixture.Times().ChainOpens + 0.15f;
-			Fixture.TickUntil([&]() { return Fixture.FlaskPosition() >= Late; }, 2.0);
+			const FTimes Times = Fixture.Times();
+			Fixture.TickUntil([&]() { return Fixture.FlaskPosition() >= Times.AttackOpens; }, 2.0);
+			TestTrue(What(TEXT("the attack opens before the chain")), Fixture.FlaskPosition() < Times.ChainOpens);
 		}
 		else
 		{
@@ -576,6 +585,253 @@ bool FBFFlaskChainTest::RunTest(const FString& Parameters)
 		TestEqual(FString::Printf(TEXT("Press at %.2f s: the last charge is spent once"), PressAt), Fixture.Charges(), 0.f);
 		TestTrue(FString::Printf(TEXT("Press at %.2f s: the drink plays to its end"), PressAt), Last >= Times.WeaponShows);
 		TestEqual(FString::Printf(TEXT("Press at %.2f s: no heal after the last charge"), PressAt), HPAtEnd, HPAfterHeal);
+	}
+	return true;
+}
+
+bool FBFFlaskPressInChainedDrinkTest::RunTest(const FString& Parameters)
+{
+	using namespace BFFlaskTestData;
+
+	// One press at any time of a chained drink gives one more drink: no press is lost and none heals twice.
+	enum class EPress : uint8
+	{
+		FrameOfTheChain,
+		BeforeHeal,
+		FrameOfTheHeal,
+		LastFrameBeforeChain
+	};
+	struct FCase
+	{
+		const TCHAR* Name;
+		EPress Press;
+		float StepSeconds;
+	};
+	const FCase Cases[] = {
+		{ TEXT("In the frame of the chain"), EPress::FrameOfTheChain, TickSeconds },
+		{ TEXT("In the frame of the chain at 10 fps"), EPress::FrameOfTheChain, 0.1f },
+		{ TEXT("Before the heal"), EPress::BeforeHeal, TickSeconds },
+		{ TEXT("In the frame of the heal"), EPress::FrameOfTheHeal, TickSeconds },
+		{ TEXT("In the last frame before the chain"), EPress::LastFrameBeforeChain, TickSeconds },
+	};
+	for (const FCase& Case : Cases)
+	{
+		FFixture Fixture;
+		if (!Fixture.Spawn(*this) || !Fixture.Drink(*this))
+		{
+			return false;
+		}
+		const FTimes Times = Fixture.Times();
+		const float LowHP = Fixture.HP();
+		TArray<double> HealSeconds;
+		int32 FlickerFrames = 0;
+		const auto Step = [&]()
+		{
+			Fixture.Tick(Case.StepSeconds);
+			if (Fixture.HP() > LowHP)
+			{
+				HealSeconds.Add(Fixture.Now());
+				Fixture.SetHP(LowHP);
+			}
+			const float Position = Fixture.FlaskPosition();
+			if (Position > Times.BottleShows + 2.f * Case.StepSeconds && Position < Times.WeaponShows - Case.StepSeconds)
+			{
+				FlickerFrames += Fixture.WeaponVisible() || !Fixture.BottleVisible() ? 1 : 0;
+			}
+		};
+		const auto StepUntil = [&](TFunctionRef<bool()> Predicate, double MaxSeconds)
+		{
+			const double End = Fixture.Now() + MaxSeconds;
+			while (!Predicate() && Fixture.Now() < End)
+			{
+				Step();
+			}
+			return Predicate();
+		};
+
+		StepUntil([&]() { return Fixture.FlaskPosition() >= Times.Heal + 0.2f; }, 2.0);
+		Fixture.Press(BFGameplayTags::InputTag_Flask);
+		const UBFFlaskAbility* Flask = Fixture.FlaskInstance();
+		if (!TestTrue(FString::Printf(TEXT("%s: the first press chains"), Case.Name), StepUntil([&]() { return Flask->GetDrinkCount() == 2; }, 2.0)))
+		{
+			continue;
+		}
+		switch (Case.Press)
+		{
+		case EPress::FrameOfTheChain:
+			break;
+		case EPress::BeforeHeal:
+			StepUntil([&]() { return Fixture.FlaskPosition() >= (Times.Rewind + Times.Heal) * 0.5f; }, 2.0);
+			break;
+		case EPress::FrameOfTheHeal:
+			StepUntil([&]() { return HealSeconds.Num() == 2; }, 2.0);
+			break;
+		case EPress::LastFrameBeforeChain:
+			StepUntil([&]() { return Fixture.FlaskPosition() + Case.StepSeconds >= Times.ChainOpens; }, 2.0);
+			break;
+		}
+		AddInfo(FString::Printf(TEXT("%s: pressed at montage %.4f s"), Case.Name, Fixture.FlaskPosition()));
+		Fixture.Press(BFGameplayTags::InputTag_Flask);
+		StepUntil([&]() { return !Fixture.IsDrinking(); }, 5.0);
+
+		TestEqual(FString::Printf(TEXT("%s: the press gives one more heal"), Case.Name), HealSeconds.Num(), 3);
+		TestEqual(FString::Printf(TEXT("%s: each heal spends one charge"), Case.Name), Fixture.Charges(), MaxCharges - 3.f);
+		for (int32 Index = 1; Index < HealSeconds.Num(); ++Index)
+		{
+			TestEqual(FString::Printf(TEXT("%s: heal %d comes one loop after the last"), Case.Name, Index + 1), static_cast<float>(HealSeconds[Index] - HealSeconds[Index - 1]),
+				Times.ChainOpens - Times.Rewind, Case.StepSeconds + 0.001f);
+		}
+		TestEqual(FString::Printf(TEXT("%s: the bottle stays shown and the sword hidden through the chains"), Case.Name), FlickerFrames, 0);
+	}
+	return true;
+}
+
+bool FBFFlaskHeldGuardTest::RunTest(const FString& Parameters)
+{
+	using namespace BFFlaskTestData;
+
+	// The guard window opens before the chain does. A guard held from before a queued press waits for its chain, and only for that.
+	// A guard pressed after the queued press wins: it ends the drink and the press is gone.
+	enum class EFlaskPress : uint8
+	{
+		None,
+		BeforeHeal,
+		AfterHeal,
+		AfterChainOpens
+	};
+	enum class EGuardPress : uint8
+	{
+		BeforeDrink,
+		BeforeItsWindow,
+		InItsWindow
+	};
+	struct FCase
+	{
+		const TCHAR* Name;
+		float Charges;
+		EGuardPress GuardPress;
+		EFlaskPress FlaskPress;
+		int32 Heals;
+	};
+	const FCase Cases[] = {
+		{ TEXT("Held guard and a press after the heal"), MaxCharges, EGuardPress::BeforeDrink, EFlaskPress::AfterHeal, 2 },
+		{ TEXT("Held guard and no press"), MaxCharges, EGuardPress::BeforeDrink, EFlaskPress::None, 1 },
+		{ TEXT("Held guard and a press before the last charge is spent"), 1.f, EGuardPress::BeforeDrink, EFlaskPress::BeforeHeal, 1 },
+		{ TEXT("Held guard and a press after the last charge is spent"), 1.f, EGuardPress::BeforeDrink, EFlaskPress::AfterHeal, 1 },
+		{ TEXT("Guard pressed while a chain is queued"), MaxCharges, EGuardPress::InItsWindow, EFlaskPress::AfterHeal, 1 },
+		{ TEXT("Guard pressed after the queued press, before its window"), MaxCharges, EGuardPress::BeforeItsWindow, EFlaskPress::AfterHeal, 1 },
+		{ TEXT("Guard pressed while a new drink is queued"), MaxCharges, EGuardPress::InItsWindow, EFlaskPress::AfterChainOpens, 1 },
+	};
+	for (const FCase& Case : Cases)
+	{
+		const auto What = [&Case](const TCHAR* Text) { return FString::Printf(TEXT("%s: %s"), Case.Name, Text); };
+		FFixture Fixture;
+		if (!Fixture.Spawn(*this))
+		{
+			return false;
+		}
+		Fixture.SetCharges(Case.Charges);
+		if (Case.GuardPress == EGuardPress::BeforeDrink)
+		{
+			Fixture.Player->InputTagPressed(BFGameplayTags::InputTag_Guard);
+			Fixture.Tick();
+			TestTrue(What(TEXT("the guard is up before the drink")), Fixture.Has(BFGameplayTags::State_Guard));
+		}
+		if (!Fixture.Drink(*this))
+		{
+			return false;
+		}
+		const FTimes Times = Fixture.Times();
+		if (!TestTrue(What(TEXT("the guard window opens before the chain")), Times.GuardOpens + FrameTolerance < Times.ChainOpens))
+		{
+			return false;
+		}
+		const float LowHP = Fixture.HP();
+		int32 Heals = 0;
+		int32 FlickerFrames = 0;
+		float LastPosition = 0.f;
+		const auto StepUntil = [&](TFunctionRef<bool()> Predicate)
+		{
+			return Fixture.TickUntil([&]()
+			{
+				if (Predicate())
+				{
+					return true;
+				}
+				if (Fixture.HP() > LowHP)
+				{
+					++Heals;
+					Fixture.SetHP(LowHP);
+				}
+				const float Position = Fixture.FlaskPosition();
+				if (Fixture.IsDrinking() && Position > Times.BottleShows + FrameTolerance && Position < Times.WeaponShows - FrameTolerance)
+				{
+					FlickerFrames += Fixture.WeaponVisible() || !Fixture.BottleVisible() ? 1 : 0;
+				}
+				LastPosition = Position >= 0.f ? Position : LastPosition;
+				return false;
+			}, 5.0);
+		};
+
+		if (Case.FlaskPress == EFlaskPress::BeforeHeal)
+		{
+			StepUntil([&]() { return Fixture.FlaskPosition() >= (Times.InputOpens + Times.Heal) * 0.5f; });
+			Fixture.Press(BFGameplayTags::InputTag_Flask);
+			TestTrue(What(TEXT("the press is held")), Fixture.IsFlaskPressHeld());
+		}
+		if (Case.FlaskPress == EFlaskPress::AfterHeal)
+		{
+			StepUntil([&]() { return Fixture.FlaskPosition() >= Times.Heal + 0.2f; });
+			Fixture.Press(BFGameplayTags::InputTag_Flask);
+			TestEqual(What(TEXT("the press is held only with a charge left")), Fixture.IsFlaskPressHeld(), Fixture.Charges() >= 1.f);
+		}
+		if (Case.FlaskPress == EFlaskPress::AfterChainOpens)
+		{
+			StepUntil([&]() { return Fixture.FlaskPosition() >= (Times.ChainOpens + Times.WeaponShows) * 0.5f; });
+			Fixture.Press(BFGameplayTags::InputTag_Flask);
+			TestTrue(What(TEXT("the press is held")), Fixture.IsFlaskPressHeld());
+		}
+		float GuardComesUpAt = Times.GuardOpens;
+		if (Case.GuardPress == EGuardPress::BeforeItsWindow)
+		{
+			StepUntil([&]() { return Fixture.FlaskPosition() >= Times.GuardOpens - 0.1f; });
+			Fixture.Player->InputTagPressed(BFGameplayTags::InputTag_Guard);
+			TestFalse(What(TEXT("the guard waits for its window")), Fixture.Has(BFGameplayTags::State_Guard));
+		}
+		if (Case.GuardPress == EGuardPress::InItsWindow)
+		{
+			StepUntil([&]() { return Fixture.FlaskPosition() >= Times.GuardOpens + FrameTolerance; });
+			GuardComesUpAt = Fixture.FlaskPosition();
+			Fixture.Player->InputTagPressed(BFGameplayTags::InputTag_Guard);
+			TestTrue(What(TEXT("the guard comes up at once")), Fixture.Has(BFGameplayTags::State_Guard));
+		}
+		TestTrue(What(TEXT("the guard comes up")), StepUntil([&]() { return Fixture.Has(BFGameplayTags::State_Guard); }));
+		TestFalse(What(TEXT("the guard ends the drink")), Fixture.IsDrinking());
+		TestEqual(What(TEXT("the heals")), Heals, Case.Heals);
+		TestEqual(What(TEXT("the charges")), Fixture.Charges(), Case.Charges - Case.Heals);
+		TestEqual(What(TEXT("the bottle stays shown and the sword hidden through the drinks")), FlickerFrames, 0);
+		AddInfo(FString::Printf(TEXT("%s: the guard came up after montage %.4f s"), Case.Name, LastPosition));
+		TestEqual(What(TEXT("the guard comes up where its window opens or where it is pressed in it")), LastPosition, GuardComesUpAt, 2.f * FrameTolerance);
+
+		int32 FramesWithoutGuard = 0;
+		int32 DrinkingFrames = 0;
+		const double HoldUntil = Fixture.Now() + Times.WeaponShows;
+		while (Fixture.Now() < HoldUntil)
+		{
+			Fixture.Tick();
+			FramesWithoutGuard += Fixture.Has(BFGameplayTags::State_Guard) ? 0 : 1;
+			DrinkingFrames += Fixture.IsDrinking() ? 1 : 0;
+		}
+		TestEqual(What(TEXT("frames without the guard after it came up")), FramesWithoutGuard, 0);
+		TestEqual(What(TEXT("frames of drinking after the guard came up")), DrinkingFrames, 0);
+		TestEqual(What(TEXT("the charges after the guard was held")), Fixture.Charges(), Case.Charges - Case.Heals);
+		TestEqual(What(TEXT("the HP after the guard was held")), Fixture.HP(), LowHP);
+
+		const bool bChargeLeft = Fixture.Charges() >= 1.f;
+		Fixture.Press(BFGameplayTags::InputTag_Flask);
+		Fixture.Tick();
+		TestEqual(What(TEXT("a new Flask press drinks from the guard only with a charge")), Fixture.IsDrinking(), bChargeLeft);
+		TestEqual(What(TEXT("a new Flask press lowers the guard only with a charge")), Fixture.Has(BFGameplayTags::State_Guard), !bChargeLeft);
 	}
 	return true;
 }
