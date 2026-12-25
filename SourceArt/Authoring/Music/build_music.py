@@ -1,10 +1,10 @@
-# Builds the music: SW_Music_Battle and DA_BattleMusic for the fight (spec Q-082), SW_Music_Title and DA_TitleMusic for the title screen (spec
-# Q-084), and the MetaSound MS_Music that plays and loops either. Points BP_GameMode and BP_TitleHUD at their data assets.
+# Builds the music: SW_Music_Battle and DA_BattleMusic for the fight (specs Q-082 and Q-092), SW_Music_Title and DA_TitleMusic for the title
+# screen (spec Q-084), and the MetaSound MS_Music that plays and loops either. Points BP_GameMode and BP_TitleHUD at their data assets.
 # Run in the editor with Tools\Editor.ps1 python after the editor target is built:
 #   exec(open(unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_dir())+'SourceArt/Authoring/Music/build_music.py', encoding='utf-8').read())
 #   result = await build_music(call_tool)
 # For one track without the MetaSound: result = await build_track(call_tool, TITLE)
-# The waves are the files the user picked on 2026-12-25, unchanged, see the README.md of each in SourceArt/Generated.
+# The waves are the files the user picked, unchanged, see the README.md of each in SourceArt/Generated.
 # MS_Music knows no track: UBFMusicComponent passes the wave, the loop and the gain from the data asset, so another track needs only another
 # entry like BATTLE and TITLE. The graph changes the gain itself, on the audio render thread. An audio component's own fade stands still while
 # a map loads, and after the load it jumps by the length of the first frame.
@@ -40,10 +40,10 @@ BATTLE = {
     'source': 'BattleMusic/', 'wave': 'SW_Music_Battle', 'settings': 'DA_BattleMusic',
     'owner': '/Game/_BossFight/Player/BP_GameMode', 'component': 'BattleMusic',
     'values': {
-        **_loop(4750144, 8436660),
-        # Spec Q-082's values. The volume is the middle one of the three the user judges; the measurement is in
-        # SourceArt/Generated/BattleMusic/README.md.
-        'Volume': 0.12,
+        **_loop(83246, 7735817),
+        # The user picked the volume with the dragon's sounds in (spec Q-092), see SourceArt/Generated/BattleMusic/README.md. The rest is
+        # spec Q-082's.
+        'Volume': 0.143,
         'PausedShare': 0.3,
         'FadeInSeconds': 0.0,
         'PauseFadeSeconds': 0.3,
@@ -61,7 +61,7 @@ TITLE = {
     # Spec Q-084's values. The title has no pause, victory or death.
     'values': {
         **_loop(144000, 2448000),
-        # As loud as the battle music: that track is -18.7 LUFS and this one -19.3 LUFS.
+        # As loud as the first battle track was at 0.12: that one is -18.7 LUFS and this one -19.3 LUFS.
         'Volume': 0.129,
         'FadeInSeconds': 1.5,
         # It runs on into the load of the fight's map. The spec's 0.5 went on into the fight's first picture when the map loaded in 0.1 s, the
