@@ -39,8 +39,8 @@ DUST_COLOR = {'Stone': (0.35, 0.35, 0.35, 0.5), 'Dirt': (0.36, 0.26, 0.16, 0.5),
 
 TRACE_LENGTH_CM = 30.0
 MIN_FOOT_INTERVAL_SECONDS = 0.15
-FOOT_VOLUME_DB = -9.0
-ARMOR_VOLUME_DB = -15.0
+FOOT_VOLUME_DB = -17.0
+ARMOR_VOLUME_DB = -23.0
 VOLUME_JITTER_DB = 2.0
 PITCH_JITTER = 0.05
 MAX_FOOTSTEPS = 6
@@ -48,11 +48,14 @@ FALLOFF_START_CM = 400.0
 FALLOFF_DISTANCE_CM = 2600.0
 
 
-def import_sounds():
+def import_sounds(names=None):
+    # names limits the import to those files. None imports all of them.
     folder = unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_dir()) + PROCESSED
     tasks = []
     for name in sorted(os.listdir(folder)):
         if not name.startswith('SW_Player_Footstep_') or not name.endswith('.wav'):
+            continue
+        if names is not None and name not in names:
             continue
         task = unreal.AssetImportTask()
         task.set_editor_property('filename', os.path.join(folder, name))
