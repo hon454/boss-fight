@@ -22,6 +22,7 @@
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GameplayEffect.h"
 #include "Tests/BFTestAttackRules.h"
+#include "Tests/BFTestCues.h"
 #include "Tests/BFTestHitSweepActor.h"
 #include "Tests/BFTestMontageWindows.h"
 #include "Tests/BFTestStaminaCheat.h"
@@ -40,6 +41,8 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFGuardBlocksNextHitTest, "BossFight.Guard.Blo
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFGuardWaitsForReactionsTest, "BossFight.Guard.WaitsForGuardBreakAndHitGrades",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFGuardFrontHitTest, "BossFight.Guard.FrontHitIsBlocked",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFGuardSlashTest, "BossFight.Guard.BlockedSlashSoundsLikeTheShield",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFGuardBackHitTest, "BossFight.Guard.BackHitIsNotBlocked",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
@@ -725,6 +728,29 @@ bool FBFGuardFrontHitTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("A hit from the side edge (90) is blocked"), Fixture.Attacker->WasLastHitGuarded());
 	TestEqual(TEXT("The side hit is reduced too"), HPBeforeSide - Fixture.HP(), Fixture.GuardedDamage(), 0.01f);
 	Fixture.LowerGuard();
+	return true;
+}
+
+bool FBFGuardSlashTest::RunTest(const FString& Parameters)
+{
+	using namespace BFGuardTestData;
+
+	for (const bool bGuarded : { true, false })
+	{
+		FFixture Fixture;
+		if (!Fixture.Spawn(*this) || (bGuarded && !Fixture.RaiseGuardAndWait(*this)))
+		{
+			return false;
+		}
+		Fixture.Attack->Contact = EBFAttackContact::Slash;
+		const BFTestCues::FRecorder Cues(*Fixture.Player);
+		Fixture.HitInFrame(FromFront);
+		const TCHAR* What = bGuarded ? TEXT("A blocked slash") : TEXT("An open slash");
+		TestEqual(FString::Printf(TEXT("%s: guard state"), What), Fixture.Attacker->WasLastHitGuarded(), bGuarded);
+		TestEqual(FString::Printf(TEXT("%s: slash cues"), What), Cues.Find(BFGameplayTags::GameplayCue_Hit_Slash).Num(), bGuarded ? 0 : 1);
+		TestEqual(FString::Printf(TEXT("%s: shield cues"), What), Cues.Find(BFGameplayTags::GameplayCue_Player_GuardHit).Num(), bGuarded ? 1 : 0);
+		TestEqual(FString::Printf(TEXT("%s: player hit cues"), What), Cues.Find(BFGameplayTags::GameplayCue_Player_Hit_Stagger).Num(), bGuarded ? 0 : 1);
+	}
 	return true;
 }
 

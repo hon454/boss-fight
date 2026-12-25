@@ -273,17 +273,19 @@ def tracking():
 # GuardStaminaCost: the recommended middle option, start values to look at again at the M2 gate.
 # GuardHitSize is not set (left at the default, Small): the user has not chosen it. A LargeBlow is guarded as Large by
 # BFGuardRules::SelectGuardHitSize whatever this value is.
-HIT_FEEL = {'DA_Dragon_RightClawSwipeHit': (unreal.BFHitGrade.STAGGER, 35.0),
-            'DA_Dragon_LeftClawSwipeHit': (unreal.BFHitGrade.STAGGER, 35.0),
-            'DA_Dragon_TurnLeftClawSwipeHit': (unreal.BFHitGrade.STAGGER, 35.0),
-            'DA_Dragon_TurnRightClawSwipeHit': (unreal.BFHitGrade.STAGGER, 35.0),
-            'DA_Dragon_TailSwipeDoubleHit': (unreal.BFHitGrade.STAGGER, 30.0),
-            'DA_Dragon_TailSwipeDoubleHit2': (unreal.BFHitGrade.LARGE_BLOW, 50.0)}
+# (grade, guard Stamina cost, whether it cuts or strikes: a cut makes the sound of GameplayCue.Hit.Slash)
+HIT_FEEL = {'DA_Dragon_RightClawSwipeHit': (unreal.BFHitGrade.STAGGER, 35.0, unreal.BFAttackContact.SLASH),
+            'DA_Dragon_LeftClawSwipeHit': (unreal.BFHitGrade.STAGGER, 35.0, unreal.BFAttackContact.SLASH),
+            'DA_Dragon_TurnLeftClawSwipeHit': (unreal.BFHitGrade.STAGGER, 35.0, unreal.BFAttackContact.SLASH),
+            'DA_Dragon_TurnRightClawSwipeHit': (unreal.BFHitGrade.STAGGER, 35.0, unreal.BFAttackContact.SLASH),
+            'DA_Dragon_TailSwipeDoubleHit': (unreal.BFHitGrade.STAGGER, 30.0, unreal.BFAttackContact.STRIKE),
+            'DA_Dragon_TailSwipeDoubleHit2': (unreal.BFHitGrade.LARGE_BLOW, 50.0, unreal.BFAttackContact.STRIKE)}
 
 def hit_feel(hit):
-    grade, cost = HIT_FEEL[hit.get_name()]
+    grade, cost, contact = HIT_FEEL[hit.get_name()]
     hit.set_editor_property('hit_grade', grade)
     hit.set_editor_property('guard_stamina_cost', cost)
+    hit.set_editor_property('contact', contact)
 
 def shape(bone, radius, end_bone='None', offset=(0, 0, 0), end_offset=(0, 0, 0)):
     s = unreal.BFBoneSweepShape()

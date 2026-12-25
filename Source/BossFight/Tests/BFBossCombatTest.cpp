@@ -27,6 +27,7 @@
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GameplayEffect.h"
 #include "Tests/BFTestBossAttacks.h"
+#include "Tests/BFTestCues.h"
 #include "Tests/BFTestDummies.h"
 #include "Tests/BFTestWorld.h"
 
@@ -39,6 +40,8 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFBossAttackTrackAndLockTest, "BossFight.Drago
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFBossAttackHitsAtThirtyFpsTest, "BossFight.Dragon.Attack.HitsAtFastestSegmentAt30fps",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFSwordHitsDragonTest, "BossFight.Dragon.SwordHitsBody",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFSwordMissTest, "BossFight.Dragon.SwordMissIsSilent",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFBossOutOfHPTest, "BossFight.Dragon.OutOfHP",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
@@ -618,14 +621,16 @@ namespace BFBossCombatTestData
 		float DragonHPBefore = 0.f;
 		float DragonHPAfter = 0.f;
 		int32 DragonHits = 0;
-		FName FirstBone;
+		uint64 HitFrame = 0;
+		FHitResult FirstHit;
+		TArray<BFTestCues::FRecorder::FCue> SlashCues;
 	};
 
 	// Well inside the sword's reach, which ends 300 cm from the spine bone.
 	constexpr float SpineDistance = 250.f;
 
 	// One light attack by the player at the origin facing +X, with the dragon's spine bone straight ahead at the player's height.
-	bool SwingAtDragon(FAutomationTestBase& Test, FSwordSwing& Out)
+	bool SwingAtDragon(FAutomationTestBase& Test, float Distance, FSwordSwing& Out)
 	{
 		FBFTestWorld World;
 		FBossCombatScene Scene;
@@ -650,7 +655,7 @@ namespace BFBossCombatTestData
 		Scene.Dragon->SetActorRotation(FRotator(0.f, 90.f, 0.f));
 		Tick(World);
 		const FVector Spine = Scene.Dragon->GetMesh()->GetSocketLocation(TEXT("spine_02"));
-		Scene.Dragon->AddActorWorldOffset(FVector(SpineDistance, 0.f, Player->GetActorLocation().Z) - Spine);
+		Scene.Dragon->AddActorWorldOffset(FVector(Distance, 0.f, Player->GetActorLocation().Z) - Spine);
 		Tick(World);
 
 		UBFAbilitySystemComponent* PlayerASC = Player->GetBFAbilitySystemComponent();
@@ -662,11 +667,13 @@ namespace BFBossCombatTestData
 			}
 			++Out.DragonHits;
 			const FHitResult* Hit = Payload->TargetData.Num() > 0 && Payload->TargetData.Get(0) ? Payload->TargetData.Get(0)->GetHitResult() : nullptr;
-			if (Hit && Out.FirstBone.IsNone())
+			if (Hit && Out.DragonHits == 1)
 			{
-				Out.FirstBone = Hit->BoneName;
+				Out.FirstHit = *Hit;
+				Out.HitFrame = GFrameCounter;
 			}
 		});
+		const BFTestCues::FRecorder Cues(*Scene.Dragon);
 		Out.DragonHPBefore = Scene.DragonASC->GetNumericAttribute(UBFCombatAttributeSet::GetHPAttribute());
 		PlayerASC->AbilityInputTagPressed(BFGameplayTags::InputTag_Attack_Light);
 		PlayerASC->AbilityInputTagReleased(BFGameplayTags::InputTag_Attack_Light);
@@ -675,6 +682,7 @@ namespace BFBossCombatTestData
 			Tick(World);
 		}
 		Out.DragonHPAfter = Scene.DragonASC->GetNumericAttribute(UBFCombatAttributeSet::GetHPAttribute());
+		Out.SlashCues = Cues.Find(BFGameplayTags::GameplayCue_Hit_Slash);
 		PlayerASC->GenericGameplayEventCallbacks.FindOrAdd(BFGameplayTags::Event_Hit).Remove(HitHandle);
 		return true;
 	}
@@ -685,14 +693,36 @@ bool FBFSwordHitsDragonTest::RunTest(const FString& Parameters)
 	using namespace BFBossCombatTestData;
 
 	FSwordSwing Swing;
-	if (!SwingAtDragon(*this, Swing))
+	if (!SwingAtDragon(*this, SpineDistance, Swing))
 	{
 		return false;
 	}
-	AddInfo(FString::Printf(TEXT("Sword landed with the spine %.0f cm ahead: bone %s, HP %.0f -> %.0f"), SpineDistance, *Swing.FirstBone.ToString(), Swing.DragonHPBefore, Swing.DragonHPAfter));
+	AddInfo(FString::Printf(TEXT("Sword landed with the spine %.0f cm ahead: bone %s, HP %.0f -> %.0f"), SpineDistance, *Swing.FirstHit.BoneName.ToString(), Swing.DragonHPBefore, Swing.DragonHPAfter));
 	TestEqual(TEXT("One swing hits the dragon once"), Swing.DragonHits, 1);
 	TestTrue(TEXT("The swing lowers the dragon's HP"), Swing.DragonHPAfter < Swing.DragonHPBefore);
-	TestFalse(TEXT("The hit result names the bone it struck"), Swing.FirstBone.IsNone());
+	TestFalse(TEXT("The hit result names the bone it struck"), Swing.FirstHit.BoneName.IsNone());
+	if (TestEqual(TEXT("The swing cuts once"), Swing.SlashCues.Num(), 1))
+	{
+		const FGameplayCueParameters& Cut = Swing.SlashCues[0].Parameters;
+		TestEqual(TEXT("The cut is in the frame of the hit"), Swing.SlashCues[0].Frame, Swing.HitFrame);
+		TestEqual(TEXT("The cut is where the sword struck"), FVector(Cut.Location), FVector(Swing.FirstHit.ImpactPoint), 1.f);
+		const FHitResult* CutHit = Cut.EffectContext.GetHitResult();
+		TestTrue(TEXT("The cue holds the hit"), CutHit && CutHit->BoneName == Swing.FirstHit.BoneName);
+	}
+	return true;
+}
+
+bool FBFSwordMissTest::RunTest(const FString& Parameters)
+{
+	using namespace BFBossCombatTestData;
+
+	FSwordSwing Swing;
+	if (!SwingAtDragon(*this, 5000.f, Swing))
+	{
+		return false;
+	}
+	TestEqual(TEXT("The swing misses"), Swing.DragonHits, 0);
+	TestEqual(TEXT("A miss cuts nothing"), Swing.SlashCues.Num(), 0);
 	return true;
 }
 

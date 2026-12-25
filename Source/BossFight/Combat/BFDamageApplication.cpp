@@ -1,12 +1,31 @@
 #include "Combat/BFDamageApplication.h"
 
 #include "AbilitySystemComponent.h"
+#include "AbilitySystem/BFCombatAttributeSet.h"
 #include "AbilitySystem/BFGameplayTags.h"
 #include "BossFight.h"
 #include "Character/BFCharacterBase.h"
 #include "Combat/BFAttackDefinition.h"
 #include "Combat/BFDamageRules.h"
+#include "Engine/World.h"
 #include "GameplayEffect.h"
+
+namespace
+{
+	void ExecuteSlashCue(UAbilitySystemComponent& TargetASC, const UBFAttackDefinition& Attack, AActor* Attacker, const FGameplayEffectContextHandle& Context, const FHitResult* Hit)
+	{
+		const AActor* Target = TargetASC.GetAvatarActor();
+		FGameplayCueParameters Parameters(Context);
+		Parameters.SourceObject = &Attack;
+		Parameters.Instigator = Attacker;
+		Parameters.EffectCauser = Attacker;
+		Parameters.Location = Hit ? FVector(Hit->ImpactPoint) : Target ? Target->GetActorLocation() : FVector::ZeroVector;
+		Parameters.Normal = Hit ? FVector(Hit->ImpactNormal) : FVector::ZeroVector;
+		UE_LOG(LogBossFight, Log, TEXT("BFHitSound cue=%s attack=%s attacker=%s target=%s point=%s frame=%llu time=%.4f"), *BFGameplayTags::GameplayCue_Hit_Slash.GetTag().ToString(),
+			*Attack.GetName(), *GetNameSafe(Attacker), *GetNameSafe(Target), *Parameters.Location.ToCompactString(), GFrameCounter, TargetASC.GetWorld()->GetTimeSeconds());
+		TargetASC.ExecuteGameplayCue(BFGameplayTags::GameplayCue_Hit_Slash, Parameters);
+	}
+}
 
 namespace BFDamageApplication
 {
@@ -29,6 +48,7 @@ namespace BFDamageApplication
 			const FGameplayEffectSpecHandle Spec = SourceASC.MakeOutgoingSpec(DamageEffect, Level, Context);
 			if (Spec.IsValid())
 			{
+				const float HPBefore = TargetASC.GetNumericAttribute(UBFCombatAttributeSet::GetHPAttribute());
 				Spec.Data->SetSetByCallerMagnitude(BFGameplayTags::SetByCaller_AttackMultiplier, Attack.AttackMultiplier);
 				if (bGuarded)
 				{
@@ -39,6 +59,11 @@ namespace BFDamageApplication
 					Spec.Data->AddDynamicAssetTag(BFGameplayTags::Damage_Fire);
 				}
 				SourceASC.ApplyGameplayEffectSpecToTarget(*Spec.Data, &TargetASC);
+				const bool bHurt = TargetASC.GetNumericAttribute(UBFCombatAttributeSet::GetHPAttribute()) < HPBefore;
+				if (bHurt && !bGuarded && Attack.Contact == EBFAttackContact::Slash)
+				{
+					ExecuteSlashCue(TargetASC, Attack, Attacker, Context, Hit);
+				}
 			}
 		}
 		else

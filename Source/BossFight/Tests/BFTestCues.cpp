@@ -5,7 +5,9 @@
 #include "AbilitySystemGlobals.h"
 #include "BossFight.h"
 #include "GameplayCueManager.h"
+#include "GameplayCueNotifyTypes.h"
 #include "GameplayCueSet.h"
+#include "Sound/SoundBase.h"
 #include "UObject/SoftObjectPath.h"
 
 namespace BFTestCues
@@ -36,6 +38,40 @@ namespace BFTestCues
 				UE_LOG(LogBossFight, Error, TEXT("BFTestCues came too late: a cue already waits for the class %s"), *CueClass.ToString());
 			}
 		}
+	}
+
+	TArray<const USoundBase*> ReadSounds(const FGameplayCueNotify_BurstEffects& Effects)
+	{
+		const FArrayProperty* Property = FindFProperty<FArrayProperty>(FGameplayCueNotify_BurstEffects::StaticStruct(), TEXT("BurstSounds"));
+		check(Property);
+		TArray<const USoundBase*> Sounds;
+		for (const FGameplayCueNotify_SoundInfo& Info : *Property->ContainerPtrToValuePtr<TArray<FGameplayCueNotify_SoundInfo>>(&Effects))
+		{
+			Sounds.Add(Info.Sound);
+		}
+		return Sounds;
+	}
+
+	FRecorder::FRecorder(const AActor& InTarget)
+	{
+		Handle = UAbilitySystemGlobals::Get().GetGameplayCueManager()->OnGameplayCueRouted().AddLambda(
+			[this, Recorded = &InTarget](AActor* Target, FGameplayTag Tag, EGameplayCueEvent::Type Event, const FGameplayCueParameters& Parameters, EGameplayCueExecutionOptions)
+			{
+				if (Target == Recorded && Event == EGameplayCueEvent::Executed)
+				{
+					Cues.Add({ Tag, Parameters, GFrameCounter });
+				}
+			});
+	}
+
+	FRecorder::~FRecorder()
+	{
+		UAbilitySystemGlobals::Get().GetGameplayCueManager()->OnGameplayCueRouted().Remove(Handle);
+	}
+
+	TArray<FRecorder::FCue> FRecorder::Find(const FGameplayTag& Tag) const
+	{
+		return Cues.FilterByPredicate([&Tag](const FCue& Cue) { return Cue.Tag.MatchesTag(Tag); });
 	}
 }
 

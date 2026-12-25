@@ -206,6 +206,7 @@ async def build_player_attacks(call_tool):
         definition.set_editor_property('attack_multiplier', entry['multiplier'])
         definition.set_editor_property('stamina_cost', entry['stamina'])
         definition.set_editor_property('weight', getattr(unreal.BFAttackWeight, entry['weight']))
+        definition.set_editor_property('contact', unreal.BFAttackContact.SLASH)
         definitions.append(definition)
     for index, definition in enumerate(definitions):
         definition.set_editor_property('next_light_attack', definitions[index + 1] if index + 1 < len(definitions) else None)

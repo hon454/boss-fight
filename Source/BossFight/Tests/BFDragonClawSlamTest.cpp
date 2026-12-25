@@ -14,9 +14,13 @@
 #include "Combat/BFBoneSweepRules.h"
 #include "Combat/BFHitSweepComponent.h"
 #include "Components/CapsuleComponent.h"
+#include "Components/SkeletalMeshComponent.h"
 #include "GameFramework/CharacterMovementComponent.h"
+#include "GameplayCueNotify_Burst.h"
 #include "NiagaraSystem.h"
 #include "NiagaraTypes.h"
+#include "Sound/SoundBase.h"
+#include "Tests/BFTestCues.h"
 #include "Tests/BFTestDummies.h"
 #include "Tests/BFTestWorld.h"
 
@@ -30,9 +34,15 @@ namespace BFDragonClawSlamTestData
 	const TCHAR* const DragonClassPath = TEXT("/Game/_BossFight/Dragon/BP_Dragon.BP_Dragon_C");
 	const TCHAR* const PlayerClassPath = TEXT("/Game/_BossFight/Player/BP_PlayerCharacter.BP_PlayerCharacter_C");
 	const TCHAR* const PressDustPath = TEXT("/Game/_BossFight/Dragon/FX/Slam/NS_Dragon_ClawSlamPressDust.NS_Dragon_ClawSlamPressDust");
+	const TCHAR* const CuePaths[] = { TEXT("/Game/_BossFight/Dragon/Cues/GC_Dragon_ClawSlam.GC_Dragon_ClawSlam_C"), TEXT("/Game/_BossFight/Dragon/Cues/GC_Dragon_ClawSlamPress.GC_Dragon_ClawSlamPress_C") };
 	constexpr float TickSeconds = 1.f / 60.f;
 	// Past the end of the second strike.
 	constexpr float StopAt = 4.f;
+	constexpr float DownTolerance = 5.f;
+	// A paw that still falls at the cue is on the ground by then.
+	constexpr int32 RestTicks = 6;
+	// Q-083: the sound of a strike starts within 0.05 s of the landing.
+	constexpr float MaxCueDelay = 0.05f;
 
 	struct FSide
 	{
@@ -98,11 +108,16 @@ bool FBFDragonClawSlamPressTest::RunTest(const FString& Parameters)
 		const int32 BaseSerial = HitSweep->GetHitWindowSerial();
 		TestTrue(TEXT("The slam starts"), Dragon->GetCombat()->StartAttack(Target, Planted));
 		int32 Hits[2][UE_ARRAY_COUNT(Places)] = {};
+		const FName Paw = BFBoneSweepRules::SelectWindowShapes(Planted->Shapes, Planted->WindowShapes, 1).Last().Bone;
+		TArray<float> PawHeights;
+		const uint64 FirstFrame = GFrameCounter + 1;
+		const BFTestCues::FRecorder Cues(*Dragon);
 		for (float Seconds = 0.f; Seconds < StopAt; Seconds += TickSeconds)
 		{
 			Dummies.HoldPlaces();
 			++GFrameCounter;
 			World.Get()->Tick(LEVELTICK_All, TickSeconds);
+			PawHeights.Add(Dragon->GetMesh()->GetSocketLocation(Paw).Z);
 			const int32 Window = HitSweep->GetHitWindowSerial() - BaseSerial - 1;
 			Dummies.ReadHits([&Hits, Window](int32 Index)
 			{
@@ -116,6 +131,30 @@ bool FBFDragonClawSlamPressTest::RunTest(const FString& Parameters)
 		{
 			TestEqual(FString::Printf(TEXT("%s: hits of the first strike %s"), *Asset->GetName(), Places[Index].Name), Hits[0][Index], Places[Index].FirstHits);
 			TestEqual(FString::Printf(TEXT("%s: hits of the second strike %s"), *Asset->GetName(), Places[Index].Name), Hits[1][Index], Places[Index].PressHits);
+		}
+		for (const FGameplayTag& Tag : { FGameplayTag(BFGameplayTags::GameplayCue_Dragon_ClawSlam), FGameplayTag(BFGameplayTags::GameplayCue_Dragon_ClawSlamPress) })
+		{
+			const FString What = Asset->GetName() + TEXT(" ") + Tag.ToString();
+			const TArray<BFTestCues::FRecorder::FCue> Strikes = Cues.Find(Tag);
+			if (!TestEqual(What + TEXT(": cues"), Strikes.Num(), 1))
+			{
+				continue;
+			}
+			const int32 CueTick = static_cast<int32>(Strikes[0].Frame - FirstFrame);
+			const int32 LaterTick = CueTick + RestTicks;
+			if (!TestTrue(What + TEXT(": the paw is watched past the cue"), PawHeights.IsValidIndex(CueTick) && PawHeights.IsValidIndex(LaterTick)))
+			{
+				continue;
+			}
+			TestNearlyEqual(What + TEXT(": the paw is down at the cue"), PawHeights[CueTick], PawHeights[LaterTick], DownTolerance);
+			int32 DownTick = CueTick;
+			while (DownTick > 0 && FMath::Abs(PawHeights[DownTick - 1] - PawHeights[CueTick]) < DownTolerance)
+			{
+				--DownTick;
+			}
+			// The paw comes down between the tick before DownTick and DownTick.
+			const float LongestDelay = (CueTick - DownTick + 1) * TickSeconds;
+			TestTrue(FString::Printf(TEXT("%s: %.3f s at most from the paw to the cue"), *What, LongestDelay), LongestDelay <= MaxCueDelay + UE_KINDA_SMALL_NUMBER);
 		}
 	}
 	return true;
@@ -139,6 +178,23 @@ bool FBFDragonClawSlamCueTest::RunTest(const FString& Parameters)
 	float DustRadius = 0.f;
 	FMemory::Memcpy(&DustRadius, Data, sizeof(DustRadius));
 	const float PlayerRadius = PlayerClass->GetDefaultObject<ABFPlayerCharacter>()->GetCapsuleComponent()->GetScaledCapsuleRadius();
+
+	TArray<const USoundBase*> StrikeSounds;
+	for (const TCHAR* const CuePath : CuePaths)
+	{
+		const UClass* CueClass = LoadClass<UGameplayCueNotify_Burst>(nullptr, CuePath);
+		if (!TestNotNull(FString::Printf(TEXT("%s loads"), CuePath), CueClass))
+		{
+			return false;
+		}
+		const TArray<const USoundBase*> Sounds = BFTestCues::ReadSounds(*FindFProperty<FStructProperty>(CueClass, TEXT("BurstEffects"))->ContainerPtrToValuePtr<FGameplayCueNotify_BurstEffects>(CueClass->GetDefaultObject()));
+		if (TestEqual(FString::Printf(TEXT("%s has one sound"), CuePath), Sounds.Num(), 1) && TestNotNull(TEXT("The sound loads"), Sounds[0]))
+		{
+			TestNotNull(FString::Printf(TEXT("%s fades with the distance"), *Sounds[0]->GetName()), Sounds[0]->AttenuationSettings.Get());
+			StrikeSounds.AddUnique(Sounds[0]);
+		}
+	}
+	TestEqual(TEXT("Each strike has its own sound"), StrikeSounds.Num(), 2);
 
 	const FGameplayTag Tags[] = { BFGameplayTags::GameplayCue_Dragon_ClawSlam, BFGameplayTags::GameplayCue_Dragon_ClawSlamPress };
 	for (const FSide& Side : Sides)

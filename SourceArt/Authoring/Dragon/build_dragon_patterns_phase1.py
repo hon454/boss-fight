@@ -140,11 +140,12 @@ def tag_of(name):
     t.import_text('(TagName="%s")' % name)
     return t
 
-def hit(name, frac, grade, guard_cost=None, damage_type=None):
+def hit(name, frac, grade, guard_cost=None, damage_type=None, contact=unreal.BFAttackContact.STRIKE):
     multiplier = mult(frac)  # First, so that a caller without @writes_damage stops before the asset is made.
     h = base.data_asset(unreal.BFAttackDefinition, D + '/Data', name)
     h.set_editor_property('attack_multiplier', multiplier)
     h.set_editor_property('hit_grade', grade)
+    h.set_editor_property('contact', contact)
     if guard_cost is not None:
         h.set_editor_property('guard_stamina_cost', guard_cost)
     if damage_type is not None:
@@ -212,9 +213,9 @@ BITE_SHAPES = [('Neck_02', 150.0, 'Head'), ('Jaw', 250.0)]
 COMBO_AIM = -8.0
 COMBO_HIT_TRACKING = 30.0
 # Damage and grade (spec 3 "밸런스 추천값", Q13). Guard Stamina costs are the implementation's first values: the claw part is
-# lighter than the single claw (35), the bite heavier.
-COMBO_HITS = [('DA_Dragon_RightClawAndBiteComboHit', 0.12, unreal.BFHitGrade.STAGGER, 30.0),
-              ('DA_Dragon_RightClawAndBiteComboHit2', 0.22, unreal.BFHitGrade.SMALL_BLOW, 45.0)]
+# lighter than the single claw (35), the bite heavier. The claw cuts, the bite strikes.
+COMBO_HITS = [('DA_Dragon_RightClawAndBiteComboHit', 0.12, unreal.BFHitGrade.STAGGER, 30.0, unreal.BFAttackContact.SLASH),
+              ('DA_Dragon_RightClawAndBiteComboHit2', 0.22, unreal.BFHitGrade.SMALL_BLOW, 45.0, unreal.BFAttackContact.STRIKE)]
 
 @writes_damage
 def combo():
@@ -223,7 +224,7 @@ def combo():
     m, starts, length = segment_montage('AM_Dragon_RightClawAndBiteCombo', [('Claw', claw_seq, 1.0), ('Bite', bite_seq, 1.0)])
     set_sections(m, ['Claw', 'Bite'], starts, ['Bite', 'None'])
     hit_windows(m, COMBO_WINDOWS)
-    hits = [hit(n, f, g, c) for n, f, g, c in COMBO_HITS]
+    hits = [hit(n, f, g, c, contact=k) for n, f, g, c, k in COMBO_HITS]
     claw_shapes = [shape(*s) for s in CLAW_SHAPES]
     a = attack('DA_Dragon_Attack_RightClawAndBiteCombo', m, hits[0], claw_shapes, aim=COMBO_AIM, tracking=(30.0, 0.2),
                hit_tracking=COMBO_HIT_TRACKING, follow_through=COMBO_FOLLOW_THROUGH,
@@ -235,8 +236,9 @@ def combo():
 #   first strike: the forepaw drops from 1,221 cm high at 1.73 s to the ground at frame 45, 900-960 cm ahead and 7-8 degrees to its own side.
 #   second strike: the paw stays on the ground to 2.6 s, rises 143 cm by 3.38 s and is down again on the same place at frame 83.
 # The aim turns the dragon to the other side of the target by the angle at which the paw lands.
-# The cues read the paw of the frame before, and the paw still comes in fast at frame 45. So the first cue is a frame after the landing.
-SLAM_CUE_TIMES = (46 / 24.0, 83 / 24.0)
+# The cues read the paw of the tick before, and the paw still comes in fast at frame 45. So the first cue is one tick of 60 fps after the
+# landing. A later one would start the sound more than 0.05 s after it (spec Q-083, AC4).
+SLAM_CUE_TIMES = (45.4 / 24.0, 83 / 24.0)
 SLAM_WINDOWS = [(1.72, 1.95), (3.44, 3.54)]
 SLAM_FOLLOW_THROUGH = 3.75
 SLAM_SIDES = {'Right': {'paw': 'r', 'clip': 'AS_Dragon_RightClawSlam_RootMotion', 'aim': 7.0},
@@ -247,7 +249,7 @@ SLAM_HITS = [('Hit', 0.30, unreal.BFHitGrade.LARGE_BLOW, 50.0), ('Hit2', 0.08, u
 # The second strike hits the ground around the paw: a sphere on the bone that also holds the paw's sphere of the first strike.
 SLAM_PRESS_RADIUS = 300.0
 SLAM_PAW = 'MetaCarpals'
-# The dust of the strikes is built in build_dragon_slam_fx.py. A sound for a strike goes into the same cue.
+# The dust of the strikes and their sounds are put into the cues in build_dragon_slam_fx.py.
 SLAM_CUES = ('GameplayCue.Dragon.ClawSlam', 'GameplayCue.Dragon.ClawSlamPress')
 
 def claw_slam(side):
@@ -911,7 +913,7 @@ def rush_combo():
                lambda cue: looping(cue, particle(RUSH_FLAME_SYSTEM, BACK_JUMP_BONE, True), {'Lifetime': RUSH_FLAME_LIFETIME}, location=BACK_JUMP_ORIGIN,
                                    rotation=unreal.MathLibrary.make_rot_from_x(unreal.Vector(math.cos(down), math.sin(down), 0.0))))
     n, f, g, c = RUSH_HIT
-    h = hit(n, f, g, c)
+    h = hit(n, f, g, c, contact=unreal.BFAttackContact.SLASH)
     right, left = rush_paw('r'), rush_paw('l')
     a = attack('DA_Dragon_Attack_RushCombo', m, h, right, tracking=(RUSH_TRACKING, RUSH_WINDOWS[0][0] - RUSH_LOCK), follow_through=RUSH_FOLLOW_THROUGH, window_shapes=[right, left, right])
     return {'montage': m.get_path_name(), 'length': length, 'windows': RUSH_WINDOWS, 'attack': a.get_path_name()}

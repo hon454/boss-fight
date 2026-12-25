@@ -1,5 +1,6 @@
 # Builds the dust of the two strikes of RightClawSlam and LeftClawSlam (spec Q-077, AC2) in Content/_BossFight/Dragon: the systems
 # FX/Slam/NS_Dragon_ClawSlamDust and FX/Slam/NS_Dragon_ClawSlamPressDust and the cues Cues/GC_Dragon_ClawSlam and Cues/GC_Dragon_ClawSlamPress.
+# The cues also play the sounds that HitSounds/build_hit_sounds.py imports, so run that script first.
 # build_dragon_patterns_phase1.py puts the cues on the montages, on the floor under the paw that strikes.
 # Run in the editor with Tools\Editor.ps1 python after the editor target is built:
 #   g = {}; exec(open(PATH, encoding='utf-8').read(), g); await g['build'](call_tool)
@@ -18,6 +19,7 @@ importlib.reload(landing)
 patterns, roar = landing.patterns, landing.roar
 
 FOLDER = roar.FX + '/Slam'
+SOUNDS = patterns.D + '/Audio/Slam'
 
 # --- Values. The dust of the second strike fills the ground that it hits (SLAM_PRESS_RADIUS). The first strike comes down from 12 m, so its
 # dust is wider and higher than the second one's. It is also wider than the paw that hits. Both stay below the player's waist and let the
@@ -47,7 +49,10 @@ async def dust_system(call_tool, strike):
 def cue(strike):
     def fill(notify):
         effects = unreal.GameplayCueNotify_BurstEffects()
-        effects.import_text('(BurstParticles=(%s))' % patterns.particle(FOLDER + '/NS_Dragon_' + strike + 'Dust'))
+        sound = unreal.load_asset(SOUNDS + '/SW_Dragon_' + strike)
+        if not sound:
+            raise RuntimeError('missing sound of ' + strike)
+        effects.import_text('(BurstParticles=(%s),BurstSounds=((Sound="%s")))' % (patterns.particle(FOLDER + '/NS_Dragon_' + strike + 'Dust'), sound.get_path_name()))
         notify.set_editor_property('burst_effects', effects)
 
     blueprint = patterns.cue_notify('GC_Dragon_' + strike, unreal.GameplayCueNotify_Burst, 'GameplayCue.Dragon.' + strike, fill)

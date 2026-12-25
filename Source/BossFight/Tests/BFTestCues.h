@@ -3,6 +3,10 @@
 #if WITH_EDITOR && WITH_DEV_AUTOMATION_TESTS
 
 #include "CoreMinimal.h"
+#include "GameplayEffectTypes.h"
+
+struct FGameplayCueNotify_BurstEffects;
+class USoundBase;
 
 namespace BFTestCues
 {
@@ -10,6 +14,31 @@ namespace BFTestCues
 	// holds a cue back until its class is in. A test ticks its world inside one engine frame, so a cue held back never comes on in it.
 	// An error in the log fails the test.
 	BOSSFIGHT_API void FinishLoading();
+
+	BOSSFIGHT_API TArray<const USoundBase*> ReadSounds(const FGameplayCueNotify_BurstEffects& Effects);
+
+	// The cues executed on one actor while this lives.
+	class BOSSFIGHT_API FRecorder
+	{
+	public:
+		explicit FRecorder(const AActor& InTarget);
+		~FRecorder();
+		FRecorder(const FRecorder&) = delete;
+		FRecorder& operator=(const FRecorder&) = delete;
+
+		struct FCue
+		{
+			FGameplayTag Tag;
+			FGameplayCueParameters Parameters;
+			uint64 Frame = 0;
+		};
+
+		TArray<FCue> Find(const FGameplayTag& Tag) const;
+
+	private:
+		TArray<FCue> Cues;
+		FDelegateHandle Handle;
+	};
 }
 
 #endif

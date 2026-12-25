@@ -28,6 +28,13 @@ enum class EBFDamageType : uint8
 };
 
 UENUM(BlueprintType)
+enum class EBFAttackContact : uint8
+{
+	Strike,
+	Slash
+};
+
+UENUM(BlueprintType)
 enum class EBFGuardHitSize : uint8
 {
 	Small,
@@ -62,6 +69,9 @@ public:
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Hit Feel")
 	EBFAttackWeight Weight = EBFAttackWeight::Light;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Hit Feel")
+	EBFAttackContact Contact = EBFAttackContact::Strike;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Hit Reaction")
 	EBFHitGrade HitGrade = EBFHitGrade::Stagger;
