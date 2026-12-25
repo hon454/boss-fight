@@ -4,6 +4,7 @@
 # Run in the editor with Tools\Editor.ps1 python after the editor target is built:
 #   g = {}; exec(open(PATH, encoding='utf-8').read(), g); await g['build'](call_tool)
 # A rerun fills the same assets again. The materials and the Niagara helpers are those of the roar's dust (build_dragon_roar_fx.py).
+# The cue also plays the sound of the claw slam (HitSounds/build_hit_sounds.py).
 import importlib
 import sys
 
@@ -103,6 +104,10 @@ def cue():
     notify = unreal.get_default_object(blueprint.generated_class())
     notify.set_editor_property('gameplay_cue_tag', patterns.tag_of(patterns.LAND_WAVE_CUE))
     patterns.looping(notify, patterns.particle(roar.FX + '/' + SYSTEM, 'Root', True), {}, rotation=unreal.Rotator(0, 0, 0))
+    # The sound is the claw slam's, from the forepaw that comes down last.
+    landing = unreal.GameplayCueNotify_BurstEffects()
+    landing.import_text('(BurstSounds=(%s))' % patterns.sound('Slam/SW_Dragon_ClawSlam', 'MetaCarpals_r'))
+    notify.set_editor_property('application_effects', landing)
     unreal.BlueprintEditorLibrary.compile_blueprint(blueprint)
     return unreal.EditorAssetLibrary.save_loaded_asset(blueprint, False)
 

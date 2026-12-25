@@ -17,6 +17,9 @@ namespace BFTestCues
 
 	BOSSFIGHT_API TArray<const USoundBase*> ReadSounds(const FGameplayCueNotify_BurstEffects& Effects);
 
+	// The sounds that the cue of the tag plays as it comes on, once and in a loop. Empty when no cue has the tag.
+	BOSSFIGHT_API TArray<const USoundBase*> ReadSounds(const FGameplayTag& CueTag);
+
 	// The cues executed on one actor while this lives.
 	class BOSSFIGHT_API FRecorder
 	{

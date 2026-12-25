@@ -1,4 +1,5 @@
 # Builds the dragon combat data for the overnight attack/AI stages.
+# After this script has built a montage again, run check() of build_dragon_sounds.py: the sounds of the swings may be at their old times.
 import functools, json, os, unreal
 AT = unreal.AssetToolsHelpers.get_asset_tools()
 EAL = unreal.EditorAssetLibrary

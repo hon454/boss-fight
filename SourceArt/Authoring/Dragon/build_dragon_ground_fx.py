@@ -4,7 +4,8 @@
 # Run in the editor with Tools\Editor.ps1 python after the editor target is built:
 #   g = {}; exec(open(PATH, encoding='utf-8').read(), g); await g['build'](call_tool)
 # After a clip changes, run g['steps'](): it measures the contacts again. g['check']() only compares the montages with the clips.
-# The layers and the materials are those of the landing's dust (build_dragon_landing_fx.py).
+# The layers and the materials are those of the landing's dust (build_dragon_landing_fx.py). The cues also play the sound of the step
+# (build_dragon_sounds.py).
 import importlib
 import sys
 
@@ -206,7 +207,7 @@ def cue(strength):
     notify = unreal.get_default_object(blueprint.generated_class())
     notify.set_editor_property('gameplay_cue_tag', patterns.tag_of(TAGS[strength]))
     effects = unreal.GameplayCueNotify_BurstEffects()
-    effects.import_text('(BurstParticles=(%s))' % patterns.particle(FOLDER + '/NS_Dragon_Footfall' + strength))
+    effects.import_text('(BurstParticles=(%s),BurstSounds=(%s))' % (patterns.particle(FOLDER + '/NS_Dragon_Footfall' + strength), patterns.sound('Footstep/MS_Dragon_Footstep' + strength)))
     notify.set_editor_property('burst_effects', effects)
     unreal.BlueprintEditorLibrary.compile_blueprint(blueprint)
     return EAL.save_loaded_asset(blueprint, False)

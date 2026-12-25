@@ -4,6 +4,8 @@
 #   g = {}; exec(open(unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_dir()) + 'SourceArt/Authoring/Dragon/build_dragon_patterns_phase1.py', encoding='utf-8').read(), g); g['build'](); g['save_all']()
 # build_dragon_combat.py built the first two attacks. Its build() re-imports FBX files from outside the repository, so this script
 # does not call it. It reuses only its helpers.
+# The cues play sounds that build_dragon_sounds.py makes, so on a project without them run that script's assets() first.
+# After this script has built a montage again, run check() of build_dragon_sounds.py: the sounds of the swings may be at their old times.
 import importlib, json, math, os, sys, unreal
 HERE = unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_dir()) + 'SourceArt/Authoring/Dragon'
 if HERE not in sys.path:
@@ -651,9 +653,7 @@ def breath():
     fire_aim = look_at_settings('DA_Dragon_LookAt_BreathFire', dict(BREATH_FIRE_LOOK_AT, target_offset=(x, y, z - gap)), MUZZLE_BONE, opening_to(direction))
     look_at_windows(m, [(0.0, kept, FOLLOW, windup_aim), (kept, emit[0], KEEP_POINT, fire_aim), (emit[0], emit[1], KEEP_ANGLES, fire_aim)], BREATH_LOOK_AT_ALPHA)
     cue_track(m, actives=[(emit[0], emit[1], 'GameplayCue.Dragon.Breath')])
-    cue_notify('GC_Dragon_Breath', unreal.BFGameplayCueNotify_Looping, 'GameplayCue.Dragon.Breath',
-               lambda cue: looping(cue, particle(BREATH_FLAME_SYSTEM, MUZZLE_BONE, True), {'Lifetime': BREATH_FLAME_LIFETIME}, location=BREATH_ORIGIN,
-                                   rotation=unreal.MathLibrary.make_rot_from_x(direction)))
+    flame_cue('Breath')
     a = attack('DA_Dragon_Attack_LineBreath', m, h, [], tracking=(30.0, 0.2), follow_through=starts[3] + BREATH_FOLLOW_THROUGH_END)
     return {'montage': m.get_path_name(), 'starts': starts, 'length': length, 'attack': a.get_path_name(), 'projectile': proj.get_path_name()}
 
@@ -731,9 +731,7 @@ def flame_sweep():
                       end_radius=SWEEP_RADIUS[1], range=SWEEP_RANGE, min_hit_interval=one_hit, hit_attack=h, damage_effect=ge_class())
     projectile_windows(m, [flame], proj)
     cue_track(m, actives=[(flame[0], flame[1], SWEEP_CUE)])
-    cue_notify('GC_Dragon_FlameSweep', unreal.BFGameplayCueNotify_Looping, SWEEP_CUE,
-               lambda cue: looping(cue, particle(SWEEP_FLAME_SYSTEM, SWEEP_BONE, True), {'Lifetime': SWEEP_FLAME_LIFETIME}, location=SWEEP_ORIGIN,
-                                   rotation=unreal.MathLibrary.make_rot_from_x(SWEEP_DIRECTION)))
+    flame_cue('FlameSweep')
     a = attack('DA_Dragon_Attack_FlameSweep', m, h, [], tracking=(0.0, 0.2), follow_through=to_montage(SWEEP_FOLLOW_THROUGH))
     return {'montage': m.get_path_name(), 'length': m.get_play_length(), 'flame': flame, 'attack': a.get_path_name(), 'projectile': proj.get_path_name()}
 
@@ -782,10 +780,7 @@ def back_jump_breath():
                       end_radius=BREATH_RADIUS[1], range=BREATH_RANGE + BACK_JUMP_SETBACK, min_hit_interval=BACK_JUMP_MIN_HIT_INTERVAL, hit_attack=h, damage_effect=ge_class())
     projectile_windows(m, [BACK_JUMP_FLAME], proj)
     cue_track(m, actives=[(BACK_JUMP_FLAME[0], BACK_JUMP_FLAME[1], BACK_JUMP_CUE)])
-    flames = ','.join([particle(BACK_JUMP_FLAME_SYSTEM, BACK_JUMP_BONE, True)] * BACK_JUMP_LINES)
-    cue_notify('GC_Dragon_BackJumpBreath', unreal.BFGameplayCueNotify_Looping, BACK_JUMP_CUE,
-               lambda cue: looping(cue, flames, {'Lifetime': BACK_JUMP_FLAME_LIFETIME}, location=BACK_JUMP_ORIGIN, rotation=unreal.MathLibrary.make_rot_from_x(direction),
-                                   fan=(BACK_JUMP_FAN_DEGREES, BACK_JUMP_FAN_SIDE)))
+    flame_cue('BackJumpBreath')
     a = attack('DA_Dragon_Attack_BackJumpBreath', m, h, [], tracking=(0.0, 0.2), follow_through=BACK_JUMP_FOLLOW_THROUGH)
     return {'montage': m.get_path_name(), 'length': length, 'flame': BACK_JUMP_FLAME, 'attack': a.get_path_name(), 'projectile': proj.get_path_name()}
 
@@ -908,10 +903,7 @@ def rush_combo():
         m.set_editor_property(k, swipe.get_editor_property(k))
     hit_windows(m, RUSH_WINDOWS)
     cue_track(m, actives=[(RUSH_FLAME[0], RUSH_FLAME[1], RUSH_CUE)])
-    down = math.radians(BACK_JUMP_FLAME_DOWN)
-    cue_notify('GC_Dragon_RushCombo', unreal.BFGameplayCueNotify_Looping, RUSH_CUE,
-               lambda cue: looping(cue, particle(RUSH_FLAME_SYSTEM, BACK_JUMP_BONE, True), {'Lifetime': RUSH_FLAME_LIFETIME}, location=BACK_JUMP_ORIGIN,
-                                   rotation=unreal.MathLibrary.make_rot_from_x(unreal.Vector(math.cos(down), math.sin(down), 0.0))))
+    flame_cue('RushCombo')
     n, f, g, c = RUSH_HIT
     h = hit(n, f, g, c, contact=unreal.BFAttackContact.SLASH)
     right, left = rush_paw('r'), rush_paw('l')
@@ -922,6 +914,26 @@ RUSH_PATHS = ['/Montages/AM_Dragon_RushCombo', '/Data/DA_Dragon_RushComboHit', '
 
 def save_rush_combo():
     return {p: EAL.save_asset(D + p, only_if_is_dirty=False) for p in RUSH_PATHS}
+
+# --- The cues of the flames from the mouth: the flame and its sound.
+def flame_cue(name):
+    def along(down_degrees):
+        down = math.radians(down_degrees)
+        return unreal.Vector(math.cos(down), math.sin(down), 0.0)
+
+    fan = None
+    if name == 'Breath':
+        tag, flames, lifetime, origin, direction = 'GameplayCue.Dragon.Breath', particle(BREATH_FLAME_SYSTEM, MUZZLE_BONE, True), BREATH_FLAME_LIFETIME, BREATH_ORIGIN, along(BREATH_FLAME_DOWN)
+    elif name == 'FlameSweep':
+        tag, flames, lifetime, origin, direction = SWEEP_CUE, particle(SWEEP_FLAME_SYSTEM, SWEEP_BONE, True), SWEEP_FLAME_LIFETIME, SWEEP_ORIGIN, SWEEP_DIRECTION
+    elif name == 'BackJumpBreath':
+        flames = ','.join([particle(BACK_JUMP_FLAME_SYSTEM, BACK_JUMP_BONE, True)] * BACK_JUMP_LINES)
+        tag, lifetime, origin, direction = BACK_JUMP_CUE, BACK_JUMP_FLAME_LIFETIME, BACK_JUMP_ORIGIN, along(BACK_JUMP_FLAME_DOWN)
+        fan = (BACK_JUMP_FAN_DEGREES, BACK_JUMP_FAN_SIDE)
+    else:
+        tag, flames, lifetime, origin, direction = RUSH_CUE, particle(RUSH_FLAME_SYSTEM, BACK_JUMP_BONE, True), RUSH_FLAME_LIFETIME, BACK_JUMP_ORIGIN, along(BACK_JUMP_FLAME_DOWN)
+    return cue_notify('GC_Dragon_' + name, unreal.BFGameplayCueNotify_Looping, tag,
+                      lambda cue: looping(cue, flames, {'Lifetime': lifetime}, location=origin, rotation=unreal.MathLibrary.make_rot_from_x(direction), fan=fan, sounds=flame_sound()))
 
 # --- GameplayCues (AC8, AC9, AC10). Effects are Fab Niagara systems used as they are; the cue assets set placement and user
 # parameters. Sizes measured in impl-1/fx:
@@ -945,9 +957,28 @@ def particle(system, socket='None', attach=False, rule='SnapToTarget', scale=1.0
             'bOverrideScale=True,ScaleOverride=(X=%f,Y=%f,Z=%f)))') % (sysobj.get_path_name(), socket, 'AttachToTarget' if attach else 'DoNotAttach',
                                                                     rule, scale, scale, scale)
 
-def looping(cdo, info, params, location=None, rotation=None, fan=None):
+def sound(path, socket='None', fade=None):
+    # A sound of Dragon/Audio for a cue's effects (spec Q-091). With a socket it rides that bone, without one it stays where the cue happens.
+    # fade: the seconds that it takes to die away when the cue of a looping sound ends.
+    asset = unreal.load_asset(D + '/Audio/' + path)
+    if not asset:
+        raise RuntimeError('missing sound ' + path)
+    text = 'Sound="%s"' % asset.get_path_name()
+    if socket != 'None':
+        text += ',bOverridePlacementInfo=True,PlacementInfoOverride=(SocketName="%s",AttachPolicy=AttachToTarget,AttachmentRule=SnapToTarget)' % socket
+    if fade is not None:
+        text += ',LoopingFadeOutDuration=%f,LoopingFadeVolumeLevel=0.0' % fade
+    return '(%s)' % text
+
+# Every flame from the mouth has the same sound. It goes on for as long as the flame pours and dies away after it (spec Q-091: within 0.4 s).
+FLAME_FADE = 0.35
+
+def flame_sound():
+    return sound('Fire/MS_Dragon_Breath', 'Head', FLAME_FADE)
+
+def looping(cdo, info, params, location=None, rotation=None, fan=None, sounds=''):
     effects = unreal.GameplayCueNotify_LoopingEffects()
-    effects.import_text('(LoopingParticles=(%s))' % info)
+    effects.import_text('(LoopingParticles=(%s),LoopingSounds=(%s))' % (info, sounds))
     cdo.set_editor_property('looping_effects', effects)
     cdo.set_editor_property('niagara_float_parameters', params)
     if rotation is not None:
@@ -964,17 +995,17 @@ def cues():
     cue_notify('GC_Dragon_Fireball', looping_cls, 'GameplayCue.Dragon.Fireball',
                lambda c: looping(c, particle(FIREBALL, 'None', True), {}, rotation=unreal.Rotator(0, 0, 0)))
 
-    def burst(info):
+    def burst(info, sounds):
         def fill(c):
             effects = unreal.GameplayCueNotify_BurstEffects()
-            effects.import_text('(BurstParticles=(%s))' % info)
+            effects.import_text('(BurstParticles=(%s),BurstSounds=(%s))' % (info, sounds))
             c.set_editor_property('burst_effects', effects)
         return fill
     cue_notify('GC_Dragon_FireballExplosion', unreal.GameplayCueNotify_Burst, 'GameplayCue.Dragon.FireballExplosion',
-               burst(particle(EXPLOSION, scale=EXPLOSION_SCALE)))
+               burst(particle(EXPLOSION, scale=EXPLOSION_SCALE), sound('Fire/MS_Dragon_FireballExplosion')))
     # The fire at the mouth starts where the ball leaves, facing its way, and then rides the bone it left from.
     cue_notify('GC_Dragon_FireballLaunch', unreal.GameplayCueNotify_Burst, 'GameplayCue.Dragon.FireballLaunch',
-               burst(particle(FIREBALL_LAUNCH, FIRE_MOUTH['lower_jaw_bone'], True, rule='KeepWorld')))
+               burst(particle(FIREBALL_LAUNCH, FIRE_MOUTH['lower_jaw_bone'], True, rule='KeepWorld'), sound('Fire/MS_Dragon_FireballLaunch')))
     return {'fireball': FIREBALL}
 
 # --- Follow-through of the first two attacks (AC11). Part speeds (impl-1/clip_poses.json):
