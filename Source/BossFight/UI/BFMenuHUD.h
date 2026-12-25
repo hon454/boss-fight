@@ -16,6 +16,10 @@ class BOSSFIGHT_API ABFMenuHUD : public AHUD
 	GENERATED_BODY()
 
 public:
+	// A sound starts two or three audio updates after the call that plays it, and a map load holds the updates back. Without this wait the
+	// confirm sound started only when the load was over, 1.2 s after the first press on Start.
+	static constexpr double OpenMapDelaySeconds = 0.1;
+
 	UBFMenuLayer* GetMenuLayer() const { return MenuLayer; }
 
 	// The menu layer of the player's HUD, or null when the HUD is not an ABFMenuHUD.

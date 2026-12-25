@@ -10,9 +10,6 @@
 namespace BFMenuHUDData
 {
 	constexpr int32 MenuLayerZOrder = 20;
-	// A sound starts two or three audio updates after the call that plays it, and a map load holds the updates back. Without this wait the
-	// confirm sound started only when the load was over, 1.2 s after the first press on Start.
-	constexpr double OpenMapDelaySeconds = 0.1;
 
 	// Takes every press and move before a widget or the game sees it. The releases go on, so no key stays held across the map change.
 	class FBFMenuInputBlock : public IInputProcessor
@@ -58,7 +55,7 @@ void ABFMenuHUD::OpenMapAfterSound(const TSoftObjectPtr<UWorld>& Map)
 	const double StartSeconds = FPlatformTime::Seconds();
 	OpenMapTicker = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateWeakLambda(this, [this, Map, StartSeconds](float)
 	{
-		if (FPlatformTime::Seconds() - StartSeconds < BFMenuHUDData::OpenMapDelaySeconds)
+		if (FPlatformTime::Seconds() - StartSeconds < OpenMapDelaySeconds)
 		{
 			return true;
 		}

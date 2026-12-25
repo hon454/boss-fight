@@ -24,7 +24,15 @@ public:
 	void HandleBossDefeated(ABFBossCharacter& Boss);
 	bool IsBossDefeated() const { return bBossDefeated; }
 
+	// The boss is awake and the intro has given the fight to the player. Its health bar and the battle music come in with this.
+	bool HasFightBegun(const ABFBossCharacter& Boss) const;
+
+	// The title was chosen in this level. It stays so until the title's map opens.
+	void LeaveFight();
+	bool IsLeavingFight() const { return bLeavingFight; }
+
 	FBFOnBossDefeated OnBossDefeated;
+	FSimpleMulticastDelegate OnFightLeft;
 
 	// Broadcast at the end of StartRetry, in the same call as the respawn and the boss reset.
 	FBFOnRetryStarted OnRetryStarted;
@@ -35,4 +43,5 @@ protected:
 private:
 	int32 RetryCount = 0;
 	bool bBossDefeated = false;
+	bool bLeavingFight = false;
 };

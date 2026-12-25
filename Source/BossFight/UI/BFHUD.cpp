@@ -200,10 +200,8 @@ void ABFHUD::UpdateBossHealthBar(float DeltaSeconds)
 	const UBFBossCombatComponent* Combat = Boss ? Boss->GetCombat() : nullptr;
 	const bool bWasVisible = BossHealthBar->IsVisible();
 	BossHealthBar->Tick(DeltaSeconds);
-	// The boss is awake through the intro, and its bar comes in with the fight.
-	const UBFIntroSubsystem* Intro = GetIntro();
-	const bool bIntroHolds = Intro && Intro->HoldsTheFight();
-	BossHealthBar->AdvancePresence(DeltaSeconds, Combat && Combat->IsEngaged() && !bIntroHolds, Combat && Combat->IsDead());
+	const UBFFightFlowSubsystem* FightFlow = GetWorld()->GetSubsystem<UBFFightFlowSubsystem>();
+	BossHealthBar->AdvancePresence(DeltaSeconds, Boss && FightFlow && FightFlow->HasFightBegun(*Boss), Combat && Combat->IsDead());
 	if (bWasVisible != BossHealthBar->IsVisible())
 	{
 		UE_LOG(LogBossFight, Log, TEXT("BFHUD boss bar visible=%d fill=%.4f delayed=%.4f time=%.3f"), BossHealthBar->IsVisible() ? 1 : 0, BossHealthBar->GetFillPercent(),
@@ -377,6 +375,10 @@ void ABFHUD::HandleTitleRequested()
 	if (!TitleMap.IsNull())
 	{
 		FadeOutResultSound();
+		if (UBFFightFlowSubsystem* FightFlow = GetWorld()->GetSubsystem<UBFFightFlowSubsystem>())
+		{
+			FightFlow->LeaveFight();
+		}
 		OpenMapAfterSound(TitleMap);
 	}
 }

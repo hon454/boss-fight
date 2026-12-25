@@ -1,5 +1,6 @@
 #include "Player/BFFightFlowSubsystem.h"
 
+#include "Boss/BFBossCombatComponent.h"
 #include "BossFight.h"
 #include "Character/BFBossCharacter.h"
 #include "Character/BFPlayerCharacter.h"
@@ -23,6 +24,19 @@ void UBFFightFlowSubsystem::HandleBossDefeated(ABFBossCharacter& Boss)
 	UWorld* World = GetWorld();
 	UE_LOG(LogBossFight, Log, TEXT("BFFlow boss defeated boss=%s time=%.4f frame=%llu"), *Boss.GetName(), World->GetTimeSeconds(), GFrameCounter);
 	OnBossDefeated.Broadcast(Boss);
+}
+
+bool UBFFightFlowSubsystem::HasFightBegun(const ABFBossCharacter& Boss) const
+{
+	const UBFBossCombatComponent* Combat = Boss.GetCombat();
+	const UBFIntroSubsystem* Intro = GetWorld()->GetSubsystem<UBFIntroSubsystem>();
+	return Combat && Combat->IsEngaged() && !(Intro && Intro->HoldsTheFight());
+}
+
+void UBFFightFlowSubsystem::LeaveFight()
+{
+	bLeavingFight = true;
+	OnFightLeft.Broadcast();
 }
 
 void UBFFightFlowSubsystem::StartRetry()
