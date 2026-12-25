@@ -70,6 +70,7 @@ class BOSSFIGHT_API UBFResultSettings : public UDataAsset
 
 public:
 	FBFResultMenuTiming GetMenuTiming() const;
+	FBFResultBannerTiming GetOpeningTiming() const;
 
 	// Shown when the player dies.
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Death")
@@ -106,4 +107,11 @@ public:
 	// The map the title button opens.
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Menu")
 	TSoftObjectPtr<UWorld> TitleMap;
+
+	// The first start of the map and every retry open on a black screen, which stays for this time and then clears (spec Q-075 AC2).
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Opening", meta = (ClampMin = 0.0, Units = "s"))
+	float OpeningBlackSeconds = 0.f;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Opening", meta = (ClampMin = 0.0, Units = "s"))
+	float OpeningFadeSeconds = 0.f;
 };

@@ -73,6 +73,7 @@
 #include "UI/BFMenuLayer.h"
 #include "UI/BFMenuScreenWidget.h"
 #include "UI/BFMenuSoundSettings.h"
+#include "UI/BFOpeningCoverWidget.h"
 #include "UI/BFPauseMenuSettings.h"
 #include "UI/BFPauseMenuWidget.h"
 #include "UI/BFResultBannerViewModel.h"
@@ -4489,13 +4490,25 @@ bool FBFSmokeOneRunTest::RunTest(const FString& Parameters)
 	});
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitFor(*this, Run, TEXT("the death banner after the death before the victory banner is on screen"), StateTimeout, [Run]() { return IsDeathBannerOnScreen(*Run); }));
 	BFSmokeTestResultSound::AddCheck(*this, Run, TEXT("The death before the victory banner"), { BFSmokeTestResultSound::PlayDeath });
-	AddStep(Run, [Run]()
+	// Q-075 AC2: the retry opens from black, and the black clears also under a pause that comes in its first frame.
+	AddStep(Run, [this, Run]()
 	{
 		Run->World->GetSubsystem<UBFFightFlowSubsystem>()->StartRetry();
 		RestoreResults(*Run);
-		return true;
+		const UBFOpeningCoverWidget* Cover = FindHUD(*Run)->GetOpeningCover();
+		const bool bBlack = TestTrue(TEXT("The retry covers the screen in black"), Cover && Cover->IsInViewport() && Cover->IsVisible() && Cover->GetRenderOpacity() == 1.f);
+		return BFSmokeTestPause::Press(*this, *Run, BFSmokeTestPause::PauseKey(), TEXT("under the black of the retry")) && bBlack;
 	});
-	ADD_LATENT_AUTOMATION_COMMAND(FWaitFor(*this, Run, TEXT("the dragon sleeps in Dormant after the death before the victory banner"), StateTimeout, [Run]() { return IsDragonIn(*Run, DormantState); }));
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitFor(*this, Run, TEXT("the black of the retry clears under the pause menu"), StateTimeout, [Run]()
+	{
+		return BFSmokeTestPause::IsPauseMenuReady(*Run) && BFSmokeTestPause::IsWorldPaused(*Run) && !FindHUD(*Run)->GetOpeningCover()->IsVisible();
+	}));
+	AddStep(Run, [this, Run]() { return BFSmokeTestPause::Press(*this, *Run, BFSmokeTestPause::PauseKey(), TEXT("to go on after the black of the retry")); });
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitFor(*this, Run, TEXT("the dragon sleeps in Dormant after the death before the victory banner"), StateTimeout, [Run]()
+	{
+		return IsDragonIn(*Run, DormantState) && BFSmokeTestPause::IsPauseClosed(*Run);
+	}));
+	BFSmokeTestMenu::AddSoundCheck(*this, Run, TEXT("The pause under the black of the retry"), TEXT("Open Cancel"));
 
 	// Q-029 AC3: the run goes on between the killing blow and the victory banner. The pause stops the wait, and the restart from it drops
 	// the wait: the next victory waits its whole delay again.

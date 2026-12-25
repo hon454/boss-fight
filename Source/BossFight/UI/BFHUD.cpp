@@ -37,6 +37,7 @@
 #include "UI/BFLockOnReticleViewModel.h"
 #include "UI/BFMenuLayer.h"
 #include "UI/BFMenuSoundSettings.h"
+#include "UI/BFOpeningCoverWidget.h"
 #include "UI/BFPauseMenuSettings.h"
 #include "UI/BFPauseMenuViewModel.h"
 #include "UI/BFPauseMenuWidget.h"
@@ -54,6 +55,7 @@ namespace BFHUDData
 	constexpr int32 PlayerHUDZOrder = 0;
 	constexpr int32 IntroSkipZOrder = 5;
 	constexpr int32 ResultBannerZOrder = 10;
+	constexpr int32 OpeningCoverZOrder = 15;
 }
 
 FBFOnResultSound ABFHUD::OnResultSoundPlayed;
@@ -77,6 +79,9 @@ void ABFHUD::BeginPlay()
 	}
 	CreateResultScreen(*PlayerController);
 	CreatePauseMenu();
+	OpeningCover = CreateWidget<UBFOpeningCoverWidget>(PlayerController, UBFOpeningCoverWidget::StaticClass());
+	OpeningCover->AddToViewport(BFHUDData::OpeningCoverZOrder);
+	CoverOpening();
 	if (IntroSkipWidgetClass)
 	{
 		IntroSkipWidget = CreateWidget<UBFIntroSkipWidget>(PlayerController, IntroSkipWidgetClass);
@@ -319,8 +324,17 @@ void ABFHUD::HandleBossDefeated(ABFBossCharacter& Boss)
 	StartResult(EBFResultPhase::Victory);
 }
 
+void ABFHUD::CoverOpening()
+{
+	if (OpeningCover && ResultSettings)
+	{
+		OpeningCover->Cover(ResultSettings->GetOpeningTiming());
+	}
+}
+
 void ABFHUD::HandleRetryStarted(int32 RetryCount)
 {
+	CoverOpening();
 	if (ResultBanner)
 	{
 		ResultBanner->Stop();
@@ -578,6 +592,11 @@ void ABFHUD::UpdateIntro()
 {
 	const UBFIntroSubsystem* Intro = GetIntro();
 	SetPlayerHUDHidden(EBFHUDHideReason::Intro, Intro && Intro->HoldsTheFight());
+	// The two blacks would show the game between them: the opening clears while the intro darkens.
+	if (OpeningCover)
+	{
+		OpeningCover->SetHeld(Intro && BFIntroRules::IsDark(Intro->GetPhase()));
+	}
 	if (!IntroSkipWidget)
 	{
 		return;

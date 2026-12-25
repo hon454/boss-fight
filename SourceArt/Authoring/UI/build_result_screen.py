@@ -110,6 +110,9 @@ MENU_DELAY_SECONDS = 0.5
 # Spec Q-021 AC1: the blackout after the victory banner, then the band's fade-in. Start values.
 BLACKOUT_SECONDS = 1.0
 PROMPT_FADE_IN_SECONDS = 0.4
+# Spec Q-075 AC2: the first start and every retry open on black, which holds and then clears. The fade is the recommended one of 0.4, 0.6, 1.0.
+OPENING_BLACK_SECONDS = 0.1
+OPENING_FADE_SECONDS = 0.6
 # Spec Q-021 AC2: the prompt's candidates for the user's choice; the first is the start value.
 PROMPT_CANDIDATES = ['Choose where to go', 'What will you do?', 'The Dragon is slain. Choose your path']
 PROMPT_TEXT = PROMPT_CANDIDATES[0]
@@ -250,7 +253,8 @@ async def apply_candidate(call_tool, name, save=True):
     settings = _find_or_create_settings()
     candidate = CANDIDATES[name]
     values = {'MenuDelaySeconds': MENU_DELAY_SECONDS, 'BlackoutSeconds': BLACKOUT_SECONDS, 'PromptFadeInSeconds': PROMPT_FADE_IN_SECONDS,
-              'PromptText': PROMPT_TEXT, 'RetryLabel': RETRY_LABEL, 'TitleLabel': TITLE_LABEL, 'TitleMap': TITLE_MAP}
+              'PromptText': PROMPT_TEXT, 'RetryLabel': RETRY_LABEL, 'TitleLabel': TITLE_LABEL, 'TitleMap': TITLE_MAP,
+              'OpeningBlackSeconds': OPENING_BLACK_SECONDS, 'OpeningFadeSeconds': OPENING_FADE_SECONDS}
     values.update(_banner_values('DeathBanner', DEATH_TEXT, candidate['DeathBanner']))
     values.update(_banner_values('VictoryBanner', VICTORY_TEXT, candidate['VictoryBanner']))
     values.update(_sound_values())
@@ -258,7 +262,7 @@ async def apply_candidate(call_tool, name, save=True):
     if save:
         unreal.EditorAssetLibrary.save_loaded_asset(settings, False)
     return {'candidate': name, 'saved': save, 'values': await _get(call_tool, settings.get_path_name(), ['DeathBanner', 'VictoryBanner', 'MenuDelaySeconds',
-            'BlackoutSeconds', 'PromptFadeInSeconds', 'PromptText', 'RetryLabel', 'TitleLabel', 'TitleMap', 'SoundFadeOutSeconds'])}
+            'BlackoutSeconds', 'PromptFadeInSeconds', 'PromptText', 'RetryLabel', 'TitleLabel', 'TitleMap', 'SoundFadeOutSeconds', 'OpeningBlackSeconds', 'OpeningFadeSeconds'])}
 
 
 async def _find_or_create_widget(call_tool, name, parent_class):

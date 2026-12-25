@@ -14,11 +14,12 @@ import unreal
 EAL = unreal.EditorAssetLibrary
 CLIPS = '/Game/Fab/UltimateDragonBoss/Animations/AS_Dragon_'
 MONTAGES = '/Game/_BossFight/Dragon/Montages'
-# clip, auto blend out. Death has none: the montage stops on its last pose.
-ENCOUNTER = [('Stand', True), ('Equip', True), ('Death', False)]
+# clip, blend in (s), auto blend out. Death has none: the montage stops on its last pose.
+# Stand has no blend in (spec Q-075, 2026-12-25): a retry stops the last montage at once, so a blend would show the standing base pose.
+ENCOUNTER = [('Stand', 0.0, True), ('Equip', 0.25, True), ('Death', 0.25, False)]
 
 
-def montage(clip, auto_blend_out):
+def montage(clip, blend_in, auto_blend_out):
     name = 'AM_Dragon_' + clip
     path = MONTAGES + '/' + name
     if EAL.does_asset_exist(path):
@@ -29,14 +30,17 @@ def montage(clip, auto_blend_out):
         f.set_editor_property('source_animation', seq)
         f.set_editor_property('target_skeleton', seq.get_editor_property('skeleton'))
         m = unreal.AssetToolsHelpers.get_asset_tools().create_asset(name, MONTAGES, unreal.AnimMontage, f)
+    blend = m.get_editor_property('blend_in')
+    blend.set_editor_property('blend_time', blend_in)
+    m.set_editor_property('blend_in', blend)
     m.set_editor_property('enable_auto_blend_out', auto_blend_out)
     return m
 
 
 def build():
     res = {}
-    for clip, auto_blend_out in ENCOUNTER:
-        m = montage(clip, auto_blend_out)
+    for clip, blend_in, auto_blend_out in ENCOUNTER:
+        m = montage(clip, blend_in, auto_blend_out)
         res[m.get_name()] = {
             'length': m.get_play_length(), 'auto_blend_out': m.get_editor_property('enable_auto_blend_out'),
             'blend_in': m.get_editor_property('blend_in').get_editor_property('blend_time'),

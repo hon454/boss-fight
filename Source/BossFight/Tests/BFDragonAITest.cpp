@@ -301,10 +301,16 @@ namespace BFDragonAITestData
 	// Starts the tree and wakes the dragon with damage wherever the player is.
 	bool StartAwake(FAutomationTestBase& Test, FBFTestWorld& World, const FDragonAIScene& Scene)
 	{
+		const FVector PlayerLocation = Scene.Player ? Scene.Player->GetActorLocation() : FVector::ZeroVector;
 		Scene.Tree->StartLogic();
 		Tick(World);
 		DamageDragon(Scene);
 		Tick(World);
+		// The body of the sleeping dragon pushes a player who stands inside it.
+		if (Scene.Player)
+		{
+			Scene.Player->SetActorLocation(PlayerLocation);
+		}
 		return FinishAwakening(Test, World, Scene);
 	}
 

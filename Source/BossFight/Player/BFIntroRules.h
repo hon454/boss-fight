@@ -56,6 +56,8 @@ namespace BFIntroRules
 	// The player has no control and sees neither the fight HUD nor the game camera.
 	BOSSFIGHT_API bool HoldsTheFight(EBFIntroPhase Phase);
 	BOSSFIGHT_API bool CanSkip(EBFIntroPhase Phase);
+	// The screen is black or on its way there.
+	BOSSFIGHT_API bool IsDark(EBFIntroPhase Phase);
 
 	// The next darkness of the screen, 0 to 1, from the last one: a skip in the middle of a fade goes on from there.
 	BOSSFIGHT_API float AdvanceDarkness(float Darkness, EBFIntroPhase Phase, float DeltaSeconds, float FadeSeconds);

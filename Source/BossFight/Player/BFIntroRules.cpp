@@ -34,9 +34,14 @@ bool BFIntroRules::CanSkip(EBFIntroPhase Phase)
 	return Phase == EBFIntroPhase::FadingOut || Phase == EBFIntroPhase::Playing;
 }
 
+bool BFIntroRules::IsDark(EBFIntroPhase Phase)
+{
+	return HoldsTheFight(Phase) && Phase != EBFIntroPhase::Playing;
+}
+
 float BFIntroRules::AdvanceDarkness(float Darkness, EBFIntroPhase Phase, float DeltaSeconds, float FadeSeconds)
 {
-	const float Target = HoldsTheFight(Phase) && Phase != EBFIntroPhase::Playing ? 1.f : 0.f;
+	const float Target = IsDark(Phase) ? 1.f : 0.f;
 	return FadeSeconds > 0.f ? FMath::FInterpConstantTo(Darkness, Target, FMath::Max(DeltaSeconds, 0.f), 1.f / FadeSeconds) : Target;
 }
 

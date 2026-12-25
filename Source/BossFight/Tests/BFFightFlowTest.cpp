@@ -304,6 +304,9 @@ namespace BFFightFlowTestData
 	// A reset that a tick would undo (a focus, a turn rate, a warp target, root motion) shows here.
 	void ExpectDormantAtStart(FAutomationTestBase& Test, FFlowScene& Scene, const FString& Case, float Seconds)
 	{
+		Scene.Tick();
+		const FAnimMontageInstance* Sleep = Scene.Dragon->GetMesh()->GetAnimInstance()->GetActiveMontageInstance();
+		Test.TestEqual(FString::Printf(TEXT("%s: in the frame after the retry the sleep is the whole pose, with nothing of the standing one"), *Case), Sleep ? Sleep->GetWeight() : 0.f, 1.f);
 		const float DormantSeconds = Scene.TickWhileIn(TEXT("Dormant"), Seconds);
 		Test.TestTrue(FString::Printf(TEXT("%s: the dragon stays Dormant for %.1f s (%.2f s, in %s)"), *Case, Seconds, DormantSeconds, *Scene.States()), DormantSeconds >= Seconds);
 		Test.TestTrue(FString::Printf(TEXT("%s: the dragon stays at its start (at %s yaw %.2f)"), *Case, *Scene.Dragon->GetActorLocation().ToCompactString(), Scene.Dragon->GetActorRotation().Yaw),
