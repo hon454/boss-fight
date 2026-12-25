@@ -155,6 +155,9 @@ CONFIG = INPUT_FOLDER + '/DA_InputConfig'
 INPUT_TAG = 'InputTag.Flask'
 KEYS = ['R', 'Gamepad_FaceButton_Left']
 
+# The drink cue on the montage and the height of the heal cue. build_player_flask_cues.py owns their values.
+CUES_SCRIPT = 'SourceArt/Authoring/PlayerAbilities/build_player_flask_cues.py'
+
 EAL = unreal.EditorAssetLibrary
 
 
@@ -181,6 +184,12 @@ def _class(folder, name):
 def _delete(path):
     if EAL.does_asset_exist(path) and not EAL.delete_asset(path):
         raise RuntimeError('could not delete ' + path)
+
+
+def _cues():
+    cues = {}
+    exec(open(unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_dir()) + CUES_SCRIPT, encoding='utf-8').read(), cues)
+    return cues
 
 
 def _mirror_table():
@@ -1051,6 +1060,7 @@ async def _build_montage(call_tool, clip, chain_clip, report):
         states.append((state, tag))
     for state, tag in states:
         await _set(call_tool, state.get_path_name(), {'GrantedTag': {'tagName': tag}})
+    _cues()['place_drink_cue'](montage)
     EAL.save_loaded_asset(montage, False)
     unreal.EditorLoadingAndSavingUtils.reload_packages([montage.get_outermost()])
     montage = unreal.load_asset(path)

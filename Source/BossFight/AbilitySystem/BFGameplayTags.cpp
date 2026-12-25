@@ -116,6 +116,8 @@ namespace BFGameplayTags
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(GameplayCue_Player_Death, "GameplayCue.Player.Death", "Death of the player, executed once when the death ability starts. Holds the death cry; the knees and the body hitting the floor sound from notifies on AM_Player_Death.");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(GameplayCue_Player_GuardHit, "GameplayCue.Player.GuardHit", "Physical hit the player's guard holds, executed once when the shield takes it. Holds the shield block SFX.");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(GameplayCue_Player_GuardBreak, "GameplayCue.Player.GuardBreak", "Physical hit that breaks the player's guard, executed once when the shield is knocked aside. Holds the guard break SFX.");
+	UE_DEFINE_GAMEPLAY_TAG_COMMENT(GameplayCue_Player_Flask_Drink, "GameplayCue.Player.Flask.Drink", "One gulp from the Flask. Active from the time the bottle is at the mouth; it holds the drinking SFX, which fades out when the drink is cut off.");
+	UE_DEFINE_GAMEPLAY_TAG_COMMENT(GameplayCue_Player_Flask_Heal, "GameplayCue.Player.Flask.Heal", "Heal of a Flask, executed once on the frame the HP is restored. Holds the healing VFX and SFX.");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(GameplayCue_Dragon_Roar, "GameplayCue.Dragon.Roar", "The dragon's Roar, executed once when the shock wave goes out. Holds the Roar VFX and SFX.");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(GameplayCue_Dragon_Breath, "GameplayCue.Dragon.Breath", "The dragon's line fire breath, active while the flame pours from the mouth.");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(GameplayCue_Dragon_FlameSweep, "GameplayCue.Dragon.FlameSweep", "The flame of the dragon's FlameSweep, active while it pours from between the open jaws.");
@@ -155,7 +157,7 @@ namespace BFGameplayTags
 			Effect, Effect_ContinuousDrain, GameplayCue_HitStop, GameplayCue_Hit_Slash, GameplayCue_Player_Death_Dissolve, GameplayCue_Player_Footstep,
 			GameplayCue_Player_Swing_Light1, GameplayCue_Player_Swing_Light2, GameplayCue_Player_Swing_Light3, GameplayCue_Player_DodgeRoll, GameplayCue_Player_Backstep,
 			GameplayCue_Player_Hit_Stagger, GameplayCue_Player_Hit_SmallBlow, GameplayCue_Player_Hit_LargeBlow, GameplayCue_Player_Hit_Faceplant,
-			GameplayCue_Player_Hit_Fire_Stagger, GameplayCue_Player_Hit_Fire_SmallBlow, GameplayCue_Player_Hit_Fire_LargeBlow, GameplayCue_Player_Hit_Fire_Faceplant, GameplayCue_Player_Death, GameplayCue_Player_GuardHit, GameplayCue_Player_GuardBreak,
+			GameplayCue_Player_Hit_Fire_Stagger, GameplayCue_Player_Hit_Fire_SmallBlow, GameplayCue_Player_Hit_Fire_LargeBlow, GameplayCue_Player_Hit_Fire_Faceplant, GameplayCue_Player_Death, GameplayCue_Player_GuardHit, GameplayCue_Player_GuardBreak, GameplayCue_Player_Flask_Drink, GameplayCue_Player_Flask_Heal,
 			GameplayCue_Dragon_Roar, GameplayCue_Dragon_Breath, GameplayCue_Dragon_FlameSweep, GameplayCue_Dragon_BackJumpBreath, GameplayCue_Dragon_DiveSlam, GameplayCue_Dragon_RushCombo, GameplayCue_Dragon_ClawSlam, GameplayCue_Dragon_ClawSlamPress, GameplayCue_Dragon_Footfall_Heavy, GameplayCue_Dragon_Footfall_Light, GameplayCue_Dragon_Fireball, GameplayCue_Dragon_FireballLaunch, GameplayCue_Dragon_FireballExplosion, GameplayCue_Dragon_RearingFireballsLanding, GameplayCue_Dragon_IntroRoarWave, GameplayCue_Dragon_IntroRoarDust };
 		return All;
 	}

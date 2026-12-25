@@ -79,6 +79,7 @@ private:
 	void RunPress(bool bHeldBeforeChainOpen, float UsedThisFrame);
 	void ChainHeldPress();
 	void Heal(const TCHAR* Trigger);
+	void ExecuteHealCue(UAbilitySystemComponent& ASC) const;
 	void EndDrinkTask();
 	int32 GetDrinkInstanceID() const;
 	void BindMontageNotifies(UAnimInstance& AnimInstance);

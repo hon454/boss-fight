@@ -1,7 +1,7 @@
 # Builds the Flask bottle the player holds while drinking (spec 2026-12-09-flask-stamina-bar AC3, added by the user 2026-12-10):
 # SM_Player_Flask and its four textures imported from outside the repo, the full and empty materials, DA_Player_Flask
-# (UBFFlaskDefinition: mesh, socket, materials per slot), the flask_r socket on SK_DarkKnight, and the definition on
-# BP_PlayerCharacter. ABFPlayerCharacter attaches the bottle to the socket at BeginPlay and shows it while State.FlaskVisible
+# (UBFFlaskDefinition: mesh, socket, materials per slot, and the heal height from build_player_flask_cues.py), the
+# flask_r socket on SK_DarkKnight, and the definition on BP_PlayerCharacter. ABFPlayerCharacter attaches the bottle to the socket at BeginPlay and shows it while State.FlaskVisible
 # is open (the window is built by build_player_flask.py).
 # The bottle was cut out, optimized and rebaked
 # outside the repo; G:/BossFightShared/Clips/Player/Flask/final/NOTES.md holds the import settings and the material values below.
@@ -29,6 +29,7 @@ PLAYER = '/Game/_BossFight/Player/BP_PlayerCharacter'
 PLAYER_MESH = '/Game/_BossFight/Player/Mesh/SK_DarkKnight'
 MESH = 'SM_Player_Flask'
 DEFINITION = 'DA_Player_Flask'
+CUES_SCRIPT = 'SourceArt/Authoring/PlayerAbilities/build_player_flask_cues.py'
 GLASS_SLOT = 'Flask_Glass'
 LIQUID_SLOT = 'Flask_Liquid'
 FLASK_IMPORT_SCALE = 0.8  # the user's size for the hand (2026-12-10); the FBX stays at the source size
@@ -370,6 +371,9 @@ def _build_definition(mesh, materials, report):
     for prop, slots in (('full_materials', FULL_MATERIALS), ('empty_materials', EMPTY_MATERIALS)):
         definition.set_editor_property(prop, {unreal.Name(slot): materials[name] for slot, name in slots.items()})
     EAL.save_loaded_asset(definition, False)
+    cues = {}
+    exec(open(unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_dir()) + CUES_SCRIPT, encoding='utf-8').read(), cues)
+    cues['place_heal_cue']()
     report[DEFINITION] = {'mesh': mesh.get_path_name(), 'socket': FLASK_SOCKET['name'], 'full': FULL_MATERIALS, 'empty': EMPTY_MATERIALS}
     return definition
 

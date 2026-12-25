@@ -2,6 +2,7 @@
 
 #if WITH_EDITOR && WITH_DEV_AUTOMATION_TESTS
 
+#include "AbilitySystemGlobals.h"
 #include "AbilitySystem/BFAbilitySystemComponent.h"
 #include "AbilitySystem/BFCombatAttributeSet.h"
 #include "AbilitySystem/BFFlaskAbility.h"
@@ -12,6 +13,7 @@
 #include "Animation/AnimInstance.h"
 #include "Animation/AnimMontage.h"
 #include "Animation/AnimNode_DeadBlending.h"
+#include "Character/BFFlaskDefinition.h"
 #include "Character/BFPlayerAnimInstance.h"
 #include "Character/BFPlayerCharacter.h"
 #include "Character/BFPlayerMovementSettings.h"
@@ -21,6 +23,7 @@
 #include "Engine/Level.h"
 #include "Engine/World.h"
 #include "GameFramework/CharacterMovementComponent.h"
+#include "GameplayCueManager.h"
 #include "GameplayEffect.h"
 #include "Tests/BFTestAttackRules.h"
 #include "Tests/BFTestHitSweepActor.h"
@@ -131,9 +134,17 @@ namespace BFFlaskTestData
 		UBFAttackDefinition* Attack = nullptr;
 		double StartSeconds = 0.0;
 		FActionTickFunction PostPhysicsTick;
+		FDelegateHandle CueHandle;
+		int32 HealCues = 0;
+		float HPAtHealCue = 0.f;
+		FVector HealCueOffset = FVector::ZeroVector;
 
 		~FFixture()
 		{
+			if (CueHandle.IsValid())
+			{
+				UAbilitySystemGlobals::Get().GetGameplayCueManager()->OnGameplayCueRouted().Remove(CueHandle);
+			}
 			if (PostPhysicsTick.IsTickFunctionRegistered())
 			{
 				PostPhysicsTick.UnRegisterTickFunction();
@@ -158,6 +169,16 @@ namespace BFFlaskTestData
 			Player->GetCharacterMovement()->GravityScale = 0.f;
 			Player->GetMesh()->VisibilityBasedAnimTickOption = EVisibilityBasedAnimTickOption::AlwaysTickPoseAndRefreshBones;
 			ASC = Player->GetBFAbilitySystemComponent();
+			CueHandle = UAbilitySystemGlobals::Get().GetGameplayCueManager()->OnGameplayCueRouted().AddLambda(
+				[this](AActor* Target, FGameplayTag Tag, EGameplayCueEvent::Type Event, const FGameplayCueParameters& Parameters, EGameplayCueExecutionOptions)
+				{
+					if (Target == Player && Tag == BFGameplayTags::GameplayCue_Player_Flask_Heal && Event == EGameplayCueEvent::Executed)
+					{
+						++HealCues;
+						HPAtHealCue = HP();
+						HealCueOffset = Parameters.Location - Player->GetActorLocation();
+					}
+				});
 
 			Attacker = World.Get()->SpawnActorDeferred<ABFTestHitSweepActor>(ABFTestHitSweepActor::StaticClass(), FTransform::Identity, nullptr, nullptr,
 				ESpawnActorCollisionHandlingMethod::AlwaysSpawn);
@@ -487,11 +508,26 @@ bool FBFFlaskDrinkTest::RunTest(const FString& Parameters)
 	AddInfo(FString::Printf(TEXT("Bottle visible at montage %.4f s"), Fixture.FlaskPosition()));
 	TestTrue(TEXT("The Flask bottle shows where the montage has it"), Fixture.IsNear(Times.BottleShows));
 
-	const bool bHealed = Fixture.TickUntil([&]() { return Fixture.Charges() < MaxCharges; }, 2.0);
+	int32 CuesBeforeHeal = 0;
+	const bool bHealed = Fixture.TickUntil([&]()
+	{
+		const bool bSpent = Fixture.Charges() < MaxCharges;
+		CuesBeforeHeal += bSpent ? 0 : Fixture.HealCues;
+		return bSpent;
+	}, 2.0);
 	if (!TestTrue(TEXT("The heal lands"), bHealed))
 	{
 		return false;
 	}
+	TestEqual(TEXT("No heal cue plays before the heal"), CuesBeforeHeal, 0);
+	TestEqual(TEXT("The heal cue plays in the frame of the heal"), Fixture.HealCues, 1);
+	TestEqual(TEXT("The HP is restored when the heal cue plays"), Fixture.HPAtHealCue, Fixture.HP());
+	const UBFFlaskDefinition* Definition = Fixture.Player->FlaskDefinition;
+	if (!TestNotNull(TEXT("The player has a Flask definition"), Definition))
+	{
+		return false;
+	}
+	TestEqual(TEXT("The heal cue plays at the height the Flask definition sets"), Fixture.HealCueOffset, FVector(0.0, 0.0, Definition->HealCueHeight), 0.01f);
 	AddInfo(FString::Printf(TEXT("Heal at montage %.4f s"), Fixture.FlaskPosition()));
 	TestEqual(TEXT("The heal lands at its notify"), Fixture.FlaskPosition(), Times.Heal, FrameTolerance);
 	TestEqual(TEXT("A drink spends one charge"), Fixture.Charges(), MaxCharges - 1.f);
@@ -510,6 +546,15 @@ bool FBFFlaskDrinkTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("The drink ends"), Fixture.TickUntil([&]() { return !Fixture.IsDrinking(); }, 2.0));
 	TestFalse(TEXT("State.Recovering is removed"), Fixture.Has(BFGameplayTags::State_Recovering));
 	TestEqual(TEXT("The drink healed once"), Fixture.Charges(), MaxCharges - 1.f);
+	TestEqual(TEXT("The heal cue plays once"), Fixture.HealCues, 1);
+
+	Fixture.SetHP(Fixture.MaxHP());
+	if (!Fixture.Drink(*this))
+	{
+		return false;
+	}
+	Fixture.TickUntil([&]() { return !Fixture.IsDrinking(); }, 4.0);
+	TestEqual(TEXT("The heal cue also plays with full HP"), Fixture.HealCues, 2);
 	return true;
 }
 
@@ -572,6 +617,7 @@ bool FBFFlaskHitInterruptTest::RunTest(const FString& Parameters)
 		Fixture.AdvanceFor(1.5);
 		TestEqual(What(TEXT("no heal follows")), Fixture.HP(), HPAfter);
 		TestEqual(What(TEXT("the charges")), Fixture.Charges(), Case.bAfterHeal ? MaxCharges - 1.f : MaxCharges);
+		TestEqual(What(TEXT("the heal cue plays only for a heal")), Fixture.HealCues, Case.bAfterHeal ? 1 : 0);
 	}
 	return true;
 }
@@ -670,6 +716,7 @@ bool FBFFlaskChainTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("The drink is still running"), Fixture.IsDrinking());
 	TestFalse(TEXT("The weapon stays hidden through the chain"), Fixture.WeaponVisible());
 	TestEqual(TEXT("Two drinks spend two charges"), Fixture.Charges(), MaxCharges - 2.f);
+	TestEqual(TEXT("Each chained drink plays the heal cue"), Fixture.HealCues, 2);
 	Fixture.TickUntil([&]() { return !Fixture.IsDrinking(); }, 3.0);
 	TestEqual(TEXT("No more heals without a press"), Fixture.Charges(), MaxCharges - 2.f);
 

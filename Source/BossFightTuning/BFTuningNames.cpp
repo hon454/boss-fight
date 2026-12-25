@@ -77,6 +77,7 @@ namespace
 		{ TEXT("BFBossProjectileDefinition"), TEXT(""), EBFTuningTiming::NextAction },
 		{ TEXT("BFDamageReactionSettings"), TEXT(""), EBFTuningTiming::NextAction },
 		{ TEXT("BFFootstepSettings"), TEXT(""), EBFTuningTiming::NextAction },
+		{ TEXT("BFFlaskDefinition"), TEXT("HealCueHeight"), EBFTuningTiming::NextAction },
 		{ TEXT("BFResultSettings"), TEXT(""), EBFTuningTiming::NextAction },
 		{ TEXT("BFMusicSettings"), TEXT("Volume"), EBFTuningTiming::Now },
 		{ TEXT("BFMusicSettings"), TEXT(""), EBFTuningTiming::NextAction },

@@ -10,7 +10,11 @@
 #include "Animation/AnimInstance.h"
 #include "AnimNotifies/AnimNotify_PlayMontageNotify.h"
 #include "BossFight.h"
+#include "Character/BFFlaskDefinition.h"
+#include "Character/BFPlayerCharacter.h"
+#include "Components/SceneComponent.h"
 #include "Engine/World.h"
+#include "GameFramework/Actor.h"
 #include "GameplayEffect.h"
 #include "Input/BFInputBufferRules.h"
 
@@ -317,6 +321,24 @@ void UBFFlaskAbility::Heal(const TCHAR* Trigger)
 	}
 	UE_LOG(LogBossFight, Log, TEXT("BFFlask heal trigger=%s drink=%d hp=%.2f->%.2f charges=%.0f->%.0f frame=%llu time=%.4f"), Trigger, DrinkCount, HPBefore,
 		ASC->GetNumericAttribute(UBFCombatAttributeSet::GetHPAttribute()), ChargesBefore, GetFlaskCharges(), GFrameCounter, GetWorld()->GetTimeSeconds());
+	ExecuteHealCue(*ASC);
+}
+
+void UBFFlaskAbility::ExecuteHealCue(UAbilitySystemComponent& ASC) const
+{
+	ABFPlayerCharacter* Player = Cast<ABFPlayerCharacter>(GetAvatarActorFromActorInfo());
+	if (!Player)
+	{
+		return;
+	}
+	const float Height = Player->FlaskDefinition ? Player->FlaskDefinition->HealCueHeight : 0.f;
+	FGameplayCueParameters Parameters;
+	Parameters.Instigator = Player;
+	Parameters.EffectCauser = Player;
+	// The capsule, not the mesh: the effect stays upright while the body leans into the drink.
+	Parameters.TargetAttachComponent = Player->GetRootComponent();
+	Parameters.Location = Player->GetActorLocation() + FVector::UpVector * Height;
+	ASC.ExecuteGameplayCue(BFGameplayTags::GameplayCue_Player_Flask_Heal, Parameters);
 }
 
 void UBFFlaskAbility::EndAbility(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo, const FGameplayAbilityActivationInfo ActivationInfo, bool bReplicateEndAbility, bool bWasCancelled)
