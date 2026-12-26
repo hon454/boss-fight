@@ -12,18 +12,23 @@
 
 namespace
 {
+	void ExecuteHitCue(const FGameplayTag& CueTag, UAbilitySystemComponent& TargetASC, const UBFAttackDefinition& Attack, AActor* Attacker, FGameplayCueParameters Parameters)
+	{
+		Parameters.SourceObject = &Attack;
+		Parameters.Instigator = Attacker;
+		Parameters.EffectCauser = Attacker;
+		UE_LOG(LogBossFight, Log, TEXT("BFHitSound cue=%s attack=%s attacker=%s target=%s point=%s frame=%llu time=%.4f"), *CueTag.ToString(), *Attack.GetName(), *GetNameSafe(Attacker),
+			*GetNameSafe(TargetASC.GetAvatarActor()), *Parameters.Location.ToCompactString(), GFrameCounter, TargetASC.GetWorld()->GetTimeSeconds());
+		TargetASC.ExecuteGameplayCue(CueTag, Parameters);
+	}
+
 	void ExecuteSlashCue(UAbilitySystemComponent& TargetASC, const UBFAttackDefinition& Attack, AActor* Attacker, const FGameplayEffectContextHandle& Context, const FHitResult* Hit)
 	{
 		const AActor* Target = TargetASC.GetAvatarActor();
 		FGameplayCueParameters Parameters(Context);
-		Parameters.SourceObject = &Attack;
-		Parameters.Instigator = Attacker;
-		Parameters.EffectCauser = Attacker;
 		Parameters.Location = Hit ? FVector(Hit->ImpactPoint) : Target ? Target->GetActorLocation() : FVector::ZeroVector;
 		Parameters.Normal = Hit ? FVector(Hit->ImpactNormal) : FVector::ZeroVector;
-		UE_LOG(LogBossFight, Log, TEXT("BFHitSound cue=%s attack=%s attacker=%s target=%s point=%s frame=%llu time=%.4f"), *BFGameplayTags::GameplayCue_Hit_Slash.GetTag().ToString(),
-			*Attack.GetName(), *GetNameSafe(Attacker), *GetNameSafe(Target), *Parameters.Location.ToCompactString(), GFrameCounter, TargetASC.GetWorld()->GetTimeSeconds());
-		TargetASC.ExecuteGameplayCue(BFGameplayTags::GameplayCue_Hit_Slash, Parameters);
+		ExecuteHitCue(BFGameplayTags::GameplayCue_Hit_Slash, TargetASC, Attack, Attacker, Parameters);
 	}
 }
 
@@ -63,6 +68,10 @@ namespace BFDamageApplication
 				if (bHurt && !bGuarded && Attack.Contact == EBFAttackContact::Slash)
 				{
 					ExecuteSlashCue(TargetASC, Attack, Attacker, Context, Hit);
+				}
+				if (bHurt && !bGuarded && Attack.DamageType == EBFDamageType::Fire)
+				{
+					ExecuteHitCue(BFGameplayTags::GameplayCue_Hit_Fire, TargetASC, Attack, Attacker, FGameplayCueParameters());
 				}
 			}
 		}

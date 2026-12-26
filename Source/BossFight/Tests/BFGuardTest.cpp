@@ -58,6 +58,8 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFGuardBreakOverflowTest, "BossFight.Guard.Gua
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFGuardBlockAtZeroTest, "BossFight.Guard.BlockAtZeroStamina",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFGuardFireSoundTest, "BossFight.Guard.FireSoundsLikeABlow",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFGuardBreakHitTest, "BossFight.Guard.HitDuringGuardBreak",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFGuardRegenTest, "BossFight.Guard.StaminaRegen",
@@ -750,6 +752,43 @@ bool FBFGuardSlashTest::RunTest(const FString& Parameters)
 		TestEqual(FString::Printf(TEXT("%s: slash cues"), What), Cues.Find(BFGameplayTags::GameplayCue_Hit_Slash).Num(), bGuarded ? 0 : 1);
 		TestEqual(FString::Printf(TEXT("%s: shield cues"), What), Cues.Find(BFGameplayTags::GameplayCue_Player_GuardHit).Num(), bGuarded ? 1 : 0);
 		TestEqual(FString::Printf(TEXT("%s: player hit cues"), What), Cues.Find(BFGameplayTags::GameplayCue_Player_Hit_Stagger).Num(), bGuarded ? 0 : 1);
+	}
+	return true;
+}
+
+bool FBFGuardFireSoundTest::RunTest(const FString& Parameters)
+{
+	using namespace BFGuardTestData;
+
+	enum class ECase : uint8 { Holds, Breaks, Dies };
+	for (const EBFDamageType Type : { EBFDamageType::Fire, EBFDamageType::Physical })
+	{
+		for (const ECase Case : { ECase::Holds, ECase::Breaks, ECase::Dies })
+		{
+			FFixture Fixture;
+			if (!Fixture.Spawn(*this) || !Fixture.RaiseGuardAndWait(*this))
+			{
+				return false;
+			}
+			Fixture.Attack->DamageType = Type;
+			if (Case == ECase::Breaks)
+			{
+				Fixture.SetStamina(GuardCost);
+			}
+			if (Case == ECase::Dies)
+			{
+				Fixture.ASC->SetNumericAttributeBase(UBFCombatAttributeSet::GetHPAttribute(), 1.f);
+			}
+			const BFTestCues::FRecorder Cues(*Fixture.Player);
+			Fixture.HitInFrame(FromFront);
+			const bool bFire = Type == EBFDamageType::Fire;
+			const FString What = FString::Printf(TEXT("%s the guard %s"), bFire ? TEXT("Fire") : TEXT("A blow"), Case == ECase::Holds ? TEXT("holds") : Case == ECase::Breaks ? TEXT("breaks on") : TEXT("dies behind"));
+			TestTrue(What + TEXT(": it is guarded"), Fixture.Attacker->WasLastHitGuarded());
+			TestEqual(What + TEXT(": shield sounds"), Cues.Find(BFGameplayTags::GameplayCue_Player_GuardHit).Num(), Case == ECase::Holds ? 1 : 0);
+			TestEqual(What + TEXT(": guard break sounds"), Cues.Find(BFGameplayTags::GameplayCue_Player_GuardBreak).Num(), Case == ECase::Breaks ? 1 : 0);
+			TestEqual(What + TEXT(": bursts of flame"), Cues.Find(BFGameplayTags::GameplayCue_Hit_Fire).Num(), 0);
+			Fixture.LowerGuard();
+		}
 	}
 	return true;
 }

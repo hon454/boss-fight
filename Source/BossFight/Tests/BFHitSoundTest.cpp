@@ -3,6 +3,7 @@
 #if WITH_EDITOR && WITH_DEV_AUTOMATION_TESTS
 
 #include "AbilitySystem/BFAbilitySystemComponent.h"
+#include "AbilitySystem/BFCombatAttributeSet.h"
 #include "AbilitySystem/BFGameplayTags.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "Character/BFBossCharacter.h"
@@ -16,6 +17,8 @@
 #include "Tests/BFTestWorld.h"
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFDragonHitSoundTest, "BossFight.HitSound.DragonClawsCutThePlayer",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFFireHitCueTest, "BossFight.HitSound.OnlyFireBurnsThePlayer",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFSwordHitSoundTest, "BossFight.HitSound.SwordCutsTheDragon",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
@@ -112,6 +115,44 @@ bool FBFDragonHitSoundTest::RunTest(const FString& Parameters)
 		}
 	}
 	TestEqual(TEXT("Claws checked"), ClawsChecked, static_cast<int32>(UE_ARRAY_COUNT(Claws)));
+	return true;
+}
+
+bool FBFFireHitCueTest::RunTest(const FString& Parameters)
+{
+	using namespace BFHitSoundTestData;
+
+	enum class ECase : uint8 { Lands, Kills, Dodged };
+	int32 FireChecked = 0;
+	for (const UBFAttackDefinition* Attack : LoadDragonHits())
+	{
+		const bool bFire = Attack->DamageType == EBFDamageType::Fire;
+		FireChecked += bFire ? 1 : 0;
+		for (const ECase Case : { ECase::Lands, ECase::Kills, ECase::Dodged })
+		{
+			FFighters Fighters;
+			if (!Fighters.Spawn(*this))
+			{
+				return false;
+			}
+			UBFAbilitySystemComponent& PlayerASC = *Fighters.Player->GetBFAbilitySystemComponent();
+			if (Case == ECase::Kills)
+			{
+				PlayerASC.SetNumericAttributeBase(UBFCombatAttributeSet::GetHPAttribute(), 1.f);
+			}
+			if (Case == ECase::Dodged)
+			{
+				PlayerASC.AddLooseGameplayTag(BFGameplayTags::State_IFrames);
+			}
+			const BFTestCues::FRecorder Cues(*Fighters.Player);
+			BFDamageApplication::ApplyAttackDamage(*Fighters.Dragon->GetBFAbilitySystemComponent(), PlayerASC, Fighters.DamageEffect, *Attack, 1.f, nullptr);
+			const FString What = Attack->GetName() + (Case == ECase::Lands ? TEXT(" lands") : Case == ECase::Kills ? TEXT(" kills") : TEXT(" is dodged"));
+			TestEqual(What + TEXT(": fire hit cues"), Cues.Find(BFGameplayTags::GameplayCue_Hit_Fire).Num(), bFire && Case != ECase::Dodged ? 1 : 0);
+			TestEqual(What + TEXT(": pain voices"), Cues.Find(FGameplayTag::RequestGameplayTag(TEXT("GameplayCue.Player.Hit"))).Num(), Case == ECase::Lands ? 1 : 0);
+			TestEqual(What + TEXT(": death cries"), Cues.Find(BFGameplayTags::GameplayCue_Player_Death).Num(), Case == ECase::Kills ? 1 : 0);
+		}
+	}
+	TestTrue(TEXT("The dragon has fire attacks"), FireChecked > 0);
 	return true;
 }
 

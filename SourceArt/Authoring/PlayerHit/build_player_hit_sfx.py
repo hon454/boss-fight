@@ -1,14 +1,15 @@
 # Builds the player hit sounds: one GameplayCueNotify_Burst per hit grade for unguarded physical hits, one per hit grade for
 # unguarded fire hits, one for a guard hit and one for a guard break. Each Burst plays its sound attached to the player.
 # ABFPlayerCharacter executes the cues in C++ when the hit lands (GameplayCue.Player.Hit.<Grade>, GameplayCue.Player.Hit.Fire.<Grade>,
-# GameplayCue.Player.GuardHit, GameplayCue.Player.GuardBreak). A physical hit plays an armor impact with a pain voice. A fire hit
-# plays only the voice, since the breath and the fireball carry their own fire sound. A physical hit that cuts (a claw swipe) also
+# GameplayCue.Player.GuardHit, GameplayCue.Player.GuardBreak, for a blow and for fire). A physical hit plays an armor impact
+# with a pain voice. A fire hit plays only the voice: GameplayCue.Hit.Fire carries the burst of flame and its sound
+# (HitEffects/build_fire_hit.py), and this script imports the wave. A physical hit that cuts (a claw swipe) also
 # plays only the voice: GameplayCue.Hit.Slash carries the sound of the cut (HitSounds/build_hit_sounds.py).
 # MS_Player_GuardHit and MS_Player_Grunt_Light are MetaSounds that pick one of four waves at random without repeating the last one.
 # Run in the editor with Tools\Editor.ps1 python:
 #   exec(open(unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_dir())+'SourceArt/Authoring/PlayerHit/build_player_hit_sfx.py', encoding='utf-8').read())
 #   result = await build_player_hit_sfx(call_tool)
-# The waves are generated with ElevenLabs, see SourceArt/Generated/PlayerHit/, PlayerGuardHit/ and PlayerGuardBreak/README.md.
+# The waves are generated with ElevenLabs, see SourceArt/Generated/PlayerHit/, PlayerGuardHit/, PlayerGuardBreak/ and PlayerFireHit/README.md.
 import unreal
 
 PLAYER = '/Game/_BossFight/Player'
@@ -16,6 +17,8 @@ PLAYER = '/Game/_BossFight/Player'
 SOUND_VOLUME = 0.5
 # Voice 1 alone, as loud as it is inside SW_Player_Hit_Stagger (-0.9 dB, measured against that wave).
 CUT_VOICE_VOLUME = 0.45
+# As loud as SW_Player_Hit_LargeBlow at SOUND_VOLUME, by momentary loudness.
+FIRE_HIT_VOLUME = 0.4
 WAVES = [
     {'folder': PLAYER + '/Audio/Hit', 'name': 'SW_Player_Hit_Stagger', 'source': 'SourceArt/Generated/PlayerHit/SW_Player_Hit_Stagger.wav'},
     {'folder': PLAYER + '/Audio/Hit', 'name': 'SW_Player_Hit_SmallBlow', 'source': 'SourceArt/Generated/PlayerHit/SW_Player_Hit_SmallBlow.wav'},
@@ -23,6 +26,7 @@ WAVES = [
     {'folder': PLAYER + '/Audio/Guard', 'name': 'SW_Player_GuardBreak', 'source': 'SourceArt/Generated/PlayerGuardBreak/SW_Player_GuardBreak.wav'},
     {'folder': PLAYER + '/Audio/Hit', 'name': 'SW_Player_Grunt_Pain', 'source': 'SourceArt/Generated/PlayerHit/SW_Player_Grunt_Pain.wav'},
     {'folder': PLAYER + '/Audio/Hit', 'name': 'SW_Player_Grunt_Heavy', 'source': 'SourceArt/Generated/PlayerHit/SW_Player_Grunt_Heavy.wav'},
+    {'folder': PLAYER + '/Audio/Hit', 'name': 'SW_Player_Hit_Fire', 'source': 'SourceArt/Generated/PlayerFireHit/SW_Player_Hit_Fire.wav', 'volume': FIRE_HIT_VOLUME},
 ] + [{'folder': PLAYER + '/Audio/Guard', 'name': 'SW_Player_GuardHit_%02d' % i, 'source': 'SourceArt/Generated/PlayerGuardHit/SW_Player_GuardHit_%02d.wav' % i}
      for i in range(1, 5)] \
   + [{'folder': PLAYER + '/Audio/Hit', 'name': 'SW_Player_Grunt_Light_%02d' % i, 'source': 'SourceArt/Generated/PlayerHit/SW_Player_Grunt_Light_%02d.wav' % i,

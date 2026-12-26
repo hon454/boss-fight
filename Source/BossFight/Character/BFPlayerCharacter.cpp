@@ -586,12 +586,7 @@ void ABFPlayerCharacter::HandleGuardedHit(const UBFAttackDefinition& Attack, AAc
 	Payload.OptionalObject = &Attack;
 	Payload.EventMagnitude = Attack.GuardStaminaCost;
 	ASC->HandleGameplayEvent(EventTag, &Payload);
-	// The shield sounds only for a physical blow. A blocked fire attack is heard through its own fire sound.
-	if (Attack.DamageType == EBFDamageType::Physical)
-	{
-		ExecuteHitSoundCue(Result.Outcome == EBFGuardOutcome::GuardBreak ? BFGameplayTags::GameplayCue_Player_GuardBreak : BFGameplayTags::GameplayCue_Player_GuardHit,
-			&Attack, Attacker);
-	}
+	ExecuteHitSoundCue(Result.Outcome == EBFGuardOutcome::GuardBreak ? BFGameplayTags::GameplayCue_Player_GuardBreak : BFGameplayTags::GameplayCue_Player_GuardHit, &Attack, Attacker);
 }
 
 void ABFPlayerCharacter::HandleDamaged(const FGameplayEffectContextHandle& Context, float Damage)
@@ -604,7 +599,6 @@ void ABFPlayerCharacter::ExecuteHitSoundCue(const FGameplayEffectContextHandle& 
 {
 	const UBFAttackDefinition* Attack = Cast<UBFAttackDefinition>(Context.GetSourceObject());
 	// The grade picks the impact weight and the pain voice. An attack without a definition reacts as a stagger, so it sounds like one.
-	// A fire hit plays only the voice: the breath and the fireball carry their own fire sound, and an armor impact would not fit.
 	const bool bFire = Attack && Attack->DamageType == EBFDamageType::Fire;
 	FGameplayTag CueTag;
 	switch (BFHitReactionRules::GetHitGrade(Attack))
