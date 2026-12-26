@@ -15,6 +15,8 @@ struct FBFTuningStyle
 	FTextBlockStyle Small;
 	FButtonStyle Button;
 	FButtonStyle ButtonOn;
+	// A switch that is off, next to one that is on.
+	FButtonStyle ButtonOff;
 	FButtonStyle ButtonAccent;
 	FButtonStyle ButtonDanger;
 	FButtonStyle ButtonBare;

@@ -78,6 +78,7 @@ const TArray<FBFAssetPrefix>& BFAssetRules::GetAssetPrefixes()
 		{ { TEXT("/Script/MetasoundEngine"), TEXT("MetaSoundSource") }, TEXT("MS_") },
 		{ { TEXT("/Script/Engine"), TEXT("SoundAttenuation") }, TEXT("ATT_") },
 		{ { TEXT("/Script/Engine"), TEXT("SoundConcurrency") }, TEXT("SCON_") },
+		{ { TEXT("/Script/Engine"), TEXT("SoundClass") }, TEXT("SC_") },
 	};
 	return Prefixes;
 }

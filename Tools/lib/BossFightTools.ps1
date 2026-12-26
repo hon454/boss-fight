@@ -133,6 +133,16 @@ function Get-BFWorkspace {
     }
 }
 
+function Get-BFSoundArgs {
+    # The editor arguments of the sound switches (Source/BossFightTuning/BFSoundSwitches.h). The speaker is off by default.
+    param([switch]$Speaker, [ValidateSet('All', 'BGM', 'SFX', 'None')][string]$GameSound = 'All')
+    $result = @()
+    if (-not $Speaker) { $result += '-BFSpeaker=0' }
+    if ($GameSound -in @('SFX', 'None')) { $result += '-BFBGM=0' }
+    if ($GameSound -in @('BGM', 'None')) { $result += '-BFSFX=0' }
+    return , $result
+}
+
 function Get-BFEngineRoot {
     param([string]$Project, [string]$Override)
     if ($Override) { return (ConvertTo-BFPath $Override) }

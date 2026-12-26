@@ -4,6 +4,7 @@
 #include "AbilitySystem/BFPlayerAttributeSet.h"
 #include "AbilitySystemComponent.h"
 #include "BFCheatSubsystem.h"
+#include "BFSoundSwitches.h"
 #include "BFTuningApply.h"
 #include "BFTuningNames.h"
 #include "BFTuningStyle.h"
@@ -198,6 +199,7 @@ void FBFTuningPanel::DrawSmallWindow(UBFTuningSubsystem& Tuning)
 	SlateIM::MaxWidth(SmallWindowWidth);
 	SlateIM::BeginBorder(&FBFTuningStyle::Get().Window, { .ContentPadding = FMargin(0.f, 6.f) });
 	DrawHeader(Tuning);
+	DrawSound();
 	DrawLine();
 	DrawPins(Tuning);
 	DrawLine();
@@ -247,6 +249,31 @@ void FBFTuningPanel::DrawHeader(UBFTuningSubsystem& Tuning)
 		FillText(Message, Style.Dim, Style.Small);
 		EndRow();
 	}
+}
+
+void FBFTuningPanel::DrawSound()
+{
+	struct FSwitch
+	{
+		EBFSoundSwitch Switch;
+		const TCHAR* Name;
+		const TCHAR* Note;
+	};
+	const FBFTuningStyle& Style = FBFTuningStyle::Get();
+	BeginRow();
+	FillText(TEXT("소리"), Style.Bright, Style.Text);
+	for (const FSwitch& Each : { FSwitch{ EBFSoundSwitch::Speaker, TEXT("스피커"), TEXT("꺼도 녹음에는 소리가 남습니다") },
+		FSwitch{ EBFSoundSwitch::BGM, TEXT("BGM"), TEXT("게임의 음악입니다. 꺼도 곡은 계속 나아갑니다") },
+		FSwitch{ EBFSoundSwitch::SFX, TEXT("SFX"), TEXT("음악 말고 게임의 모든 소리입니다") } })
+	{
+		const bool bOn = BFSoundSwitches::IsOn(Each.Switch);
+		SlateIM::SetToolTip(FString::Printf(TEXT("%s: %s\n%s"), Each.Name, bOn ? TEXT("켜짐. 누르면 끕니다") : TEXT("꺼짐. 누르면 켭니다"), Each.Note));
+		if (Button(Each.Name, bOn ? Style.ButtonOn : Style.ButtonOff, FMargin(3.f, 0.f, 0.f, 0.f)))
+		{
+			BFSoundSwitches::Set(Each.Switch, !bOn);
+		}
+	}
+	EndRow();
 }
 
 const UBFBossAttackDefinition* FBFTuningPanel::GetChosenAttack(UBFTuningSubsystem& Tuning) const

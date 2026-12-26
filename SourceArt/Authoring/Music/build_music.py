@@ -4,6 +4,7 @@
 #   exec(open(unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_dir())+'SourceArt/Authoring/Music/build_music.py', encoding='utf-8').read())
 #   result = await build_music(call_tool)
 # For one track without the MetaSound: result = await build_track(call_tool, TITLE)
+# For the sound class alone: result = set_class()
 # The waves are the files the user picked, unchanged, see the README.md of each in SourceArt/Generated.
 # MS_Music knows no track: UBFMusicComponent passes the wave, the loop and the gain from the data asset, so another track needs only another
 # entry like BATTLE and TITLE. The graph changes the gain itself, on the audio render thread. An audio component's own fade stands still while
@@ -22,6 +23,9 @@ _get = _HELPERS['_get']
 FOLDER = '/Game/_BossFight/Shared/Music'
 SOURCE_FOLDER = 'SourceArt/Generated/'
 SOUND = 'MS_Music'
+# Tells the music from every other sound, which has no class of its own (spec Q-095). The sound switches of BossFightTuning load it by its path.
+CLASS = 'SC_Music'
+DEFAULT_CLASS = '/Engine/EngineSounds/Master'
 # The whole wave stays in memory, compressed, so neither the start nor the jump back to the loop start waits for the disk.
 LOADING = unreal.SoundWaveLoadingBehavior.FORCE_INLINE
 SAMPLE_RATE = 48000
@@ -108,6 +112,23 @@ async def _import_wave(call_tool, track):
     return wave
 
 
+def _build_class():
+    sound_class = unreal.load_asset(FOLDER + '/' + CLASS)
+    if not sound_class:
+        sound_class = unreal.AssetToolsHelpers.get_asset_tools().create_asset(CLASS, FOLDER, unreal.SoundClass, unreal.SoundClassFactory())
+    # The music sounds as it does in the engine's default class, which a new class differs from.
+    sound_class.set_editor_property('properties', unreal.load_asset(DEFAULT_CLASS).get_editor_property('properties'))
+    _save(sound_class)
+    return sound_class
+
+
+def set_class():
+    sound = unreal.load_asset(FOLDER + '/' + SOUND)
+    sound.set_editor_property('sound_class_object', _build_class())
+    _save(sound)
+    return sound.get_editor_property('sound_class_object').get_path_name()
+
+
 async def _build_metasound(call_tool):
     path = FOLDER + '/' + SOUND
     if unreal.EditorAssetLibrary.does_asset_exist(path) and not unreal.EditorAssetLibrary.delete_asset(path):
@@ -144,6 +165,7 @@ async def _build_metasound(call_tool):
     sound = unreal.load_asset(path)
     sound.set_editor_property('priority', PRIORITY)
     _save(sound)
+    set_class()
     return sound
 
 

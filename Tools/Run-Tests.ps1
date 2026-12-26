@@ -10,7 +10,7 @@
   3. In a full run, when the branch changed Source/ or BossFight.uproject since it left -TargetBranch (documents do not
      count), compiles the game target for Shipping. No packaging. A failure ends the run (exit 1) before the tests.
   4. Runs: UnrealEditor-Cmd.exe <uproject> -ExecCmds="Automation RunTests <Filter>;Quit" -unattended -nullrhi -nosplash
-     -nopause -abslog=<log> (docs/developing/code-standards/testing.md, the section on running automation tests from the command line).
+     -nopause -BFSpeaker=0 -abslog=<log> (docs/developing/code-standards/testing.md, the section on running automation tests from the command line).
   5. Reads the log: "Found N automation tests" and one "Test Completed. Result={...}" line per test.
   6. Writes <worktree>\context\test-results\<HEAD hash>.json for a full run: the default filter, with the build, on a
      clean worktree. Any other run writes <HEAD hash>-<time>-partial.json, so the full record of the commit stays.
@@ -123,7 +123,7 @@ if ($rec.shipping.required) {
 $engine = Get-BFEngineRoot -Project $project -Override $EngineRoot
 $exe = Join-Path $engine 'Engine\Binaries\Win64\UnrealEditor-Cmd.exe'
 if (-not (Test-Path -LiteralPath $exe)) { throw "UnrealEditor-Cmd.exe not found: $exe" }
-$argLine = ('"{0}" -ExecCmds="Automation RunTests {1};Quit" -unattended -nullrhi -nosplash -nopause -abslog="{2}"' -f $project, $Filter, $log)
+$argLine = ('"{0}" -ExecCmds="Automation RunTests {1};Quit" -unattended -nullrhi -nosplash -nopause {3} -abslog="{2}"' -f $project, $Filter, $log, ((Get-BFSoundArgs) -join ' '))
 Write-Host ("Run: {0} {1}" -f $exe, $argLine)
 $proc = Start-Process -FilePath $exe -ArgumentList $argLine -NoNewWindow -PassThru -RedirectStandardOutput $stdout
 $null = $proc.Handle  # Windows PowerShell 5.1 loses ExitCode unless the handle is opened while the process runs.

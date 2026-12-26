@@ -60,6 +60,7 @@ FBFTuningStyle::FBFTuningStyle()
 
 	Button = MakeButton(Dark, Edge, Edge, Bright);
 	ButtonOn = MakeButton(White, White, White, Ink);
+	ButtonOff = MakeButton(Dark, Edge, Edge, Dim);
 	ButtonAccent = MakeButton(Accent, Hex(TEXT("FFBC80")), Accent, Ink);
 	ButtonDanger = MakeButton(Hex(TEXT("3A1B18")), Hex(TEXT("5A2621")), Hex(TEXT("A5453A")), Hex(TEXT("FF9A8C")));
 	ButtonBare = MakeButton(FLinearColor::Transparent, Dark, FLinearColor::Transparent, Bright);

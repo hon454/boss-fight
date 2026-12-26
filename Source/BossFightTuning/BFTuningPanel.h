@@ -34,6 +34,7 @@ private:
 
 	void DrawSmallWindow(UBFTuningSubsystem& Tuning);
 	void DrawHeader(UBFTuningSubsystem& Tuning);
+	void DrawSound();
 	void DrawPins(UBFTuningSubsystem& Tuning);
 	void DrawPin(UBFTuningSubsystem& Tuning, const FString& PinId);
 	void DrawCheats(UBFCheatSubsystem& Cheats);

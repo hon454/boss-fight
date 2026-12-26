@@ -13,6 +13,9 @@
     list      Lists the engine toolsets.
     describe  Describes toolsets with their tool schemas: -Toolset <name>[,<name>...].
 
+  - start opens the editor with the speaker off, so it does not disturb the user of this PC. The game still makes its
+    sound, and a recording of the output has it. -Speaker turns the speaker on. -GameSound All, BGM, SFX or None picks
+    what the game makes (default All). Change them later with the console: bf.Sound.Speaker, bf.Sound.BGM, bf.Sound.SFX 0|1.
   - Port: <Main> = 8000, <Main>WorkTree<N> = 8000 + N.
   - Each call opens its own connection to http://127.0.0.1:<port>/mcp, so the editor can be stopped and started
     at any time. Each call first checks that the editor has this workspace's project open, and refuses otherwise.
@@ -22,6 +25,8 @@
 
 .EXAMPLE
   powershell -NoProfile -ExecutionPolicy Bypass -File Tools\Editor.ps1 start -Workspace G:\BossFightWorkTree1
+.EXAMPLE
+  powershell -NoProfile -ExecutionPolicy Bypass -File Tools\Editor.ps1 start -Workspace G:\BossFightWorkTree1 -Speaker -GameSound SFX
 .EXAMPLE
   powershell -NoProfile -ExecutionPolicy Bypass -File Tools\Editor.ps1 python -Workspace G:\BossFightWorkTree1 -Code "unreal.Paths.project_dir()"
 .EXAMPLE
@@ -42,6 +47,9 @@ param(
     [int]$MaxPrint = 20000,
     [string]$EngineRoot,
     [string[]]$ExtraArgs = @(),
+    [switch]$Speaker,
+    [ValidateSet('All', 'BGM', 'SFX', 'None')]
+    [string]$GameSound = 'All',
     [int]$StartTimeoutSec = 300,
     [int]$StopTimeoutSec = 120,
     [switch]$IgnoreRecordingLock
@@ -157,7 +165,8 @@ switch ($Command) {
         $engine = Get-BFEngineRoot -Project $ws.Project -Override $EngineRoot
         $exe = Join-Path $engine 'Engine\Binaries\Win64\UnrealEditor.exe'
         if (-not (Test-Path $exe)) { throw "UnrealEditor.exe not found: $exe" }
-        $argList = @(('"{0}"' -f $ws.Project), ("-ModelContextProtocolPort={0}" -f $ws.Port)) + $ExtraArgs
+        $argList = @(('"{0}"' -f $ws.Project), ("-ModelContextProtocolPort={0}" -f $ws.Port)) +
+            (Get-BFSoundArgs -Speaker:$Speaker -GameSound $GameSound) + $ExtraArgs
         $proc = Start-Process -FilePath $exe -ArgumentList $argList -PassThru
         Write-Host ("Started PID {0}: {1} {2}" -f $proc.Id, $exe, ($argList -join ' '))
         Write-Host ("Capture lock line for this editor: {0}" -f (Get-BFRecordingLockLine -Session '<session>' -Workspace $ws.Root -ProcessId $proc.Id))
