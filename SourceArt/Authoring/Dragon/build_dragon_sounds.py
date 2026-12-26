@@ -8,7 +8,8 @@
 #   g = {}; exec(open(PATH, encoding='utf-8').read(), g); await g['build'](call_tool)
 # After a clip changes, run g['swings'](), g['mouths']() and g['bodies'](): they measure the clips again. g['check'](), g['check_voices']() and
 # g['check_bodies']() only compare the montages with the clips. await g['voice'](call_tool) builds the voice alone, and with names only those voices
-# and the montages that hold them. await g['body'](call_tool) builds the sounds of the jump and of the rearing alone.
+# and the montages that hold them. await g['body'](call_tool) builds the sounds of the jump and of the rearing alone, and
+# await g['awakening'](call_tool) those of the awakening: its steps and its rearing.
 import importlib
 import math
 import sys
@@ -40,6 +41,9 @@ CLAWS = ['SW_Dragon_ClawSwing_%02d' % i for i in range(1, 5)]
 SOUNDS = {
     'Footstep/MS_Dragon_FootstepLight': {'waves': STEPS, 'gain': 0.19, 'pitch': 0.0, 'stray': 0.3, 'far': False},
     'Footstep/MS_Dragon_FootstepHeavy': {'waves': STEPS, 'gain': 0.30, 'pitch': -2.0, 'stray': 0.3, 'far': False},
+    # The intro films the awakening from 25 m. There a step is as loud as the growls of the waking dragon (loudest 0.4 s, K-weighted) and 10 dB
+    # below its roar (spec Q-106). It is 'far', so it is not louder for a player who stands closer when no intro comes before the fight.
+    'Footstep/MS_Dragon_FootstepAwaken': {'waves': STEPS, 'gain': 0.95, 'pitch': 0.0, 'stray': 0.3, 'far': True},
     'Swing/MS_Dragon_ClawSwing': {'waves': CLAWS, 'gain': 0.46, 'pitch': 0.0, 'stray': 0.3, 'far': True},
     # Its loudest moment comes a second after its start, so a larger change of pitch would move it off the tail.
     'Swing/MS_Dragon_TailSwing': {'waves': ['SW_Dragon_TailSwing'], 'gain': 0.62, 'pitch': 0.0, 'stray': 0.3, 'far': True},
@@ -50,6 +54,7 @@ SOUNDS = {
     'Slam/MS_Dragon_DiveSlam': {'waves': ['SW_Dragon_DiveSlam'], 'gain': 1.15, 'pitch': 0.0, 'stray': 0.5, 'far': True},
     'Body/MS_Dragon_TakeOff': {'waves': ['SW_Dragon_TakeOff'], 'gain': 1.41, 'pitch': 0.0, 'stray': 0.3, 'far': True},
     'Body/MS_Dragon_RearUp': {'waves': ['SW_Dragon_RearUp'], 'gain': 0.69, 'pitch': 0.0, 'stray': 0.3, 'far': True},
+    'Body/MS_Dragon_AwakenRearUp': {'waves': ['SW_Dragon_RearUp'], 'gain': 0.69, 'pitch': 0.0, 'stray': 0.3, 'far': True},
 }
 # (full volume up to here, then fading over this distance), cm from the camera. At 30 m a step and the breath are 5 dB down and still heard. What
 # is 'far' carries as far as the claw slam does (ATT_Dragon_ClawSlam): it warns from far away, or it rides a limb whose way to the camera
@@ -70,6 +75,9 @@ CUES = {
     'Bite': {'tag': 'GameplayCue.Dragon.Bite', 'sound': 'Swing/MS_Dragon_Bite', 'bone': 'Head', 'lead': 0.17, 'seconds': 0.85},
     'TakeOff': {'tag': 'GameplayCue.Dragon.TakeOff', 'sound': 'Body/MS_Dragon_TakeOff', 'bone': 'Pelvis', 'lead': 0.403, 'seconds': 2.55},
     'RearUp': {'tag': 'GameplayCue.Dragon.RearUp', 'sound': 'Body/MS_Dragon_RearUp', 'bone': 'Spine_03', 'lead': 0.419, 'seconds': 2.05},
+    # Shorter than its wave, which has all but died away by then. As the intro ends, it takes the awakening back to 7.0 s (resume_awaken_at_seconds
+    # less black_seconds of build_dragon_intro.py). A notify that reached past that place would push the dragon off the floor a second time.
+    'AwakenRearUp': {'tag': 'GameplayCue.Dragon.AwakenRearUp', 'sound': 'Body/MS_Dragon_AwakenRearUp', 'bone': 'Spine_03', 'lead': 0.419, 'seconds': 1.35},
 }
 TRACK = 'Swing'
 # The sound of every hit window of an attack that swings or bites, in the order of time. The slams, the landings and the fire have cues of their own.
@@ -170,18 +178,22 @@ async def assets(call_tool, sounds=SOUNDS):
     concurrency = _concurrency()
     if sounds is SOUNDS:
         _release(['%s/GC_Dragon_%s' % (patterns.CUES, name) for name in ('Breath', 'FlameSweep', 'BackJumpBreath', 'RushCombo', 'FireballLaunch', 'FireballExplosion', 'DiveSlam', *CUES)]
-                 + [ground.FOLDER + '/GC_Dragon_Footfall' + strength for strength in ground.TAGS])
+                 + [ground.cue_path(strength) for strength in ground.TAGS])
     waves = {(path.rsplit('/', 1)[0], wave): spec['gain'] for path, spec in sounds.items() for wave in spec['waves']}
     for (folder, wave) in waves:
         # The MetaSound carries the volume: a wave player ignores that of the wave.
         await sfx._import_wave(call_tool, {'folder': AUDIO + '/' + folder, 'name': wave, 'source': SOURCE + wave + '.wav', 'volume': 1.0, 'loading': hits.LOADING})
     for path, spec in sounds.items():
-        sound = await _metasound(call_tool, path, spec)
-        sound.set_editor_property('attenuation_settings', far if spec['far'] else body)
-        if path.startswith('Footstep/'):
-            sound.set_editor_property('concurrency_set', [concurrency])
-        sfx._save(sound)
+        await _placed_sound(call_tool, path, spec, far if spec['far'] else body, concurrency)
     return len(waves)
+
+
+async def _placed_sound(call_tool, path, spec, attenuation, concurrency):
+    sound = await _metasound(call_tool, path, spec)
+    sound.set_editor_property('attenuation_settings', attenuation)
+    if path.startswith('Footstep/'):
+        sound.set_editor_property('concurrency_set', [concurrency])
+    sfx._save(sound)
 
 
 # --- The cues.
@@ -520,37 +532,52 @@ async def voice(call_tool, names=tuple(VOICES)):
 
 
 # --- The body's own movements (spec Q-097): the jump off the floor, for which the hind paws push together, and the forepaws that leave the floor
-# as the dragon rears up. Montage -> (cue of CUES, the paws).
+# as the dragon rears up. Montage -> (cue of CUES, the paws, which of the times that a paw leaves the floor).
 BODY_TRACK = 'Body'
-BODIES = {'AM_Dragon_BackJumpBreath': ('TakeOff', 'Hind'), 'AM_Dragon_DiveSlam': ('TakeOff', 'Hind'), 'AM_Dragon_RearingFireballs': ('RearUp', 'Fore')}
+BODIES = {'AM_Dragon_BackJumpBreath': ('TakeOff', 'Hind', 0), 'AM_Dragon_DiveSlam': ('TakeOff', 'Hind', 0), 'AM_Dragon_RearingFireballs': ('RearUp', 'Fore', 0),
+          'AM_Dragon_Equip': ('AwakenRearUp', 'Fore', -1)}
 
 
 def body_plan(name):
     """[(start, end, tag)] of the body's sound of one montage: its loudest moment falls on the first of the two paws that leaves the floor."""
-    kind, paws = BODIES[name]
+    kind, paws, which = BODIES[name]
     found = ground.contacts(EAL.load_asset('%s/Montages/%s' % (D, name)))
-    start = min(found[paws + side, 'off'][0] for side in ('Left', 'Right')) - CUES[kind]['lead']
+    start = min(found[paws + side, 'off'][which] for side in ('Left', 'Right')) - CUES[kind]['lead']
     return [(start, start + CUES[kind]['seconds'], CUES[kind]['tag'])]
 
 
 def check_bodies():
-    return _check_track(BODIES, body_plan, [CUES[kind]['tag'] for kind, _ in BODIES.values()])
+    return _check_track(BODIES, body_plan, [CUES[kind]['tag'] for kind, _, _ in BODIES.values()])
 
 
-def bodies():
-    _fill_track(BODY_TRACK, BODIES, body_plan)
+def bodies(names=BODIES):
+    _fill_track(BODY_TRACK, names, body_plan)
     return check_bodies()
 
 
 async def body(call_tool):
     """The body's sounds alone: the waves, the MetaSounds, the cues and their places."""
-    names = dict.fromkeys(kind for kind, _ in BODIES.values())
+    names = dict.fromkeys(kind for kind, _, _ in BODIES.values())
     _release(['%s/GC_Dragon_%s' % (patterns.CUES, name) for name in names])
     await assets(call_tool, {CUES[name]['sound']: SOUNDS[CUES[name]['sound']] for name in names})
     for name in names:
         _sound_cue(name, CUES[name]['tag'], CUES[name]['sound'], CUES[name]['bone'])
         sfx._save(EAL.load_asset('%s/GC_Dragon_%s' % (patterns.CUES, name)))
     return bodies()
+
+
+async def awakening(call_tool):
+    """The sounds of the awakening's steps and of its rearing: the MetaSounds, from waves that are there, the cues and their places."""
+    steps, rearing = 'Footstep/MS_Dragon_FootstepAwaken', CUES['AwakenRearUp']
+    _release([ground.cue_path('Awaken'), patterns.CUES + '/GC_Dragon_AwakenRearUp'])
+    body, far = EAL.load_asset(AUDIO + '/ATT_Dragon_Body'), EAL.load_asset(hits.SLAM + '/ATT_Dragon_ClawSlam')
+    concurrency = EAL.load_asset(AUDIO + '/Footstep/SCON_Dragon_Footstep')
+    for path in (steps, rearing['sound']):
+        await _placed_sound(call_tool, path, SOUNDS[path], far if SOUNDS[path]['far'] else body, concurrency)
+    ground.cue('Awaken')
+    _sound_cue('AwakenRearUp', rearing['tag'], rearing['sound'], rearing['bone'])
+    sfx._save(EAL.load_asset(patterns.CUES + '/GC_Dragon_AwakenRearUp'))
+    return {'steps': ground.steps(['Montages/AM_Dragon_Equip']), 'bodies': bodies(['AM_Dragon_Equip'])}
 
 
 async def build(call_tool):

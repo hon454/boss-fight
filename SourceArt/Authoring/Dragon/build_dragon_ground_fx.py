@@ -21,7 +21,10 @@ patterns, roar = landing.patterns, landing.roar
 EAL, LIB, D = unreal.EditorAssetLibrary, unreal.AnimationLibrary, patterns.D
 
 FOLDER = roar.FX + '/Ground'
-TAGS = {'Heavy': 'GameplayCue.Dragon.Footfall.Heavy', 'Light': 'GameplayCue.Dragon.Footfall.Light'}
+TAGS = {'Heavy': 'GameplayCue.Dragon.Footfall.Heavy', 'Light': 'GameplayCue.Dragon.Footfall.Light', 'Awaken': 'GameplayCue.Dragon.Footfall.Awaken'}
+# The steps of the awakening have a sound of their own, for the far cameras of the intro (spec Q-106). Their dust is that of a light step.
+DUST_OF = {'Heavy': 'Heavy', 'Light': 'Light', 'Awaken': 'Light'}
+CUE_FOLDERS = {'Heavy': FOLDER, 'Light': FOLDER, 'Awaken': patterns.CUES}
 
 # --- Values. This dust marks no hit area, so it must not look like the dust of a strike: RimFrom near 0 fills the ground around the paw evenly
 # instead of drawing a ring, and the dust hardly travels. The puffs stay below the player's waist. The longest life is 1.3 times Life.
@@ -73,9 +76,9 @@ STEPS = {
     'Montages/AM_Dragon_TurnLeftClawSwipe': [('Heavy', 'ForeRight', 'on', slice(0, 1))],
     'Montages/AM_Dragon_TurnRightClawSwipe': [('Heavy', 'ForeLeft', 'on', slice(0, 1))],
     'Montages/AM_Dragon_Roar': [('Heavy', 'ForeLeft', 'on', ALL), ('Heavy', 'ForeRight', 'on', ALL)],
-    # The awakening: the paws are set down one by one, and the forepaws come down hard after the roar.
-    'Montages/AM_Dragon_Equip': [('Light', 'ForeLeft', 'on', slice(0, 2)), ('Light', 'ForeRight', 'on', slice(0, 1)), ('Light', 'HindLeft', 'on', ALL),
-                                 ('Light', 'HindRight', 'on', ALL), ('Heavy', 'ForeLeft', 'on', slice(2, 3)), ('Heavy', 'ForeRight', 'on', slice(1, 2))],
+    # The awakening: the paws are set down one by one in the intro. In the fight the forepaws come down hard after the roar, and a hind paw follows.
+    'Montages/AM_Dragon_Equip': [('Awaken', 'ForeLeft', 'on', slice(0, 2)), ('Awaken', 'ForeRight', 'on', slice(0, 1)), ('Awaken', 'HindLeft', 'on', ALL),
+                                 ('Awaken', 'HindRight', 'on', slice(0, 1)), ('Light', 'HindRight', 'on', slice(1, 2)), ('Heavy', 'ForeLeft', 'on', slice(2, 3)), ('Heavy', 'ForeRight', 'on', slice(1, 2))],
     # The right forepaw comes down far ahead for the stance and slides back after the breath.
     'Montages/AM_Dragon_LineBreath': [('Heavy', 'ForeRight', 'on', ALL), ('Light', 'ForeRight', 'slid', ALL)],
     'Montages/AM_Dragon_Walk': EVERY_STEP,
@@ -219,19 +222,23 @@ async def dust_system(call_tool, strength):
     return await s.finish(CHECK_SHARE * CHECK_SIZE[strength], CHECK_AT)
 
 
+def cue_path(strength):
+    return CUE_FOLDERS[strength] + '/GC_Dragon_Footfall' + strength
+
+
 def cue(strength):
-    name = 'GC_Dragon_Footfall' + strength
-    path = FOLDER + '/' + name
+    path = cue_path(strength)
+    folder, name = path.rsplit('/', 1)
     if EAL.does_asset_exist(path):
         blueprint = EAL.load_asset(path)
     else:
         factory = unreal.BlueprintFactory()
         factory.set_editor_property('parent_class', unreal.GameplayCueNotify_Burst)
-        blueprint = roar.AT.create_asset(name, FOLDER, unreal.Blueprint, factory)
+        blueprint = roar.AT.create_asset(name, folder, unreal.Blueprint, factory)
     notify = unreal.get_default_object(blueprint.generated_class())
     notify.set_editor_property('gameplay_cue_tag', patterns.tag_of(TAGS[strength]))
     effects = unreal.GameplayCueNotify_BurstEffects()
-    effects.import_text('(BurstParticles=(%s),BurstSounds=(%s))' % (patterns.particle(FOLDER + '/NS_Dragon_Footfall' + strength), patterns.sound('Footstep/MS_Dragon_Footstep' + strength)))
+    effects.import_text('(BurstParticles=(%s),BurstSounds=(%s))' % (patterns.particle(FOLDER + '/NS_Dragon_Footfall' + DUST_OF[strength]), patterns.sound('Footstep/MS_Dragon_Footstep' + strength)))
     notify.set_editor_property('burst_effects', effects)
     unreal.BlueprintEditorLibrary.compile_blueprint(blueprint)
     return EAL.save_loaded_asset(blueprint, False)
@@ -239,4 +246,4 @@ def cue(strength):
 
 async def build(call_tool):
     dust = {strength: await dust_system(call_tool, strength) for strength in DUST}
-    return {'dust': dust, 'cues': [cue(strength) for strength in DUST], 'steps': steps()}
+    return {'dust': dust, 'cues': [cue(strength) for strength in TAGS], 'steps': steps()}

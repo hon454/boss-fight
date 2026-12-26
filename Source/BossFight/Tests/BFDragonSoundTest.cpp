@@ -132,7 +132,8 @@ bool FBFDragonAttackSoundTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("The dragon has attacks"), Checked > 0);
 
 	const TPair<const TCHAR*, FGameplayTag> Bodies[] = { { TEXT("AM_Dragon_BackJumpBreath"), BFGameplayTags::GameplayCue_Dragon_TakeOff },
-		{ TEXT("AM_Dragon_DiveSlam"), BFGameplayTags::GameplayCue_Dragon_TakeOff }, { TEXT("AM_Dragon_RearingFireballs"), BFGameplayTags::GameplayCue_Dragon_RearUp } };
+		{ TEXT("AM_Dragon_DiveSlam"), BFGameplayTags::GameplayCue_Dragon_TakeOff }, { TEXT("AM_Dragon_RearingFireballs"), BFGameplayTags::GameplayCue_Dragon_RearUp },
+		{ TEXT("AM_Dragon_Equip"), BFGameplayTags::GameplayCue_Dragon_AwakenRearUp } };
 	for (const TPair<const TCHAR*, FGameplayTag>& Body : Bodies)
 	{
 		const UAnimMontage* Montage = LoadObject<UAnimMontage>(nullptr, *FString::Printf(TEXT("/Game/_BossFight/Dragon/Montages/%s.%s"), Body.Key, Body.Key));
@@ -147,14 +148,15 @@ bool FBFDragonAttackSoundTest::RunTest(const FString& Parameters)
 			TestTrue(Body.Value.ToString() + TEXT(" is heard"), IsHeard(*this, Body.Value));
 		}
 	}
-	// The montages whose steps nothing else watches: how many hard and how many light ones each has.
+	// The montages whose steps nothing else watches: how many hard, light and waking ones each has.
 	struct FSteps
 	{
 		const TCHAR* Montage;
 		int32 Heavy;
 		int32 Light;
+		int32 Awaken;
 	};
-	for (const FSteps& Steps : { FSteps{ TEXT("AM_Dragon_Equip"), 2, 6 }, FSteps{ TEXT("AM_Dragon_LineBreath"), 1, 1 } })
+	for (const FSteps& Steps : { FSteps{ TEXT("AM_Dragon_Equip"), 2, 1, 5 }, FSteps{ TEXT("AM_Dragon_LineBreath"), 1, 1, 0 } })
 	{
 		const UAnimMontage* Montage = LoadObject<UAnimMontage>(nullptr, *FString::Printf(TEXT("/Game/_BossFight/Dragon/Montages/%s.%s"), Steps.Montage, Steps.Montage));
 		if (TestNotNull(Steps.Montage, Montage))
@@ -169,9 +171,11 @@ bool FBFDragonAttackSoundTest::RunTest(const FString& Parameters)
 			};
 			TestEqual(FString::Printf(TEXT("%s: the hard steps"), Steps.Montage), Count(BFGameplayTags::GameplayCue_Dragon_Footfall_Heavy), Steps.Heavy);
 			TestEqual(FString::Printf(TEXT("%s: the light steps"), Steps.Montage), Count(BFGameplayTags::GameplayCue_Dragon_Footfall_Light), Steps.Light);
+			TestEqual(FString::Printf(TEXT("%s: the steps of the waking dragon"), Steps.Montage), Count(BFGameplayTags::GameplayCue_Dragon_Footfall_Awaken), Steps.Awaken);
 		}
 	}
-	for (const FGameplayTag& Tag : { FGameplayTag(BFGameplayTags::GameplayCue_Dragon_Footfall_Heavy), FGameplayTag(BFGameplayTags::GameplayCue_Dragon_Footfall_Light), FGameplayTag(BFGameplayTags::GameplayCue_Dragon_RushCombo) })
+	for (const FGameplayTag& Tag : { FGameplayTag(BFGameplayTags::GameplayCue_Dragon_Footfall_Heavy), FGameplayTag(BFGameplayTags::GameplayCue_Dragon_Footfall_Light),
+		FGameplayTag(BFGameplayTags::GameplayCue_Dragon_Footfall_Awaken), FGameplayTag(BFGameplayTags::GameplayCue_Dragon_RushCombo) })
 	{
 		TestTrue(Tag.ToString() + TEXT(" is heard"), IsHeard(*this, Tag));
 	}

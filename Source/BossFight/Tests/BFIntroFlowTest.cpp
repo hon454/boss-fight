@@ -3,6 +3,7 @@
 #if WITH_EDITOR && WITH_DEV_AUTOMATION_TESTS
 
 #include "AbilitySystem/BFAbilitySystemComponent.h"
+#include "AbilitySystem/BFAnimNotify_GameplayCue.h"
 #include "AbilitySystem/BFCombatAttributeSet.h"
 #include "AbilitySystem/BFGameplayTags.h"
 #include "AbilitySystemGlobals.h"
@@ -478,25 +479,42 @@ namespace BFIntroFlowTestData
 		return Cue ? Cue->Seconds : -1.f;
 	}
 
-	// The breaths that the sleeping dragon begins, in seconds of the take, while this lives.
-	class FBreaths
+	// When the take shows the dragon push its forepaws off the floor: as the sound of it comes on, in seconds of the take. Below 0 when the awakening has none.
+	float RearingSeconds(const FBFBossIntroTake& Take)
+	{
+		const UAnimMontage* Montage = LoadObject<UAnimMontage>(nullptr, *FString::Printf(TEXT("/Game/_BossFight/Dragon/Montages/%s.%s"), AwakenMontageName, AwakenMontageName));
+		const FAnimNotifyEvent* Notify = Montage ? Montage->Notifies.FindByPredicate([](const FAnimNotifyEvent& Each)
+		{
+			const UBFAnimNotifyState_GameplayCue* Cue = Cast<UBFAnimNotifyState_GameplayCue>(Each.NotifyStateClass);
+			return Cue && Cue->CueTag == BFGameplayTags::GameplayCue_Dragon_AwakenRearUp;
+		}) : nullptr;
+		if (!Notify)
+		{
+			return -1.f;
+		}
+		const FTakeTimes Times(Take);
+		const float SlowSeconds = FMath::Min(Notify->GetTriggerTime() / Take.AwakenPlayRate, Times.FullSpeed - Times.Wake);
+		return Times.Wake + SlowSeconds + Notify->GetTriggerTime() - SlowSeconds * Take.AwakenPlayRate;
+	}
+
+	// The cues of the tags that come on at the dragon, in seconds of the take, while this lives.
+	class FCueStarts
 	{
 	public:
-		explicit FBreaths(const FIntroScene& Scene)
+		FCueStarts(const FIntroScene& Scene, const FGameplayTagContainer& Tags)
 		{
 			Handle = UAbilitySystemGlobals::Get().GetGameplayCueManager()->OnGameplayCueRouted().AddLambda(
-				[this, &Scene](AActor* Target, FGameplayTag Tag, EGameplayCueEvent::Type Event, const FGameplayCueParameters&, EGameplayCueExecutionOptions)
+				[this, &Scene, Tags](AActor* Target, FGameplayTag Tag, EGameplayCueEvent::Type Event, const FGameplayCueParameters&, EGameplayCueExecutionOptions)
 				{
-					const bool bBreath = Tag == BFGameplayTags::GameplayCue_Dragon_Voice_Sleep_Inhale || Tag == BFGameplayTags::GameplayCue_Dragon_Voice_Sleep_Exhale;
-					if (Target == Scene.Dragon && Event == EGameplayCueEvent::WhileActive && bBreath)
+					if (Target == Scene.Dragon && Event == EGameplayCueEvent::WhileActive && Tags.HasTagExact(Tag))
 					{
 						Starts.Emplace(Tag, Scene.Intro->GetCamera()->GetSeconds());
 					}
 				});
 		}
-		~FBreaths() { UAbilitySystemGlobals::Get().GetGameplayCueManager()->OnGameplayCueRouted().Remove(Handle); }
-		FBreaths(const FBreaths&) = delete;
-		FBreaths& operator=(const FBreaths&) = delete;
+		~FCueStarts() { UAbilitySystemGlobals::Get().GetGameplayCueManager()->OnGameplayCueRouted().Remove(Handle); }
+		FCueStarts(const FCueStarts&) = delete;
+		FCueStarts& operator=(const FCueStarts&) = delete;
 
 		TArray<TPair<FGameplayTag, float>> Starts;
 
@@ -767,7 +785,9 @@ bool FBFIntroByDistanceTest::RunTest(const FString& Parameters)
 	const UBFBossVoiceComponent& Breath = *Scene.Dragon->FindComponentByClass<UBFBossVoiceComponent>();
 	const float EyeCut = FTakeTimes(IntroTake).EyeCut;
 	const float EyesOpen = FTakeTimes(IntroTake).EyesOpen;
-	const FBreaths Breaths(Scene);
+	const TArray<FGameplayTag> BreathTags = { BFGameplayTags::GameplayCue_Dragon_Voice_Sleep_Inhale, BFGameplayTags::GameplayCue_Dragon_Voice_Sleep_Exhale };
+	const FCueStarts Breaths(Scene, FGameplayTagContainer::CreateFromArray(BreathTags));
+	const FCueStarts Rearings(Scene, FGameplayTagContainer(BFGameplayTags::GameplayCue_Dragon_AwakenRearUp));
 	int32 BreathlessFrames = 0;
 	int32 OpenEyedBreathFrames = 0;
 	int32 FirstBreathFrames = 0;
@@ -834,6 +854,26 @@ bool FBFIntroByDistanceTest::RunTest(const FString& Parameters)
 	TestFalse(TEXT("The last fade cannot be skipped"), Scene.Intro->TrySkip());
 
 	ExpectTheRestOfTheAwakening(*this, Scene, TEXT("After the intro"));
+	// The intro takes the awakening back as it ends.
+	if (TestEqual(TEXT("The dragon pushes off the floor with a sound once in the whole awakening"), Rearings.Starts.Num(), 1))
+	{
+		TestEqual(TEXT("The sound of the rearing is on, in seconds of the take"), Rearings.Starts[0].Value, RearingSeconds(IntroTake), TimeTolerance);
+	}
+	// A step at or past the place that the intro takes the awakening back to would be heard again.
+	const UBFBossIntroSettings& IntroSettings = *LoadIntro();
+	const float TakenBackTo = IntroSettings.ResumeAwakenAtSeconds - IntroSettings.BlackSeconds;
+	const UAnimMontage* AwakenMontage = LoadObject<UAnimMontage>(nullptr, *FString::Printf(TEXT("/Game/_BossFight/Dragon/Montages/%s.%s"), AwakenMontageName, AwakenMontageName));
+	int32 WakingSteps = 0;
+	for (const FAnimNotifyEvent& Notify : AwakenMontage->Notifies)
+	{
+		const UBFAnimNotify_GameplayCue* Cue = Cast<UBFAnimNotify_GameplayCue>(Notify.Notify);
+		if (Cue && Cue->CueTag == BFGameplayTags::GameplayCue_Dragon_Footfall_Awaken)
+		{
+			++WakingSteps;
+			TestTrue(FString::Printf(TEXT("The waking step at %.3f s comes before %.3f s, where the intro takes the awakening back to"), Notify.GetTriggerTime(), TakenBackTo), Notify.GetTriggerTime() < TakenBackTo);
+		}
+	}
+	TestTrue(TEXT("The awakening has steps"), WakingSteps > 0);
 	TestTrue(TEXT("The intro is over by then"), Scene.Intro->GetPhase() == EBFIntroPhase::Done);
 	TestEqual(TEXT("After the intro the player has everything"), Scene.DescribePlayer(), PlayerHasEverything);
 	Scene.TickFor(1.f);
@@ -973,11 +1013,17 @@ bool FBFIntroSkipTest::RunTest(const FString& Parameters)
 	using namespace BFIntroFlowTestData;
 
 	const FTakeTimes Times(LoadIntro()->Take);
+	const float Rearing = RearingSeconds(LoadIntro()->Take);
+	if (!TestTrue(TEXT("The dragon rears up with a sound"), Rearing > 0.f))
+	{
+		return false;
+	}
 	const FMoment Moments[] = {
 		{ TEXT("Skipped while the screen darkens"), EBFIntroPhase::FadingOut, 0.2f },
 		{ TEXT("Skipped as the take lights up"), EBFIntroPhase::Playing, 0.1f },
 		{ TEXT("Skipped just before the dragon wakes"), EBFIntroPhase::Playing, Times.Wake - 0.05f },
 		{ TEXT("Skipped as the dragon rises"), EBFIntroPhase::Playing, 0.5f * (Times.Wake + Times.FullSpeed) },
+		{ TEXT("Skipped as the dragon rears up"), EBFIntroPhase::Playing, Rearing + 0.2f },
 		{ TEXT("Skipped during the roar"), EBFIntroPhase::Playing, Times.FullSpeed + 2.f },
 	};
 	for (const FMoment& Moment : Moments)
@@ -990,6 +1036,7 @@ bool FBFIntroSkipTest::RunTest(const FString& Parameters)
 		const float FadeSeconds = Scene.Dragon->GetCombat()->GetSettings()->Intro->FadeSeconds;
 		const float DarknessBefore = Scene.Intro->GetDarkness();
 		TestTrue(FString::Printf(TEXT("%s: the skip works"), Moment.Name), Scene.Intro->TrySkip());
+		const FCueStarts Rearings(Scene, FGameplayTagContainer(BFGameplayTags::GameplayCue_Dragon_AwakenRearUp));
 		TestFalse(FString::Printf(TEXT("%s: a second press does nothing"), Moment.Name), Scene.Intro->TrySkip());
 		Scene.Tick();
 		TestEqual(FString::Printf(TEXT("%s: the screen darkens at once, from what it was"), Moment.Name), Scene.Intro->GetDarkness(), DarknessBefore + TickSeconds / FadeSeconds, 0.001f);
@@ -1003,6 +1050,8 @@ bool FBFIntroSkipTest::RunTest(const FString& Parameters)
 		});
 		TestEqual(FString::Printf(TEXT("%s: the dragon attacks in no frame before the fight lights up"), Moment.Name), AttackFrames, 0);
 		ExpectFightBegins(*this, Scene, Moment.Name);
+		TestEqual(FString::Printf(TEXT("%s: the sound of the rearing does not come after it"), Moment.Name), Rearings.Starts.Num(), 0);
+		TestFalse(FString::Printf(TEXT("%s: the sound of the rearing is on as the fight begins"), Moment.Name), Scene.DragonHas(BFGameplayTags::GameplayCue_Dragon_AwakenRearUp));
 		if (&Moment == &Moments[UE_ARRAY_COUNT(Moments) - 1])
 		{
 			ExpectTheRestOfTheAwakening(*this, Scene, Moment.Name);
@@ -1064,10 +1113,12 @@ bool FBFIntroRetryDuringTest::RunTest(const FString& Parameters)
 		return false;
 	}
 	const float AllCuesOn = Take.Cues.Last().Seconds + 0.2f;
+	const float RearingOn = RearingSeconds(Take) + 0.2f;
 	const FMoment Moments[] = {
 		{ TEXT("Darkening"), EBFIntroPhase::FadingOut, 0.2f },
 		{ TEXT("At the open eye"), EBFIntroPhase::Playing, Times.EyesOpen + 0.6f },
 		{ TEXT("Rising in the take"), EBFIntroPhase::Playing, Times.Wake + 1.f },
+		{ TEXT("Rearing in the take"), EBFIntroPhase::Playing, RearingOn },
 		{ TEXT("Roaring in the take"), EBFIntroPhase::Playing, AllCuesOn },
 		{ TEXT("Black"), EBFIntroPhase::Black, 0.2f },
 		{ TEXT("Lighting up"), EBFIntroPhase::FadingIn, 0.1f },
@@ -1078,6 +1129,10 @@ bool FBFIntroRetryDuringTest::RunTest(const FString& Parameters)
 		if (!SetUp(*this, Scene) || !RunTo(*this, Scene, Moment))
 		{
 			return false;
+		}
+		if (Moment.Seconds == RearingOn)
+		{
+			TestTrue(FString::Printf(TEXT("%s: the sound of the rearing is on before the retry"), Moment.Name), Scene.DragonHas(BFGameplayTags::GameplayCue_Dragon_AwakenRearUp));
 		}
 		const bool bRoaring = Moment.Seconds == AllCuesOn;
 		if (bRoaring)
@@ -1094,6 +1149,9 @@ bool FBFIntroRetryDuringTest::RunTest(const FString& Parameters)
 		TestTrue(FString::Printf(TEXT("%s: State.Dormant is on once and State.Awaken is off"), Moment.Name),
 			Scene.IsIn(Dormant) && BFTestBossAwakening::DoStateTagsMatchTheTree(*Scene.Dragon));
 		ExpectNothingOfTheRoar(*this, Scene, Moment.Name);
+		// The notify that holds the sound ends with the next frame of the animation.
+		Scene.Tick();
+		TestFalse(FString::Printf(TEXT("%s: a frame after the retry the sound of the rearing is on"), Moment.Name), Scene.DragonHas(BFGameplayTags::GameplayCue_Dragon_AwakenRearUp));
 		Scene.MovePlayer(FarDistance);
 		Scene.TickFor(1.f);
 		TestTrue(FString::Printf(TEXT("%s: the dragon sleeps (in %s)"), Moment.Name, *Scene.States()), Scene.IsIn(Dormant));
