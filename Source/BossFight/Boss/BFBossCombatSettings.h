@@ -4,6 +4,7 @@
 #include "BFBossCombatSettings.generated.h"
 
 class UBFBossIntroSettings;
+class UBFBossVoiceSettings;
 
 UCLASS(BlueprintType, Const)
 class BOSSFIGHT_API UBFBossCombatSettings : public UDataAsset
@@ -21,6 +22,10 @@ public:
 	// The intro the first meeting plays. Without it the boss wakes on its own.
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Encounter")
 	TObjectPtr<const UBFBossIntroSettings> Intro;
+
+	// The voice between attacks. Empty keeps the boss quiet there.
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Encounter")
+	TObjectPtr<const UBFBossVoiceSettings> Voice;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Approach", meta = (ClampMin = 0.0, Units = "cm"))
 	float ApproachStopDistance = 985.f;

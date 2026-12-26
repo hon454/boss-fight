@@ -20,6 +20,9 @@ namespace BFTestCues
 	// The sounds that the cue of the tag plays as it comes on, once and in a loop. Empty when no cue has the tag.
 	BOSSFIGHT_API TArray<const USoundBase*> ReadSounds(const FGameplayTag& CueTag);
 
+	// How long the looping sounds of the cue of the tag take to die away once it is off, the longest of them. 0 when it has none.
+	BOSSFIGHT_API float ReadLoopingFadeOutSeconds(const FGameplayTag& CueTag);
+
 	// The cues executed on one actor while this lives.
 	class BOSSFIGHT_API FRecorder
 	{

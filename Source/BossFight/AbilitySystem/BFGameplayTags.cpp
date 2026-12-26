@@ -138,6 +138,16 @@ namespace BFGameplayTags
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(GameplayCue_Dragon_RearingFireballsLanding, "GameplayCue.Dragon.RearingFireballsLanding", "The shock wave on the floor as the dragon's forepaws land after RearingFireballs. Holds its dust.");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(GameplayCue_Dragon_IntroRoarWave, "GameplayCue.Dragon.IntroRoarWave", "The wavefront of the roar in the dragon's intro, active from the burst until the intro gives the view back.");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(GameplayCue_Dragon_IntroRoarDust, "GameplayCue.Dragon.IntroRoarDust", "The dust on the floor under the roar in the dragon's intro, active until the intro gives the view back.");
+	UE_DEFINE_GAMEPLAY_TAG_COMMENT(GameplayCue_Dragon_Voice_Idle_Growl, "GameplayCue.Dragon.Voice.Idle.Growl", "A growl of the dragon between attacks, active while its sound plays. UBFBossVoiceComponent turns the idle voices on and off.");
+	UE_DEFINE_GAMEPLAY_TAG_COMMENT(GameplayCue_Dragon_Voice_Idle_Exhale, "GameplayCue.Dragon.Voice.Idle.Exhale", "A heavy breath of the dragon between attacks, active while its sound plays.");
+	UE_DEFINE_GAMEPLAY_TAG_COMMENT(GameplayCue_Dragon_Voice_Idle_ThroatGrowl, "GameplayCue.Dragon.Voice.Idle.ThroatGrowl", "A growl in the dragon's throat between attacks, active while its sound plays.");
+	UE_DEFINE_GAMEPLAY_TAG_COMMENT(GameplayCue_Dragon_Voice_Idle_RollingGrowl, "GameplayCue.Dragon.Voice.Idle.RollingGrowl", "A rolling growl of the dragon between attacks, less often than the others, active while its sound plays.");
+	UE_DEFINE_GAMEPLAY_TAG_COMMENT(GameplayCue_Dragon_Voice_Idle_ThroatRumble, "GameplayCue.Dragon.Voice.Idle.ThroatRumble", "A long rumble in the dragon's throat between attacks, the rarest of them, active while its sound plays.");
+	UE_DEFINE_GAMEPLAY_TAG_COMMENT(GameplayCue_Dragon_Voice_Windup, "GameplayCue.Dragon.Voice.Windup", "The snarl of the dragon as a melee attack starts to wind up, active while its sound plays.");
+	UE_DEFINE_GAMEPLAY_TAG_COMMENT(GameplayCue_Dragon_Voice_Strike, "GameplayCue.Dragon.Voice.Strike", "The bark of the dragon at the last strike of a claw swipe or a tail swipe, active while its sound plays.");
+	UE_DEFINE_GAMEPLAY_TAG_COMMENT(GameplayCue_Dragon_Voice_Rush, "GameplayCue.Dragon.Voice.Rush", "The shout of the dragon as it starts to rush, active while its sound plays.");
+	UE_DEFINE_GAMEPLAY_TAG_COMMENT(GameplayCue_Dragon_Voice_Dive, "GameplayCue.Dragon.Voice.Dive", "The shout of the dragon as it falls in the DiveSlam, active while its sound plays.");
+	UE_DEFINE_GAMEPLAY_TAG_COMMENT(GameplayCue_Dragon_Voice_Death, "GameplayCue.Dragon.Voice.Death", "The scream of the dragon as it dies, active while its sound plays.");
 
 	TConstArrayView<FGameplayTag> GetRootTags()
 	{
@@ -162,7 +172,8 @@ namespace BFGameplayTags
 			GameplayCue_Player_Swing_Light1, GameplayCue_Player_Swing_Light2, GameplayCue_Player_Swing_Light3, GameplayCue_Player_DodgeRoll, GameplayCue_Player_Backstep,
 			GameplayCue_Player_Hit_Stagger, GameplayCue_Player_Hit_SmallBlow, GameplayCue_Player_Hit_LargeBlow, GameplayCue_Player_Hit_Faceplant,
 			GameplayCue_Player_Hit_Fire_Stagger, GameplayCue_Player_Hit_Fire_SmallBlow, GameplayCue_Player_Hit_Fire_LargeBlow, GameplayCue_Player_Hit_Fire_Faceplant, GameplayCue_Player_Death, GameplayCue_Player_GuardHit, GameplayCue_Player_GuardBreak, GameplayCue_Player_Flask_Drink, GameplayCue_Player_Flask_Heal,
-			GameplayCue_Dragon_Roar, GameplayCue_Dragon_Breath, GameplayCue_Dragon_FlameSweep, GameplayCue_Dragon_BackJumpBreath, GameplayCue_Dragon_DiveSlam, GameplayCue_Dragon_RushCombo, GameplayCue_Dragon_ClawSlam, GameplayCue_Dragon_ClawSlamPress, GameplayCue_Dragon_Footfall_Heavy, GameplayCue_Dragon_Footfall_Light, GameplayCue_Dragon_Swing_ForeLeft, GameplayCue_Dragon_Swing_ForeRight, GameplayCue_Dragon_Swing_Tail, GameplayCue_Dragon_Bite, GameplayCue_Dragon_Fireball, GameplayCue_Dragon_FireballLaunch, GameplayCue_Dragon_FireballExplosion, GameplayCue_Dragon_RearingFireballsLanding, GameplayCue_Dragon_IntroRoarWave, GameplayCue_Dragon_IntroRoarDust };
+			GameplayCue_Dragon_Roar, GameplayCue_Dragon_Breath, GameplayCue_Dragon_FlameSweep, GameplayCue_Dragon_BackJumpBreath, GameplayCue_Dragon_DiveSlam, GameplayCue_Dragon_RushCombo, GameplayCue_Dragon_ClawSlam, GameplayCue_Dragon_ClawSlamPress, GameplayCue_Dragon_Footfall_Heavy, GameplayCue_Dragon_Footfall_Light, GameplayCue_Dragon_Swing_ForeLeft, GameplayCue_Dragon_Swing_ForeRight, GameplayCue_Dragon_Swing_Tail, GameplayCue_Dragon_Bite, GameplayCue_Dragon_Fireball, GameplayCue_Dragon_FireballLaunch, GameplayCue_Dragon_FireballExplosion, GameplayCue_Dragon_RearingFireballsLanding, GameplayCue_Dragon_IntroRoarWave, GameplayCue_Dragon_IntroRoarDust,
+			GameplayCue_Dragon_Voice_Idle_Growl, GameplayCue_Dragon_Voice_Idle_Exhale, GameplayCue_Dragon_Voice_Idle_ThroatGrowl, GameplayCue_Dragon_Voice_Idle_RollingGrowl, GameplayCue_Dragon_Voice_Idle_ThroatRumble, GameplayCue_Dragon_Voice_Windup, GameplayCue_Dragon_Voice_Strike, GameplayCue_Dragon_Voice_Rush, GameplayCue_Dragon_Voice_Dive, GameplayCue_Dragon_Voice_Death };
 		return All;
 	}
 }

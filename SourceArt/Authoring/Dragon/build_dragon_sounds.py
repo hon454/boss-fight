@@ -1,4 +1,4 @@
-# Builds the sounds of the dragon's steps and attacks (spec Q-091):
+# Builds the sounds of the dragon's steps and attacks (spec Q-091) and its voice (spec Q-094, at the end of the file):
 # - Content/_BossFight/Dragon/Audio: the waves of SourceArt/Generated/DragonSounds, the MetaSounds that play them, their attenuation and concurrency.
 # - Dragon/Cues: the cues of a forepaw's swipe, a swing of the tail and a bite, and their notifies on the montages. The notifies have a track of
 #   their own, so build_dragon_patterns_phase1.py, which clears the track Cue, leaves them alone.
@@ -6,7 +6,8 @@
 #   build_dragon_ground_fx.py, build_dragon_patterns_phase1.py, build_dragon_landing_fx.py and build_dragon_dive_fx.py. build() runs their cue parts.
 # Run in the editor with Tools\Editor.ps1 python after the editor target is built:
 #   g = {}; exec(open(PATH, encoding='utf-8').read(), g); await g['build'](call_tool)
-# After a clip changes, run g['swings'](): it measures the clips again. g['check']() only compares the montages with the clips.
+# After a clip changes, run g['swings']() and g['mouths'](): they measure the clips again. g['check']() and g['check_voices']() only compare the
+# montages with the clips. await g['voice'](call_tool) builds the voice alone.
 import importlib
 import sys
 
@@ -97,10 +98,9 @@ def _concurrency():
     return asset
 
 
-def _release():
+def _release(paths):
     """A cue that holds a MetaSound keeps its name in use, and the new one could not be made. The cue parts of the scripts fill the cues again."""
-    names = ['%s/GC_Dragon_%s' % (patterns.CUES, name) for name in ('Breath', 'FlameSweep', 'BackJumpBreath', 'RushCombo', 'FireballLaunch', 'FireballExplosion', 'DiveSlam', *CUES)]
-    for path in names + [ground.FOLDER + '/GC_Dragon_Footfall' + strength for strength in ground.TAGS]:
+    for path in paths:
         if not EAL.does_asset_exist(path):
             continue
         blueprint = EAL.load_asset(path)
@@ -161,7 +161,8 @@ async def assets(call_tool):
     """The waves and the MetaSounds. Afterwards the cues have to be filled again."""
     body, far = hits._attenuation('ATT_Dragon_Body', AUDIO, BODY_DISTANCE), EAL.load_asset(hits.SLAM + '/ATT_Dragon_ClawSlam')
     concurrency = _concurrency()
-    _release()
+    _release(['%s/GC_Dragon_%s' % (patterns.CUES, name) for name in ('Breath', 'FlameSweep', 'BackJumpBreath', 'RushCombo', 'FireballLaunch', 'FireballExplosion', 'DiveSlam', *CUES)]
+             + [ground.FOLDER + '/GC_Dragon_Footfall' + strength for strength in ground.TAGS])
     waves = {(path.rsplit('/', 1)[0], wave): spec['gain'] for path, spec in SOUNDS.items() for wave in spec['waves']}
     for (folder, wave) in waves:
         # The MetaSound carries the volume: a wave player ignores that of the wave.
@@ -176,15 +177,19 @@ async def assets(call_tool):
 
 
 # --- The cues.
+def _sound_cue(name, tag, sound, bone, parent=unreal.BFGameplayCueNotify_Looping, setup=None):
+    def fill(cue):
+        effects = unreal.GameplayCueNotify_LoopingEffects()
+        effects.import_text('(LoopingSounds=(%s))' % patterns.sound(sound, bone, FADE))
+        cue.set_editor_property('looping_effects', effects)
+        if setup:
+            setup(cue)
+    patterns.cue_notify('GC_Dragon_' + name, parent, tag, fill)
+
+
 def cues():
-    def fill(spec):
-        def apply(cue):
-            effects = unreal.GameplayCueNotify_LoopingEffects()
-            effects.import_text('(LoopingSounds=(%s))' % patterns.sound(spec['sound'], spec.get('rides', spec['bone']), FADE))
-            cue.set_editor_property('looping_effects', effects)
-        return apply
     for name, spec in CUES.items():
-        patterns.cue_notify('GC_Dragon_' + name, unreal.BFGameplayCueNotify_Looping, spec['tag'], fill(spec))
+        _sound_cue(name, spec['tag'], spec['sound'], spec.get('rides', spec['bone']))
     for strength in ground.TAGS:
         ground.cue(strength)
     for name in ('Breath', 'FlameSweep', 'BackJumpBreath', 'RushCombo'):
@@ -198,11 +203,16 @@ def cues():
 
 
 # --- The places in the montages, measured on the clips.
+def _segments(montage):
+    """[(clip, montage time of its start, start and end in the clip, rate)]"""
+    return [[segment.get_editor_property(name) for name in ('anim_reference', 'start_pos', 'anim_start_time', 'anim_end_time', 'anim_play_rate')]
+            for segment in montage.get_editor_property('slot_anim_tracks')[0].get_editor_property('anim_track').get_editor_property('anim_segments')]
+
+
 def _track(montage, start, end, bones):
     """[(time, {bone: transform})] of the montage between two times, in the space of the mesh with the root motion."""
     ext, options, world = unreal.AnimPoseExtensions, unreal.AnimPoseEvaluationOptions(), unreal.AnimPoseSpaces.WORLD
-    segments = [[segment.get_editor_property(name) for name in ('anim_reference', 'start_pos', 'anim_start_time', 'anim_end_time', 'anim_play_rate')]
-                for segment in montage.get_editor_property('slot_anim_tracks')[0].get_editor_property('anim_track').get_editor_property('anim_segments')]
+    segments = _segments(montage)
     out = []
     for index in range(int(round((end - start) / SAMPLE)) + 1):
         time = start + index * SAMPLE
@@ -228,13 +238,19 @@ def moment(montage, name, window):
     return max(speeds)[1]
 
 
-def plan(name):
-    """[(start, end, tag)] of the notifies of one montage."""
+def _windows(name):
+    """The montage and its hit windows, which are as many as the swings."""
     montage = EAL.load_asset('%s/Montages/%s' % (D, name))
     windows = sorted((LIB.get_anim_notify_event_trigger_time(event), LIB.get_anim_notify_event_trigger_time(event) + LIB.get_anim_notify_event_duration(event))
                      for event in LIB.get_animation_notify_events(montage) if isinstance(event.get_editor_property('notify_state_class'), unreal.BFAnimNotifyState_HitWindow))
     if len(windows) != len(SWINGS[name]):
         raise RuntimeError('%s has %d hit windows' % (name, len(windows)))
+    return montage, windows
+
+
+def plan(name):
+    """[(start, end, tag)] of the notifies of one montage."""
+    montage, windows = _windows(name)
     out = []
     for kind, window in zip(SWINGS[name], windows):
         start = moment(montage, kind, window) - CUES[kind]['lead']
@@ -248,8 +264,8 @@ def plan(name):
     return out
 
 
-def _held(name):
-    out, tags = [], [spec['tag'] for spec in CUES.values()]
+def _held(name, tags):
+    out = []
     for event in LIB.get_animation_notify_events(EAL.load_asset('%s/Montages/%s' % (D, name))):
         state = event.get_editor_property('notify_state_class')
         tag = str(state.get_editor_property('cue_tag').get_editor_property('tag_name')) if isinstance(state, unreal.BFAnimNotifyState_GameplayCue) else None
@@ -259,29 +275,153 @@ def _held(name):
     return sorted(out)
 
 
-def check():
-    """The swings that every montage holds. Raises when one does not match its clips."""
+def _check_track(names, planned, tags):
     out = {}
-    for name in SWINGS:
-        held, wanted = _held(name), plan(name)
+    for name in names:
+        held, wanted = _held(name, tags), planned(name)
         if len(held) != len(wanted) or any(abs(a[0] - b[0]) > 0.002 or abs(a[1] - b[1]) > 0.002 or a[2] != b[2] for a, b in zip(held, wanted)):
             raise RuntimeError('%s holds %s, its clips have %s' % (name, held, wanted))
         out[name] = [(round(start, 3), round(end, 3), tag.split('Dragon.')[-1]) for start, end, tag in held]
     return out
 
 
-def swings():
-    for name in SWINGS:
-        montage, wanted = EAL.load_asset('%s/Montages/%s' % (D, name)), plan(name)
-        patterns.reset_track(montage, TRACK)
+def _fill_track(track, names, planned):
+    for name in names:
+        montage, wanted = EAL.load_asset('%s/Montages/%s' % (D, name)), planned(name)
+        patterns.reset_track(montage, track)
         for start, end, tag in wanted:
-            state = LIB.add_animation_notify_state_event(montage, TRACK, start, end - start, unreal.BFAnimNotifyState_GameplayCue)
+            state = LIB.add_animation_notify_state_event(montage, track, start, end - start, unreal.BFAnimNotifyState_GameplayCue)
             state.set_editor_property('cue_tag', patterns.tag_of(tag))
         EAL.save_asset('%s/Montages/%s' % (D, name), only_if_is_dirty=False)
+
+
+def check():
+    """The swings that every montage holds. Raises when one does not match its clips."""
+    return _check_track(SWINGS, plan, [spec['tag'] for spec in CUES.values()])
+
+
+def swings():
+    _fill_track(TRACK, SWINGS, plan)
     return check()
+
+
+# --- The voice (spec Q-094). One voice sounds at a time: UBFBossVoiceComponent lets the stronger one stop the weaker one, by the 'kind'.
+# 'level' is how loud the loudest 0.4 s is in the game, in dB for each channel, with the camera within the full
+# volume of ATT_Dragon_ClawSlam. 'wave' is the same number of the wave and 'seconds' its length, both printed by make_waves.py. VOICE_DB turns all
+# voices.
+VOICE_SOURCE = 'SourceArt/Generated/DragonVoice/'
+VOICE_TAG = 'GameplayCue.Dragon.Voice.'
+VOICE_DB = 0.0
+# How much quieter a voice comes out of each of the two channels than its wave times its gain (recorded in the game, 2026-12-26).
+OUTPUT_DB = -9.0
+VOICES = {
+    'Growl': {'kind': unreal.BFBossVoice.IDLE, 'level': -27.0, 'wave': -11.8, 'seconds': 3.10},
+    'Exhale': {'kind': unreal.BFBossVoice.IDLE, 'level': -29.0, 'wave': -13.1, 'seconds': 2.93},
+    'ThroatGrowl': {'kind': unreal.BFBossVoice.IDLE, 'level': -27.0, 'wave': -11.0, 'seconds': 2.27},
+    'RollingGrowl': {'kind': unreal.BFBossVoice.IDLE, 'level': -27.0, 'wave': -13.4, 'seconds': 3.35},
+    'ThroatRumble': {'kind': unreal.BFBossVoice.IDLE, 'level': -30.0, 'wave': -12.3, 'seconds': 3.80},
+    'Windup': {'kind': unreal.BFBossVoice.WINDUP, 'level': -23.0, 'wave': -13.9, 'seconds': 1.12},
+    'Strike': {'kind': unreal.BFBossVoice.STRIKE, 'level': -23.0, 'wave': -14.2, 'seconds': 0.86},
+    'Rush': {'kind': unreal.BFBossVoice.SHOUT, 'level': -20.0, 'wave': -12.7, 'seconds': 1.92},
+    'Dive': {'kind': unreal.BFBossVoice.SHOUT, 'level': -20.0, 'wave': -11.9, 'seconds': 2.23},
+    'Death': {'kind': unreal.BFBossVoice.DEATH, 'level': -18.0, 'wave': -10.7, 'seconds': 4.35},
+}
+# The voices between attacks and how often each is chosen. UBFBossVoiceComponent turns them on.
+IDLE = {'Growl': 1.0, 'Exhale': 1.0, 'ThroatGrowl': 1.0, 'RollingGrowl': 0.4, 'ThroatRumble': 0.2}
+IDLE_GAP, IDLE_SETTLE = (4.0, 8.0), 0.4
+VOICE_TRACK = 'Voice'
+VOICE_STRAY = 0.3
+# The pitch may make a sound this much longer than its wave.
+VOICE_TAIL = 0.1
+# A voice starts this long after the one before it was told to end, so that one has died away (FADE).
+VOICE_APART = 0.13
+# The first voice of a montage waits for the idle voice, which ends as the attack or the death starts.
+VOICE_START = 0.15
+# The attacks that hit with the body: they snarl as they start. The fire and the roar do not.
+WINDUPS = [*SWINGS, 'AM_Dragon_LeftClawSlam', 'AM_Dragon_RightClawSlam', 'AM_Dragon_DiveSlam']
+# The loudest moment of the bark falls on the fastest moment of the last swing. An attack that ends on a bite has none: the bite roars itself.
+STRIKE_LEAD = 0.19
+# Once the snarl has died away. The rush leaves the floor at 1.58 s and the shout is loudest 0.38 s in.
+RUSH_SHOUT = 1.40
+# After the start of the last clip of the DiveSlam, in which the dragon falls.
+DIVE_SHOUT = 0.02
+
+
+def _voice_sound(name):
+    return 'Voice/MS_Dragon_Voice_' + name
+
+
+def _voice_tag(name):
+    return VOICE_TAG + ('Idle.' if name in IDLE else '') + name
+
+
+async def voice_assets(call_tool):
+    far = EAL.load_asset(hits.SLAM + '/ATT_Dragon_ClawSlam')
+    _release(['%s/GC_Dragon_Voice_%s' % (patterns.CUES, name) for name in VOICES])
+    for name, spec in VOICES.items():
+        wave = 'SW_Dragon_Voice_' + name
+        await sfx._import_wave(call_tool, {'folder': AUDIO + '/Voice', 'name': wave, 'source': VOICE_SOURCE + wave + '.wav', 'volume': 1.0, 'loading': hits.LOADING})
+        gain = 10 ** ((spec['level'] - spec['wave'] - OUTPUT_DB + VOICE_DB) / 20.0)
+        sound = await _metasound(call_tool, _voice_sound(name), {'waves': [wave], 'gain': gain, 'pitch': 0.0, 'stray': 0.0 if name == 'Death' else VOICE_STRAY})
+        sound.set_editor_property('attenuation_settings', far)
+        sfx._save(sound)
+
+
+def voice_data():
+    voices = []
+    for name, weight in IDLE.items():
+        idle = unreal.BFBossIdleVoice()
+        idle.import_text('(Cue=(TagName="%s"),Seconds=%f,Weight=%f)' % (_voice_tag(name), VOICES[name]['seconds'] + VOICE_TAIL, weight))
+        voices.append(idle)
+    settings = patterns.base.data_asset(unreal.BFBossVoiceSettings, D + '/Data', 'DA_Dragon_Voice')
+    settings.set_editor_property('idle_voices', voices)
+    gap = unreal.FloatInterval()
+    gap.import_text('(Min=%f,Max=%f)' % IDLE_GAP)
+    settings.set_editor_property('idle_gap_seconds', gap)
+    settings.set_editor_property('settle_seconds', IDLE_SETTLE)
+    sfx._save(settings)
+    combat = EAL.load_asset(D + '/Data/DA_Dragon_Combat')
+    combat.set_editor_property('voice', settings)
+    sfx._save(combat)
+
+
+def voice_plan(name):
+    """[(start, end, tag)] of the voices of one montage."""
+    montage = EAL.load_asset('%s/Montages/%s' % (D, name))
+    if name == 'AM_Dragon_Death':
+        starts = [(VOICE_START, 'Death')]
+    else:
+        starts = [(VOICE_START, 'Windup')]
+        if name == 'AM_Dragon_RushCombo':
+            starts.append((RUSH_SHOUT, 'Rush'))
+        if name == 'AM_Dragon_DiveSlam':
+            starts.append((_segments(montage)[-1][1] + DIVE_SHOUT, 'Dive'))
+        if name in SWINGS and SWINGS[name][-1] != BITE:
+            starts.append((moment(montage, SWINGS[name][-1], _windows(name)[1][-1]) - STRIKE_LEAD, 'Strike'))
+    ends = [start - VOICE_APART for start, _ in starts[1:]] + [montage.get_play_length()]
+    return [(start, min(start + VOICES[kind]['seconds'] + VOICE_TAIL, end), _voice_tag(kind)) for (start, kind), end in zip(starts, ends)]
+
+
+def check_voices():
+    return _check_track([*WINDUPS, 'AM_Dragon_Death'], voice_plan, [_voice_tag(name) for name in VOICES])
+
+
+def mouths():
+    _fill_track(VOICE_TRACK, [*WINDUPS, 'AM_Dragon_Death'], voice_plan)
+    return check_voices()
+
+
+async def voice(call_tool):
+    await voice_assets(call_tool)
+    for name in VOICES:
+        _sound_cue('Voice_' + name, _voice_tag(name), _voice_sound(name), 'Head', unreal.BFGameplayCueNotify_BossVoice,
+                   lambda cue, kind=VOICES[name]['kind']: cue.set_editor_property('voice', kind))
+        sfx._save(EAL.load_asset('%s/GC_Dragon_Voice_%s' % (patterns.CUES, name)))
+    voice_data()
+    return mouths()
 
 
 async def build(call_tool):
     waves = await assets(call_tool)
     cues()
-    return {'waves': waves, 'swings': swings()}
+    return {'waves': waves, 'swings': swings(), 'voices': await voice(call_tool)}

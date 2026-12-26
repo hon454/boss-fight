@@ -54,7 +54,7 @@ namespace BFDragonSoundTestData
 		return !Sounds.IsEmpty();
 	}
 
-	// The spans of the montage's sounding cues in the order they start. A step is not the sound of an attack.
+	// The spans of the montage's sounding cues in the order they start. A step or a voice is not the sound of a strike.
 	TArray<FFloatInterval> FindSounds(FAutomationTestBase& Test, const UAnimMontage& Montage)
 	{
 		TArray<FFloatInterval> Spans;
@@ -64,7 +64,8 @@ namespace BFDragonSoundTestData
 			const UBFAnimNotifyState_GameplayCue* Active = Cast<UBFAnimNotifyState_GameplayCue>(Notify.NotifyStateClass);
 			const FGameplayTag Tag = Once ? Once->CueTag : Active ? Active->CueTag : FGameplayTag();
 			const bool bStep = Tag == BFGameplayTags::GameplayCue_Dragon_Footfall_Heavy || Tag == BFGameplayTags::GameplayCue_Dragon_Footfall_Light;
-			if (Tag.IsValid() && !bStep && IsHeard(Test, Tag))
+			const bool bVoice = Tag.ToString().StartsWith(TEXT("GameplayCue.Dragon.Voice."));
+			if (Tag.IsValid() && !bStep && !bVoice && IsHeard(Test, Tag))
 			{
 				Spans.Emplace(Notify.GetTriggerTime(), Active ? Notify.GetEndTriggerTime() : Notify.GetTriggerTime());
 			}

@@ -13,6 +13,7 @@
 #include "Boss/BFBossHitReactionSettings.h"
 #include "Boss/BFBossLocomotionComponent.h"
 #include "Boss/BFBossProjectileComponent.h"
+#include "Boss/BFBossVoiceComponent.h"
 #include "BossFight.h"
 #include "Combat/BFAttackDefinition.h"
 #include "Combat/BFCollisionChannels.h"
@@ -38,6 +39,7 @@ ABFBossCharacter::ABFBossCharacter(const FObjectInitializer& ObjectInitializer)
 	BodyPushOut = CreateDefaultSubobject<UBFBossBodyPushOutComponent>(TEXT("BodyPushOut"));
 	ClawTrail = CreateDefaultSubobject<UBFBossClawTrailComponent>(TEXT("ClawTrail"));
 	ClawTrail->SetupAttachment(GetMesh());
+	Voice = CreateDefaultSubobject<UBFBossVoiceComponent>(TEXT("Voice"));
 	MotionWarping = CreateDefaultSubobject<UMotionWarpingComponent>(TEXT("MotionWarping"));
 	AIControllerClass = ABFBossAIController::StaticClass();
 

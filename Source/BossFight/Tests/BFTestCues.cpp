@@ -12,16 +12,29 @@
 
 namespace
 {
-	TArray<const USoundBase*> ReadSoundInfos(const UScriptStruct* Struct, const TCHAR* ArrayName, const void* Effects)
+	const TArray<FGameplayCueNotify_SoundInfo>& GetSoundInfos(const UScriptStruct* Struct, const TCHAR* ArrayName, const void* Effects)
 	{
 		const FArrayProperty* Property = FindFProperty<FArrayProperty>(Struct, ArrayName);
 		check(Property);
+		return *Property->ContainerPtrToValuePtr<TArray<FGameplayCueNotify_SoundInfo>>(Effects);
+	}
+
+	TArray<const USoundBase*> ReadSoundInfos(const UScriptStruct* Struct, const TCHAR* ArrayName, const void* Effects)
+	{
 		TArray<const USoundBase*> Sounds;
-		for (const FGameplayCueNotify_SoundInfo& Info : *Property->ContainerPtrToValuePtr<TArray<FGameplayCueNotify_SoundInfo>>(Effects))
+		for (const FGameplayCueNotify_SoundInfo& Info : GetSoundInfos(Struct, ArrayName, Effects))
 		{
 			Sounds.Add(Info.Sound);
 		}
 		return Sounds;
+	}
+
+	const UClass* LoadCueClass(const FGameplayTag& CueTag)
+	{
+		UGameplayCueManager* Manager = UAbilitySystemGlobals::Get().GetGameplayCueManager();
+		const UGameplayCueSet* CueSet = Manager ? Manager->GetRuntimeCueSet() : nullptr;
+		const FGameplayCueNotifyData* Data = CueSet ? CueSet->GameplayCueData.FindByPredicate([&CueTag](const FGameplayCueNotifyData& Cue) { return Cue.GameplayCueTag == CueTag; }) : nullptr;
+		return Data ? Cast<UClass>(Data->GameplayCueNotifyObj.TryLoad()) : nullptr;
 	}
 }
 
@@ -62,10 +75,7 @@ namespace BFTestCues
 
 	TArray<const USoundBase*> ReadSounds(const FGameplayTag& CueTag)
 	{
-		UGameplayCueManager* Manager = UAbilitySystemGlobals::Get().GetGameplayCueManager();
-		const UGameplayCueSet* CueSet = Manager ? Manager->GetRuntimeCueSet() : nullptr;
-		const FGameplayCueNotifyData* Data = CueSet ? CueSet->GameplayCueData.FindByPredicate([&CueTag](const FGameplayCueNotifyData& Cue) { return Cue.GameplayCueTag == CueTag; }) : nullptr;
-		const UClass* CueClass = Data ? Cast<UClass>(Data->GameplayCueNotifyObj.TryLoad()) : nullptr;
+		const UClass* CueClass = LoadCueClass(CueTag);
 		TArray<const USoundBase*> Sounds;
 		if (!CueClass)
 		{
@@ -80,6 +90,21 @@ namespace BFTestCues
 			}
 		}
 		return Sounds;
+	}
+
+	float ReadLoopingFadeOutSeconds(const FGameplayTag& CueTag)
+	{
+		const UClass* CueClass = LoadCueClass(CueTag);
+		const FStructProperty* Property = CueClass ? FindFProperty<FStructProperty>(CueClass, TEXT("LoopingEffects")) : nullptr;
+		float Seconds = 0.f;
+		if (Property)
+		{
+			for (const FGameplayCueNotify_SoundInfo& Info : GetSoundInfos(Property->Struct, TEXT("LoopingSounds"), Property->ContainerPtrToValuePtr<void>(CueClass->GetDefaultObject())))
+			{
+				Seconds = FMath::Max(Seconds, Info.LoopingFadeOutDuration);
+			}
+		}
+		return Seconds;
 	}
 
 	FRecorder::FRecorder(const AActor& InTarget)
