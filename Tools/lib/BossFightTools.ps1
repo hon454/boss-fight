@@ -171,6 +171,8 @@ function Get-BFEditorProcesses {
     $hits = @()
     foreach ($p in $procs) {
         if (-not $p.CommandLine) { continue }
+        # An exited process stays in the WMI list while a driver still holds one of its threads. It is no open editor.
+        if (-not (Get-Process -Id $p.ProcessId -ErrorAction SilentlyContinue)) { continue }
         foreach ($m in [regex]::Matches($p.CommandLine, '"([^"]+\.uproject)"|(\S+\.uproject)')) {
             $raw = $m.Groups[1].Value
             if (-not $raw) { $raw = $m.Groups[2].Value }
