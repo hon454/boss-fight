@@ -62,15 +62,15 @@ BATTLE = {
 TITLE = {
     'source': 'TitleMusic/', 'wave': 'SW_Music_Title', 'settings': 'DA_TitleMusic',
     'owner': '/Game/_BossFight/UI/Title/BP_TitleHUD', 'component': 'TitleMusic',
-    # Spec Q-084's values. The title has no pause, victory or death.
+    # The title has no pause, victory or death.
     'values': {
         **_loop(144000, 2448000),
-        # As loud as the first battle track was at 0.12: that one is -18.7 LUFS and this one -19.3 LUFS.
-        'Volume': 0.129,
-        'FadeInSeconds': 1.5,
-        # It runs on into the load of the fight's map. The spec's 0.5 went on into the fight's first picture when the map loaded in 0.1 s, the
-        # shortest load measured, and 0.3 its last 0.04 s. BossFight.Music.EndsInTime checks it.
-        'LeaveFadeSeconds': 0.25,
+        # The user picked 4 dB over the 0.129 of spec Q-084 (spec Q-104), see SourceArt/Generated/TitleMusic/README.md.
+        'Volume': 0.204,
+        # The user picked it over 1.5 and 0.1 (spec Q-104): the music is up when the screen is, which clears in 0.6 s.
+        'FadeInSeconds': 0.5,
+        # As long as the title's screen closes to black (spec Q-104). BossFight.Music.EndsInTime checks that it is over before the fight shows.
+        'LeaveFadeSeconds': _HELPERS['CLOSING_FADE_SECONDS'],
     },
 }
 

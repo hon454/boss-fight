@@ -2,12 +2,12 @@
 
 #include "Blueprint/UserWidget.h"
 #include "UI/BFResultBannerRules.h"
-#include "BFOpeningCoverWidget.generated.h"
+#include "BFBlackCoverWidget.generated.h"
 
-// The black screen a fight opens from (spec Q-075): the first start of the map and every retry. It ticks itself, so it also clears under a
-// pause, and it takes no input. The widget has no asset: its only child is the black picture.
+// The black screen a fight opens from (spec Q-075), at the first start of the map and every retry, and a map change closes into (spec Q-104).
+// It clears by its own tick, so it also clears under a pause. It takes no input. The widget has no asset: its only child is the black picture.
 UCLASS()
-class BOSSFIGHT_API UBFOpeningCoverWidget : public UUserWidget
+class BOSSFIGHT_API UBFBlackCoverWidget : public UUserWidget
 {
 	GENERATED_BODY()
 
@@ -19,7 +19,12 @@ public:
 	// One frame counts for a thirtieth of a second at most, so the long frames after a map load leave the fade to be seen.
 	void Advance(float DeltaSeconds);
 
-	float GetDarkness() const { return BFResultBannerRules::GetOpacity(Timing, ElapsedSeconds); }
+	// Closes from the darkness it has. The owner moves it on, by the real time since this call: a window that is not drawn does not tick its
+	// widgets, and the map has to open there too.
+	void Close(float CloseSeconds);
+	void SetClosingElapsed(double Seconds);
+
+	float GetDarkness() const;
 
 protected:
 	virtual void NativeOnInitialized() override;
@@ -31,4 +36,7 @@ private:
 	FBFResultBannerTiming Timing;
 	float ElapsedSeconds = 0.f;
 	bool bHeld = false;
+	TOptional<float> ClosingFromDarkness;
+	float ClosingSeconds = 0.f;
+	double ClosingElapsedSeconds = 0.0;
 };

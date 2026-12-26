@@ -6,6 +6,7 @@
 
 class APlayerController;
 class IInputProcessor;
+class UBFBlackCoverWidget;
 class UBFMenuLayer;
 
 // The HUD that owns the menu layer (ADR 0011). The fight's HUD and the title's HUD both derive from it, so every map with menus
@@ -21,6 +22,8 @@ public:
 	static constexpr double OpenMapDelaySeconds = 0.1;
 
 	UBFMenuLayer* GetMenuLayer() const { return MenuLayer; }
+	// Black over everything, the menus too.
+	UBFBlackCoverWidget* GetMapCover() const { return MapCover; }
 
 	// The menu layer of the player's HUD, or null when the HUD is not an ABFMenuHUD.
 	static UBFMenuLayer* FindMenuLayer(const APlayerController* PlayerController);
@@ -29,9 +32,9 @@ protected:
 	virtual void BeginPlay() override;
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 
-	// Opens the map a moment after the call, so the confirm sound of the choice starts before the load. Until then no press gets through:
-	// the menu still stands and its other buttons would act.
-	void OpenMapAfterSound(const TSoftObjectPtr<UWorld>& Map);
+	// No press gets through until the load: the menu still stands and its other buttons would act.
+	void CloseAndOpenMap(const TSoftObjectPtr<UWorld>& Map, float CloseSeconds);
+	bool IsMapClosing() const { return OpenMapTicker.IsValid(); }
 	// Runs right before the map opens.
 	virtual void HandleMapOpening() {}
 
@@ -44,4 +47,7 @@ private:
 
 	UPROPERTY()
 	TObjectPtr<UBFMenuLayer> MenuLayer;
+
+	UPROPERTY()
+	TObjectPtr<UBFBlackCoverWidget> MapCover;
 };

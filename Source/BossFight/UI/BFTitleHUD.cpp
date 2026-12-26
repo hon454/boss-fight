@@ -4,6 +4,7 @@
 #include "BossFight.h"
 #include "GameFramework/PlayerController.h"
 #include "Kismet/KismetSystemLibrary.h"
+#include "UI/BFBlackCoverWidget.h"
 #include "UI/BFMenuLayer.h"
 #include "UI/BFTitleScreenViewModel.h"
 #include "UI/BFTitleScreenWidget.h"
@@ -26,6 +27,12 @@ void ABFTitleHUD::BeginPlay()
 	UBFMenuLayer* Layer = GetMenuLayer();
 	UBFTitleScreenViewModel* ViewModel = TitleScreen;
 	const UBFTitleScreenWidget* Screen = Layer ? Layer->PushMenu<UBFTitleScreenWidget>(TitleScreenClass, [ViewModel](UBFTitleScreenWidget& Widget) { Widget.SetViewModel(ViewModel); }) : nullptr;
+	if (TitleSettings && GetMapCover())
+	{
+		FBFResultBannerTiming Opening;
+		Opening.FadeOutSeconds = TitleSettings->OpeningFadeSeconds;
+		GetMapCover()->Cover(Opening);
+	}
 	UE_LOG(LogBossFight, Log, TEXT("BFTitleHUD title screen=%s active=%d menus=%d settings=%s name='%s'"), *GetNameSafe(Screen), Screen && Screen->IsActivated() ? 1 : 0,
 		Layer ? Layer->GetMenuCount() : 0, *GetNameSafe(TitleSettings), *TitleScreen->GetGameName().ToString());
 }
@@ -37,7 +44,7 @@ void ABFTitleHUD::HandleStartRequested()
 	if (!FightMap.IsNull())
 	{
 		TitleMusic->Leave();
-		OpenMapAfterSound(FightMap);
+		CloseAndOpenMap(FightMap, TitleSettings->ClosingFadeSeconds);
 	}
 }
 

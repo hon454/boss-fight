@@ -114,4 +114,8 @@ public:
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Opening", meta = (ClampMin = 0.0, Units = "s"))
 	float OpeningFadeSeconds = 0.f;
+
+	// From the title button, of the result menu and of the pause menu, to black, where the title's map opens (spec Q-104).
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Closing", meta = (ClampMin = 0.0, Units = "s"))
+	float ClosingFadeSeconds = 0.f;
 };

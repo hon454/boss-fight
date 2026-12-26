@@ -77,7 +77,7 @@
 #include "UI/BFMenuLayer.h"
 #include "UI/BFMenuScreenWidget.h"
 #include "UI/BFMenuSoundSettings.h"
-#include "UI/BFOpeningCoverWidget.h"
+#include "UI/BFBlackCoverWidget.h"
 #include "UI/BFPauseMenuSettings.h"
 #include "UI/BFPauseMenuWidget.h"
 #include "UI/BFResultBannerViewModel.h"
@@ -220,6 +220,12 @@ namespace BFSmokeTestData
 		double LastMenuSoundAt = 0.0;
 		// For each map the menus opened, the seconds between the last sound and the start of the load.
 		TArray<double> SoundToMapLoadSeconds;
+		// The menu HUD's cover was black in the last drawn frame, and what that was at the start of each of those loads (Q-104).
+		bool bBlackDrawn = false;
+		TArray<bool> BlackAtMapLoad;
+		// The opening cover when the title was chosen under it, and the least it had until the load.
+		TOptional<float> OpeningWhenLeaving;
+		float LeastOpeningWhileLeaving = 1.f;
 		// What the banners' sounds did since the last look, in order, with the map loads between them (Q-024).
 		TArray<FString> ResultSounds;
 		double ResultSoundFadingAt = 0.0;
@@ -2723,6 +2729,16 @@ bool FBFSmokeOneRunTest::RunTest(const FString& Parameters)
 		PinCursor();
 		BFSmokeTestResultSound::Listen(*Run);
 		BFSmokeTestDeathMenu::WatchDissolve(*Run);
+		const UWorld* World = FindPIEWorld();
+		const APlayerController* Controller = World ? World->GetFirstPlayerController() : nullptr;
+		const ABFMenuHUD* HUD = Controller ? Cast<ABFMenuHUD>(Controller->GetHUD()) : nullptr;
+		const UBFBlackCoverWidget* Cover = HUD ? HUD->GetMapCover() : nullptr;
+		Run->bBlackDrawn = Cover && Cover->IsInViewport() && Cover->IsVisible() && Cover->GetRenderOpacity() == 1.f;
+		const ABFHUD* FightHUD = Cast<ABFHUD>(HUD);
+		if (Run->OpeningWhenLeaving && FightHUD)
+		{
+			Run->LeastOpeningWhileLeaving = FMath::Min(Run->LeastOpeningWhileLeaving, FightHUD->GetOpeningCover()->GetRenderOpacity());
+		}
 	});
 	const FDelegateHandle ResultSoundPlayedHandle = ABFHUD::OnResultSoundPlayed.AddLambda([Run](const USoundBase& Sound, float)
 	{
@@ -2745,6 +2761,7 @@ bool FBFSmokeOneRunTest::RunTest(const FString& Parameters)
 		if (Run->LastMenuSoundAt > 0.0)
 		{
 			Run->SoundToMapLoadSeconds.Add(FPlatformTime::Seconds() - Run->LastMenuSoundAt);
+			Run->BlackAtMapLoad.Add(Run->bBlackDrawn);
 		}
 	});
 	UE_LOG(LogBossFight, Log, TEXT("BFSmoke begin map=%s skip_headless_drawing=%d->0"), TitleMap, SkipHeadlessDrawingBefore);
@@ -2797,7 +2814,7 @@ bool FBFSmokeOneRunTest::RunTest(const FString& Parameters)
 	}));
 
 	BFSmokeTestMenu::AddSoundCheck(*this, Run, TEXT("The start button chosen with Enter"), TEXT("Confirm"));
-	ADD_LATENT_AUTOMATION_COMMAND(FWaitFor(*this, Run, TEXT("the title music finishes its fade over the load of the Arena map"), StateTimeout, [TitleMusicFinished]() { return **TitleMusicFinished; }));
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitFor(*this, Run, TEXT("the title music finishes its fade before the fight shows"), StateTimeout, [TitleMusicFinished]() { return **TitleMusicFinished; }));
 	// AC1: the real map, its game mode, the player character under the player controller, one dragon.
 	AddStep(Run, [this, Run]()
 	{
@@ -4598,7 +4615,7 @@ bool FBFSmokeOneRunTest::RunTest(const FString& Parameters)
 	{
 		Run->World->GetSubsystem<UBFFightFlowSubsystem>()->StartRetry();
 		RestoreResults(*Run);
-		const UBFOpeningCoverWidget* Cover = FindHUD(*Run)->GetOpeningCover();
+		const UBFBlackCoverWidget* Cover = FindHUD(*Run)->GetOpeningCover();
 		const bool bBlack = TestTrue(TEXT("The retry covers the screen in black"), Cover && Cover->IsInViewport() && Cover->IsVisible() && Cover->GetRenderOpacity() == 1.f);
 		return BFSmokeTestPause::Press(*this, *Run, BFSmokeTestPause::PauseKey(), TEXT("under the black of the retry")) && bBlack;
 	});
@@ -5030,7 +5047,21 @@ bool FBFSmokeOneRunTest::RunTest(const FString& Parameters)
 	{
 		return BFSmokeTestPause::IsPauseMenuReady(*Run, &UBFPauseMenuWidget::GetTitleButton);
 	}));
-	AddStep(Run, [this, Run]() { return BFSmokeTestPause::Press(*this, *Run, EKeys::Enter, TEXT("on the title button")); });
+	// Q-104: the title is chosen while the opening cover still clears. The closing covers the menu too, so the fight must not show through
+	// between the two blacks. The pause stops the HUD's tick, which holds the cover otherwise.
+	AddStep(Run, [Run]()
+	{
+		FBFResultBannerTiming Opening;
+		Opening.FadeOutSeconds = 2.f;
+		FindHUD(*Run)->GetOpeningCover()->Cover(Opening);
+		return true;
+	});
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitFor(*this, Run, TEXT("the opening clears under the pause menu"), StateTimeout, [Run]() { return FindHUD(*Run)->GetOpeningCover()->GetRenderOpacity() < 0.9f; }));
+	AddStep(Run, [this, Run]()
+	{
+		Run->OpeningWhenLeaving = FindHUD(*Run)->GetOpeningCover()->GetRenderOpacity();
+		return BFSmokeTestPause::Press(*this, *Run, EKeys::Enter, TEXT("on the title button"));
+	});
 	AddStep(Run, [this, Run]()
 	{
 		bool bPassed = TestNotNull(TEXT("The held keys come up before the map load starts"), FindStartedPIEWorld(ArenaMap));
@@ -5044,8 +5075,15 @@ bool FBFSmokeOneRunTest::RunTest(const FString& Parameters)
 	});
 	BFSmokeTestPause::AddPressesBeforeMapLoad(*this, Run, ArenaMap, true, TEXT("After the pause menu's title button"));
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitFor(*this, Run, TEXT("the pause menu's title button opens the Title map"), TravelTimeout, []() { return FindStartedPIEWorld(TitleMap) != nullptr; }));
+	AddStep(Run, [this, Run]()
+	{
+		const float Chosen = *Run->OpeningWhenLeaving;
+		Run->OpeningWhenLeaving.Reset();
+		return TestTrue(FString::Printf(TEXT("The opening clears no further while the screen closes (from %.3f, least %.3f)"), Chosen, Run->LeastOpeningWhileLeaving),
+			Chosen > 0.f && Run->LeastOpeningWhileLeaving >= Chosen - UE_KINDA_SMALL_NUMBER);
+	});
 	BFSmokeTestMenu::AddSoundCheck(*this, Run, TEXT("The pause menu's title button chosen"), TEXT("Open Move Move Move Confirm"));
-	// The sound fades out over the map load: it starts to before the load, plays on in the new map and ends there.
+	// The sound fades out while the screen closes: it starts to before the load.
 	BFSmokeTestResultSound::AddCheck(*this, Run, TEXT("The pause menu's title button under the victory banner"),
 		{ BFSmokeTestResultSound::PlayVictory, BFSmokeTestResultSound::FadeVictory(), BFSmokeTestResultSound::MapLoad });
 	BFSmokeTestResultSound::AddFadeCheck(*this, Run, TEXT("The pause menu's title button under the victory banner"), BFSmokeTestResultSound::VictorySound);
@@ -5258,6 +5296,10 @@ bool FBFSmokeOneRunTest::RunTest(const FString& Parameters)
 		{
 			UE_LOG(LogBossFight, Log, TEXT("BFSmoke map load %.3f s after the confirm sound"), Seconds);
 			bPassed &= TestTrue(FString::Printf(TEXT("The map load leaves the confirm sound time to start (%.3f s)"), Seconds), Seconds >= MinSoundToMapLoadSeconds);
+		}
+		for (int32 Index = 0; Index < Run->BlackAtMapLoad.Num(); ++Index)
+		{
+			bPassed &= TestTrue(FString::Printf(TEXT("Map load %d starts on a screen that was drawn black"), Index + 1), Run->BlackAtMapLoad[Index]);
 		}
 		return bPassed;
 	});

@@ -16,7 +16,7 @@ class UBFControlsGuideWidget;
 class UBFIntroSkipWidget;
 class UBFIntroSubsystem;
 class UBFMenuLayer;
-class UBFOpeningCoverWidget;
+class UBFBlackCoverWidget;
 class UBFPauseMenuSettings;
 class UBFPauseMenuViewModel;
 class UBFPauseMenuWidget;
@@ -68,7 +68,7 @@ public:
 	UBFControlsGuideWidget* GetControlsGuideWidget() const;
 	bool IsPauseMenuOpen() const;
 	UBFIntroSkipWidget* GetIntroSkipWidget() const { return IntroSkipWidget; }
-	UBFOpeningCoverWidget* GetOpeningCover() const { return OpeningCover; }
+	UBFBlackCoverWidget* GetOpeningCover() const { return OpeningCover; }
 	bool IsPlayerHUDHidden() const { return HideReasons.IsHidden(); }
 
 	// What the pause key does: skips the boss intro while it runs (spec Q-008 AC3), and opens the pause menu in the fight.
@@ -127,6 +127,7 @@ protected:
 private:
 	// Black over the HUD and the banners, under the menus.
 	void CoverOpening();
+	void UpdateOpeningHold();
 	void CreateResultScreen(APlayerController& PlayerController);
 	void BindToPawn(APawn* Pawn);
 	void BindPlayerDeath(UAbilitySystemComponent* ASC);
@@ -197,7 +198,7 @@ private:
 	TObjectPtr<UBFIntroSkipWidget> IntroSkipWidget;
 
 	UPROPERTY()
-	TObjectPtr<UBFOpeningCoverWidget> OpeningCover;
+	TObjectPtr<UBFBlackCoverWidget> OpeningCover;
 
 	TWeakObjectPtr<UBFPauseMenuWidget> PauseMenuWidget;
 	TWeakObjectPtr<UBFControlsGuideWidget> ControlsGuideWidget;

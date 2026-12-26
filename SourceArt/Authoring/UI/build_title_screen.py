@@ -61,6 +61,9 @@ GAME_MODE_CLASS = unreal.BFTitleGameMode
 GAME_NAME = 'BossFight'
 START_LABEL = 'Start'
 QUIT_LABEL = 'Quit'
+# Spec Q-104: the title clears from black, and Start closes it as long as the fight closes on the way back.
+OPENING_FADE_SECONDS = 0.6
+CLOSING_FADE_SECONDS = _HELPERS['CLOSING_FADE_SECONDS']
 # Designer preview value of the bound labels. It differs from the data asset's, so a test that reads the data asset's value off a running
 # widget knows the binding set it.
 PREVIEW_LABEL = 'BUTTON'
@@ -121,9 +124,11 @@ def _find_or_create_settings():
 
 async def _build_settings(call_tool):
     settings = _find_or_create_settings()
-    await _set(call_tool, settings.get_path_name(), {'GameName': GAME_NAME, 'StartLabel': START_LABEL, 'QuitLabel': QUIT_LABEL, 'FightMap': FIGHT_MAP})
+    values = {'GameName': GAME_NAME, 'StartLabel': START_LABEL, 'QuitLabel': QUIT_LABEL, 'FightMap': FIGHT_MAP,
+              'OpeningFadeSeconds': OPENING_FADE_SECONDS, 'ClosingFadeSeconds': CLOSING_FADE_SECONDS}
+    await _set(call_tool, settings.get_path_name(), values)
     unreal.EditorAssetLibrary.save_loaded_asset(settings, False)
-    return settings, await _get(call_tool, settings.get_path_name(), ['GameName', 'StartLabel', 'QuitLabel', 'FightMap'])
+    return settings, await _get(call_tool, settings.get_path_name(), list(values))
 
 
 def _find_or_create_blueprint(folder, name, parent_class):

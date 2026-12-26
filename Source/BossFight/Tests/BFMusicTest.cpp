@@ -6,6 +6,7 @@
 #include "Audio/BFMusicSettings.h"
 #include "UI/BFMenuHUD.h"
 #include "UI/BFResultSettings.h"
+#include "UI/BFTitleSettings.h"
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFMusicCueTest, "BossFight.Music.Cue",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
@@ -58,8 +59,9 @@ bool FBFMusicEndsInTimeTest::RunTest(const FString& Parameters)
 	const UBFMusicSettings* Music = LoadObject<UBFMusicSettings>(nullptr, TEXT("/Game/_BossFight/Shared/Music/DA_BattleMusic.DA_BattleMusic"));
 	const UBFMusicSettings* TitleMusic = LoadObject<UBFMusicSettings>(nullptr, TEXT("/Game/_BossFight/Shared/Music/DA_TitleMusic.DA_TitleMusic"));
 	const UBFResultSettings* Results = LoadObject<UBFResultSettings>(nullptr, TEXT("/Game/_BossFight/UI/Result/DA_ResultScreen.DA_ResultScreen"));
+	const UBFTitleSettings* Title = LoadObject<UBFTitleSettings>(nullptr, TEXT("/Game/_BossFight/UI/Title/DA_TitleScreen.DA_TitleScreen"));
 	if (!TestNotNull(TEXT("The battle music's data asset loads"), Music) || !TestNotNull(TEXT("The title music's data asset loads"), TitleMusic)
-		|| !TestNotNull(TEXT("The result screen's data asset loads"), Results))
+		|| !TestNotNull(TEXT("The result screen's data asset loads"), Results) || !TestNotNull(TEXT("The title screen's data asset loads"), Title))
 	{
 		return false;
 	}
@@ -75,15 +77,17 @@ bool FBFMusicEndsInTimeTest::RunTest(const FString& Parameters)
 	const float Victory = BFMusicRules::GetFadeSeconds(EBFMusicCue::Victory, *Music);
 	TestTrue(FString::Printf(TEXT("A death in the victory's fade (%.2f s) can only shorten it (%.2f s)"), Victory, Death), Death <= Victory);
 	const float Leave = BFMusicRules::GetFadeSeconds(EBFMusicCue::None, *Music);
-	TestTrue(FString::Printf(TEXT("The fade on the way to the title (%.3f s) is over before the title's map, with its own music, loads (%.3f s)"), Leave, ABFMenuHUD::OpenMapDelaySeconds),
-		Leave <= static_cast<float>(ABFMenuHUD::OpenMapDelaySeconds));
+	const auto SecondsToMap = [](float ClosingSeconds) { return FMath::Max(ClosingSeconds, static_cast<float>(ABFMenuHUD::OpenMapDelaySeconds)); };
+	const float TitleLoads = SecondsToMap(Results->ClosingFadeSeconds);
+	TestTrue(FString::Printf(TEXT("The fade on the way to the title (%.3f s) is over before the title's map, with its own music, loads (%.3f s)"), Leave, TitleLoads), Leave <= TitleLoads);
+	TestTrue(FString::Printf(TEXT("The same fade at a restart (%.3f s) is over before the black clears (%.3f s)"), Leave, Results->OpeningBlackSeconds), Leave <= Results->OpeningBlackSeconds);
 
-	// In a recording with this load a fade of 0.30 s was silent 0.32 s after Start, and the cover began to clear at 0.28 s.
+	// In a recording a fade of 0.30 s was silent 0.32 s after Start.
 	constexpr float TitleMargin = 0.05f;
 	// The shortest load of the Arena measured, in the editor with its assets in memory. A packaged game took 0.18 s and more.
 	constexpr float ShortestLoad = 0.1f;
 	const float LeaveTitle = BFMusicRules::GetFadeSeconds(EBFMusicCue::None, *TitleMusic);
-	const float FightShows = static_cast<float>(ABFMenuHUD::OpenMapDelaySeconds) + ShortestLoad + Results->OpeningBlackSeconds;
+	const float FightShows = SecondsToMap(Title->ClosingFadeSeconds) + ShortestLoad + Results->OpeningBlackSeconds;
 	TestTrue(FString::Printf(TEXT("The title music's fade after Start (%.3f s) is over before the fight shows (%.3f s)"), LeaveTitle, FightShows),
 		LeaveTitle + TitleMargin <= FightShows + UE_KINDA_SMALL_NUMBER);
 	return true;

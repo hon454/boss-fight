@@ -50,8 +50,8 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Fades", meta = (ClampMin = 0.0, Units = "s"))
 	float DeathFadeSeconds = 0.f;
 
-	// At a restart and on the way to another map. It goes on while the map loads, and has to end before the next screen shows. The clamp is
-	// for the shortest way from the title into the fight. BossFight.Music.EndsInTime holds each track to its own limit.
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Fades", meta = (ClampMin = 0.0, ClampMax = 0.25, Units = "s"))
+	// At a restart and on the way to another map. It goes on while the map loads, and has to end before the next screen shows.
+	// BossFight.Music.EndsInTime holds each track to its own limit.
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Fades", meta = (ClampMin = 0.0, ClampMax = 2.0, Units = "s"))
 	float LeaveFadeSeconds = 0.f;
 };

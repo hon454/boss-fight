@@ -37,7 +37,7 @@
 #include "UI/BFLockOnReticleViewModel.h"
 #include "UI/BFMenuLayer.h"
 #include "UI/BFMenuSoundSettings.h"
-#include "UI/BFOpeningCoverWidget.h"
+#include "UI/BFBlackCoverWidget.h"
 #include "UI/BFPauseMenuSettings.h"
 #include "UI/BFPauseMenuViewModel.h"
 #include "UI/BFPauseMenuWidget.h"
@@ -79,7 +79,7 @@ void ABFHUD::BeginPlay()
 	}
 	CreateResultScreen(*PlayerController);
 	CreatePauseMenu();
-	OpeningCover = CreateWidget<UBFOpeningCoverWidget>(PlayerController, UBFOpeningCoverWidget::StaticClass());
+	OpeningCover = CreateWidget<UBFBlackCoverWidget>(PlayerController, UBFBlackCoverWidget::StaticClass());
 	OpeningCover->AddToViewport(BFHUDData::OpeningCoverZOrder);
 	CoverOpening();
 	if (IntroSkipWidgetClass)
@@ -330,6 +330,16 @@ void ABFHUD::CoverOpening()
 	}
 }
 
+// Two blacks would show the game between them: the opening clears while the intro or the way to the title darkens.
+void ABFHUD::UpdateOpeningHold()
+{
+	const UBFIntroSubsystem* Intro = GetIntro();
+	if (OpeningCover)
+	{
+		OpeningCover->SetHeld(IsMapClosing() || (Intro && BFIntroRules::IsDark(Intro->GetPhase())));
+	}
+}
+
 void ABFHUD::HandleRetryStarted(int32 RetryCount)
 {
 	CoverOpening();
@@ -379,7 +389,9 @@ void ABFHUD::HandleTitleRequested()
 		{
 			FightFlow->LeaveFight();
 		}
-		OpenMapAfterSound(TitleMap);
+		CloseAndOpenMap(TitleMap, ResultSettings->ClosingFadeSeconds);
+		// The HUD does not tick under the pause menu.
+		UpdateOpeningHold();
 	}
 }
 
@@ -594,11 +606,7 @@ void ABFHUD::UpdateIntro()
 {
 	const UBFIntroSubsystem* Intro = GetIntro();
 	SetPlayerHUDHidden(EBFHUDHideReason::Intro, Intro && Intro->HoldsTheFight());
-	// The two blacks would show the game between them: the opening clears while the intro darkens.
-	if (OpeningCover)
-	{
-		OpeningCover->SetHeld(Intro && BFIntroRules::IsDark(Intro->GetPhase()));
-	}
+	UpdateOpeningHold();
 	if (!IntroSkipWidget)
 	{
 		return;
