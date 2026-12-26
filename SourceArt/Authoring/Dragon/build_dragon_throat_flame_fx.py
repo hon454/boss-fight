@@ -75,7 +75,11 @@ SOOT_SIZE = ('normalize(Particles.SpriteFacing).z > 0.9 && %s ? '
 # soot needs the point the flame touched. Ground_fire, Ground_Ember and Ground_Haze are born where Ground_Burn is, and from the floor they
 # would come out flat, so the soot hands them the old height again. That height travels in the length of the normal: 1 + metres.
 # In the Fab flame Ground_Burn sinks under GravityForce, 20 cm/s2.
+# The Collision module traces twice a frame and hands over the point of the second trace, even when only the first one hit. It then puts the
+# plane 1e16 cm below, and the point comes out about 1e23 cm away. From there the soot sends NaN to Ground_fire, which traces with it: an
+# ensure, and a stall of 8 s the first time (spec Q-096). About a fifth of the hits are like that. They send no event.
 SOOT_EVENTS = (
+    ('Main_Flame', 'GenerateCollisionEvent', 'Event Generation Enabled', 'Transient.CollisionDistanceToCollision < 1e15'),
     ('Main_Flame', 'GenerateCollisionEvent', 'Vector to Send as Vector 1 (Position)', 'Transient.CollisionWorldPosition'),
     ('Main_Flame', 'GenerateCollisionEvent', 'Vector to Send as Vector 3 (Collision Normal)',
      'Transient.CollisionNormal * (1 + 0.01 * max(dot(Particles.Position - Transient.CollisionWorldPosition, Transient.CollisionNormal), 0))'),
