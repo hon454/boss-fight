@@ -319,6 +319,7 @@ def roar():
     n, f, g, c = ROAR_HIT
     h = hit(n, f, g, c)
     a = attack('DA_Dragon_Attack_Roar', m, h, [shape('Root', ROAR_RADIUS)], follow_through=ROAR_FOLLOW_THROUGH)
+    # Its effects: build_dragon_roar_blast_fx.py.
     cue_notify('GC_Dragon_Roar', unreal.GameplayCueNotify_Burst, 'GameplayCue.Dragon.Roar')
     return {'montage': m.get_path_name(), 'length': length, 'attack': a.get_path_name()}
 
