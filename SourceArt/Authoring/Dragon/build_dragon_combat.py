@@ -12,10 +12,12 @@ OUT = os.path.join(OUT_DIR, 'attack_assets.json')
 PLAYER_MAX_HP = 671.3333740234375
 DRAGON_ATTACK_POWER = 150.0
 PLAYER_NEGATION = 0.1
+PLAYER_FIRE_NEGATION = 0.05  # What a hit attack with the damage type Fire meets instead of PLAYER_NEGATION.
 
 # What the effects held when the reference was last checked against them: (effect, attribute, value). check_reference() reads them.
 PLAYER_INIT, DRAGON_INIT = '/Game/_BossFight/Player/Data/GE_Player_InitAttributes', D + '/Data/GE_Dragon_InitAttributes'
-CHECKED = [(PLAYER_INIT, 'MaxHP', 671.3333740234375), (PLAYER_INIT, 'DamageNegationPhysical', 0.1), (DRAGON_INIT, 'AttackPower', 150.0)]
+CHECKED = [(PLAYER_INIT, 'MaxHP', 671.3333740234375), (PLAYER_INIT, 'DamageNegationPhysical', 0.1),
+           (PLAYER_INIT, 'DamageNegationFire', 0.05), (DRAGON_INIT, 'AttackPower', 150.0)]
 
 _damage_writers = 0  # How many @writes_damage functions are running.
 
@@ -34,10 +36,12 @@ def writes_damage(function):
             _damage_writers -= 1
     return checked
 
-def mult(frac):
+def mult(frac, damage_type=None):
+    # damage_type is the hit attack's own. None is physical, as in a new hit attack.
     if not _damage_writers:
         raise RuntimeError('mult() was called outside a @writes_damage function. Put @writes_damage on the function that builds the attack.')
-    return PLAYER_MAX_HP * frac / (DRAGON_ATTACK_POWER * (1.0 - PLAYER_NEGATION))
+    negation = PLAYER_FIRE_NEGATION if damage_type == unreal.BFDamageType.FIRE else PLAYER_NEGATION
+    return PLAYER_MAX_HP * frac / (DRAGON_ATTACK_POWER * (1.0 - negation))
 
 def init_value(effect, attribute):
     for modifier in unreal.get_default_object(EAL.load_asset(effect).generated_class()).get_editor_property('modifiers'):
@@ -53,7 +57,7 @@ def check_reference():
     if changed:
         raise RuntimeError('The stats behind the boss damage changed after the last check. No asset was written.\n' + '\n'.join(changed) + '\n'
                            'To keep the boss damage as it is, set the new value in CHECKED of build_dragon_combat.py and nothing else.\n'
-                           'PLAYER_MAX_HP, DRAGON_ATTACK_POWER and PLAYER_NEGATION are the reference of the damage. Changing them changes the damage of every boss attack.')
+                           'PLAYER_MAX_HP, DRAGON_ATTACK_POWER, PLAYER_NEGATION and PLAYER_FIRE_NEGATION are the reference of the damage. Changing them changes the damage of every boss attack.')
 
 def data_asset(cls, path, name):
     full = path + '/' + name

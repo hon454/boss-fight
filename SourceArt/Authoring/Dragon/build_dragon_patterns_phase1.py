@@ -143,7 +143,7 @@ def tag_of(name):
     return t
 
 def hit(name, frac, grade, guard_cost=None, damage_type=None, contact=unreal.BFAttackContact.STRIKE):
-    multiplier = mult(frac)  # First, so that a caller without @writes_damage stops before the asset is made.
+    multiplier = mult(frac, damage_type)  # First, so that a caller without @writes_damage stops before the asset is made.
     h = base.data_asset(unreal.BFAttackDefinition, D + '/Data', name)
     h.set_editor_property('attack_multiplier', multiplier)
     h.set_editor_property('hit_grade', grade)
@@ -760,6 +760,18 @@ BACK_JUMP_FLAME_LIFETIME = BREATH_FLAME_LIFETIME
 BACK_JUMP_MIN_HIT_INTERVAL = 3.0
 BACK_JUMP_HIT = ('DA_Dragon_BackJumpBreathHit', 0.15, unreal.BFHitGrade.SMALL_BLOW, 40.0)
 BACK_JUMP_CUE = 'GameplayCue.Dragon.BackJumpBreath'
+
+# Every hit attack whose damage is fire.
+FIRE_HITS = [FIRE_HIT, BREATH_HIT, SWEEP_HIT, BACK_JUMP_HIT]
+
+@writes_damage
+def fire_hits():
+    # Writes and saves the fire hit attacks alone. The montages stay as they are, and with them the times of their sounds.
+    saved = {}
+    for n, f, g, c in FIRE_HITS:
+        h = hit(n, f, g, c, unreal.BFDamageType.FIRE)
+        saved[n] = (h.get_editor_property('attack_multiplier'), EAL.save_asset(D + '/Data/' + n, only_if_is_dirty=False))
+    return saved
 
 @writes_damage
 def back_jump_breath():
