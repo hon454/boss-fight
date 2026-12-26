@@ -141,7 +141,7 @@ function Write-Result {
     Write-Output ("Result is {0} characters; written to {1}" -f $Text.Length, $path)
 }
 
-function Test-EditorAlive([int]$ProcessId) { return [bool](Get-Process -Id $ProcessId -ErrorAction SilentlyContinue) }
+function Test-EditorAlive([int]$ProcessId) { return (Test-BFProcessAlive $ProcessId) }
 
 # ---- Commands ------------------------------------------------------------------------------------------------------
 

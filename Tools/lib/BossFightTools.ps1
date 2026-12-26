@@ -163,6 +163,12 @@ function Get-BFEngineRoot {
     throw "Could not find engine '$assoc'. Pass -EngineRoot or set BOSSFIGHT_UE_ROOT."
 }
 
+function Test-BFProcessAlive([int]$ProcessId) {
+    # Windows PowerShell 5.1 still returns an exited process that is held open, with HasExited set. PowerShell 7 does not return it.
+    $live = Get-Process -Id $ProcessId -ErrorAction SilentlyContinue
+    return [bool]($live -and -not $live.HasExited)
+}
+
 function Get-BFEditorProcesses {
     # Unreal Editor processes whose command line opens exactly this .uproject.
     param([string]$Project)
@@ -172,7 +178,7 @@ function Get-BFEditorProcesses {
     foreach ($p in $procs) {
         if (-not $p.CommandLine) { continue }
         # An exited process stays in the WMI list while a driver still holds one of its threads. It is no open editor.
-        if (-not (Get-Process -Id $p.ProcessId -ErrorAction SilentlyContinue)) { continue }
+        if (-not (Test-BFProcessAlive $p.ProcessId)) { continue }
         foreach ($m in [regex]::Matches($p.CommandLine, '"([^"]+\.uproject)"|(\S+\.uproject)')) {
             $raw = $m.Groups[1].Value
             if (-not $raw) { $raw = $m.Groups[2].Value }
