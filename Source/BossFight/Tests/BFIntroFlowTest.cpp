@@ -5,6 +5,7 @@
 #include "AbilitySystem/BFAbilitySystemComponent.h"
 #include "AbilitySystem/BFCombatAttributeSet.h"
 #include "AbilitySystem/BFGameplayTags.h"
+#include "AbilitySystemGlobals.h"
 #include "Animation/AnimInstance.h"
 #include "Animation/AnimMontage.h"
 #include "Boss/BFBossAnimInstance.h"
@@ -12,6 +13,7 @@
 #include "Boss/BFBossCombatComponent.h"
 #include "Boss/BFBossCombatSettings.h"
 #include "Boss/BFBossIntroSettings.h"
+#include "Boss/BFBossVoiceComponent.h"
 #include "Camera/BFIntroCameraPlayer.h"
 #include "Camera/CameraActor.h"
 #include "Camera/CameraComponent.h"
@@ -23,6 +25,7 @@
 #include "Combat/BFDamageApplication.h"
 #include "Components/StateTreeAIComponent.h"
 #include "EngineUtils.h"
+#include "GameplayCueManager.h"
 #include "GameplayCueNotify_Looping.h"
 #include "GameplayEffect.h"
 #include "LevelSequence.h"
@@ -75,7 +78,7 @@ namespace BFIntroFlowTestData
 	const FString PlayerHasEverything(TEXT("input=1 hidden=0 camera=0 fade=0 darkness=0.00"));
 	// As the fight lights up, however the intro came to its end.
 	const FString PlayerAtTheEnd(TEXT("input=1 hidden=0 camera=0 fade=1 darkness=1.00"));
-	const FString DragonAtTheEnd(TEXT("states=Root/Awaken at=V(0) yaw=0 montage=AM_Dragon_Equip tags=[State.Awaken]"));
+	const FString DragonAtTheEnd(TEXT("states=Root/Awaken at=V(0) yaw=0 montage=AM_Dragon_Equip tags=[GameplayCue.Dragon.Voice.Roar.Awaken State.Awaken]"));
 	constexpr float TickSeconds = 1.f / 60.f;
 	// Two frames.
 	constexpr float TimeTolerance = 2.f * TickSeconds + 0.001f;
@@ -192,6 +195,14 @@ namespace BFIntroFlowTestData
 			const UAnimInstance* AnimInstance = Dragon->GetMesh()->GetAnimInstance();
 			const UAnimMontage* Montage = AnimInstance && IsIn(Dormant) ? AnimInstance->GetCurrentActiveMontage() : nullptr;
 			return Montage ? Montage->GetPlayLength() - AnimInstance->Montage_GetPosition(Montage) : -1.f;
+		}
+
+		// How long one round of the sleep's montage is, or -1 when the dragon does not sleep.
+		float SleepRoundSeconds() const
+		{
+			const UAnimInstance* AnimInstance = Dragon->GetMesh()->GetAnimInstance();
+			const UAnimMontage* Montage = AnimInstance && IsIn(Dormant) ? AnimInstance->GetCurrentActiveMontage() : nullptr;
+			return Montage ? Montage->GetPlayLength() : -1.f;
 		}
 
 		float AwakenRate() const
@@ -460,6 +471,39 @@ namespace BFIntroFlowTestData
 		return static_cast<float>(FMath::RadiansToDegrees(FMath::Acos(FMath::Min(FMath::Abs(Slit | Up), 1.0))));
 	}
 
+	// When the take turns the cue on. Below 0 when it does not.
+	float CueSeconds(const FBFBossIntroTake& Take, const FGameplayTag& Tag)
+	{
+		const FBFIntroCue* Cue = Take.Cues.FindByPredicate([&Tag](const FBFIntroCue& Each) { return Each.Cue == Tag; });
+		return Cue ? Cue->Seconds : -1.f;
+	}
+
+	// The breaths that the sleeping dragon begins, in seconds of the take, while this lives.
+	class FBreaths
+	{
+	public:
+		explicit FBreaths(const FIntroScene& Scene)
+		{
+			Handle = UAbilitySystemGlobals::Get().GetGameplayCueManager()->OnGameplayCueRouted().AddLambda(
+				[this, &Scene](AActor* Target, FGameplayTag Tag, EGameplayCueEvent::Type Event, const FGameplayCueParameters&, EGameplayCueExecutionOptions)
+				{
+					const bool bBreath = Tag == BFGameplayTags::GameplayCue_Dragon_Voice_Sleep_Inhale || Tag == BFGameplayTags::GameplayCue_Dragon_Voice_Sleep_Exhale;
+					if (Target == Scene.Dragon && Event == EGameplayCueEvent::WhileActive && bBreath)
+					{
+						Starts.Emplace(Tag, Scene.Intro->GetCamera()->GetSeconds());
+					}
+				});
+		}
+		~FBreaths() { UAbilitySystemGlobals::Get().GetGameplayCueManager()->OnGameplayCueRouted().Remove(Handle); }
+		FBreaths(const FBreaths&) = delete;
+		FBreaths& operator=(const FBreaths&) = delete;
+
+		TArray<TPair<FGameplayTag, float>> Starts;
+
+	private:
+		FDelegateHandle Handle;
+	};
+
 	// What the take shows, read in every frame of it: the eyes, the time of the awakening, the roar.
 	struct FTakeWatch
 	{
@@ -533,10 +577,13 @@ namespace BFIntroFlowTestData
 		{
 			const float Seconds = Scene.Intro->GetCamera()->GetSeconds();
 			const float ToWake = Times.Wake - Seconds;
-			if (Scene.SleepSecondsLeft() >= 0.f && ToWake < Times.Wake - Times.EyeCut - TickSeconds)
+			// The first frame of the take places the breath.
+			if (Scene.SleepSecondsLeft() >= 0.f && ToWake > 0.f && Seconds > TickSeconds)
 			{
 				++SleepFrames;
-				SleepOff = FMath::Max(SleepOff, FMath::Abs(Scene.SleepSecondsLeft() - ToWake));
+				const float Round = Scene.SleepRoundSeconds();
+				const float Off = FMath::Fmod(FMath::Abs(Scene.SleepSecondsLeft() - BFIntroRules::SleepSecondsLeft(ToWake, Times.Wake - Times.EyesOpen, Take.SleepLeftAtEyesOpen)), Round);
+				SleepOff = FMath::Max(SleepOff, FMath::Min(Off, Round - Off));
 			}
 			if (Scene.AwakenSeconds() >= 0.f)
 			{
@@ -551,7 +598,7 @@ namespace BFIntroFlowTestData
 			const FString Cues = RoarCues(Scene);
 			WaveAt = WaveAt == 0.f && Cues.Contains(TEXT("Wave")) ? Seconds : WaveAt;
 			DustAt = DustAt == 0.f && Cues.Contains(TEXT("Dust")) ? Seconds : DustAt;
-			const float Burst = Take.Cues[0].Seconds;
+			const float Burst = CueSeconds(Take, BFGameplayTags::GameplayCue_Dragon_IntroRoarWave);
 			float& Shake = Seconds < Burst - TickSeconds ? ShakeBefore : Seconds < Burst + 0.3f ? ShakeAtBurst : ShakeAfter;
 			Shake = FMath::Max(Shake, TakeShake(Scene));
 			PlayerShakeFrames += PlayerShakes(Scene) > 0 ? 1 : 0;
@@ -629,13 +676,13 @@ namespace BFIntroFlowTestData
 		{
 			Test.TestTrue(FString::Printf(TEXT("The awakening stays with the take (%.4f s off in %d frames)"), AwakenOff, AwakenFrames), AwakenFrames > 0 && AwakenOff <= 0.5f * TickSeconds);
 			// The awakening starts from the sleep's last pose.
-			Test.TestTrue(FString::Printf(TEXT("The sleep ends as the dragon wakes (%.4f s off in %d frames)"), SleepOff, SleepFrames), SleepFrames > 0 && SleepOff <= TickSeconds);
+			Test.TestTrue(FString::Printf(TEXT("The sleep breathes on through the cuts and ends as the dragon wakes (%.4f s off in %d frames)"), SleepOff, SleepFrames), SleepFrames > 0 && SleepOff <= TickSeconds);
 		}
 
 		void ExpectRoar(FAutomationTestBase& Test) const
 		{
-			Test.TestEqual(TEXT("The wave's cue is on, in seconds of the take"), WaveAt, Take.Cues[0].Seconds, TimeTolerance);
-			Test.TestEqual(TEXT("The dust's cue is on, in seconds of the take"), DustAt, Take.Cues[1].Seconds, TimeTolerance);
+			Test.TestEqual(TEXT("The wave's cue is on, in seconds of the take"), WaveAt, CueSeconds(Take, BFGameplayTags::GameplayCue_Dragon_IntroRoarWave), TimeTolerance);
+			Test.TestEqual(TEXT("The dust's cue is on, in seconds of the take"), DustAt, CueSeconds(Take, BFGameplayTags::GameplayCue_Dragon_IntroRoarDust), TimeTolerance);
 			Test.TestTrue(FString::Printf(TEXT("Nothing shakes before the burst (%.4f degrees)"), ShakeBefore), ShakeBefore < 0.01f);
 			// The noise starts at another place each time, so its size is not the same twice.
 			Test.TestTrue(FString::Printf(TEXT("The burst shakes the take's camera (%.2f degrees)"), ShakeAtBurst), ShakeAtBurst > 0.1f);
@@ -683,7 +730,10 @@ bool FBFIntroByDistanceTest::RunTest(const FString& Parameters)
 	const UBFBossIntroSettings& Settings = *Scene.Dragon->GetCombat()->GetSettings()->Intro;
 	const FBFBossIntroTake& IntroTake = Settings.Take;
 	const ULevelSequence& Sequence = *IntroTake.Sequence;
-	if (!TestEqual(TEXT("The take has the wave and the dust"), IntroTake.Cues.Num(), 2))
+	const float GrowlSeconds = CueSeconds(IntroTake, BFGameplayTags::GameplayCue_Dragon_Voice_Idle_Growl);
+	TestTrue(FString::Printf(TEXT("The dragon growls at %.2f s, after its eyes have opened and as they still show"), GrowlSeconds),
+		GrowlSeconds > FTakeTimes(IntroTake).EyesOpen && GrowlSeconds < FTakeTimes(IntroTake).EyeCutEnd - 1.f);
+	if (!TestTrue(TEXT("The take has the wave and the dust"), CueSeconds(IntroTake, BFGameplayTags::GameplayCue_Dragon_IntroRoarWave) > 0.f && CueSeconds(IntroTake, BFGameplayTags::GameplayCue_Dragon_IntroRoarDust) > 0.f))
 	{
 		return false;
 	}
@@ -714,7 +764,32 @@ bool FBFIntroByDistanceTest::RunTest(const FString& Parameters)
 			return Goes();
 		});
 	};
-	const float Asleep = WatchWhile([&Scene]() { return Scene.IsIn(Dormant); });
+	const UBFBossVoiceComponent& Breath = *Scene.Dragon->FindComponentByClass<UBFBossVoiceComponent>();
+	const float EyeCut = FTakeTimes(IntroTake).EyeCut;
+	const float EyesOpen = FTakeTimes(IntroTake).EyesOpen;
+	const FBreaths Breaths(Scene);
+	int32 BreathlessFrames = 0;
+	int32 OpenEyedBreathFrames = 0;
+	int32 FirstBreathFrames = 0;
+	const float Asleep = WatchWhile([&]()
+	{
+		const float Seconds = Scene.Intro->GetCamera()->GetSeconds();
+		BreathlessFrames += FMath::Abs(Seconds - EyeCut) < 0.2f && !Breath.GetVoice().IsSet() ? 1 : 0;
+		// The take begins in the middle of an exhale, which is still heard.
+		FirstBreathFrames += Breaths.Starts.Num() == 1 && Breaths.Starts[0].Key == BFGameplayTags::GameplayCue_Dragon_Voice_Sleep_Exhale && Breath.GetVoice().IsSet() ? 1 : 0;
+		OpenEyedBreathFrames += Seconds > EyesOpen && Seconds < GrowlSeconds - TimeTolerance && Breath.GetVoice().IsSet() ? 1 : 0;
+		return Scene.IsIn(Dormant);
+	});
+	if (TestTrue(TEXT("The dragon breathes in the take, and breathes out last"), !Breaths.Starts.IsEmpty() && Breaths.Starts.Last().Key == BFGameplayTags::GameplayCue_Dragon_Voice_Sleep_Exhale))
+	{
+		const float WaveSeconds = BFTestCues::ReadWaveSeconds(Breaths.Starts.Last().Key);
+		TestTrue(TEXT("The last breath has a wave"), WaveSeconds > 0.f);
+		const float LastBreathEnd = Breaths.Starts.Last().Value + WaveSeconds;
+		TestTrue(FString::Printf(TEXT("The last breath has died away as the eyes open (it ends at %.2f s, they open at %.2f s)"), LastBreathEnd, EyesOpen), LastBreathEnd <= EyesOpen);
+	}
+	TestTrue(FString::Printf(TEXT("The exhale that the take begins in is heard (%d frames)"), FirstBreathFrames), FirstBreathFrames > 0);
+	TestEqual(TEXT("No breath is on from the opening of the eyes to the growl, in frames"), OpenEyedBreathFrames, 0);
+	TestEqual(TEXT("The breath goes on through the cut to the eye, frames without it"), BreathlessFrames, 0);
 	TestEqual(TEXT("The dragon wakes at the take's mark"), Asleep, Wake, TimeTolerance);
 	TestTrue(FString::Printf(TEXT("It wakes into Awaken (in %s)"), *Scene.States()), Scene.IsIn(Awaken));
 	const FVector WakePlace = Scene.Dragon->GetActorLocation();
@@ -734,14 +809,18 @@ bool FBFIntroByDistanceTest::RunTest(const FString& Parameters)
 	int32 AttackFrames = 0;
 	int32 InputFrames = 0;
 	int32 LightFrames = 0;
+	int32 QuietFrames = 0;
+	const UBFBossVoiceComponent& Voice = *Scene.Dragon->FindComponentByClass<UBFBossVoiceComponent>();
 	const float Black = Scene.TickWhile([&]()
 	{
 		const bool bGoes = Scene.Intro->GetPhase() == EBFIntroPhase::Black;
 		AttackFrames += bGoes && Scene.DragonHas(BFGameplayTags::State_Attack) ? 1 : 0;
 		InputFrames += bGoes && Scene.Player->InputEnabled() ? 1 : 0;
 		LightFrames += bGoes && Scene.Intro->GetDarkness() < 1.f ? 1 : 0;
+		QuietFrames += Voice.GetVoice() == EBFBossVoice::Roar ? 0 : 1;
 		return bGoes;
 	});
+	TestEqual(TEXT("The roar goes on through every black frame into the fight"), QuietFrames, 0);
 	TestEqual(TEXT("The dragon attacks in no black frame"), AttackFrames, 0);
 	TestEqual(TEXT("The player hears input in no black frame"), InputFrames, 0);
 	TestEqual(TEXT("The screen lights up in no black frame"), LightFrames, 0);
@@ -787,7 +866,17 @@ bool FBFIntroByDamageTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("The take begins at the cut to the dragon's eye"), Scene.Intro->GetCamera()->GetSeconds(), Times.EyeCut, TimeTolerance);
 	TestTrue(TEXT("The take has the eye open before the dragon wakes"), Times.bHasEyes);
 	TestEqual(TEXT("The eyes are shut then"), Scene.Eyes().EyesOpenAlpha, 0.f);
-	const float Asleep = Scene.TickWhile([&Scene]() { return Scene.IsIn(Dormant); });
+	// This take begins too late in a breath for its sound. The next voice is the growl after the eyes have opened.
+	const UBFBossVoiceComponent& Voice = *Scene.Dragon->FindComponentByClass<UBFBossVoiceComponent>();
+	const float GrowlSeconds = CueSeconds(LoadIntro()->Take, BFGameplayTags::GameplayCue_Dragon_Voice_Idle_Growl);
+	int32 BreathFrames = 0;
+	const float Asleep = Scene.TickWhile([&]()
+	{
+		const float Seconds = Scene.Intro->GetCamera()->GetSeconds();
+		BreathFrames += Seconds > Times.EyeCut + TimeTolerance && Seconds < GrowlSeconds - TimeTolerance && Voice.GetVoice().IsSet() ? 1 : 0;
+		return Scene.IsIn(Dormant);
+	});
+	TestEqual(TEXT("No breath is heard as the eyes open, in frames"), BreathFrames, 0);
 	TestEqual(TEXT("The dragon wakes at the take's mark"), Asleep, Times.Wake - Times.EyeCut, TimeTolerance);
 	TestEqual(TEXT("The eyes are open then"), Scene.Eyes().EyesOpenAlpha, 1.f);
 	TestTrue(FString::Printf(TEXT("It wakes into the start of the awakening (in %s, montage at %.3f s)"), *Scene.States(), Scene.AwakenSeconds()),

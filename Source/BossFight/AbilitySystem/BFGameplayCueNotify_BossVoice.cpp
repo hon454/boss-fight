@@ -10,6 +10,10 @@ void ABFGameplayCueNotify_BossVoice::FallSilent()
 
 bool ABFGameplayCueNotify_BossVoice::WhileActive_Implementation(AActor* Target, const FGameplayCueParameters& Parameters)
 {
+	if (LatestStartSeconds > 0.f && Parameters.RawMagnitude > LatestStartSeconds)
+	{
+		return false;
+	}
 	UBFBossVoiceComponent* Turns = Target ? Target->FindComponentByClass<UBFBossVoiceComponent>() : nullptr;
 	return Turns && Turns->TakeTurn(*this) && Super::WhileActive_Implementation(Target, Parameters);
 }

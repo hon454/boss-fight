@@ -5,6 +5,7 @@
 #include "AbilitySystem/BFAnimNotify_GameplayCue.h"
 #include "AbilitySystem/BFAnimNotifyState_HitWindow.h"
 #include "AbilitySystem/BFGameplayTags.h"
+#include "Algo/Count.h"
 #include "Animation/AnimMontage.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "Boss/BFAnimNotify_BossProjectile.h"
@@ -19,8 +20,6 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFDragonAttackSoundTest, "BossFight.Dragon.Sou
 
 namespace BFDragonSoundTestData
 {
-	// The Roar has no sound until Q-038.
-	const FName Silent = TEXT("DA_Dragon_Attack_Roar");
 	constexpr float Tolerance = 0.05f;
 
 	TArray<const UBFBossAttackDefinition*> LoadAttacks()
@@ -54,7 +53,8 @@ namespace BFDragonSoundTestData
 		return !Sounds.IsEmpty();
 	}
 
-	// The spans of the montage's sounding cues in the order they start. A step or a voice is not the sound of a strike.
+	// The spans of the montage's sounding cues in the order they start. A step, a jump or a voice is not the sound of a strike.
+	// The roar is: it strikes with its voice.
 	TArray<FFloatInterval> FindSounds(FAutomationTestBase& Test, const UAnimMontage& Montage)
 	{
 		TArray<FFloatInterval> Spans;
@@ -63,9 +63,10 @@ namespace BFDragonSoundTestData
 			const UBFAnimNotify_GameplayCue* Once = Cast<UBFAnimNotify_GameplayCue>(Notify.Notify);
 			const UBFAnimNotifyState_GameplayCue* Active = Cast<UBFAnimNotifyState_GameplayCue>(Notify.NotifyStateClass);
 			const FGameplayTag Tag = Once ? Once->CueTag : Active ? Active->CueTag : FGameplayTag();
-			const bool bStep = Tag == BFGameplayTags::GameplayCue_Dragon_Footfall_Heavy || Tag == BFGameplayTags::GameplayCue_Dragon_Footfall_Light;
-			const bool bVoice = Tag.ToString().StartsWith(TEXT("GameplayCue.Dragon.Voice."));
-			if (Tag.IsValid() && !bStep && !bVoice && IsHeard(Test, Tag))
+			const bool bBody = Tag == BFGameplayTags::GameplayCue_Dragon_Footfall_Heavy || Tag == BFGameplayTags::GameplayCue_Dragon_Footfall_Light || Tag == BFGameplayTags::GameplayCue_Dragon_TakeOff
+				|| Tag == BFGameplayTags::GameplayCue_Dragon_RearUp;
+			const bool bVoice = Tag.ToString().StartsWith(TEXT("GameplayCue.Dragon.Voice.")) && !Tag.ToString().StartsWith(TEXT("GameplayCue.Dragon.Voice.Roar."));
+			if (Tag.IsValid() && !bBody && !bVoice && IsHeard(Test, Tag))
 			{
 				Spans.Emplace(Notify.GetTriggerTime(), Active ? Notify.GetEndTriggerTime() : Notify.GetTriggerTime());
 			}
@@ -83,7 +84,7 @@ bool FBFDragonAttackSoundTest::RunTest(const FString& Parameters)
 	for (const UBFBossAttackDefinition* Attack : LoadAttacks())
 	{
 		const FString Name = Attack->GetName();
-		if (Attack->GetFName() == Silent || !TestNotNull(Name + TEXT(" has a montage"), Attack->Montage.Get()))
+		if (!TestNotNull(Name + TEXT(" has a montage"), Attack->Montage.Get()))
 		{
 			continue;
 		}
@@ -129,6 +130,47 @@ bool FBFDragonAttackSoundTest::RunTest(const FString& Parameters)
 		++Checked;
 	}
 	TestTrue(TEXT("The dragon has attacks"), Checked > 0);
+
+	const TPair<const TCHAR*, FGameplayTag> Bodies[] = { { TEXT("AM_Dragon_BackJumpBreath"), BFGameplayTags::GameplayCue_Dragon_TakeOff },
+		{ TEXT("AM_Dragon_DiveSlam"), BFGameplayTags::GameplayCue_Dragon_TakeOff }, { TEXT("AM_Dragon_RearingFireballs"), BFGameplayTags::GameplayCue_Dragon_RearUp } };
+	for (const TPair<const TCHAR*, FGameplayTag>& Body : Bodies)
+	{
+		const UAnimMontage* Montage = LoadObject<UAnimMontage>(nullptr, *FString::Printf(TEXT("/Game/_BossFight/Dragon/Montages/%s.%s"), Body.Key, Body.Key));
+		if (TestNotNull(Body.Key, Montage))
+		{
+			const int32 Held = Algo::CountIf(Montage->Notifies, [&Body](const FAnimNotifyEvent& Notify)
+			{
+				const UBFAnimNotifyState_GameplayCue* Cue = Cast<UBFAnimNotifyState_GameplayCue>(Notify.NotifyStateClass);
+				return Cue && Cue->CueTag == Body.Value;
+			});
+			TestEqual(FString::Printf(TEXT("%s: the body leaves the floor once with a sound"), Body.Key), Held, 1);
+			TestTrue(Body.Value.ToString() + TEXT(" is heard"), IsHeard(*this, Body.Value));
+		}
+	}
+	// The montages whose steps nothing else watches: how many hard and how many light ones each has.
+	struct FSteps
+	{
+		const TCHAR* Montage;
+		int32 Heavy;
+		int32 Light;
+	};
+	for (const FSteps& Steps : { FSteps{ TEXT("AM_Dragon_Equip"), 2, 6 }, FSteps{ TEXT("AM_Dragon_LineBreath"), 1, 1 } })
+	{
+		const UAnimMontage* Montage = LoadObject<UAnimMontage>(nullptr, *FString::Printf(TEXT("/Game/_BossFight/Dragon/Montages/%s.%s"), Steps.Montage, Steps.Montage));
+		if (TestNotNull(Steps.Montage, Montage))
+		{
+			const auto Count = [Montage](const FGameplayTag& Tag)
+			{
+				return static_cast<int32>(Algo::CountIf(Montage->Notifies, [&Tag](const FAnimNotifyEvent& Notify)
+				{
+					const UBFAnimNotify_GameplayCue* Cue = Cast<UBFAnimNotify_GameplayCue>(Notify.Notify);
+					return Cue && Cue->CueTag == Tag && !Cue->FloorBone.IsNone();
+				}));
+			};
+			TestEqual(FString::Printf(TEXT("%s: the hard steps"), Steps.Montage), Count(BFGameplayTags::GameplayCue_Dragon_Footfall_Heavy), Steps.Heavy);
+			TestEqual(FString::Printf(TEXT("%s: the light steps"), Steps.Montage), Count(BFGameplayTags::GameplayCue_Dragon_Footfall_Light), Steps.Light);
+		}
+	}
 	for (const FGameplayTag& Tag : { FGameplayTag(BFGameplayTags::GameplayCue_Dragon_Footfall_Heavy), FGameplayTag(BFGameplayTags::GameplayCue_Dragon_Footfall_Light), FGameplayTag(BFGameplayTags::GameplayCue_Dragon_RushCombo) })
 	{
 		TestTrue(Tag.ToString() + TEXT(" is heard"), IsHeard(*this, Tag));

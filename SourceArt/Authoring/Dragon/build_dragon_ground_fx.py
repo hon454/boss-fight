@@ -49,10 +49,12 @@ PLANTED = {'Fore': 30.0, 'Hind': 24.0}
 CONTACT_GAP, STEP_RISE = 6.0, 15.0
 # A paw stands still from the key after which its floor bone moves slower than this over the floor (cm/s).
 STILL_SPEED = 300.0
+# A standing paw that slides farther than this (cm) takes a step without leaving the floor.
+SLIDE = 100.0
 TRACK, APART = 'Footfall', 0.004
 
 # Which contacts raise dust: montage -> (strength, paw, 'on' for a landing, 'still' for the place where
-# a landed paw stops sliding or 'off' for a push, which ones in the order of time).
+# a landed paw stops sliding, 'slid' for the end of a step that slides without leaving the floor or 'off' for a push, which ones in the order of time).
 # RushCombo: the hind paws push off once, and every paw that comes down after that lands hard. Its first step (HindRight 0) is the wind-up.
 # Of the claws only the landing after the swipe counts, not the step back to the stance. The right claw touches the floor,
 # slides 5 m along it and stops, so it raises dust twice: where it touches and where it stays.
@@ -71,6 +73,11 @@ STEPS = {
     'Montages/AM_Dragon_TurnLeftClawSwipe': [('Heavy', 'ForeRight', 'on', slice(0, 1))],
     'Montages/AM_Dragon_TurnRightClawSwipe': [('Heavy', 'ForeLeft', 'on', slice(0, 1))],
     'Montages/AM_Dragon_Roar': [('Heavy', 'ForeLeft', 'on', ALL), ('Heavy', 'ForeRight', 'on', ALL)],
+    # The awakening: the paws are set down one by one, and the forepaws come down hard after the roar.
+    'Montages/AM_Dragon_Equip': [('Light', 'ForeLeft', 'on', slice(0, 2)), ('Light', 'ForeRight', 'on', slice(0, 1)), ('Light', 'HindLeft', 'on', ALL),
+                                 ('Light', 'HindRight', 'on', ALL), ('Heavy', 'ForeLeft', 'on', slice(2, 3)), ('Heavy', 'ForeRight', 'on', slice(1, 2))],
+    # The right forepaw comes down far ahead for the stance and slides back after the breath.
+    'Montages/AM_Dragon_LineBreath': [('Heavy', 'ForeRight', 'on', ALL), ('Light', 'ForeRight', 'slid', ALL)],
     'Montages/AM_Dragon_Walk': EVERY_STEP,
     'Montages/AM_Dragon_Turn45L': EVERY_STEP, 'Montages/AM_Dragon_Turn45R': EVERY_STEP, 'Montages/AM_Dragon_Turn90L': EVERY_STEP, 'Montages/AM_Dragon_Turn90R': EVERY_STEP,
 }
@@ -92,7 +99,7 @@ def _keys(asset):
 
 
 def contacts(asset):
-    """{(paw, 'on', 'still' or 'off'): [time]} of an animation or a montage, from the paws. The times of 'on' and 'still' belong together in pairs. One of
+    """{(paw, 'on', 'still', 'slid' or 'off'): [time]} of an animation or a montage, from the paws. The times of 'on' and 'still' belong together in pairs. One of
     'still' is None when the paw rises again before it stops."""
     ext, options, world = unreal.AnimPoseExtensions, unreal.AnimPoseEvaluationOptions(), unreal.AnimPoseSpaces.WORLD
     keys = _keys(asset)
@@ -117,6 +124,7 @@ def contacts(asset):
         found[paw, 'on'] = [keys[index][0] for index in on]
         found[paw, 'off'] = [keys[index][0] for index in off]
         found[paw, 'still'] = [_still(keys, rises, places, index) for index in on]
+        found[paw, 'slid'] = _slides(keys, rises, places)
     return found
 
 
@@ -131,6 +139,22 @@ def _still(keys, rises, places, index):
             return keys[index][0]
         index += 1
     return None
+
+
+def _slides(keys, rises, places):
+    """The times at which the paw stops after a slide that began while it stood on the floor."""
+    out, start = [], None
+    for index in range(1, len(keys)):
+        (x, y), passed = (places[index].x - places[index - 1].x, places[index].y - places[index - 1].y), keys[index][0] - keys[index - 1][0]
+        moves = passed > 0.0 and (x * x + y * y) ** 0.5 / passed >= STILL_SPEED
+        if moves and start is None:
+            start = index - 1
+        elif not moves and passed > 0.0 and start is not None:
+            way = ((places[index - 1].x - places[start].x) ** 2 + (places[index - 1].y - places[start].y) ** 2) ** 0.5
+            if way > SLIDE and all(rise <= CONTACT_GAP for rise in rises[max(start - 1, 0):index + 1]):
+                out.append(keys[index - 1][0])
+            start = None
+    return out
 
 
 def plan(path):
@@ -171,8 +195,8 @@ def check():
     return out
 
 
-def steps():
-    for path in STEPS:
+def steps(paths=STEPS):
+    for path in paths:
         asset, wanted = EAL.load_asset(D + '/' + path), plan(path)
         patterns.reset_track(asset, TRACK)
         for time, tag, bone in wanted:

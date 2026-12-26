@@ -8,6 +8,7 @@
 #include "GameplayCueNotifyTypes.h"
 #include "GameplayCueSet.h"
 #include "Sound/SoundBase.h"
+#include "Sound/SoundWave.h"
 #include "UObject/SoftObjectPath.h"
 
 namespace
@@ -90,6 +91,17 @@ namespace BFTestCues
 			}
 		}
 		return Sounds;
+	}
+
+	float ReadWaveSeconds(const FGameplayTag& CueTag)
+	{
+		const TArray<const USoundBase*> Sounds = ReadSounds(CueTag);
+		if (Sounds.Num() != 1 || !Sounds[0])
+		{
+			return 0.f;
+		}
+		const USoundWave* Wave = LoadObject<USoundWave>(nullptr, *Sounds[0]->GetPathName().Replace(TEXT("MS_"), TEXT("SW_"), ESearchCase::CaseSensitive));
+		return Wave ? Wave->Duration : 0.f;
 	}
 
 	float ReadLoopingFadeOutSeconds(const FGameplayTag& CueTag)

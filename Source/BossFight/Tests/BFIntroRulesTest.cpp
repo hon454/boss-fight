@@ -58,6 +58,12 @@ bool FBFIntroDarknessRulesTest::RunTest(const FString& Parameters)
 	TestFalse(TEXT("Black goes on for a boss that is not ready"), ShouldReveal(1.49f, 0.5f, 1.5f, false));
 	TestTrue(TEXT("But not for ever"), ShouldReveal(1.5f, 0.5f, 1.5f, false));
 
+	Is(TEXT("Before the eyes open the sleep runs at its own speed"), SleepSecondsLeft(2.f, 1.5f, 0.3f), 0.8f);
+	Is(TEXT("From then on its rest is spread out until the boss wakes"), SleepSecondsLeft(0.5f, 1.5f, 0.3f), 0.1f);
+	Is(TEXT("Without a rest the sleep runs with the take"), SleepSecondsLeft(0.5f, 1.5f, 0.f), 0.5f);
+	Is(TEXT("The rest of the sleep lasts until the boss wakes"), SleepPlayRate(1.5f, 0.3f), 0.2f);
+	TestTrue(TEXT("Without a rest, or eyes that open before it wakes, the sleep keeps its own speed"), SleepPlayRate(1.5f, 0.f) == 1.f && SleepPlayRate(0.f, 0.3f) == 1.f);
+
 	Is(TEXT("Before the boss wakes the montage waits at its start"), AwakenSeconds(-0.5f, 6.f, 0.8f), 0.f);
 	Is(TEXT("The montage runs slowly first"), AwakenSeconds(5.f, 6.f, 0.8f), 4.f);
 	Is(TEXT("From then on it runs at its own speed"), AwakenSeconds(8.f, 6.f, 0.8f), 6.8f);

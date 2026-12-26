@@ -94,6 +94,7 @@ private:
 	int32 NumCuesPlayed = 0;
 	bool bBossDamaged = false;
 	bool bSleepTimed = false;
+	bool bSleepSlowed = false;
 	bool bWakeAsked = false;
 	bool bAwakenTimed = false;
 	bool bAtFullSpeed = false;

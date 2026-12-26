@@ -7,6 +7,8 @@
 #include "AbilitySystem/BFAnimNotifyState_HitWindow.h"
 #include "AbilitySystem/BFGameplayTags.h"
 #include "Animation/AnimMontage.h"
+#include "Boss/BFAnimNotify_BossProjectile.h"
+#include "Boss/BFAnimNotifyState_BossProjectile.h"
 #include "Boss/BFBossAttackDefinition.h"
 #include "Boss/BFBossCombatComponent.h"
 #include "Boss/BFBossCombatSettings.h"
@@ -42,6 +44,8 @@ namespace BFBossVoiceTestData
 	const TCHAR* const DragonClassPath = TEXT("/Game/_BossFight/Dragon/BP_Dragon.BP_Dragon_C");
 	const TCHAR* const AttackPath = TEXT("/Game/_BossFight/Dragon/Data/DA_Dragon_Attack_LeftClawSwipe.DA_Dragon_Attack_LeftClawSwipe");
 	const TCHAR* const DeathPath = TEXT("/Game/_BossFight/Dragon/Montages/AM_Dragon_Death.AM_Dragon_Death");
+	const TCHAR* const SleepPath = TEXT("/Game/_BossFight/Dragon/Montages/AM_Dragon_Stand.AM_Dragon_Stand");
+	const TCHAR* const AwakeningPath = TEXT("/Game/_BossFight/Dragon/Montages/AM_Dragon_Equip.AM_Dragon_Equip");
 
 	UBFBossVoiceSettings* MakeSettings()
 	{
@@ -137,10 +141,11 @@ namespace BFBossVoiceTestData
 			return false;
 		}
 
-		void Add(const FGameplayTag& Tag)
+		void Add(const FGameplayTag& Tag, float SecondsSinceStart = 0.f)
 		{
 			FGameplayCueParameters Parameters;
 			Parameters.TargetAttachComponent = Dragon->GetMesh();
+			Parameters.RawMagnitude = SecondsSinceStart;
 			UGameplayCueManager::AddGameplayCue_NonReplicated(Dragon, Tag, Parameters);
 		}
 
@@ -229,8 +234,16 @@ bool FBFDragonVoiceAttackTest::RunTest(const FString& Parameters)
 
 	const FName Rush = TEXT("DA_Dragon_Attack_RushCombo");
 	const FName Dive = TEXT("DA_Dragon_Attack_DiveSlam");
-	const FName Roar = TEXT("DA_Dragon_Attack_Roar");
-	const FName Fireballs = TEXT("DA_Dragon_Attack_RearingFireballs");
+	// The attacks of the fire and the roar have voices of their own (spec Q-097).
+	const TMap<FName, TArray<FGameplayTag>> FireAndRoar = {
+		{ TEXT("DA_Dragon_Attack_Roar"), { BFGameplayTags::GameplayCue_Dragon_Voice_Roar_Battle } },
+		{ TEXT("DA_Dragon_Attack_RearingFireballs"), { BFGameplayTags::GameplayCue_Dragon_Voice_Roar_Rearing, BFGameplayTags::GameplayCue_Dragon_Voice_Fireball,
+			BFGameplayTags::GameplayCue_Dragon_Voice_Fireball, BFGameplayTags::GameplayCue_Dragon_Voice_Fireball } },
+		{ TEXT("DA_Dragon_Attack_LineBreath"), { BFGameplayTags::GameplayCue_Dragon_Voice_Brace, BFGameplayTags::GameplayCue_Dragon_Voice_Breath, BFGameplayTags::GameplayCue_Dragon_Voice_Roar_AfterBreath } },
+		{ TEXT("DA_Dragon_Attack_FlameSweep"), { BFGameplayTags::GameplayCue_Dragon_Voice_Roar_BeforeSweep, BFGameplayTags::GameplayCue_Dragon_Voice_Breath } },
+		{ TEXT("DA_Dragon_Attack_BackJumpBreath"), { BFGameplayTags::GameplayCue_Dragon_Voice_Breath } },
+	};
+	int32 FireAndRoarFound = 0;
 	// A voice waits for the idle voice to die away before it starts.
 	constexpr float Start = 0.2f;
 	int32 Strikes = 0;
@@ -248,6 +261,18 @@ bool FBFDragonVoiceAttackTest::RunTest(const FString& Parameters)
 			}
 		}
 	};
+	// The cue stays on until the wave is over. The user heard a roar and a breath that stop before that as cut off (spec Q-097).
+	const auto CheckDiesAwayByItself = [this](const FString& Name, const TArray<FSpan>& Voices, const FGameplayTag& Tag)
+	{
+		const FString Label = Name + TEXT(": ") + Tag.ToString();
+		const FSpan* Voice = Voices.FindByPredicate([&Tag](const FSpan& Each) { return Each.Tag == Tag; });
+		const float WaveSeconds = BFTestCues::ReadWaveSeconds(Tag);
+		if (TestTrue(Label + TEXT(" has a place and a wave"), Voice && WaveSeconds > 0.f))
+		{
+			const float Seconds = Voice->Seconds.Max - Voice->Seconds.Min;
+			TestTrue(FString::Printf(TEXT("%s dies away by itself (on for %.2f s, the wave is %.2f s)"), *Label, Seconds, WaveSeconds), Seconds >= WaveSeconds);
+		}
+	};
 	for (const UBFBossAttackDefinition* Attack : BFTestBossAttacks::LoadDragonAttacks(*this))
 	{
 		const FString Name = Attack->GetName();
@@ -261,9 +286,39 @@ bool FBFDragonVoiceAttackTest::RunTest(const FString& Parameters)
 			}
 		}
 		Windows.Sort([](const FFloatInterval& A, const FFloatInterval& B) { return A.Min < B.Min; });
-		if (Windows.IsEmpty() || Attack->GetFName() == Roar || Attack->GetFName() == Fireballs)
+		if (const TArray<FGameplayTag>* Own = FireAndRoar.Find(Attack->GetFName()))
 		{
-			TestEqual(Name + TEXT(": the voices of an attack that is not a strike of the body"), Voices.Num(), 0);
+			++FireAndRoarFound;
+			TArray<FGameplayTag> Held;
+			Algo::Transform(Voices, Held, &FSpan::Tag);
+			TestTrue(FString::Printf(TEXT("%s has its %d voices in their order, held %d"), *Name, Own->Num(), Held.Num()), Held == *Own);
+			CheckVoices(Name, Voices);
+			if (Own->Contains(BFGameplayTags::GameplayCue_Dragon_Voice_Roar_BeforeSweep))
+			{
+				CheckDiesAwayByItself(Name, Voices, BFGameplayTags::GameplayCue_Dragon_Voice_Roar_BeforeSweep);
+			}
+			for (const FAnimNotifyEvent& Notify : Attack->Montage->Notifies)
+			{
+				const float Seconds = Notify.GetTriggerTime();
+				if (Cast<UBFAnimNotifyState_BossProjectile>(Notify.NotifyStateClass))
+				{
+					TestTrue(FString::Printf(TEXT("%s: the flame at %.2f s starts with a voice"), *Name, Seconds), Voices.ContainsByPredicate([Seconds](const FSpan& Voice)
+					{
+						return Voice.Tag == BFGameplayTags::GameplayCue_Dragon_Voice_Breath && FMath::IsNearlyEqual(Voice.Seconds.Min, Seconds, 0.05f);
+					}));
+				}
+				else if (Cast<UBFAnimNotify_BossProjectile>(Notify.Notify))
+				{
+					TestTrue(FString::Printf(TEXT("%s: the shot at %.2f s has a voice"), *Name, Seconds), Voices.ContainsByPredicate([Seconds](const FSpan& Voice)
+					{
+						return Voice.Tag == BFGameplayTags::GameplayCue_Dragon_Voice_Fireball && Voice.Seconds.Min <= Seconds && Voice.Seconds.Max >= Seconds;
+					}));
+				}
+			}
+			continue;
+		}
+		if (!TestFalse(Name + TEXT(" strikes with the body, or the test knows its voices"), Windows.IsEmpty()))
+		{
 			continue;
 		}
 
@@ -296,6 +351,7 @@ bool FBFDragonVoiceAttackTest::RunTest(const FString& Parameters)
 	}
 	TestTrue(TEXT("Some attacks bark"), Strikes > 0);
 	TestEqual(TEXT("The attacks that shout"), Shouts, 2);
+	TestEqual(TEXT("The attacks of the fire and the roar"), FireAndRoarFound, FireAndRoar.Num());
 
 	const UAnimMontage* Death = LoadObject<UAnimMontage>(nullptr, DeathPath);
 	if (TestNotNull(TEXT("The death loads"), Death))
@@ -303,6 +359,27 @@ bool FBFDragonVoiceAttackTest::RunTest(const FString& Parameters)
 		const TArray<FSpan> Voices = FindCues(*Death, TEXT("GameplayCue.Dragon.Voice."));
 		CheckVoices(TEXT("The death"), Voices);
 		TestTrue(TEXT("The dragon screams once as it starts to die"), Voices.Num() == 1 && Voices[0].Tag == BFGameplayTags::GameplayCue_Dragon_Voice_Death && Voices[0].Seconds.Min <= Start);
+	}
+	const TPair<const TCHAR*, TArray<FGameplayTag>> Intro[] = {
+		{ SleepPath, TArray<FGameplayTag>{ BFGameplayTags::GameplayCue_Dragon_Voice_Sleep_Inhale, BFGameplayTags::GameplayCue_Dragon_Voice_Sleep_Exhale } },
+		{ AwakeningPath, TArray<FGameplayTag>{ BFGameplayTags::GameplayCue_Dragon_Voice_Idle_RollingGrowl, BFGameplayTags::GameplayCue_Dragon_Voice_Roar_Awaken } },
+	};
+	for (const TPair<const TCHAR*, TArray<FGameplayTag>>& Part : Intro)
+	{
+		const UAnimMontage* Montage = LoadObject<UAnimMontage>(nullptr, Part.Key);
+		if (TestNotNull(Part.Key, Montage))
+		{
+			const TArray<FSpan> Voices = FindCues(*Montage, TEXT("GameplayCue.Dragon.Voice."));
+			TArray<FGameplayTag> Held;
+			Algo::Transform(Voices, Held, &FSpan::Tag);
+			TestTrue(FString::Printf(TEXT("%s has its voices, held %d"), Part.Key, Held.Num()), Held == Part.Value);
+			CheckVoices(Montage->GetName(), Voices);
+			if (Part.Key == SleepPath)
+			{
+				CheckDiesAwayByItself(Montage->GetName(), Voices, BFGameplayTags::GameplayCue_Dragon_Voice_Sleep_Inhale);
+				CheckDiesAwayByItself(Montage->GetName(), Voices, BFGameplayTags::GameplayCue_Dragon_Voice_Sleep_Exhale);
+			}
+		}
 	}
 	return true;
 }
@@ -320,9 +397,14 @@ bool FBFDragonVoiceTurnTest::RunTest(const FString& Parameters)
 
 	const TPair<FGameplayTag, EBFBossVoice> Voices[] = { { BFGameplayTags::GameplayCue_Dragon_Voice_Idle_Growl, EBFBossVoice::Idle }, { BFGameplayTags::GameplayCue_Dragon_Voice_Idle_Exhale, EBFBossVoice::Idle },
 		{ BFGameplayTags::GameplayCue_Dragon_Voice_Idle_ThroatGrowl, EBFBossVoice::Idle }, { BFGameplayTags::GameplayCue_Dragon_Voice_Idle_RollingGrowl, EBFBossVoice::Idle },
-		{ BFGameplayTags::GameplayCue_Dragon_Voice_Idle_ThroatRumble, EBFBossVoice::Idle }, { BFGameplayTags::GameplayCue_Dragon_Voice_Windup, EBFBossVoice::Windup },
+		{ BFGameplayTags::GameplayCue_Dragon_Voice_Idle_ThroatRumble, EBFBossVoice::Idle }, { BFGameplayTags::GameplayCue_Dragon_Voice_Sleep_Inhale, EBFBossVoice::Idle },
+		{ BFGameplayTags::GameplayCue_Dragon_Voice_Sleep_Exhale, EBFBossVoice::Idle }, { BFGameplayTags::GameplayCue_Dragon_Voice_Brace, EBFBossVoice::Windup }, { BFGameplayTags::GameplayCue_Dragon_Voice_Windup, EBFBossVoice::Windup },
 		{ BFGameplayTags::GameplayCue_Dragon_Voice_Strike, EBFBossVoice::Strike }, { BFGameplayTags::GameplayCue_Dragon_Voice_Rush, EBFBossVoice::Shout },
-		{ BFGameplayTags::GameplayCue_Dragon_Voice_Dive, EBFBossVoice::Shout }, { BFGameplayTags::GameplayCue_Dragon_Voice_Death, EBFBossVoice::Death } };
+		{ BFGameplayTags::GameplayCue_Dragon_Voice_Dive, EBFBossVoice::Shout }, { BFGameplayTags::GameplayCue_Dragon_Voice_Breath, EBFBossVoice::Shout },
+		{ BFGameplayTags::GameplayCue_Dragon_Voice_Fireball, EBFBossVoice::Strike }, { BFGameplayTags::GameplayCue_Dragon_Voice_Roar_Battle, EBFBossVoice::Roar },
+		{ BFGameplayTags::GameplayCue_Dragon_Voice_Roar_Awaken, EBFBossVoice::Roar }, { BFGameplayTags::GameplayCue_Dragon_Voice_Roar_Rearing, EBFBossVoice::Roar },
+		{ BFGameplayTags::GameplayCue_Dragon_Voice_Roar_AfterBreath, EBFBossVoice::Roar }, { BFGameplayTags::GameplayCue_Dragon_Voice_Roar_BeforeSweep, EBFBossVoice::Roar },
+		{ BFGameplayTags::GameplayCue_Dragon_Voice_Death, EBFBossVoice::Death } };
 	for (const TPair<FGameplayTag, EBFBossVoice>& Voice : Voices)
 	{
 		Scene.Add(Voice.Key);
@@ -342,6 +424,11 @@ bool FBFDragonVoiceTurnTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("The end of the stopped voice leaves the scream"), Scene.Voice->GetVoice() == EBFBossVoice::Death);
 	Scene.Remove(BFGameplayTags::GameplayCue_Dragon_Voice_Death);
 	TestFalse(TEXT("Then the dragon is quiet"), Scene.Voice->GetVoice().IsSet());
+
+	// The intro places the sleep in the middle of a round.
+	Scene.Add(BFGameplayTags::GameplayCue_Dragon_Voice_Sleep_Inhale, 1.f);
+	TestFalse(TEXT("A breath that the chest has half drawn does not begin"), Scene.Voice->GetVoice().IsSet());
+	Scene.Remove(BFGameplayTags::GameplayCue_Dragon_Voice_Sleep_Inhale);
 	return true;
 }
 

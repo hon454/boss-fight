@@ -66,6 +66,11 @@ struct BOSSFIGHT_API FBFBossIntroTake
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Intro", meta = (ClampMin = 0.1))
 	float AwakenPlayRate = 1.f;
 
+	// How much of the last round of the sleep is left as the eyes open. The boss plays it slowly until it wakes, so that its last breath is over
+	// before it looks. 0: the sleep keeps its own speed.
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Intro", meta = (ClampMin = 0.0, Units = "s"))
+	float SleepLeftAtEyesOpen = 0.f;
+
 	// In the order of their times.
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Intro", meta = (TitleProperty = "Seconds"))
 	TArray<FBFIntroEyeLook> EyeLooks;

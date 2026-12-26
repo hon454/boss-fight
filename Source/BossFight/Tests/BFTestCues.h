@@ -20,6 +20,10 @@ namespace BFTestCues
 	// The sounds that the cue of the tag plays as it comes on, once and in a loop. Empty when no cue has the tag.
 	BOSSFIGHT_API TArray<const USoundBase*> ReadSounds(const FGameplayTag& CueTag);
 
+	// How long the wave of a cue is that plays one sound with one wave. The MetaSound and its wave have the same name but for the first two letters. 0
+	// when it has none.
+	BOSSFIGHT_API float ReadWaveSeconds(const FGameplayTag& CueTag);
+
 	// How long the looping sounds of the cue of the tag take to die away once it is off, the longest of them. 0 when it has none.
 	BOSSFIGHT_API float ReadLoopingFadeOutSeconds(const FGameplayTag& CueTag);
 

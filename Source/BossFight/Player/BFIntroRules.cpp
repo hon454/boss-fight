@@ -72,6 +72,20 @@ FRotator BFIntroRules::EyeLook(TConstArrayView<FBFIntroEyeLook> Looks, float Sec
 	return Rotation;
 }
 
+float BFIntroRules::SleepSecondsLeft(float SecondsToWake, float OpeningToWake, float LeftAtOpening)
+{
+	if (LeftAtOpening <= 0.f || OpeningToWake <= 0.f)
+	{
+		return SecondsToWake;
+	}
+	return SecondsToWake > OpeningToWake ? LeftAtOpening + SecondsToWake - OpeningToWake : LeftAtOpening * SecondsToWake / OpeningToWake;
+}
+
+float BFIntroRules::SleepPlayRate(float OpeningToWake, float LeftAtOpening)
+{
+	return LeftAtOpening > 0.f && OpeningToWake > 0.f ? LeftAtOpening / OpeningToWake : 1.f;
+}
+
 float BFIntroRules::AwakenSeconds(float SecondsSinceWake, float SlowSeconds, float SlowRate)
 {
 	const float Slow = FMath::Min(SecondsSinceWake, SlowSeconds);

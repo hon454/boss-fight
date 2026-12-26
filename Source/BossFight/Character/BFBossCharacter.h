@@ -50,8 +50,11 @@ public:
 	bool PlayAwakenFrom(float MontageSeconds, float PlayRate);
 	// Leaves the awakening's montage where it is. Does nothing when the boss is not awakening.
 	void SetAwakenPlayRate(float PlayRate);
-	// Moves the sleep's montage so that it ends after the time, on the awakening's first pose. False when the boss is not asleep.
+	// Moves the sleep's montage so that this much is left of one of its rounds, which ends on the awakening's first pose. False when the boss is not
+	// asleep.
 	bool PlaySleepToEndIn(float Seconds);
+	// Leaves the sleep's montage where it is. Does nothing when the boss is not asleep.
+	void SetSleepPlayRate(float PlayRate);
 	void SetEyes(float OpenAlpha, const FRotator& Look) const;
 	// True while the tree runs in a state that grants the tag (Grant Tag task).
 	bool IsInState(const FGameplayTag& StateTag) const;

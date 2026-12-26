@@ -69,6 +69,11 @@ namespace BFIntroRules
 	// How open the boss's eyes are, 0 to 1. Before the opening the time is negative.
 	BOSSFIGHT_API float EyesOpenAlpha(float SecondsSinceOpening, float OpenSeconds);
 	BOSSFIGHT_API FRotator EyeLook(TConstArrayView<FBFIntroEyeLook> Looks, float SecondsSinceOpening, float DartSeconds);
+	// How much of the sleep's montage is left to play this long before the boss wakes. LeftAtOpening of it is left as the eyes open, and lasts from
+	// there until the boss wakes. 0: the montage runs with the take.
+	BOSSFIGHT_API float SleepSecondsLeft(float SecondsToWake, float OpeningToWake, float LeftAtOpening);
+	// The speed of the sleep's montage from the opening of the eyes until the boss wakes.
+	BOSSFIGHT_API float SleepPlayRate(float OpeningToWake, float LeftAtOpening);
 	// The time of the awakening's montage that belongs to a time of the take. It plays at SlowRate for SlowSeconds, then at its own speed.
 	BOSSFIGHT_API float AwakenSeconds(float SecondsSinceWake, float SlowSeconds, float SlowRate);
 	// Where the awakening's montage has to be now to reach ResumeSeconds as the black screen ends.

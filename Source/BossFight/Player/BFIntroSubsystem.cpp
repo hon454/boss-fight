@@ -94,6 +94,7 @@ bool UBFIntroSubsystem::Arm(ABFBossCharacter& InBoss)
 	Darkness = 0.f;
 	bBossDamaged = false;
 	bSleepTimed = false;
+	bSleepSlowed = false;
 	bWakeAsked = false;
 	bAwakenTimed = false;
 	bAtFullSpeed = false;
@@ -281,10 +282,16 @@ void UBFIntroSubsystem::FollowTake(float DeltaTime)
 	const FBFBossIntroTake& Take = Settings->Take;
 	MoveEyes(NextSeconds);
 	PlayCues();
-	// The awakening begins on the sleep's last pose. The breathing of the sleep is placed so that it gets there as the boss wakes.
-	if (!bSleepTimed && !bWakeAsked && EyeCutSeconds.IsSet() && NextSeconds >= EyeCutSeconds.GetValue())
+	// The awakening begins on the sleep's last pose. The breathing of the sleep is placed so that it gets there as the boss wakes. That is done
+	// while the screen is still black, so the breath and its sound go on through every cut.
+	if (!bSleepTimed && !bWakeAsked)
 	{
-		bSleepTimed = Boss->PlaySleepToEndIn(WakeSeconds - Camera->GetSeconds());
+		bSleepTimed = Boss->PlaySleepToEndIn(BFIntroRules::SleepSecondsLeft(WakeSeconds - Camera->GetSeconds(), WakeSeconds - EyesOpenSeconds.Get(WakeSeconds), Take.SleepLeftAtEyesOpen));
+	}
+	if (bSleepTimed && !bSleepSlowed && !bWakeAsked && EyesOpenSeconds.IsSet() && NextSeconds >= EyesOpenSeconds.GetValue())
+	{
+		bSleepSlowed = true;
+		Boss->SetSleepPlayRate(BFIntroRules::SleepPlayRate(WakeSeconds - EyesOpenSeconds.GetValue(), Take.SleepLeftAtEyesOpen));
 	}
 	if (!bWakeAsked && NextSeconds >= WakeSeconds)
 	{
@@ -375,6 +382,7 @@ void UBFIntroSubsystem::LetGoOfBoss()
 	if (ABFBossCharacter* HeldBoss = Boss.Get())
 	{
 		HeldBoss->SetEyes(0.f, FRotator::ZeroRotator);
+		HeldBoss->SetSleepPlayRate(1.f);
 		HeldBoss->SetAwakenPlayRate(1.f);
 	}
 }

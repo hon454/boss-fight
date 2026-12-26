@@ -195,8 +195,19 @@ bool ABFBossCharacter::PlaySleepToEndIn(float Seconds)
 	{
 		return false;
 	}
-	GetMesh()->GetAnimInstance()->Montage_SetPosition(Montage, FMath::Max(Montage->GetPlayLength() - Seconds, 0.f));
+	const float Length = Montage->GetPlayLength();
+	// A notify state that holds both places would stay open, and its breath would go on out of step with the chest.
+	GetMesh()->GetAnimInstance()->EndNotifyStates();
+	GetMesh()->GetAnimInstance()->Montage_SetPosition(Montage, Length - FMath::Fmod(FMath::Max(Seconds, 0.f), Length));
 	return true;
+}
+
+void ABFBossCharacter::SetSleepPlayRate(float PlayRate)
+{
+	if (const UAnimMontage* Montage = GetMontageIn(BFGameplayTags::State_Dormant))
+	{
+		GetMesh()->GetAnimInstance()->Montage_SetPlayRate(Montage, PlayRate);
+	}
 }
 
 void ABFBossCharacter::SetEyes(float OpenAlpha, const FRotator& Look) const

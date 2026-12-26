@@ -15,6 +15,10 @@ public:
 	UPROPERTY(EditDefaultsOnly, Category = "Voice")
 	EBFBossVoice Voice = EBFBossVoice::Idle;
 
+	// A cue that comes on when its animation is already this far past the start of the notify stays silent. 0: it sounds however late it is.
+	UPROPERTY(EditDefaultsOnly, Category = "Voice", meta = (ClampMin = 0, Units = "s"))
+	float LatestStartSeconds = 0.f;
+
 	// The cue stays on without its sound.
 	void FallSilent();
 
