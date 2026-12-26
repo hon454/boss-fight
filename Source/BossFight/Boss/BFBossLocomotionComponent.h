@@ -1,5 +1,6 @@
 #pragma once
 
+#include "Boss/BFBossAim.h"
 #include "Boss/BFBossDive.h"
 #include "Components/ActorComponent.h"
 #include "BFBossLocomotionComponent.generated.h"
@@ -53,6 +54,8 @@ public:
 	// Moves the boss onto the tracked target through the motion warping windows of the montage that locks the facing. The way follows the
 	// target until the facing locks.
 	void BeginDive(const FBFBossDive& InDive);
+	// Aims each strike of the montage that locks the facing at the tracked target, also after the facing locks. The aims lock in their order.
+	void BeginAims(TConstArrayView<FBFBossAim> InAims);
 	void LockFacing();
 	void EndAttackTracking();
 	bool IsFacingLocked() const { return bFacingLocked; }
@@ -94,6 +97,8 @@ private:
 	void UpdateTurnWarp();
 	void UpdateDiveWarp();
 	void EndDive();
+	void UpdateAimWarps(float Position);
+	void EndAims();
 
 	bool bFacingLocked = false;
 	float TrackingRate = 0.f;
@@ -104,6 +109,11 @@ private:
 	float LockPosition = -1.f;
 	float TrackingStart = 0.f;
 	FBFBossDive Dive;
+	TArray<FBFBossAim> Aims;
+	// For each aim, where the clip alone leaves the root at the end of the aim's window. Fixed when that window opens, so that the limits of the
+	// aim count from the clip's own way.
+	TArray<FTransform> AimClipEnds;
+	int32 NextAim = 0;
 	TWeakObjectPtr<const UAnimMontage> TurnMontage;
 	float TurnStartYaw = 0.f;
 	// Set once when the turn montage starts. The target's later movement does not change it; a new turn is chosen after this one.

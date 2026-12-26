@@ -7,6 +7,7 @@
 #include "Animation/AnimInstance.h"
 #include "Animation/AnimMontage.h"
 #include "Arena/BFArenaBoundary.h"
+#include "Boss/BFBossAimRules.h"
 #include "Boss/BFBossDiveRules.h"
 #include "Boss/BFBossLocomotionRules.h"
 #include "Boss/BFBossLocomotionSettings.h"
@@ -131,6 +132,7 @@ void UBFBossLocomotionComponent::ResetForRetry()
 	LockPosition = -1.f;
 	TrackingStart = 0.f;
 	EndDive();
+	EndAims();
 	UMotionWarpingComponent* MotionWarping = GetMotionWarping();
 	if (MotionWarping && Settings)
 	{
@@ -175,6 +177,10 @@ void UBFBossLocomotionComponent::TickComponent(float DeltaTime, ELevelTick TickT
 			}
 		}
 	}
+	if (TrackedTarget.IsValid() && IsPlaying(LockMontage.Get()))
+	{
+		UpdateAimWarps(GetAnimInstance()->Montage_GetPosition(LockMontage.Get()));
+	}
 	if (TrackedTarget.IsValid() && (!bFacingLocked || HitTrackingRate > 0.f))
 	{
 		SetAimedFocus(TrackedTarget.Get(), TrackedAimYaw);
@@ -198,6 +204,12 @@ void UBFBossLocomotionComponent::BeginDive(const FBFBossDive& InDive)
 	Dive = InDive;
 }
 
+void UBFBossLocomotionComponent::BeginAims(TConstArrayView<FBFBossAim> InAims)
+{
+	Aims = InAims;
+	AimClipEnds.Init(FTransform::Identity, Aims.Num());
+}
+
 void UBFBossLocomotionComponent::BeginAttackTracking(const AActor* Target, float AimYawDegrees, float InTrackingRate, float InHitTrackingRate)
 {
 	if (IsOwnerDead())
@@ -210,6 +222,7 @@ void UBFBossLocomotionComponent::BeginAttackTracking(const AActor* Target, float
 	LockPosition = -1.f;
 	TrackingStart = 0.f;
 	EndDive();
+	EndAims();
 	TrackedTarget = Target;
 	TrackedAimYaw = AimYawDegrees;
 	TrackingRate = InTrackingRate;
@@ -240,6 +253,7 @@ void UBFBossLocomotionComponent::EndAttackTracking()
 	LockPosition = -1.f;
 	TrackingStart = 0.f;
 	EndDive();
+	EndAims();
 	SetRotationRate(0.f);
 	UE_LOG(LogBossFight, Log, TEXT("BFBossLoco tracking end yaw=%.2f frame=%llu"), GetOwner()->GetActorRotation().Yaw, GFrameCounter);
 }
@@ -459,4 +473,57 @@ void UBFBossLocomotionComponent::EndDive()
 		MotionWarping->RemoveWarpTargets({ Dive.GlideTarget, Dive.ImpactTarget, Dive.StopTarget });
 	}
 	Dive = FBFBossDive();
+}
+
+void UBFBossLocomotionComponent::UpdateAimWarps(float Position)
+{
+	const ACharacter* Boss = Cast<ACharacter>(GetOwner());
+	UMotionWarpingComponent* MotionWarping = GetMotionWarping();
+	if (!Boss || !MotionWarping)
+	{
+		return;
+	}
+	const FVector Place = TrackedTarget->GetActorLocation();
+	for (; Aims.IsValidIndex(NextAim) && Position >= Aims[NextAim].LockPosition; ++NextAim)
+	{
+		const FMotionWarpingTarget* End = MotionWarping->FindWarpTarget(Aims[NextAim].WarpTarget);
+		UE_LOG(LogBossFight, Log, TEXT("BFBossLoco aim locked aim=%s target=%s at=%s end=%s end_yaw=%.2f clip_end=%s clip_yaw=%.2f montage_position=%.4f lock_at=%.4f frame=%llu time=%.4f"),
+			*Aims[NextAim].WarpTarget.ToString(), *GetNameSafe(TrackedTarget.Get()), *Place.ToCompactString(), End ? *End->Location.ToCompactString() : TEXT("none"),
+			End ? End->Rotation.Yaw : 0.0, *AimClipEnds[NextAim].GetLocation().ToCompactString(), AimClipEnds[NextAim].Rotator().Yaw, Position, Aims[NextAim].LockPosition, GFrameCounter,
+			GetWorld()->GetTimeSeconds());
+	}
+	const FTransform MeshOffset(Boss->GetBaseRotationOffset());
+	// Every aim has its target from the first tick on: a window that opens without one is turned off for good.
+	for (int32 Index = NextAim; Index < Aims.Num(); ++Index)
+	{
+		const FBFBossAim& Aim = Aims[Index];
+		TArray<FMotionWarpingWindowData> Windows;
+		UMotionWarpingUtilities::GetMotionWarpingWindowsForWarpTargetFromAnimation(LockMontage.Get(), Aim.WarpTarget, Windows);
+		if (Windows.IsEmpty())
+		{
+			continue;
+		}
+		if (Position <= Windows[0].StartTime)
+		{
+			const FTransform Travel = UMotionWarpingUtilities::ExtractRootMotionFromAnimation(LockMontage.Get(), Position, Windows[0].EndTime);
+			AimClipEnds[Index] = MeshOffset.Inverse() * Travel * MeshOffset * Boss->GetActorTransform();
+		}
+		const FTransform End = BFBossAimRules::PlanEnd(Aim, AimClipEnds[Index], Place,
+			[this, &Aim](const FVector& Start, const FVector& Direction) { return ABFArenaBoundary::GetBossRoom(GetWorld(), Start, Direction, Aim.ArenaMargin); });
+		MotionWarping->AddOrUpdateWarpTargetFromTransform(Aim.WarpTarget, End);
+	}
+}
+
+void UBFBossLocomotionComponent::EndAims()
+{
+	if (UMotionWarpingComponent* MotionWarping = GetMotionWarping())
+	{
+		for (const FBFBossAim& Aim : Aims)
+		{
+			MotionWarping->RemoveWarpTarget(Aim.WarpTarget);
+		}
+	}
+	Aims.Reset();
+	AimClipEnds.Reset();
+	NextAim = 0;
 }

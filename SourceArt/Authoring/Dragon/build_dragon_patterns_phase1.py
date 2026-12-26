@@ -164,7 +164,7 @@ def shapes_list(shapes):
     lst.import_text('(Shapes=(%s))' % ','.join(s.export_text() for s in shapes))
     return lst
 
-def attack(name, montage, hit_attack, shapes, aim=0.0, tracking=(0.0, 0.2), hit_tracking=0.0, follow_through=0.0, window_hits=(), window_shapes=(), link=None, tracking_start=0.0, dive='', shockwave=''):
+def attack(name, montage, hit_attack, shapes, aim=0.0, tracking=(0.0, 0.2), hit_tracking=0.0, follow_through=0.0, window_hits=(), window_shapes=(), link=None, tracking_start=0.0, dive='', aims=(), shockwave=''):
     a = base.data_asset(unreal.BFBossAttackDefinition, D + '/Data', name)
     a.set_editor_property('montage', montage)
     a.set_editor_property('hit_attack', hit_attack)
@@ -176,10 +176,14 @@ def attack(name, montage, hit_attack, shapes, aim=0.0, tracking=(0.0, 0.2), hit_
     a.set_editor_property('facing_lock_lead', tracking[1])
     a.set_editor_property('hit_tracking_rate', hit_tracking)
     a.set_editor_property('tracking_start', tracking_start)
-    # The fields of Dive and Shockwave are EditDefaultsOnly, as the shapes' are.
+    # The fields of Dive, Aims and Shockwave are EditDefaultsOnly, as the shapes' are.
     way = unreal.BFBossDive()
     way.import_text('(%s)' % dive)
     a.set_editor_property('dive', way)
+    strikes = [unreal.BFBossAim() for _ in aims]
+    for strike, text in zip(strikes, aims):
+        strike.import_text('(%s)' % text)
+    a.set_editor_property('aims', strikes)
     wave = unreal.BFShockwave()
     wave.import_text('(%s)' % shockwave)
     a.set_editor_property('shockwave', wave)
@@ -832,8 +836,8 @@ DIVE_CUE = 'GameplayCue.Dragon.DiveSlam'
 # One root motion warp for each part of the way: (target name, start, end) in End's seconds. The attack sets the three targets.
 DIVE_WARPS = [('BossDiveGlide', DIVE_LOCK, DIVE_GLIDE_END), ('BossDiveImpact', DIVE_GLIDE_END, DIVE_IMPACT), ('BossDiveStop', DIVE_IMPACT, DIVE_STOP)]
 
-def location_warps(m, warps):
-    # Each window moves the root to its target over the ground. The clip keeps its heights and its turns.
+def root_warps(m, warps, turn=False):
+    # Each window moves the root to its target over the ground, and with turn it also gives the root the target's facing. The clip keeps its heights.
     reset_track(m, 'MotionWarping')
     for name, start, end in warps:
         state = unreal.AnimationLibrary.add_animation_notify_state_event(m, 'MotionWarping', start, end - start, unreal.AnimNotifyState_MotionWarping)
@@ -841,7 +845,7 @@ def location_warps(m, warps):
         mod.set_editor_property('warp_target_name', name)
         mod.set_editor_property('warp_translation', True)
         mod.set_editor_property('ignore_z_axis', True)
-        mod.set_editor_property('warp_rotation', False)
+        mod.set_editor_property('warp_rotation', turn)
         mod.set_editor_property('subtract_remaining_root_motion', False)
         state.set_editor_property('root_motion_modifier', mod)
 
@@ -855,7 +859,7 @@ def dive_slam_montage():
         m.set_editor_property(k, swipe.get_editor_property(k))
     end = starts[2]
     hit_windows(m, [(end + DIVE_HIT_WINDOW[0], end + DIVE_HIT_WINDOW[1])])
-    location_warps(m, [(name, end + a, end + b) for name, a, b in DIVE_WARPS])
+    root_warps(m, [(name, end + a, end + b) for name, a, b in DIVE_WARPS])
     cue_track(m, actives=[(end + DIVE_IMPACT, end + DIVE_STOP, DIVE_CUE)])
     return m, starts, length
 
@@ -885,6 +889,15 @@ RUSH_FRAME = 1 / 24.0
 RUSH_LOCK, RUSH_TRACKING = 38 * RUSH_FRAME, 30.0
 # Each window runs while the forepaw's underside is lower than a player's head, one frame early.
 RUSH_WINDOWS = [(55 * RUSH_FRAME, 61 * RUSH_FRAME), (70 * RUSH_FRAME, 77 * RUSH_FRAME), (98 * RUSH_FRAME, 108 * RUSH_FRAME)]
+# How each claw is aimed again at the player (spec Q-100). (warp target, frames of its window, the bone about which the body turns, the place that the claw hits,
+# how much shorter and longer the way may become, how far the body may turn). The place is ahead of and to the right of the clip's start, near the middle of
+# the ground that the claw covers. In each window no paw stands, or only the one of the bone, so a standing paw slides only as far as the way changes.
+RUSH_AIMS = [('BossRushClaw1', (45, 51), 'Root', (2600.0, -300.0), 850.0, 180.0, 20.0),
+             ('BossRushClaw2', (66, 70), 'Ball_r', (2800.0, -100.0), 50.0, 50.0, 35.0),
+             ('BossRushClaw3', (96, 99), 'Ball_l', (3100.0, -600.0), 30.0, 30.0, 35.0)]
+# The aim of each claw keeps its place from this long before the claw's window, so that a roll in answer to it works.
+RUSH_AIM_LEAD = 0.35
+RUSH_ARENA_MARGIN = 50.0
 # The body still turns with the third claw until this frame, and settles back after it.
 RUSH_FOLLOW_THROUGH = 113 * RUSH_FRAME
 RUSH_HIT = ('DA_Dragon_RushComboHit', 0.20, unreal.BFHitGrade.STAGGER, 35.0)
@@ -893,18 +906,35 @@ RUSH_FLAME = (19 * RUSH_FRAME, 35 * RUSH_FRAME)
 RUSH_FLAME_SYSTEM = '/Game/_BossFight/Dragon/FX/NS_Dragon_RushFlame'
 RUSH_FLAME_LIFETIME = 0.4
 RUSH_CUE = 'GameplayCue.Dragon.RushCombo'
-# The forearm and the hand, fitted to the skinned mesh of the clip: below a player's head the surfaces are at most 0.3 m apart. The user wants a hit
-# only where the visible forepaw touches (2026-12-24), so these are not CLAW_SHAPES, whose sphere is 2 m wide.
+# The forearm and the hand, fitted to the skinned mesh of the clip: below a player's head the surfaces are at most 0.3 m apart. RUSH_PAW_MARGIN widens
+# them all around, so that a player whom the paw passes closely or overhead is hit too (user, 2026-12-26; before it a hit needed a touch).
 # (bone, start, radius, end), both ends in the space of the right forepaw's bone.
 RUSH_PAW = [('Lowerarm', (-32, 5, 15), 62.0, (-55, -42, 32)), ('Lowerarm', (-25, 25, 15), 50.0, (-110, 10, -15)), ('Lowerarm', (-65, -35, 5), 55.0, (-215, -10, -5)),
             ('Hand', (-55, -60, 10), 44.0, (-50, 10, 0)), ('Hand', (-65, -45, -65), 40.0, (-50, -25, -25)), ('Carpals', (10, 5, 10), 40.0, (-30, -15, 0)),
             ('Carpals', (5, -20, -25), 28.0, (-60, -20, -45)), ('MetaCarpals', (-35, 0, 35), 35.0, (-30, 5, 15)), ('MetaCarpals', (-20, 0, -30), 32.0, (-40, 0, -35)),
             ('Index_01', (-20, -10, -10), 20.0, (-115, 15, 5)), ('Middle_01', (5, -10, 0), 14.0, (-120, 10, 5)), ('Thumb_01', (0, 5, 0), 13.0, (-120, 10, 5))]
+RUSH_PAW_MARGIN = 100.0
 
 def rush_paw(side):
     # The left forepaw's bones are the right ones mirrored: every offset changes its sign.
     k = 1.0 if side == 'r' else -1.0
-    return [shape('%s_%s' % (bone, side), radius, '%s_%s' % (bone, side), tuple(k * v for v in start), tuple(k * v for v in end)) for bone, start, radius, end in RUSH_PAW]
+    return [shape('%s_%s' % (bone, side), radius + RUSH_PAW_MARGIN, '%s_%s' % (bone, side), tuple(k * v for v in start), tuple(k * v for v in end)) for bone, start, radius, end in RUSH_PAW]
+
+def rush_aims(seq):
+    ext, world, options = unreal.AnimPoseExtensions, unreal.AnimPoseSpaces.WORLD, unreal.AnimPoseEvaluationOptions()
+    bone = lambda name, frame: ext.get_bone_pose(ext.get_anim_pose_at_time(seq, min(frame * RUSH_FRAME, seq.get_play_length()), options), name, world)
+    farthest = max((bone('Root', frame).translation for frame in range(round(seq.get_play_length() / RUSH_FRAME) + 1)), key=lambda place: place.y)
+    out = []
+    for (name, (start, end), pivot, (ahead, right), shorter, longer, turn), window in zip(RUSH_AIMS, RUSH_WINDOWS):
+        root = bone('Root', end)
+
+        def seen(place):
+            # From the clip's space to the root's. The mesh looks along its Y, and its X is the dragon's left.
+            local = root.inverse_transform_location(place)
+            return '(X=%f,Y=%f,Z=0)' % (local.y, -local.x)
+        out.append('WarpTarget="%s",LockPosition=%f,Reach=%s,Pivot=%s,Farthest=%s,MaxShorter=%f,MaxLonger=%f,MaxTurn=%f,ArenaMargin=%f' % (
+            name, window[0] - RUSH_AIM_LEAD, seen(unreal.Vector(-right, ahead, 0.0)), seen(bone(pivot, start).translation), seen(farthest), shorter, longer, turn, RUSH_ARENA_MARGIN))
+    return out
 
 @writes_damage
 def rush_combo():
@@ -915,12 +945,14 @@ def rush_combo():
     for k in ('blend_in', 'blend_out', 'blend_out_trigger_time', 'enable_auto_blend_out'):
         m.set_editor_property(k, swipe.get_editor_property(k))
     hit_windows(m, RUSH_WINDOWS)
+    root_warps(m, [(aim[0], aim[1][0] * RUSH_FRAME, aim[1][1] * RUSH_FRAME) for aim in RUSH_AIMS], turn=True)
     cue_track(m, actives=[(RUSH_FLAME[0], RUSH_FLAME[1], RUSH_CUE)])
     flame_cue('RushCombo')
     n, f, g, c = RUSH_HIT
     h = hit(n, f, g, c, contact=unreal.BFAttackContact.SLASH)
     right, left = rush_paw('r'), rush_paw('l')
-    a = attack('DA_Dragon_Attack_RushCombo', m, h, right, tracking=(RUSH_TRACKING, RUSH_WINDOWS[0][0] - RUSH_LOCK), follow_through=RUSH_FOLLOW_THROUGH, window_shapes=[right, left, right])
+    a = attack('DA_Dragon_Attack_RushCombo', m, h, right, tracking=(RUSH_TRACKING, RUSH_WINDOWS[0][0] - RUSH_LOCK), follow_through=RUSH_FOLLOW_THROUGH, window_shapes=[right, left, right],
+               aims=rush_aims(seq))
     return {'montage': m.get_path_name(), 'length': length, 'windows': RUSH_WINDOWS, 'attack': a.get_path_name()}
 
 RUSH_PATHS = ['/Montages/AM_Dragon_RushCombo', '/Data/DA_Dragon_RushComboHit', '/Data/DA_Dragon_Attack_RushCombo', '/Cues/GC_Dragon_RushCombo']

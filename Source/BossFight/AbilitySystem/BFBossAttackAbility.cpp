@@ -116,6 +116,7 @@ void UBFBossAttackAbility::ActivateAbility(const FGameplayAbilitySpecHandle Hand
 			LockDelay = LockAt / CurrentAttack->PlayRate;
 			Locomotion->SetFacingLockPosition(CurrentAttack->Montage, LockAt, CurrentAttack->TrackingStart);
 			Locomotion->BeginDive(CurrentAttack->Dive);
+			Locomotion->BeginAims(CurrentAttack->Aims);
 		}
 	}
 

@@ -1,5 +1,6 @@
 #pragma once
 
+#include "Boss/BFBossAim.h"
 #include "Boss/BFBossDive.h"
 #include "Combat/BFBoneSweepShape.h"
 #include "Combat/BFShockwave.h"
@@ -65,6 +66,11 @@ public:
 	// The way to the target's place, fixed when the facing locks. Used only with a montage that has a hit window or fires projectiles.
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Dive")
 	FBFBossDive Dive;
+
+	// How the strikes are aimed again while the attack runs, in the order their aims lock. Without one the attack keeps the way of its clips.
+	// Used only with a montage that has a hit window or fires projectiles.
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Aim")
+	TArray<FBFBossAim> Aims;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Hit Sweep")
 	TArray<FBFBoneSweepShape> Shapes;
