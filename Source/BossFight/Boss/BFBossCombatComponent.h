@@ -25,6 +25,9 @@ public:
 	// True from the time the tree leaves its dormant state: the boss has noticed the player. Stays true after death.
 	UFUNCTION(BlueprintCallable, Category = "Boss")
 	bool IsEngaged() const;
+	// True while the boss stands, walks or turns between attacks and the target lives. False in everything that plays a montage of its own,
+	// such as an attack, the roar, a stagger or the awakening, and off the ground.
+	bool CanWatchTarget() const;
 
 #if !UE_BUILD_SHIPPING
 	// For the cheats that stop the tree in the middle of the fight.

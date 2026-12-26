@@ -53,6 +53,8 @@ public:
 	void LockFacing();
 	void EndAttackTracking();
 	bool IsFacingLocked() const { return bFacingLocked; }
+	// True while the boss plays a montage that is not its walk or one of its turns.
+	bool IsOtherMontageActive() const;
 
 	UFUNCTION(BlueprintCallable, Category = "Boss")
 	float GetSignedYawTo(const AActor* Target) const;
@@ -79,7 +81,6 @@ private:
 	void SetAimedFocus(const AActor* Target, float AimYawDegrees) const;
 	bool IsPlaying(const UAnimMontage* Montage) const;
 	bool IsOwnerDead() const;
-	bool IsOtherMontageActive() const;
 	bool IsTurnMontage(const UAnimMontage* Montage) const;
 	void StartWalk();
 	void StopWalk();

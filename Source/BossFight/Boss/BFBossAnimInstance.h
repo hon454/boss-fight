@@ -6,6 +6,8 @@
 #include "Boss/BFBossLookAtSettings.h"
 #include "BFBossAnimInstance.generated.h"
 
+class UBFBossWatchSettings;
+
 UCLASS()
 class BOSSFIGHT_API UBFBossAnimInstance : public UAnimInstance
 {
@@ -26,7 +28,6 @@ public:
 	// before it closes the last one.
 	void CloseLookAtWindow(const UBFBossLookAtSettings* Settings, EBFBossLookAtAim Aim = EBFBossLookAtAim::FollowTarget);
 	bool IsLookAtWindowOpen() const { return bWindowOpen; }
-	EBFBossLookAtAim GetLookAtAim() const { return bWindowOpen && !LookAtSettings ? WindowAim : EBFBossLookAtAim::FollowTarget; }
 	const UBFBossLookAtSettings* GetLookAtSettings() const { return LookAtSettings; }
 
 	// The eyes of a clip with shut eyes: 0 leaves the clip's eyelids, 1 opens them. Look turns both eyeballs in their bone's own space.
@@ -70,6 +71,18 @@ public:
 	float LookAtChainWeight3 = 0.f;
 
 	UPROPERTY(BlueprintReadOnly, Category = "Look At")
+	float LookAtSidewaysTurn0 = 0.f;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Look At")
+	float LookAtSidewaysTurn1 = 0.f;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Look At")
+	float LookAtSidewaysTurn2 = 0.f;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Look At")
+	float LookAtNeckLift = 0.f;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Look At")
 	float LookAtYaw = 0.f;
 
 	UPROPERTY(BlueprintReadOnly, Category = "Look At")
@@ -83,6 +96,9 @@ public:
 
 private:
 	AActor* ResolveLookAtTarget() const;
+	bool CanWatchTarget() const;
+	FBFBossLookAtChoice ChooseLookAt(const AActor* Target) const;
+	FBFBossLookAtAngles FindDesiredLookAt(const UBFBossLookAtSettings& Settings, const FVector& Point, const FTransform& ActorTransform, const FVector& PivotWorld);
 	void UpdateLookAt(float DeltaSeconds);
 	void UpdateHitReaction(float DeltaSeconds);
 	bool ConfigureHitReaction(const UBFBossHitReactionSettings& Settings);
@@ -90,17 +106,23 @@ private:
 	UPROPERTY(EditDefaultsOnly, Category = "Look At")
 	TObjectPtr<const UBFBossLookAtSettings> LookAtSettings;
 
+	// Empty keeps the head on the clip between attacks.
+	UPROPERTY(EditDefaultsOnly, Category = "Look At")
+	TObjectPtr<const UBFBossWatchSettings> WatchSettings;
+
 	UPROPERTY(Transient)
 	TObjectPtr<const UBFBossLookAtSettings> WindowSettings;
+
+	// The settings that turned the head last. The head lets go by them.
+	UPROPERTY(Transient)
+	TObjectPtr<const UBFBossLookAtSettings> ShownSettings;
 
 	TWeakObjectPtr<AActor> ExplicitTarget;
 	float WindowAlpha = 0.f;
 	bool bWindowOpen = false;
 	EBFBossLookAtAim WindowAim = EBFBossLookAtAim::FollowTarget;
 	TOptional<FVector> KeptPoint;
-	FBFBossLookAtAngles CurrentAngles;
-	// The look-at weight before easing; LookAtAlpha is this eased.
-	float LookAtBlend = 0.f;
+	FBFBossLookAtMotion LookAtMotion;
 	bool bLookAtEnabled = true;
 
 	FBFBossHitReaction HitReaction;

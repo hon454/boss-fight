@@ -24,8 +24,8 @@ public:
 	float Alpha = 1.f;
 
 	// Windows that meet make one look-at: a breath follows the target, stops following just before it fires, and keeps its direction
-	// while it burns. Their aims may differ. Their Settings may differ too, but not in PivotBone, ChainShares or AimDistance: the head
-	// would jump where the windows meet.
+	// while it burns. Their aims may differ. Their Settings may differ too, but not in PivotBone or AimDistance: the head would jump
+	// where the windows meet. ChainShares blend over like the weight.
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Look At")
 	EBFBossLookAtAim Aim = EBFBossLookAtAim::FollowTarget;
 };

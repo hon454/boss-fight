@@ -312,7 +312,7 @@ bool UBFBossLocomotionComponent::IsOtherMontageActive() const
 	const UAnimInstance* AnimInstance = GetAnimInstance();
 	const FAnimMontageInstance* Instance = AnimInstance ? AnimInstance->GetActiveMontageInstance() : nullptr;
 	const UAnimMontage* Active = Instance && Instance->IsPlaying() ? Instance->Montage.Get() : nullptr;
-	return Active && Active != Settings->WalkMontage && !IsTurnMontage(Active);
+	return Active && (!Settings || (Active != Settings->WalkMontage && !IsTurnMontage(Active)));
 }
 
 bool UBFBossLocomotionComponent::IsTurnMontage(const UAnimMontage* Montage) const

@@ -1,10 +1,13 @@
 # Builds the look-at trial of the 2026-12-10 night (S4): a Control Rig that aims the neck chain and the head,
 # and the Control Rig node between the montage slot and the output pose of ABP_Dragon.
+# Between attacks (spec Q-093) the neck bones turn only sideways from the clip's pose and the neck goes up at its root. The head aims in both ways.
 # The decisions (limits, speeds, shares, what happens behind) live in UBFBossAnimInstance and its settings asset.
 # Run in the editor with Tools\Editor.ps1 python from the workspace that should own the result:
 #   exec(open(unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_dir()) + 'SourceArt/Authoring/Dragon/build_dragon_lookat.py', encoding='utf-8').read())
 #   result = build_lookat_control_rig()
 #   result = await insert_lookat_node(call_tool)
+#   result = await build_watch_settings(call_tool)
+# build_watch_settings makes the values of the look between attacks (spec Q-093) and puts them in the WatchSettings slot of ABP_Dragon.
 # Saves only the assets it builds, by path. Re-running rebuilds the rig graph and the node.
 # A rerun puts the new node in the place of the old one. The nodes of build_dragon_eyelids.py and build_dragon_hit_reaction.py stay.
 import json
@@ -19,12 +22,17 @@ MESH = '/Game/Fab/UltimateDragonBoss/Meshes/SK_Dragon'
 # Root to tip. Each bone aims the head's forward direction at the target with its own weight.
 CHAIN = ['Neck_01', 'Neck_02', 'Neck_03', 'Head']
 WEIGHT_VARIABLES = ['W0', 'W1', 'W2', 'W3']
+# Each neck bone's part of the yaw from the clip's head to the target, and the degrees the neck goes up at its root.
+SIDEWAYS_VARIABLES = ['S0', 'S1', 'S2']
+LIFT_VARIABLE = 'Lift'
 # The anim instance values each rig variable reads. The blend in and out (LookAtAlpha) drives the node's own Alpha pin:
 # a rig variable named Alpha would clash with that pin by name.
-PIN_SOURCES = {'Target': 'LookAtTarget', 'W0': 'LookAtChainWeight0', 'W1': 'LookAtChainWeight1', 'W2': 'LookAtChainWeight2', 'W3': 'LookAtChainWeight3'}
+PIN_SOURCES = {'Target': 'LookAtTarget', 'W0': 'LookAtChainWeight0', 'W1': 'LookAtChainWeight1', 'W2': 'LookAtChainWeight2', 'W3': 'LookAtChainWeight3',
+               'S0': 'LookAtSidewaysTurn0', 'S1': 'LookAtSidewaysTurn1', 'S2': 'LookAtSidewaysTurn2', LIFT_VARIABLE: 'LookAtNeckLift'}
 NODE_ALPHA_SOURCE = 'LookAtAlpha'
 BLUEPRINT_TOOLS = 'BlueprintToolsets.BlueprintToolset.'
 VECTOR = '/Script/CoreUObject.Vector'
+MATH = '/Script/RigVM.RigVMFunction_Math'
 
 
 def _vector_text(v):
@@ -57,6 +65,58 @@ def _head_forward_axes(hierarchy):
     return forward, axes
 
 
+def _add_neck_nodes(controller, head_forward, x):
+    """Turns the neck sideways and lifts it at its root. Returns the pin to run next, and the x after the nodes."""
+    def unit(name, struct, y, links=(), **defaults):
+        controller.add_unit_node_from_struct_path(struct, 'Execute', unreal.Vector2D(x, y), name)
+        for pin, value in defaults.items():
+            if not controller.set_pin_default_value(name + '.' + pin.replace('__', '.'), value, True):
+                raise RuntimeError('no value for %s.%s' % (name, pin))
+        for source, pin in links:
+            if not controller.add_link(source, name + '.' + pin):
+                raise RuntimeError('no link from %s to %s.%s' % (source, name, pin))
+
+    def bone_transform(name, bone, y):
+        unit(name, '/Script/ControlRig.RigUnit_GetTransform', y, Item__Type='Bone', Item__Name=bone)
+
+    level = _vector_text(unreal.Vector(1.0, 1.0, 0.0))
+    # Read before any bone moves: the clip's own head and neck.
+    bone_transform('ClipHead', CHAIN[-1], 700)
+    bone_transform('ClipRoot', CHAIN[0], 900)
+    x += 300
+    unit('ClipForward', MATH + 'QuaternionRotateVector', 700, [('ClipHead.Transform.Rotation', 'Transform')], Vector=_vector_text(head_forward))
+    unit('ToTarget', MATH + 'VectorSub', 500, [('TargetVar.Value', 'A'), ('ClipHead.Transform.Translation', 'B')])
+    unit('AlongNeck', MATH + 'VectorSub', 900, [('ClipHead.Transform.Translation', 'A'), ('ClipRoot.Transform.Translation', 'B')])
+    x += 300
+    unit('ClipForwardLevel', MATH + 'VectorMul', 700, [('ClipForward.Result', 'A')], B=level)
+    unit('ToTargetLevel', MATH + 'VectorMul', 500, [('ToTarget.Result', 'A')], B=level)
+    unit('LiftAxis', MATH + 'VectorCross', 900, [('AlongNeck.Result', 'A')], B=_vector_text(unreal.Vector(0.0, 0.0, 1.0)))
+    controller.add_variable_node(LIFT_VARIABLE, 'float', None, True, '', unreal.Vector2D(x - 200, 1100), 'LiftVar')
+    unit('LiftRadians', MATH + 'FloatRad', 1100, [('LiftVar.Value', 'Value')])
+    x += 300
+    unit('WholeYaw', MATH + 'QuaternionFromTwoVectors', 600, [('ClipForwardLevel.Result', 'A'), ('ToTargetLevel.Result', 'B')])
+    unit('LiftTurn', MATH + 'QuaternionFromAxisAndAngle', 900, [('LiftAxis.Result', 'Axis'), ('LiftRadians.Result', 'Angle')])
+    x += 300
+    previous = 'BeginExecution.ExecutePin'
+    for index, bone in enumerate(CHAIN[:-1]):
+        share, turn, now, turned = ('%s%d' % (name, index) for name in ('SidewaysVar', 'SidewaysTurn', 'NeckNow', 'NeckTurned'))
+        controller.add_variable_node(SIDEWAYS_VARIABLES[index], 'float', None, True, '', unreal.Vector2D(x - 200, 500), share)
+        unit(turn, MATH + 'QuaternionScaleV2', 500, [('WholeYaw.Result', 'Value'), (share + '.Value', 'Factor')])
+        bone_transform(now, bone, 700)
+        rotation = now + '.Transform.Rotation'
+        if index == 0:
+            unit('RootLifted', MATH + 'QuaternionMul', 900, [('LiftTurn.Result', 'A'), (rotation, 'B')])
+            rotation = 'RootLifted.Result'
+        x += 300
+        unit(turned, MATH + 'QuaternionMul', 500, [(turn + '.Result', 'A'), (rotation, 'B')])
+        x += 300
+        unit('Turn_' + bone, '/Script/ControlRig.RigUnit_SetRotation', 0, [(previous, 'ExecutePin'), (turned + '.Result', 'Value')],
+             Item__Type='Bone', Item__Name=bone, bPropagateToChildren='True')
+        previous = 'Turn_' + bone + '.ExecutePin'
+        x += 300
+    return previous, x
+
+
 def build_lookat_control_rig():
     rig = _control_rig()
     rig.set_preview_mesh(unreal.load_asset(MESH))
@@ -70,7 +130,7 @@ def build_lookat_control_rig():
         rig.remove_member_variable('Alpha')
     if 'Target' not in existing:
         rig.add_member_variable('Target', VECTOR, True, False, '')
-    for name in WEIGHT_VARIABLES:
+    for name in WEIGHT_VARIABLES + SIDEWAYS_VARIABLES + [LIFT_VARIABLE]:
         if name not in existing:
             rig.add_member_variable(name, 'float', True, False, '0.0')
 
@@ -84,9 +144,9 @@ def build_lookat_control_rig():
 
     forward, axes = _head_forward_axes(hierarchy)
     controller.add_variable_node('Target', 'FVector', None, True, '', unreal.Vector2D(0, 300), 'TargetVar')
-    previous = 'BeginExecution.ExecutePin'
+    previous, aims_x = _add_neck_nodes(controller, axes[CHAIN[-1]], 300)
     for index, bone in enumerate(CHAIN):
-        x = 400 + index * 450
+        x = aims_x + index * 450
         weight_var = 'WeightVar%d' % index
         aim = 'Aim_' + bone
         controller.add_variable_node(WEIGHT_VARIABLES[index], 'float', None, True, '', unreal.Vector2D(x - 200, 500), weight_var)
@@ -132,28 +192,83 @@ TRIAL_VARIANTS = {
 }
 
 
-def build_lookat_trial_settings():
+# The look between attacks (spec Q-093). PIVOT, SHARES and AIM_DISTANCE are the fireball's (FIRE_LOOK_AT in build_dragon_patterns_phase1.py).
+# The head turns 67 degrees at most: the yaw limit by the weight.
+# The 200 deg/s of max_turn is the fireball's follow speed, the fastest look-at the user has approved.
+# steady, close, far: the head's turn and the breathing move the Head bone 3 m sideways. A target that close to it pulled the head from side to side.
+# With these values the head comes to rest for every place around the dragon. A smaller close or steady leaves places beside the head where it does not.
+# head_close, head_far: the turned head can hang over a target outside close. The yaw trembled there.
+# The Head bone goes at most 513 cm sideways, standing at the yaw limit (391 walking, 459 turning in place). With 100 and 200 the yaw does not tremble
+# within that reach. In the model it trembles again from about 545 cm, and with 100 and 160 it trembles within the reach. Larger values aim worse at a target 2 m ahead of the head.
+WATCH_FOLDER = DRAGON_FOLDER + '/Data'
+WATCH_NAME = 'DA_Dragon_LookAt_Watch'
+WATCH = {
+    'yaw_limit': 75.0, 'pitch_up_limit': 20.0, 'pitch_down_limit': 20.0, 'beyond': 'HOLD_AT_LIMIT',
+    'follow_speed': 120.0, 'alpha_blend': 0.6, 'alpha_blend_out': 0.2, 'pivot': 'Head', 'target_offset': (0.0, 0.0, 60.0), 'aim_distance': 3000.0,
+    'shares': [0.15, 0.25, 0.25, 0.35], 'weight': 0.9, 'max_turn': 200.0, 'side_switch': 10.0, 'steady': 800.0, 'close': 500.0, 'far': 900.0, 'head_close': 100.0, 'head_far': 200.0, 'neck_lift': 5.0,
+}
+
+
+def _settings_asset(folder, name, settings_class):
+    path = folder + '/' + name
+    if unreal.EditorAssetLibrary.does_asset_exist(path):
+        return unreal.load_asset(path)
     factory = unreal.DataAssetFactory()
-    factory.set_editor_property('data_asset_class', unreal.BFBossLookAtSettings)
-    tools = unreal.AssetToolsHelpers.get_asset_tools()
+    factory.set_editor_property('data_asset_class', settings_class)
+    return unreal.AssetToolsHelpers.get_asset_tools().create_asset(name, folder, settings_class, factory)
+
+
+def _set_look_at(asset, values):
+    limits = asset.get_editor_property('limits')
+    limits.set_editor_property('yaw_limit_degrees', values['yaw_limit'])
+    limits.set_editor_property('pitch_up_limit_degrees', values['pitch_up_limit'])
+    limits.set_editor_property('pitch_down_limit_degrees', values['pitch_down_limit'])
+    limits.set_editor_property('beyond_limit', getattr(unreal.BFBossLookAtBeyondLimit, values['beyond']))
+    asset.set_editor_property('limits', limits)
+    asset.set_editor_property('follow_speed_degrees_per_second', values['follow_speed'])
+    asset.set_editor_property('alpha_blend_seconds', values['alpha_blend'])
+    asset.set_editor_property('alpha_blend_out_seconds', values.get('alpha_blend_out', 0.0))
+    asset.set_editor_property('pivot_bone', values['pivot'])
+    asset.set_editor_property('target_offset', unreal.Vector(*values['target_offset']))
+    asset.set_editor_property('aim_distance', values['aim_distance'])
+    asset.set_editor_property('chain_shares', values['shares'])
+
+
+def set_watch(asset, **overrides):
+    """Writes WATCH with the overrides. Used without a save to film the drafts of the look."""
+    values = dict(WATCH, **overrides)
+    _set_look_at(asset, values)
+    asset.set_editor_property('weight', values['weight'])
+    asset.set_editor_property('max_turn_degrees_per_second', values['max_turn'])
+    asset.set_editor_property('side_switch_degrees', values['side_switch'])
+    asset.set_editor_property('neck_lift_degrees', values['neck_lift'])
+    asset.set_editor_property('steady_forward_distance', values['steady'])
+    asset.set_editor_property('close_distance', values['close'])
+    asset.set_editor_property('far_distance', values['far'])
+    asset.set_editor_property('head_close_distance', values['head_close'])
+    asset.set_editor_property('head_far_distance', values['head_far'])
+
+
+async def build_watch_settings(call_tool):
+    asset = _settings_asset(WATCH_FOLDER, WATCH_NAME, unreal.BFBossWatchSettings)
+    set_watch(asset)
+    saved = unreal.EditorAssetLibrary.save_loaded_asset(asset, False)
+    blueprint = unreal.load_asset(ANIM_BLUEPRINT)
+    unreal.get_default_object(blueprint.generated_class()).set_editor_property('watch_settings', asset)
+    compiled = await call_tool(BLUEPRINT_TOOLS + 'CompileBlueprint', blueprint={'refPath': blueprint.get_path_name()}, bWarningsAsErrors=True)
+    slot = unreal.get_default_object(blueprint.generated_class()).get_editor_property('watch_settings')
+    if slot != asset:
+        raise RuntimeError('ABP_Dragon lost its WatchSettings: %s' % slot)
+    return {'asset': asset.get_path_name(), 'saved': saved, 'compiled': compiled, 'anim_blueprint_saved': unreal.EditorAssetLibrary.save_loaded_asset(blueprint, False)}
+
+
+def build_lookat_trial_settings():
     made = {}
     for variant, overrides in TRIAL_VARIANTS.items():
         values = dict(TRIAL_BASE, **overrides)
         name = 'DA_Dragon_LookAt_' + variant
-        path = TRIAL_FOLDER + '/' + name
-        asset = unreal.load_asset(path) if unreal.EditorAssetLibrary.does_asset_exist(path) else tools.create_asset(name, TRIAL_FOLDER, unreal.BFBossLookAtSettings, factory)
-        limits = asset.get_editor_property('limits')
-        limits.set_editor_property('yaw_limit_degrees', values['yaw_limit'])
-        limits.set_editor_property('pitch_up_limit_degrees', values['pitch_up_limit'])
-        limits.set_editor_property('pitch_down_limit_degrees', values['pitch_down_limit'])
-        limits.set_editor_property('beyond_limit', getattr(unreal.BFBossLookAtBeyondLimit, values['beyond']))
-        asset.set_editor_property('limits', limits)
-        asset.set_editor_property('follow_speed_degrees_per_second', values['follow_speed'])
-        asset.set_editor_property('alpha_blend_seconds', values['alpha_blend'])
-        asset.set_editor_property('pivot_bone', values['pivot'])
-        asset.set_editor_property('target_offset', unreal.Vector(*values['target_offset']))
-        asset.set_editor_property('aim_distance', values['aim_distance'])
-        asset.set_editor_property('chain_shares', values['shares'])
+        asset = _settings_asset(TRIAL_FOLDER, name, unreal.BFBossLookAtSettings)
+        _set_look_at(asset, values)
         made[variant] = {'path': asset.get_path_name(), 'saved': unreal.EditorAssetLibrary.save_loaded_asset(asset, False)}
     return made
 

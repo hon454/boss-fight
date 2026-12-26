@@ -5,10 +5,12 @@
 #include "AbilitySystem/BFBossAttackAbility.h"
 #include "AbilitySystem/BFGameplayTags.h"
 #include "Boss/BFBossAttackDefinition.h"
+#include "Boss/BFBossLocomotionComponent.h"
 #include "BossFight.h"
 #include "Character/BFBossCharacter.h"
 #include "Components/StateTreeAIComponent.h"
 #include "Engine/World.h"
+#include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/Pawn.h"
 #include "Kismet/GameplayStatics.h"
 
@@ -60,6 +62,15 @@ bool UBFBossCombatComponent::IsDead() const
 {
 	const UAbilitySystemComponent* ASC = UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(GetOwner());
 	return ASC && ASC->HasMatchingGameplayTag(BFGameplayTags::State_Dead);
+}
+
+bool UBFBossCombatComponent::CanWatchTarget() const
+{
+	const ABFBossCharacter* Boss = Cast<ABFBossCharacter>(GetOwner());
+	const UAbilitySystemComponent* TargetASC = UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(GetTarget());
+	return Boss && TargetASC && !TargetASC->HasMatchingGameplayTag(BFGameplayTags::State_Dead)
+		&& IsEngaged() && !Boss->IsInState(BFGameplayTags::State_Awaken) && !IsAttacking() && !IsDead()
+		&& !Boss->GetLocomotion()->IsOtherMontageActive() && Boss->GetCharacterMovement()->IsMovingOnGround();
 }
 
 bool UBFBossCombatComponent::IsEngaged() const
