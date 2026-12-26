@@ -45,9 +45,15 @@ struct FBFStateTreeBossTargetInfoInstanceData
 	// How long the target has stayed within each of DwellDistances, in their order. Leaving the distance starts the count again from 0.
 	UPROPERTY(VisibleAnywhere, Category = "Output")
 	TArray<float> DwellSeconds;
+
+	// How long the boss itself has stayed in one place: within RelocateRadius of its combat settings.
+	UPROPERTY(VisibleAnywhere, Category = "Output", meta = (Units = "s"))
+	float StaySeconds = 0.f;
+
+	FVector StayPlace = FVector::ZeroVector;
 };
 
-// Global task: the boss's target, its distance, signed angle and dwell, and the boss's two settings assets, every tick.
+// Global task: the boss's target, its distance, signed angle and dwell, the boss's own stay, and the boss's two settings assets, every tick.
 USTRUCT(meta = (DisplayName = "Boss Target Info", Category = "Boss"))
 struct FBFStateTreeTask_BossTargetInfo : public FStateTreeTaskCommonBase
 {
@@ -110,7 +116,7 @@ struct FBFStateTreeSetTagCooldownInstanceData
 };
 
 // Puts the tag on the actor for a time, counted from when the state completes. It never completes the state. The tag is on before
-// the next state is selected. A state that a transition leaves before it completes sets no cooldown.
+// the next state is selected. A state that a transition leaves before it completes sets no cooldown. 0 seconds takes the tag off.
 USTRUCT(meta = (DisplayName = "Set Tag Cooldown", Category = "Boss"))
 struct FBFStateTreeTask_SetTagCooldown : public FStateTreeTaskCommonBase
 {
@@ -199,6 +205,113 @@ struct FBFStateTreeTask_TurnToTarget : public FStateTreeTaskCommonBase
 	virtual const UStruct* GetInstanceDataType() const override { return FInstanceDataType::StaticStruct(); }
 	virtual EStateTreeRunStatus EnterState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const override;
 	virtual EStateTreeRunStatus Tick(FStateTreeExecutionContext& Context, const float DeltaTime) const override;
+};
+
+USTRUCT()
+struct FBFStateTreeTurnToPlaceInstanceData
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, Category = "Context")
+	TObjectPtr<ABFBossCharacter> Boss;
+
+	UPROPERTY(EditAnywhere, Category = "Input")
+	FVector Place = FVector::ZeroVector;
+
+	bool bStarted = false;
+};
+
+// Turns in place toward the place once and succeeds when the turn ends.
+USTRUCT(meta = (DisplayName = "Turn To Place", Category = "Boss"))
+struct FBFStateTreeTask_TurnToPlace : public FStateTreeTaskCommonBase
+{
+	GENERATED_BODY()
+
+	using FInstanceDataType = FBFStateTreeTurnToPlaceInstanceData;
+
+	virtual const UStruct* GetInstanceDataType() const override { return FInstanceDataType::StaticStruct(); }
+	virtual EStateTreeRunStatus EnterState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const override;
+	virtual EStateTreeRunStatus Tick(FStateTreeExecutionContext& Context, const float DeltaTime) const override;
+};
+
+USTRUCT()
+struct FBFStateTreePickOpenPlaceInstanceData
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, Category = "Context")
+	TObjectPtr<ABFBossCharacter> Boss;
+
+	UPROPERTY(EditAnywhere, Category = "Input")
+	TObjectPtr<AActor> Target;
+
+	UPROPERTY(EditAnywhere, Category = "Input", meta = (Units = "cm"))
+	float Distance = 0.f;
+
+	UPROPERTY(EditAnywhere, Category = "Input", meta = (Units = "cm"))
+	float HeadReach = 0.f;
+
+	UPROPERTY(EditAnywhere, Category = "Input", meta = (Units = "cm"))
+	float SideDistance = 0.f;
+
+	UPROPERTY(EditAnywhere, Category = "Input", meta = (Units = "deg"))
+	float MaxAngle = 0.f;
+
+	UPROPERTY(EditAnywhere, Category = "Input", meta = (Units = "deg"))
+	float WideMaxAngle = 0.f;
+
+	UPROPERTY(VisibleAnywhere, Category = "Output")
+	FVector Place = FVector::ZeroVector;
+
+	// Of the place, from where the boss faced when it picked. Negative is left.
+	UPROPERTY(VisibleAnywhere, Category = "Output", meta = (Units = "deg"))
+	float SignedAngle = 0.f;
+};
+
+// Picks once a place this far away that has room in the arena and whose way passes the target at a side
+// (BFArenaBoundaryRules::FindWalkDirection). It never completes the state. Put it on the parent of the states that go there.
+USTRUCT(meta = (DisplayName = "Pick Open Place", Category = "Boss"))
+struct FBFStateTreeTask_PickOpenPlace : public FStateTreeTaskCommonBase
+{
+	GENERATED_BODY()
+
+	using FInstanceDataType = FBFStateTreePickOpenPlaceInstanceData;
+
+	FBFStateTreeTask_PickOpenPlace();
+
+	virtual const UStruct* GetInstanceDataType() const override { return FInstanceDataType::StaticStruct(); }
+	virtual EStateTreeRunStatus EnterState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const override;
+};
+
+USTRUCT()
+struct FBFStateTreeWalkToPlaceInstanceData
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, Category = "Context")
+	TObjectPtr<ABFBossCharacter> Boss;
+
+	UPROPERTY(EditAnywhere, Category = "Input")
+	FVector Place = FVector::ZeroVector;
+
+	UPROPERTY(EditAnywhere, Category = "Input", meta = (Units = "s"))
+	float MaxWalkSeconds = 0.f;
+
+	float WalkSeconds = 0.f;
+};
+
+// Walks to the place. Succeeds when the boss is level with it, or where the boss is after MaxWalkSeconds of walking.
+USTRUCT(meta = (DisplayName = "Walk To Place", Category = "Boss"))
+struct FBFStateTreeTask_WalkToPlace : public FStateTreeTaskCommonBase
+{
+	GENERATED_BODY()
+
+	using FInstanceDataType = FBFStateTreeWalkToPlaceInstanceData;
+
+	virtual const UStruct* GetInstanceDataType() const override { return FInstanceDataType::StaticStruct(); }
+	virtual EStateTreeRunStatus EnterState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const override;
+	virtual EStateTreeRunStatus Tick(FStateTreeExecutionContext& Context, const float DeltaTime) const override;
+	virtual void ExitState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const override;
 };
 
 USTRUCT()

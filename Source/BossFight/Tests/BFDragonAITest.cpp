@@ -9,6 +9,7 @@
 #include "Animation/AnimInstance.h"
 #include "Animation/AnimMontage.h"
 #include "Arena/BFArenaBoundary.h"
+#include "Arena/BFArenaBoundaryRules.h"
 #include "Arena/BFArenaBoundarySettings.h"
 #include "Boss/AI/BFBossStateTreeConditions.h"
 #include "Boss/AI/BFBossStateTreeTasks.h"
@@ -64,6 +65,12 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFDragonBackJumpRoomTest, "BossFight.Dragon.AI
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFDragonDiveSlamPlacesTest, "BossFight.Dragon.AI.DiveSlamHasThePlacesOfBackJumpBreath",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFDragonRushComboRoomTest, "BossFight.Dragon.AI.RushComboNeedsTheRoomOfItsClip",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFDragonRelocateTest, "BossFight.Dragon.AI.LeavesAPlaceAfterALongStay",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFDragonStayStartsAgainTest, "BossFight.Dragon.AI.AStayStartsAgainInANewPlace",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFDragonBreathThenDiveTest, "BossFight.Dragon.AI.BreathIsFollowedByADive",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFDragonIntroPendingTest, "BossFight.Dragon.AI.IntroPendingWaitsForTheAwakenEvent",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
@@ -210,13 +217,15 @@ namespace BFDragonAITestData
 	}
 
 	constexpr float BlockSeconds = 60.f;
+	// Longer than any test.
+	constexpr float WholeTestSeconds = 1000.f;
 
 	// Keeps these patterns from being picked.
-	void Block(const FDragonAIScene& Scene, TConstArrayView<FGameplayTag> Cooldowns)
+	void Block(const FDragonAIScene& Scene, TConstArrayView<FGameplayTag> Cooldowns, float Seconds = BlockSeconds)
 	{
 		for (const FGameplayTag& Cooldown : Cooldowns)
 		{
-			UBFTagCooldownEffect::Apply(*Scene.DragonASC, Cooldown, BlockSeconds);
+			UBFTagCooldownEffect::Apply(*Scene.DragonASC, Cooldown, Seconds);
 		}
 	}
 
@@ -680,7 +689,9 @@ bool FBFDragonBackJumpCooldownTest::RunTest(const FString& Parameters)
 		{
 			continue;
 		}
-		const TArray<FString> Cooldowns = DescribeCooldowns(*Tree, *Jump);
+		// Which jump was the last is the one thing that they set differently (BreathIsFollowedByADive).
+		TArray<FString> Cooldowns = DescribeCooldowns(*Tree, *Jump);
+		Cooldowns.RemoveAll([](const FString& Cooldown) { return Cooldown.StartsWith(BFGameplayTags::Cooldown_Dragon_BackJumpBreath.GetTag().ToString()); });
 		if (Place == BackJumpFront)
 		{
 			FireCooldowns = Cooldowns;
@@ -701,6 +712,7 @@ bool FBFDragonBackJumpCooldownTest::RunTest(const FString& Parameters)
 	}
 	// The roar that ends a time without attacks would run while the cooldown ends.
 	Block(Scene, { BFGameplayTags::Cooldown_Dragon_NoAttack, BFGameplayTags::Cooldown_Dragon_Roar });
+	Block(Scene, { BFGameplayTags::Cooldown_Dragon_Relocate }, WholeTestSeconds);
 	if (!StartAwake(*this, World, Scene))
 	{
 		return false;
@@ -789,6 +801,332 @@ bool FBFDragonBackJumpRoomTest::RunTest(const FString& Parameters)
 		TestTrue(FString::Printf(TEXT("With a jump that lands %.0f cm %s the edge, a player at %s gets %s (in %s)"), Tolerance, Case.bRoom ? TEXT("inside") : TEXT("outside"), *Case.Player.ToCompactString(),
 			*FString::JoinBy(Case.States, TEXT(" or "), [](FName State) { return State.ToString(); }), *Scene.States()),
 			Case.States.ContainsByPredicate([&Scene](FName State) { return Scene.IsIn(State); }));
+		Scene.Tree->StopLogic(TEXT("Test end"));
+	}
+	return true;
+}
+
+// Spec Q-101 AC2: two breaths follow each other only where the dive has no room.
+bool FBFDragonBreathThenDiveTest::RunTest(const FString& Parameters)
+{
+	using namespace BFDragonAITestData;
+	using namespace BFTestStateTree;
+
+	const UStateTree* Tree = LoadObject<UStateTree>(nullptr, TreePath);
+	if (!TestNotNull(TEXT("The tree loads"), Tree))
+	{
+		return false;
+	}
+	const FGameplayTag LastWasBreath = BFGameplayTags::Cooldown_Dragon_BackJumpBreath;
+	for (const FName Parent : { FName(TEXT("Attack")), FName(TEXT("Relocate")) })
+	{
+		const FString Prefix = Parent == TEXT("Relocate") ? TEXT("Relocate") : TEXT("");
+		for (const TPair<FName, bool>& Place : { TPair<FName, bool>(BackJumpFront, true), TPair<FName, bool>(BackJumpBelly, true), TPair<FName, bool>(DiveSlamFront, false), TPair<FName, bool>(DiveSlamBelly, false) })
+		{
+			const FName Name(Prefix + Place.Key.ToString());
+			const FCompactStateTreeState* Jump = FindState(*Tree, JumpBack, Name);
+			const TArray<FStateCooldown> Cooldowns = Jump ? ReadCooldowns(*Tree, *Jump) : TArray<FStateCooldown>();
+			const FStateCooldown* Memory = Cooldowns.FindByPredicate([&LastWasBreath](const FStateCooldown& Cooldown) { return Cooldown.Tag == LastWasBreath; });
+			if (TestNotNull(FString::Printf(TEXT("%s notes which jump was the last"), *Name.ToString()), Memory))
+			{
+				TestEqual(FString::Printf(TEXT("%s notes a breath (%.0f s)"), *Name.ToString(), Memory->Seconds), Memory->Seconds > 0.f, Place.Value);
+			}
+		}
+	}
+	for (const TPair<FName, FName>& Pair : { TPair<FName, FName>(DiveSlamFront, BackJumpFront), TPair<FName, FName>(DiveSlamBelly, BackJumpBelly) })
+	{
+		const FCompactStateTreeState* Dive = FindState(*Tree, Pair.Key);
+		const FCompactStateTreeState* Fire = FindState(*Tree, Pair.Value);
+		TestTrue(FString::Printf(TEXT("%s comes as often as %s"), *Pair.Key.ToString(), *Pair.Value.ToString()), Dive && Fire && Dive->Weight == Fire->Weight);
+
+		// The breath steps back only for a dive that fits, so both look at the same distance.
+		TMap<bool, TArray<float>> Rooms;
+		for (const FName Name : { Pair.Key, Pair.Value })
+		{
+			const FCompactStateTreeState* Jump = FindState(*Tree, JumpBack, Name);
+			for (int32 Index = 0; Jump && Index < Jump->EnterConditionsNum; ++Index)
+			{
+				const FBFTestEnterCondition Condition = GetEnterCondition(*Tree, *Jump, Index);
+				const FBFStateTreeCondition_CanReachInArena* Room = Condition.Node.GetPtr<const FBFStateTreeCondition_CanReachInArena>();
+				if (Room && (Name == Pair.Key || Room->bInvert))
+				{
+					Rooms.FindOrAdd(Room->bInvert).Add(Condition.Values.Get<const FBFStateTreeCanReachInArenaInstanceData>().Distance);
+				}
+			}
+		}
+		TestTrue(FString::Printf(TEXT("%s gives way when the room of %s is free, and not before"), *Pair.Value.ToString(), *Pair.Key.ToString()), Rooms.FindRef(false).Num() == 1 && Rooms.FindRef(false) == Rooms.FindRef(true));
+	}
+
+	const UBFBossAttackDefinition* Attack = LoadObject<UBFBossAttackDefinition>(nullptr, BackJumpAttackPath);
+	if (!TestNotNull(TEXT("The breath loads"), Attack))
+	{
+		return false;
+	}
+	const float Breath = Attack->Montage->ExtractRootMotionFromTrackRange(0.f, Attack->Montage->GetPlayLength(), FAnimExtractContext()).GetTranslation().Size2D();
+	struct FCase
+	{
+		const TCHAR* Name;
+		FVector Center;
+		FName State;
+		// The tree rolls between the two attacks, so one good run says little where both could come.
+		int32 Runs;
+	};
+	const FCase Cases[] = { { TEXT("with room for the dive"), FVector::ZeroVector, DiveSlamFront, 8 }, { TEXT("with room for the breath only"), FVector(CenterAheadForJump(Breath + 25.f), 0.f, 0.f), BackJumpFront, 2 } };
+	for (const FCase& Case : Cases)
+	{
+		for (int32 Run = 0; Run < Case.Runs; ++Run)
+		{
+			FBFTestWorld World;
+			FDragonAIScene Scene;
+			if (!SpawnBoundary(*this, World, Case.Center) || !SpawnPlayer(*this, World, FVector(600.f, 0.f, 0.f), Scene) || !SpawnDragon(*this, World, Scene))
+			{
+				return false;
+			}
+			Block(Scene, { LastWasBreath }, WholeTestSeconds);
+			if (!StartAwake(*this, World, Scene))
+			{
+				return false;
+			}
+			TestTrue(FString::Printf(TEXT("After a breath, %s, the next jump back is %s (in %s)"), Case.Name, *Case.State.ToString(), *Scene.States()), Scene.IsIn(Case.State));
+			if (Case.State == DiveSlamFront && Run == 0)
+			{
+				TickWhileIn(World, Scene, DiveSlamFront, 20.f);
+				TestFalse(FString::Printf(TEXT("After the dive the next jump back may be a breath again (in %s)"), *Scene.States()), Scene.DragonASC->HasMatchingGameplayTag(LastWasBreath));
+			}
+			Scene.Tree->StopLogic(TEXT("Test end"));
+		}
+	}
+	return true;
+}
+
+// Spec Q-101 AC1: a dragon that has come to a place stays there for the whole time first, whether it was moved there or walked there itself.
+// The time after the awakening is over in both, so only the stay keeps the dragon in its place.
+bool FBFDragonStayStartsAgainTest::RunTest(const FString& Parameters)
+{
+	using namespace BFDragonAITestData;
+
+	const UBFBossCombatSettings* Settings = LoadObject<UBFBossCombatSettings>(nullptr, CombatSettingsPath);
+	FBFTestWorld World;
+	FDragonAIScene Scene;
+	constexpr float FrontDistance = 600.f;
+	if (!TestNotNull(TEXT("The combat settings load"), Settings) || !SpawnPlayer(*this, World, FVector(FrontDistance, 0.f, 0.f), Scene) || !SpawnDragon(*this, World, Scene)
+		|| !World.StandOnFloor(*Scene.Dragon))
+	{
+		return false;
+	}
+	Block(Scene, { BFGameplayTags::Cooldown_Dragon_NoAttack, BFGameplayTags::Cooldown_Dragon_Roar, BFGameplayTags::Cooldown_Dragon_BackJump }, WholeTestSeconds);
+	if (!StartAwake(*this, World, Scene))
+	{
+		return false;
+	}
+	const FName RelocateWalk = TEXT("RelocateWalk");
+	// A stay starts on the way, when the dragon is out of the old place. The loop below starts when the walk has ended.
+	constexpr float WalkOutSeconds = 1.f;
+	constexpr float MovedAfter = 15.f;
+	for (float Seconds = 0.f; Seconds < MovedAfter; Seconds += TickSeconds)
+	{
+		Tick(World);
+	}
+	Scene.Dragon->SetActorLocation(Scene.Dragon->GetActorLocation() + FVector(0.f, Settings->RelocateRadius + 100.f, 0.f));
+
+	FVector StayPlace = Scene.Dragon->GetActorLocation();
+	for (const TCHAR* Arrival : { TEXT("Moved"), TEXT("Walked") })
+	{
+		float Stayed = 0.f;
+		while (!Scene.IsIn(RelocateWalk) && Stayed < Settings->RelocateAfterSeconds + 10.f)
+		{
+			StickPlayer(Scene, FrontDistance, 0.f);
+			Tick(World);
+			Stayed += TickSeconds;
+			if (FVector::Dist2D(StayPlace, Scene.Dragon->GetActorLocation()) > Settings->RelocateRadius)
+			{
+				StayPlace = Scene.Dragon->GetActorLocation();
+				Stayed = 0.f;
+			}
+		}
+		AddInfo(FString::Printf(TEXT("%s: %s after %.2f s"), Arrival, *Scene.States(), Stayed));
+		TestTrue(FString::Printf(TEXT("%s: the dragon leaves again (in %s)"), Arrival, *Scene.States()), Scene.IsIn(RelocateWalk));
+		TestTrue(FString::Printf(TEXT("%s: after a whole stay (%.2f s)"), Arrival, Stayed), Stayed >= Settings->RelocateAfterSeconds - 4.f * TickSeconds - WalkOutSeconds);
+		while (Scene.IsIn(RelocateWalk))
+		{
+			Tick(World);
+		}
+	}
+	Scene.Tree->StopLogic(TEXT("Test end"));
+	return true;
+}
+
+// Spec Q-101 AC1. The player stands where nothing but a jump back fits, so the dragon waits in its place until it has stayed there long enough.
+bool FBFDragonRelocateTest::RunTest(const FString& Parameters)
+{
+	using namespace BFDragonAITestData;
+
+	const UBFBossCombatSettings* Settings = LoadObject<UBFBossCombatSettings>(nullptr, CombatSettingsPath);
+	if (!TestNotNull(TEXT("The combat settings load"), Settings))
+	{
+		return false;
+	}
+	using namespace BFTestStateTree;
+	const UStateTree* Tree = LoadObject<UStateTree>(nullptr, TreePath);
+	if (!TestNotNull(TEXT("The tree loads"), Tree))
+	{
+		return false;
+	}
+	// Only the walk itself starts the time without an attack again.
+	for (const TPair<FName, float>& Part : { TPair<FName, float>(TEXT("RelocateWalk"), 0.f), TPair<FName, float>(TEXT("RelocateAim"), 0.f), TPair<FName, float>(TEXT("RelocateTurn"), 0.f),
+		TPair<FName, float>(TEXT("RelocateStep"), NoAttackSeconds) })
+	{
+		const FCompactStateTreeState* State = FindState(*Tree, Part.Key);
+		if (TestNotNull(FString::Printf(TEXT("The tree has %s"), *Part.Key.ToString()), State))
+		{
+			float Seconds = 0.f;
+			for (const FStateCooldown& Cooldown : ReadCooldowns(*Tree, *State))
+			{
+				Seconds += Cooldown.bEnabled && Cooldown.Tag == BFGameplayTags::Cooldown_Dragon_NoAttack ? Cooldown.Seconds : 0.f;
+			}
+			TestEqual(FString::Printf(TEXT("%s sets the time without an attack"), *Part.Key.ToString()), Seconds, Part.Value);
+		}
+	}
+
+	// The dragon stays for both times from its awakening on.
+	const float LeaveAfter = FMath::Max(Settings->RelocateAfterSeconds, Settings->RelocateAfterAwakenSeconds);
+	const FName Relocate = TEXT("Relocate");
+	const FName RelocateWalk = TEXT("RelocateWalk");
+	const FName RelocateTurn = TEXT("RelocateTurn");
+	const FName RelocateStep = TEXT("RelocateStep");
+	constexpr float FrontDistance = 600.f;
+	constexpr float ShortWalkSeconds = 0.5f;
+	struct FCase
+	{
+		const TCHAR* Name;
+		float Player;
+		FVector Center;
+		FName State;
+		bool bJumpReady;
+		float SleepSeconds = 0.f;
+		bool bShortWalk = false;
+		// The dragon attacks a player here all the time.
+		bool bAttacks = false;
+		// The player goes to the dragon's side when it is about to leave, so the way ahead is free.
+		bool bWayAheadFree = false;
+	};
+	const FCase Cases[] = {
+		{ TEXT("Room for the dive"), FrontDistance, FVector::ZeroVector, TEXT("RelocateDiveSlam"), true },
+		{ TEXT("Room for the breath only"), FrontDistance, FVector(CenterAheadForJump(2700.f), 0.f, 0.f), TEXT("RelocateBackJumpBreath"), true },
+		{ TEXT("No room behind"), FrontDistance, FVector(CenterAheadForJump(2000.f), 0.f, 0.f), RelocateWalk, true },
+		{ TEXT("The jump back on cooldown, after a sleep in the same place"), FrontDistance, FVector::ZeroVector, RelocateWalk, false, Settings->RelocateAfterSeconds + 1.f },
+		{ TEXT("A walk that takes too long"), FrontDistance, FVector::ZeroVector, RelocateWalk, false, 0.f, true },
+		{ TEXT("In the middle of attacks"), 1100.f, FVector::ZeroVector, RelocateWalk, false, 0.f, false, true },
+		{ TEXT("Nobody in the way"), FrontDistance, FVector::ZeroVector, RelocateWalk, false, 0.f, false, false, true } };
+	for (const FCase& Case : Cases)
+	{
+		FBFTestWorld World;
+		FDragonAIScene Scene;
+		const FVector PlayerLocation(Case.Player, 0.f, 0.f);
+		if (!SpawnBoundary(*this, World, Case.Center) || !SpawnPlayer(*this, World, PlayerLocation, Scene) || !SpawnDragon(*this, World, Scene) || !World.StandOnFloor(*Scene.Dragon))
+		{
+			return false;
+		}
+		if (Case.bShortWalk)
+		{
+			UBFBossCombatSettings* Short = DuplicateObject<UBFBossCombatSettings>(Settings, Scene.Dragon);
+			Short->RelocateWalkMaxSeconds = ShortWalkSeconds;
+			Scene.Dragon->GetCombat()->Settings = Short;
+		}
+		// The roar that ends a time without attacks would run while the stay ends.
+		Block(Scene, { BFGameplayTags::Cooldown_Dragon_NoAttack, BFGameplayTags::Cooldown_Dragon_Roar, BFGameplayTags::Cooldown_Dragon_BackJump }, WholeTestSeconds);
+		if (Case.SleepSeconds > 0.f)
+		{
+			Scene.Player->SetActorLocation(FVector(Settings->AwakenDistance + 1000.f, 0.f, 0.f));
+			Scene.Tree->StartLogic();
+			for (float Seconds = 0.f; Seconds < Case.SleepSeconds; Seconds += TickSeconds)
+			{
+				Tick(World);
+			}
+			TestTrue(FString::Printf(TEXT("%s: the dragon sleeps (in %s)"), Case.Name, *Scene.States()), Scene.IsIn(TEXT("Dormant")));
+			Scene.Player->SetActorLocation(PlayerLocation);
+			DamageDragon(Scene);
+			Tick(World);
+			if (!FinishAwakening(*this, World, Scene))
+			{
+				return false;
+			}
+		}
+		else if (!StartAwake(*this, World, Scene))
+		{
+			return false;
+		}
+		// The jump becomes free only when the dragon has stayed long enough, or it would jump away before.
+		float Stayed = 0.f;
+		bool bFromAttack = false;
+		int32 Attacks = 0;
+		constexpr float LateSeconds = 12.f;
+		while (!Scene.IsIn(Relocate) && Stayed < LeaveAfter + LateSeconds)
+		{
+			if (Case.bJumpReady && Stayed >= LeaveAfter - 2.f * TickSeconds)
+			{
+				UBFTagCooldownEffect::Apply(*Scene.DragonASC, BFGameplayTags::Cooldown_Dragon_BackJump, 0.f);
+			}
+			const bool bAttacked = Scene.IsIn(TEXT("Attack"));
+			if (Case.bAttacks)
+			{
+				StickPlayer(Scene, Case.Player, 0.f);
+			}
+			if (Case.bWayAheadFree && Stayed >= LeaveAfter)
+			{
+				Scene.Player->SetActorLocation(FVector(0.f, 800.f, Scene.Player->GetActorLocation().Z));
+			}
+			Tick(World);
+			Stayed += TickSeconds;
+			bFromAttack = bAttacked && Scene.IsIn(Relocate);
+			Attacks += !bAttacked && Scene.IsIn(TEXT("Attack")) ? 1 : 0;
+		}
+		AddInfo(FString::Printf(TEXT("%s: %s after %.2f s and %d attacks"), Case.Name, *Scene.States(), Stayed, Attacks));
+		TestTrue(FString::Printf(TEXT("%s: the dragon leaves with %s (in %s)"), Case.Name, *Case.State.ToString(), *Scene.States()), Scene.IsIn(Case.State));
+		TestTrue(FString::Printf(TEXT("%s: not before it has stayed long enough (%.2f s)"), Case.Name, Stayed), Stayed >= LeaveAfter - 2.f * TickSeconds);
+		TestFalse(FString::Printf(TEXT("%s: no attack is cut off"), Case.Name), bFromAttack);
+		TestEqual(FString::Printf(TEXT("%s: the dragon attacks before"), Case.Name), Attacks > 0, Case.bAttacks);
+		if (!Case.bAttacks)
+		{
+			TestTrue(FString::Printf(TEXT("%s: with the next pick after that (%.2f s)"), Case.Name, Stayed), Stayed <= LeaveAfter + Settings->ReselectSeconds + 3.f * TickSeconds);
+		}
+		if (Case.State == RelocateWalk)
+		{
+			const FVector Start = Scene.Dragon->GetActorLocation();
+			const FVector Player = Scene.Player->GetActorLocation();
+			const float StartYaw = Scene.Dragon->GetActorRotation().Yaw;
+			float WalkSeconds = 0.f;
+			float LeaveSeconds = 0.f;
+			bool bTurned = false;
+			constexpr float TooLong = 10.f;
+			while (Scene.IsIn(RelocateWalk) && LeaveSeconds < TooLong)
+			{
+				bTurned |= Scene.IsIn(RelocateTurn);
+				WalkSeconds += Scene.IsIn(RelocateStep) ? TickSeconds : 0.f;
+				// Straight behind, where the tail swipe fits: the dragon turns to the player first.
+				const FVector Behind = Scene.Dragon->GetActorLocation() - Scene.Dragon->GetActorForwardVector() * 1200.f;
+				Scene.Player->SetActorLocation(FVector(Behind.X, Behind.Y, Scene.Player->GetActorLocation().Z));
+				Tick(World);
+				LeaveSeconds += TickSeconds;
+			}
+			const float Walked = static_cast<float>(FVector::Dist2D(Start, Scene.Dragon->GetActorLocation()));
+			const FVector Way = Scene.Dragon->GetActorLocation() - Start;
+			const float Side = BFArenaBoundaryRules::GetSideDistance(Start, Way, Settings->RelocateWalkDistance + Settings->RelocateHeadReach, Player);
+			const float WayAngle = FMath::Abs(FRotator::NormalizeAxis(Way.Rotation().Yaw - StartYaw));
+			AddInfo(FString::Printf(TEXT("%s: walked %.0f cm in %.2f s at %.1f degrees, %.0f cm past the player, then %s"), Case.Name, Walked, WalkSeconds, WayAngle, Side, *Scene.States()));
+			TestTrue(FString::Printf(TEXT("%s: the way passes the player (%.0f cm)"), Case.Name, Side), Side >= FMath::Min(Settings->RelocateSideDistance, Case.Player) - 50.f);
+			TestEqual(FString::Printf(TEXT("%s: the dragon turns in place first only when the way goes aside (%.1f degrees)"), Case.Name, WayAngle), bTurned, !Case.bWayAheadFree);
+			TestTrue(FString::Printf(TEXT("%s: after the walk the dragon turns to the player (in %s)"), Case.Name, *Scene.States()), Scene.IsIn(TEXT("Turn")));
+			if (Case.bShortWalk)
+			{
+				TestEqual(FString::Printf(TEXT("%s: the walk ends in time"), Case.Name), WalkSeconds, ShortWalkSeconds, 4.f * TickSeconds);
+			}
+			else
+			{
+				TestEqual(FString::Printf(TEXT("%s: the dragon walks the whole way"), Case.Name), Walked, Settings->RelocateWalkDistance, 50.f);
+				TestTrue(FString::Printf(TEXT("%s: well inside the longest time (%.2f s)"), Case.Name, WalkSeconds), WalkSeconds < Settings->RelocateWalkMaxSeconds);
+			}
+		}
 		Scene.Tree->StopLogic(TEXT("Test end"));
 	}
 	return true;
@@ -1249,21 +1587,49 @@ bool FBFDragonPlayerDiesInMoveTest::RunTest(const FString& Parameters)
 		FVector PlayerLocation;
 		// A walk stops at once. A turn plays to its end: its facing was fixed when it started.
 		float MaxSecondsAfterDeath;
+		float SecondsBeforeDeath = 0.5f;
+		// The dragon leaves its place at once and no attack fits.
+		bool bLeaves = false;
 	};
+	const FVector InTheWay(600.f, 0.f, 0.f);
 	const FCase Cases[] = {
 		{ TEXT("Approach"), FVector(5000.f, 0.f, 0.f), 2.f * TickSeconds },
-		{ TEXT("Turn"), FVector(0.f, 1200.f, 0.f), 10.f }
+		{ TEXT("Turn"), FVector(0.f, 1200.f, 0.f), 10.f },
+		{ TEXT("RelocateAim"), InTheWay, 1.5f * TickSeconds, 0.f, true },
+		{ TEXT("RelocateTurn"), InTheWay, 10.f, 0.5f, true },
+		{ TEXT("RelocateStep"), InTheWay, 2.f * TickSeconds, 0.5f, true }
 	};
+	const UBFBossCombatSettings* Settings = LoadObject<UBFBossCombatSettings>(nullptr, CombatSettingsPath);
+	if (!TestNotNull(TEXT("The combat settings load"), Settings))
+	{
+		return false;
+	}
 	for (const FCase& Case : Cases)
 	{
 		FBFTestWorld World;
 		FDragonAIScene Scene;
-		if (!SpawnPlayer(*this, World, Case.PlayerLocation, Scene) || !SpawnDragon(*this, World, Scene) || !World.StandOnFloor(*Scene.Dragon) || !StartAwake(*this, World, Scene))
+		if (!SpawnPlayer(*this, World, Case.PlayerLocation, Scene) || !SpawnDragon(*this, World, Scene) || !World.StandOnFloor(*Scene.Dragon))
 		{
 			return false;
 		}
-		constexpr float BeforeDeathSeconds = 0.5f;
-		TickWhileIn(World, Scene, Case.State, BeforeDeathSeconds);
+		if (Case.bLeaves)
+		{
+			UBFBossCombatSettings* Restless = DuplicateObject<UBFBossCombatSettings>(Settings, Scene.Dragon);
+			Restless->RelocateAfterSeconds = 1.f;
+			Restless->RelocateAfterAwakenSeconds = 1.f;
+			Scene.Dragon->GetCombat()->Settings = Restless;
+			Block(Scene, { BFGameplayTags::Cooldown_Dragon_NoAttack, BFGameplayTags::Cooldown_Dragon_Roar, BFGameplayTags::Cooldown_Dragon_BackJump }, WholeTestSeconds);
+		}
+		if (!StartAwake(*this, World, Scene))
+		{
+			return false;
+		}
+		constexpr float MaxSecondsToState = 10.f;
+		for (float Seconds = 0.f; Case.bLeaves && !Scene.IsIn(Case.State) && Seconds < MaxSecondsToState; Seconds += TickSeconds)
+		{
+			Tick(World);
+		}
+		TickWhileIn(World, Scene, Case.State, Case.SecondsBeforeDeath);
 		TestTrue(FString::Printf(TEXT("The dragon is in %s before the player dies (in %s)"), Case.State, *Scene.States()), Scene.IsIn(Case.State));
 		SetPlayerDead(Scene, true);
 		TickWhileIn(World, Scene, Case.State, Case.MaxSecondsAfterDeath);
@@ -1330,12 +1696,12 @@ bool FBFDragonTurnToAttackTest::RunTest(const FString& Parameters)
 }
 
 // Spec Q-032 AC3: the time without an attack counts from the end of the awakening, of a roar and of any other attack, and starts again when the
-// player leaves the roar's 1500 cm. No attack fits close to the side or close in front, and the awakening has put Roar on its 30 s cooldown.
+// player leaves the roar's 1500 cm. No attack fits close to the side or close in front, and the awakening has put Roar on its 60 s cooldown.
 bool FBFDragonNoAttackRoarTest::RunTest(const FString& Parameters)
 {
 	using namespace BFDragonAITestData;
 
-	constexpr float RoarCooldownSeconds = 30.f;
+	constexpr float RoarCooldownSeconds = 60.f;
 	constexpr float SideDistance = 500.f;
 	constexpr float SideAngle = 90.f;
 	constexpr float FrontDistance = 600.f;
@@ -1347,6 +1713,7 @@ bool FBFDragonNoAttackRoarTest::RunTest(const FString& Parameters)
 	}
 	// The long range attacks that reach the player who leaves the roar's distance below.
 	Block(Scene, { BFGameplayTags::Cooldown_Dragon_RearingFireballs, BFGameplayTags::Cooldown_Dragon_LineBreath });
+	Block(Scene, { BFGameplayTags::Cooldown_Dragon_Relocate }, WholeTestSeconds);
 	if (!StartAwake(*this, World, Scene))
 	{
 		return false;

@@ -9,7 +9,8 @@
 #
 # Tree:
 #   global task  Boss Target Info -> Target, bHasTarget, Distance, SignedAngle, Combat (DA_Dragon_Combat), Locomotion (DA_Dragon_Locomotion),
-#                DwellSeconds (how long the target has stayed within each of DwellDistances)
+#                DwellSeconds (how long the target has stayed within each of DwellDistances), StaySeconds (how long the dragon has stayed
+#                within Combat.RelocateRadius)
 #   Root                      OnEvent(Event.Death, High) -> Dead
 #   |- Dormant  Enter: not Has Owned Tag(State.Dead). tasks: Grant Tag(State.Dormant), Play Montage(AM_Dragon_Stand, loop)
 #   |           OnTick: Float Compare(Distance <= Combat.AwakenDistance), not Has Owned Tag(State.IntroPending) -> Awaken
@@ -17,10 +18,23 @@
 #   |           OnEvent(Event.Awaken) -> Awaken: the intro wakes the dragon at the cut that shows it
 #   |- Awaken   Enter: not Has Owned Tag(State.Dead). tasks: Grant Tag(State.Awaken), Play Montage(AM_Dragon_Equip), Set Tag
 #   |           Cooldown(Cooldown.Dragon.Roar, the roar's cooldown in PATTERNS: the clip has a roar of its own), Set Tag
-#   |           Cooldown(NO_ATTACK_TAG, NO_ATTACK_SECONDS).
+#   |           Cooldown(NO_ATTACK_TAG, NO_ATTACK_SECONDS), Set Tag Cooldown(RELOCATE_TAG, Combat.RelocateAfterAwakenSeconds).
 #   |           OnStateCompleted -> Phase1
 #   |           Every condition to wake up is on a transition of Dormant. The intro moves this montage and sets its speed
 #   |- Phase1  Enter: not Has Owned Tag(State.Dead). OnStateCompleted -> Phase1
+#   |  |- Relocate  enter: not Has Owned Tag(Target, State.Dead), Bool Compare(bHasTarget), Float Compare(StaySeconds >=
+#   |  |  |         Combat.RelocateAfterSeconds), not Has Owned Tag(RELOCATE_TAG). Selects the first child that can enter
+#   |  |  |- Relocate<pattern>  the states of the rows RELOCATE_PATTERNS, as they are under Attack
+#   |  |  |- RelocateWalk  task: Pick Open Place(Target, Combat.RelocateWalkDistance, HeadReach, SideDistance, WalkMaxAngle, WalkWideAngle)
+#   |  |  |  |- RelocateAim   no task: the enter conditions of a state are tested before its parent has picked the place, so the
+#   |  |  |  |                transitions of this one choose. It never completes, because its parent has a task. OnTick: Has Owned
+#   |  |  |  |                Tag(Target, State.Dead) -> Wait, Absolute Angle Compare(the place's angle >= Locomotion.TurnStartAngle)
+#   |  |  |  |                -> RelocateTurn, or RelocateStep
+#   |  |  |  |- RelocateTurn  task: Turn To Place(that place). OnStateCompleted: Has Owned Tag(Target, State.Dead) -> Wait, or RelocateStep
+#   |  |  |  |- RelocateStep  tasks: Walk To Place(that place, Combat.RelocateWalkMaxSeconds), Set Tag Cooldown(NO_ATTACK_TAG,
+#   |  |  |  |                NO_ATTACK_SECONDS): the time without an attack counts for a dragon that has no attack to pick, not for one
+#   |  |  |  |                that walks away. OnTick: Has Owned Tag(Target, State.Dead) -> Wait. OnStateCompleted -> Turn, or Phase1
+#   |  |  |  |                when the player is in front
 #   |  |- Attack    enter: not Has Owned Tag(Target, State.Dead). Selects a child at random, weighted by utility. One child state for each
 #   |  |  |         row of PATTERNS:
 #   |  |  |- <pattern>  enter: Distance in range, |SignedAngle| in range, dwell long enough, not Has Owned Tag(cooldown). Weight.
@@ -32,7 +46,9 @@
 #   |  |  |  |- JumpBack, LeapAtTarget  only in a pattern of MOVES. enter: Can Reach In Arena. LeapAtTarget binds its direction to
 #   |  |  |              SignedAngle. The state then has the pattern's tasks and transition. The engine tests all enter conditions of a
 #   |  |  |              state, also after one failed, so this one has a state of its own: it is tested, and leaves its log line, only when
-#   |  |  |              the pattern fits otherwise. Without room the dragon picks again among the other patterns
+#   |  |  |              the pattern fits otherwise. Without room the dragon picks again among the other patterns. JumpBack of
+#   |  |  |              BackJumpBreath also tests (not Has Owned Tag(LAST_WAS_BREATH_TAG) OR not Can Reach In Arena(the dive's jump)): after
+#   |  |  |              a breath the next jump back is a dive when it has the room. The breath sets the tag and the dive takes it off
 #   |  |  |- RoarWhenIdle  the Roar row's attack, distance, angle, cooldown and weight, for a player who stays close while no attack
 #   |  |  |              fits. enter: Distance in range, dwell >= NO_ATTACK_SECONDS, not Has Owned Tag(NO_ATTACK_TAG), and
 #   |  |  |              Has Owned Tag(Cooldown.Dragon.Roar), so it never competes with Roar
@@ -82,7 +98,8 @@ PATTERNS = [
     # 2026-12-18: the left forepaw's slam, the right slam's row as it is (spec 2026-12-18-dragon-left-claw-slam). The two slams
     # come up equally often at the same distance, so the player has to read which forepaw comes down.
     ('LeftClawSlam', 700.0, 950.0, 0.0, 30.0, 8.0, 1.0, 0.0),
-    ('Roar', 0.0, 1500.0, 0.0, 180.0, 30.0, 3.0, 6.0),
+    # 2026-12-26: the cooldown went from 30 to 60 s: the user heard the roar too often (Q-101).
+    ('Roar', 0.0, 1500.0, 0.0, 180.0, 60.0, 3.0, 6.0),
     # 2026-12-17: a straight shot from the rearing head at a target in front, 1,500-3,000 cm away (build_dragon_patterns_phase1.py,
     # RearingFireballs). Closer than that the head would have to look down past its limit; before, it lobbed fireballs at a
     # target under the dragon (0-950 cm, any angle).
@@ -98,11 +115,12 @@ PATTERNS = [
     ('TurnRightClawSwipe', 800.0, 1000.0, 75.0, 135.0, 1.0, 3.0, 0.0),
     # A jump back with a fan of fire (Q-040) or into a dive onto the player (Q-043), for a player close in front and, as states of their own,
     # one under the belly. The two attacks have the same places and one cooldown, so only the jump itself tells which one comes. Together
-    # they weigh 1.0, as much as a slam. ATTACKS, COOLDOWNS, ABOVE_MIN_ANGLE and MOVES below complete the rows.
-    ('BackJumpBreath', 0.0, 950.0, 0.0, 60.0, 15.0, 0.7, 0.0),
-    ('BackJumpBreathBelly', 0.0, 400.0, 60.0, 180.0, 15.0, 0.7, 0.0),
-    ('DiveSlam', 0.0, 950.0, 0.0, 60.0, 15.0, 0.3, 0.0),
-    ('DiveSlamBelly', 0.0, 400.0, 60.0, 180.0, 15.0, 0.3, 0.0),
+    # they weigh 1.0, as much as a slam, half for each (Q-101; it was 0.7 and 0.3, and the user never saw the dive).
+    # ATTACKS, COOLDOWNS, ABOVE_MIN_ANGLE and MOVES below complete the rows.
+    ('BackJumpBreath', 0.0, 950.0, 0.0, 60.0, 15.0, 0.5, 0.0),
+    ('BackJumpBreathBelly', 0.0, 400.0, 60.0, 180.0, 15.0, 0.5, 0.0),
+    ('DiveSlam', 0.0, 950.0, 0.0, 60.0, 15.0, 0.5, 0.0),
+    ('DiveSlamBelly', 0.0, 400.0, 60.0, 180.0, 15.0, 0.5, 0.0),
     # 2026-12-24: a leap with three claws at a far player (Q-042). A player who stands anywhere in this range is hit at least once (measured in
     # PIE every metre and 10 degrees). MOVES below completes the row.
     ('RushCombo', 2400.0, 3300.0, 0.0, 30.0, 30.0, 2.0, 0.0),
@@ -135,6 +153,13 @@ ROAR_COOLDOWN = ROAR[5]
 # roars even while Roar is on cooldown. The end of every pattern and of the awakening starts this time again with NO_ATTACK_TAG.
 NO_ATTACK_SECONDS = 8.0
 NO_ATTACK_TAG = 'Cooldown.Dragon.NoAttack'
+# How the dragon leaves a place where it has stayed long (Q-101), the first that fits: a dive, a jump back with fire, a walk.
+RELOCATE_PATTERNS = ('DiveSlam', 'DiveSlamBelly', 'BackJumpBreath', 'BackJumpBreathBelly')
+# On for Combat.RelocateAfterAwakenSeconds after the awakening: the time that the dragon slept in its place does not count.
+RELOCATE_TAG = 'Cooldown.Dragon.Relocate'
+# The dragon's last jump back was the breath. It stays on until a dive: the time only has to outlast a fight.
+LAST_WAS_BREATH_TAG = 'Cooldown.Dragon.BackJumpBreath'
+LAST_WAS_BREATH_SECONDS = {'BackJumpBreath': 3600.0, 'DiveSlam': 0.0}
 DWELL_DISTANCES = sorted({max_distance for _, _, max_distance, _, _, _, _, dwell in PATTERNS if dwell > 0.0})
 F = lambda p: unreal.find_object(None, p)
 SUB = lambda: unreal.get_editor_subsystem(unreal.StateTreeEditingSubsystem)
@@ -348,7 +373,9 @@ def build():
         return task
 
     def cooldown_task(state, tag, seconds):
-        _set_instance(st, state.add_task(F(BOSS + 'BFStateTreeTask_SetTagCooldown')), tag=_tag(tag), seconds=seconds)
+        task = state.add_task(F(BOSS + 'BFStateTreeTask_SetTagCooldown'))
+        _set_instance(st, task, tag=_tag(tag), seconds=seconds)
+        return task
 
     def grant_tag(state, tag):
         _set_instance(st, state.add_task(F(BOSS + 'BFStateTreeTask_GrantTag')), tag=_tag(tag))
@@ -373,11 +400,21 @@ def build():
     play_montage(awaken, 'Equip')
     cooldown_task(awaken, 'Cooldown.Dragon.Roar', ROAR_COOLDOWN)
     cooldown_task(awaken, NO_ATTACK_TAG, NO_ATTACK_SECONDS)
+    _bind(ed, log, cooldown_task(awaken, RELOCATE_TAG, 0.0), 'Seconds', info, 'Combat.RelocateAfterAwakenSeconds')
     awaken.add_transition(T.ON_STATE_COMPLETED, TT.GOTO_STATE, phase1, _tag(''))
 
     phase1.add_transition(T.ON_STATE_COMPLETED, TT.GOTO_STATE, phase1, _tag(''))
 
     # Phase1 children, checked from the top.
+    relocate = phase1.add_child_state('Relocate', STT.STATE)
+    target_dead_condition(relocate.add_enter_condition(has_tag), invert=True)
+    has_target_condition(relocate.add_enter_condition(bcmp))
+    stayed = relocate.add_enter_condition(fcmp)
+    _set_template(st, stayed, operator='GREATER_OR_EQUAL')
+    _bind(ed, log, stayed, 'Left', info, 'StaySeconds')
+    _bind(ed, log, stayed, 'Right', info, 'Combat.RelocateAfterSeconds')
+    tag_condition(relocate.add_enter_condition(has_tag), RELOCATE_TAG, invert=True)
+
     attack = phase1.add_child_state('Attack', STT.STATE)
     attack.set_editor_property('selection_behavior', unreal.StateTreeStateSelectionBehavior.TRY_SELECT_CHILDREN_AT_RANDOM_WEIGHTED_BY_UTILITY)
     target_dead_condition(attack.add_enter_condition(has_tag), invert=True)
@@ -410,11 +447,16 @@ def build():
     _bind(ed, log, pause, 'Duration', info, 'Combat.RecoverSeconds')
     _bind(ed, log, pause, 'RandomDeviation', info, 'Combat.RecoverDeviationSeconds')
 
-    def pattern_state(name, row, when_idle=False):
+    def room_condition(cid, direction, distance, invert=False):
+        _set_instance(st, cid, direction=direction, distance=distance)
+        if invert:
+            _invert(st, cid)
+
+    def pattern_state(parent, name, row, when_idle=False):
         pattern_name, min_distance, max_distance, min_angle, max_angle, cooldown, weight, dwell = row
         attack_name = ATTACKS.get(pattern_name, pattern_name)
         cooldown_tag = 'Cooldown.Dragon.' + COOLDOWNS.get(pattern_name, pattern_name)
-        pattern = attack.add_child_state(name, STT.STATE)
+        pattern = parent.add_child_state(name, STT.STATE)
         pattern.set_editor_property('weight', weight)
         if min_distance > 0.0:
             distance_condition(pattern.add_enter_condition(fcmp), 'GREATER_OR_EQUAL', min_distance)
@@ -437,14 +479,20 @@ def build():
         elif dwell > 0.0:
             dwell_condition(pattern.add_enter_condition(fcmp), max_distance, dwell)
         tag_condition(pattern.add_enter_condition(has_tag), cooldown_tag, invert=not when_idle)
-        _set_constant(st, pattern.add_consideration(F(ENGINE + 'StateTreeConstantConsideration')), 1.0)
+        if parent is attack:
+            _set_constant(st, pattern.add_consideration(F(ENGINE + 'StateTreeConstantConsideration')), 1.0)
         action = pattern
         if attack_name in MOVES:
             direction, distance = MOVES[attack_name]
             to_target = direction == TO_TARGET
             action = pattern.add_child_state('LeapAtTarget' if to_target else 'JumpBack', STT.STATE)
-            room = action.add_enter_condition(F(BOSS + 'BFStateTreeCondition_CanReachInArena'))
-            _set_instance(st, room, direction=0.0 if to_target else direction, distance=distance)
+            can_reach = F(BOSS + 'BFStateTreeCondition_CanReachInArena')
+            if attack_name == 'BackJumpBreath':
+                tag_condition(action.add_enter_condition(has_tag), LAST_WAS_BREATH_TAG, invert=True)
+                room_condition(action.add_enter_condition(can_reach), *MOVES['DiveSlam'], invert=True)
+                _join_with_or(action, [1, 1])
+            room = action.add_enter_condition(can_reach)
+            room_condition(room, 0.0 if to_target else direction, distance)
             if to_target:
                 _bind(ed, log, room, 'Direction', info, 'SignedAngle')
         activate = action.add_task(F(BOSS + 'BFStateTreeTask_ActivateAttack'))
@@ -452,11 +500,44 @@ def build():
         _bind(ed, log, activate, 'Target', info, 'Target')
         cooldown_task(action, cooldown_tag, cooldown)
         cooldown_task(action, NO_ATTACK_TAG, NO_ATTACK_SECONDS)
+        if attack_name in LAST_WAS_BREATH_SECONDS:
+            cooldown_task(action, LAST_WAS_BREATH_TAG, LAST_WAS_BREATH_SECONDS[attack_name])
         action.add_transition(T.ON_STATE_COMPLETED, TT.GOTO_STATE, recover, _tag(''))
 
     for row in PATTERNS:
-        pattern_state(row[0], row)
-    pattern_state('RoarWhenIdle', ROAR, when_idle=True)
+        pattern_state(attack, row[0], row)
+    pattern_state(attack, 'RoarWhenIdle', ROAR, when_idle=True)
+
+    rows = {row[0]: row for row in PATTERNS}
+    for name in RELOCATE_PATTERNS:
+        pattern_state(relocate, 'Relocate' + name, rows[name])
+    leave = relocate.add_child_state('RelocateWalk', STT.STATE)
+    pick = leave.add_task(F(BOSS + 'BFStateTreeTask_PickOpenPlace'))
+    _bind(ed, log, pick, 'Target', info, 'Target')
+    for name, value in (('Distance', 'WalkDistance'), ('HeadReach', 'HeadReach'), ('SideDistance', 'SideDistance'), ('MaxAngle', 'WalkMaxAngle'),
+                        ('WideMaxAngle', 'WalkWideAngle')):
+        _bind(ed, log, pick, name, info, 'Combat.Relocate' + value)
+    aim = leave.add_child_state('RelocateAim', STT.STATE)
+    face = leave.add_child_state('RelocateTurn', STT.STATE)
+    go = leave.add_child_state('RelocateStep', STT.STATE)
+    # A walk stops at once when the player dies. A turn plays to its end first.
+    for state, trigger in ((aim, T.ON_TICK), (face, T.ON_STATE_COMPLETED), (go, T.ON_TICK)):
+        to_wait = state.add_transition(trigger, TT.GOTO_STATE, wait, _tag(''))
+        target_dead_condition(state.add_transition_condition(to_wait, has_tag))
+    to_face = aim.add_transition(T.ON_TICK, TT.GOTO_STATE, face, _tag(''))
+    aside = aim.add_transition_condition(to_face, angle)
+    _set_template(st, aside, operator='GREATER_OR_EQUAL')
+    _bind(ed, log, aside, 'SignedAngle', pick, 'SignedAngle')
+    _bind(ed, log, aside, 'Threshold', info, 'Locomotion.TurnStartAngle')
+    aim.add_transition(T.ON_TICK, TT.GOTO_STATE, go, _tag(''))
+    _bind(ed, log, face.add_task(F(BOSS + 'BFStateTreeTask_TurnToPlace')), 'Place', pick, 'Place')
+    face.add_transition(T.ON_STATE_COMPLETED, TT.GOTO_STATE, go, _tag(''))
+    walk = go.add_task(F(BOSS + 'BFStateTreeTask_WalkToPlace'))
+    _bind(ed, log, walk, 'Place', pick, 'Place')
+    _bind(ed, log, walk, 'MaxWalkSeconds', info, 'Combat.RelocateWalkMaxSeconds')
+    cooldown_task(go, NO_ATTACK_TAG, NO_ATTACK_SECONDS)
+    go.add_transition(T.ON_STATE_COMPLETED, TT.GOTO_STATE, turn, _tag(''))
+    go.add_transition(T.ON_STATE_COMPLETED, TT.GOTO_STATE, phase1, _tag(''))
 
     dead = root.add_child_state('Dead', STT.STATE)
     sub.set_task_considered_for_completion(st, play_montage(dead, 'Death'), False)

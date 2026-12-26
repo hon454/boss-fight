@@ -47,6 +47,68 @@ namespace BFArenaBoundaryRules
 		return HalfChordSquared < 0.0 ? 0.f : static_cast<float>(FMath::Max(ToMiddle + FMath::Sqrt(HalfChordSquared), 0.0));
 	}
 
+	float GetSideDistance(const FVector& Start, const FVector& Direction, float Length, const FVector& Point)
+	{
+		const FVector2D From(Start);
+		const FVector2D To = From + FVector2D(Direction.GetSafeNormal2D()) * Length;
+		return static_cast<float>(FVector2D::Distance(FMath::ClosestPointOnSegment2D(FVector2D(Point), From, To), FVector2D(Point)));
+	}
+
+	FVector FindWalkDirection(const FVector& Center, float Radius, float Margin, const FBFWalkQuery& Query)
+	{
+		constexpr float AngleStep = 1.f;
+		// Ways this much alike count as equal. The one closest to straight ahead wins.
+		constexpr float Tolerance = 1.f;
+
+		const FVector Ahead = Query.Facing.GetSafeNormal2D();
+		const auto ForEachWay = [&](float MaxAngle, TFunctionRef<void(const FVector&, float, float)> Visit)
+		{
+			for (float Angle = 0.f; Angle <= MaxAngle; Angle += AngleStep)
+			{
+				for (const float Side : { 1.f, -1.f })
+				{
+					const FVector Way = Ahead.RotateAngleAxis(Side * Angle, FVector::UpVector);
+					const float Room = GetRoom(Center, Radius, Margin, Query.Start, Way);
+					if (Room >= Query.Distance)
+					{
+						Visit(Way, Room, GetSideDistance(Query.Start, Way, Query.Distance + Query.HeadReach, Query.Target));
+					}
+				}
+			}
+		};
+		const auto FindWidest = [&](float MaxAngle, float MinSide)
+		{
+			TOptional<FVector> Widest;
+			float MostRoom = 0.f;
+			ForEachWay(MaxAngle, [&](const FVector& Way, float Room, float Side)
+			{
+				if (Side >= MinSide && (!Widest || Room > MostRoom + Tolerance))
+				{
+					Widest = Way;
+					MostRoom = Room;
+				}
+			});
+			return Widest;
+		};
+
+		const FVector ToCenter = (Center - Query.Start).GetSafeNormal2D();
+		const FVector Fallback = ToCenter.IsZero() ? Ahead : ToCenter;
+		if (!FindWidest(Query.MaxAngle, 0.f))
+		{
+			return Fallback;
+		}
+		for (const float MaxAngle : { Query.MaxAngle, Query.WideMaxAngle })
+		{
+			if (const TOptional<FVector> Way = FindWidest(MaxAngle, Query.SideDistance))
+			{
+				return *Way;
+			}
+		}
+		float FarthestSide = 0.f;
+		ForEachWay(Query.WideMaxAngle, [&FarthestSide](const FVector&, float, float Side) { FarthestSide = FMath::Max(FarthestSide, Side); });
+		return FindWidest(Query.WideMaxAngle, FarthestSide - Tolerance).Get(Fallback);
+	}
+
 	float GetRingInnerDistance(float Radius, int32 Segments)
 	{
 		return Segments >= MinSegments ? Radius * FMath::Cos(HalfSegmentAngle(Segments)) : 0.f;

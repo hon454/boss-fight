@@ -13,8 +13,13 @@ UBFTagCooldownEffect::UBFTagCooldownEffect()
 
 void UBFTagCooldownEffect::Apply(UAbilitySystemComponent& ASC, const FGameplayTag& Tag, float Seconds)
 {
-	if (!Tag.IsValid() || Seconds <= 0.f)
+	if (!Tag.IsValid())
 	{
+		return;
+	}
+	if (Seconds <= 0.f)
+	{
+		ASC.RemoveActiveEffectsWithGrantedTags(FGameplayTagContainer(Tag));
 		return;
 	}
 	const FGameplayEffectSpecHandle Spec = ASC.MakeOutgoingSpec(StaticClass(), 1.f, ASC.MakeEffectContext());

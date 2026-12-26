@@ -82,6 +82,7 @@ struct FBFStateTreeCanReachInArenaInstanceData
 
 // True when a straight level move of the actor ends far enough inside the arena boundary. Each failed test leaves one line in the log:
 // put it where only a move that is wanted otherwise is tested. The engine tests every enter condition of a state, also after one failed.
+// An inverted test leaves no line: it asks about a move that is not wanted here.
 USTRUCT(meta = (DisplayName = "Can Reach In Arena", Category = "Boss"))
 struct FBFStateTreeCondition_CanReachInArena : public FStateTreeConditionCommonBase
 {
@@ -91,4 +92,7 @@ struct FBFStateTreeCondition_CanReachInArena : public FStateTreeConditionCommonB
 
 	virtual const UStruct* GetInstanceDataType() const override { return FInstanceDataType::StaticStruct(); }
 	virtual bool TestCondition(FStateTreeExecutionContext& Context) const override;
+
+	UPROPERTY(EditAnywhere, Category = "Parameter")
+	bool bInvert = false;
 };

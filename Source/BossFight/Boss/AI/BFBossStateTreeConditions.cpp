@@ -29,7 +29,7 @@ bool FBFStateTreeCondition_CanReachInArena::TestCondition(FStateTreeExecutionCon
 {
 	const FInstanceDataType& InstanceData = Context.GetInstanceData(*this);
 	const AActor* Actor = InstanceData.Actor;
-	SET_NODE_CUSTOM_TRACE_TEXT(Context, Override, TEXT("%.0f cm at %.0f degrees"), InstanceData.Distance, InstanceData.Direction);
+	SET_NODE_CUSTOM_TRACE_TEXT(Context, Override, TEXT("%s%.0f cm at %.0f degrees"), bInvert ? TEXT("not ") : TEXT(""), InstanceData.Distance, InstanceData.Direction);
 	if (!Actor)
 	{
 		return false;
@@ -37,7 +37,7 @@ bool FBFStateTreeCondition_CanReachInArena::TestCondition(FStateTreeExecutionCon
 	const FVector Start = Actor->GetActorLocation();
 	const FVector Direction = BFBossConditionRules::GetDirectionFromFacing(Actor->GetActorRotation(), InstanceData.Direction);
 	const bool bReaches = ABFArenaBoundary::CanReach(Actor->GetWorld(), Start, Direction, InstanceData.Distance);
-	UE_CLOG(!bReaches, LogBossFight, Log, TEXT("BFBossMove blocked boss=%s direction=%.0f distance=%.0f start=%s frame=%llu time=%.4f"), *GetNameSafe(Actor), InstanceData.Direction, InstanceData.Distance,
+	UE_CLOG(!bReaches && !bInvert, LogBossFight, Log, TEXT("BFBossMove blocked boss=%s direction=%.0f distance=%.0f start=%s frame=%llu time=%.4f"), *GetNameSafe(Actor), InstanceData.Direction, InstanceData.Distance,
 		*Start.ToCompactString(), GFrameCounter, Actor->GetWorld()->GetTimeSeconds());
-	return bReaches;
+	return bReaches != bInvert;
 }

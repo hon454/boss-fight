@@ -31,9 +31,12 @@ public:
 	// Walks toward the target until it is StopDistance away. Call it every tick of the walk.
 	UFUNCTION(BlueprintCallable, Category = "Boss")
 	EBFBossMoveResult MoveToward(const AActor* Target, float StopDistance);
+	// Walks toward the place until the boss is level with it. Call it every tick of the walk.
+	EBFBossMoveResult MoveTowardPlace(const FVector& Place);
 	// Starts one turn in place toward the target. The turn runs until IsTurning is false. A turn already running goes on.
 	UFUNCTION(BlueprintCallable, Category = "Boss")
 	EBFBossMoveResult TurnToward(const AActor* Target);
+	EBFBossMoveResult TurnTowardPlace(const FVector& Place);
 	UFUNCTION(BlueprintCallable, Category = "Boss")
 	bool IsTurning() const;
 	UFUNCTION(BlueprintCallable, Category = "Boss")
@@ -58,6 +61,7 @@ public:
 
 	UFUNCTION(BlueprintCallable, Category = "Boss")
 	float GetSignedYawTo(const AActor* Target) const;
+	float GetSignedYawToPlace(const FVector& Place) const;
 	UFUNCTION(BlueprintCallable, Category = "Boss")
 	float GetDistanceTo(const AActor* Target) const;
 	const UBFBossLocomotionSettings* GetSettings() const { return Settings; }
@@ -71,7 +75,9 @@ protected:
 	virtual void BeginPlay() override;
 
 private:
-	bool CanMove(const AActor* Target) const;
+	bool CanMove() const;
+	EBFBossMoveResult Walk(float DistanceLeft);
+	EBFBossMoveResult Turn(float SignedYaw);
 	UAnimInstance* GetAnimInstance() const;
 	UCharacterMovementComponent* GetMovement() const;
 	UMotionWarpingComponent* GetMotionWarping() const;
@@ -84,7 +90,7 @@ private:
 	bool IsTurnMontage(const UAnimMontage* Montage) const;
 	void StartWalk();
 	void StopWalk();
-	bool StartTurn(const AActor* Target);
+	bool StartTurn(float SignedYaw);
 	void UpdateTurnWarp();
 	void UpdateDiveWarp();
 	void EndDive();
@@ -98,7 +104,6 @@ private:
 	float LockPosition = -1.f;
 	float TrackingStart = 0.f;
 	FBFBossDive Dive;
-	TWeakObjectPtr<const AActor> TurnTarget;
 	TWeakObjectPtr<const UAnimMontage> TurnMontage;
 	float TurnStartYaw = 0.f;
 	// Set once when the turn montage starts. The target's later movement does not change it; a new turn is chosen after this one.

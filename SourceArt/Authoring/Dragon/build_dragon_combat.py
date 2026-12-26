@@ -368,6 +368,17 @@ def build():
     # distance in front leaves the dragon standing and waiting.
     combat.set_editor_property('approach_stop_distance', 1050.0)
     combat.set_editor_property('approach_start_distance', 1250.0)
+    # The user's values (Q-101, 2026-12-26): a dragon that has stayed within 5 m for 18 s, about three attacks, moves 10 m away.
+    combat.set_editor_property('relocate_after_seconds', 18.0)
+    combat.set_editor_property('relocate_after_awaken_seconds', 20.0)
+    combat.set_editor_property('relocate_radius', 500.0)
+    combat.set_editor_property('relocate_walk_distance', 1000.0)
+    combat.set_editor_property('relocate_walk_max_angle', 60.0)
+    # The walk passes the player at 7 m, on a way up to 90 degrees to a side if it must (the user, 2026-12-26: the camera went through the body).
+    combat.set_editor_property('relocate_walk_wide_angle', 90.0)
+    combat.set_editor_property('relocate_side_distance', 700.0)
+    combat.set_editor_property('relocate_head_reach', 1500.0)  # PIE: the nose is up to 1497 cm ahead of the root in the walk
+    combat.set_editor_property('relocate_walk_max_seconds', 6.0)
 
     res['shapes_claw'] = [s.export_text() for s in claw.get_editor_property('shapes')]
     res['claw_multiplier'] = mult(0.2)

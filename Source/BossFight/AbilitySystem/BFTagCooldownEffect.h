@@ -14,5 +14,6 @@ class BOSSFIGHT_API UBFTagCooldownEffect : public UGameplayEffect
 public:
 	UBFTagCooldownEffect();
 
+	// No time takes the tag off, whatever is left of it.
 	static void Apply(UAbilitySystemComponent& ASC, const FGameplayTag& Tag, float Seconds);
 };

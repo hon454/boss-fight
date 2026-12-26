@@ -101,6 +101,21 @@ float ABFArenaBoundary::GetBossRoom(const UWorld* World, const FVector& Start, c
 	return TNumericLimits<float>::Max();
 }
 
+FVector ABFArenaBoundary::FindWalkDirection(const UWorld* World, const FBFWalkQuery& Query)
+{
+	if (World)
+	{
+		for (TActorIterator<ABFArenaBoundary> It(World); It; ++It)
+		{
+			if (It->Settings)
+			{
+				return BFArenaBoundaryRules::FindWalkDirection(It->GetActorLocation(), It->Settings->Radius, It->Settings->BodyMargin, Query);
+			}
+		}
+	}
+	return BFArenaBoundaryRules::FindWalkDirection(Query.Start, UE_OLD_WORLD_MAX, 0.f, Query);
+}
+
 void ABFArenaBoundary::RebuildRings()
 {
 	const auto Rebuild = [this](UInstancedStaticMeshComponent& Ring, float Radius, float Height)

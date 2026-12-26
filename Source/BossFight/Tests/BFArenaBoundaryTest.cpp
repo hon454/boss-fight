@@ -20,6 +20,8 @@
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFArenaCanReachTest, "BossFight.Arena.CanReach",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFArenaWalkDirectionTest, "BossFight.Arena.WalkDirection",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFArenaRoomTest, "BossFight.Arena.Room",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFArenaCanReachFollowsRadiusTest, "BossFight.Arena.CanReachFollowsRadius",
@@ -136,6 +138,133 @@ bool FBFArenaRoomTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("Without a boundary there is no limit"), ABFArenaBoundary::GetBossRoom(World.Get(), Center, Forward, 50.f) > 1.e6f);
 	SpawnBoundary(*World.Get(), Radius);
 	TestEqual(TEXT("The boss's room ends the margin inside the boss's ring"), ABFArenaBoundary::GetBossRoom(World.Get(), Center, Forward, 50.f), 4050.f, 0.1f);
+	return true;
+}
+
+// Spec Q-101 AC1 and R1: the boss walks where the arena is widest in front of it, past the player at a side.
+bool FBFArenaWalkDirectionTest::RunTest(const FString& Parameters)
+{
+	using namespace BFArenaBoundaryTestData;
+
+	constexpr float Margin = 1500.f;
+	// A degree more than the search's step.
+	constexpr float AngleTolerance = 1.1f;
+	const FVector Out = FVector::ForwardVector;
+	const auto Direction = [](float Yaw) { return FRotator(0.f, Yaw, 0.f).Vector(); };
+	const auto MakeQuery = [&Direction](const FVector& Start, float FacingYaw, float PlayerAngle, float PlayerDistance)
+	{
+		FBFWalkQuery Query;
+		Query.Start = Start;
+		Query.Facing = Direction(FacingYaw);
+		Query.Target = Start + Direction(FacingYaw + PlayerAngle) * PlayerDistance;
+		Query.Distance = 1000.f;
+		Query.HeadReach = 1500.f;
+		Query.SideDistance = 700.f;
+		Query.MaxAngle = 60.f;
+		Query.WideMaxAngle = 90.f;
+		return Query;
+	};
+	const auto Side = [](const FBFWalkQuery& Query, const FVector& Way) { return BFArenaBoundaryRules::GetSideDistance(Query.Start, Way, Query.Distance + Query.HeadReach, Query.Target); };
+	const auto Find = [](const FBFWalkQuery& Query) { return BFArenaBoundaryRules::FindWalkDirection(Center, Radius, Margin, Query); };
+	const auto FindAngle = [&](const FBFWalkQuery& Query)
+	{
+		return static_cast<float>(FRotator::NormalizeAxis(Find(Query).Rotation().Yaw - Query.Facing.Rotation().Yaw));
+	};
+
+	TestEqual(TEXT("The side distance of a point beside the way"), BFArenaBoundaryRules::GetSideDistance(Center, Out, 1000.f, Center + FVector(400.f, -300.f, 200.f)), 300.f, 0.1f);
+	TestEqual(TEXT("The side distance of a point behind the start"), BFArenaBoundaryRules::GetSideDistance(Center, Out, 1000.f, Center + FVector(-400.f, 300.f, 0.f)), 500.f, 0.1f);
+	TestEqual(TEXT("The side distance of a point past the end"), BFArenaBoundaryRules::GetSideDistance(Center, Out, 1000.f, Center + FVector(1400.f, 300.f, 0.f)), 500.f, 0.1f);
+
+	constexpr float Behind = 180.f;
+	constexpr float Far = 1000.f;
+	TestEqual(TEXT("In the middle: straight ahead"), FindAngle(MakeQuery(Center, 70.f, Behind, Far)), 0.f, AngleTolerance);
+	TestEqual(TEXT("With the centre in front: toward it"), FindAngle(MakeQuery(Center + Out * 2000.f, 150.f, Behind, Far)), 30.f, AngleTolerance);
+	TestEqual(TEXT("Along the edge: as far inward as the walk may go"), FindAngle(MakeQuery(Center + Out * 3400.f, 90.f, Behind, Far)), 60.f, AngleTolerance);
+	TestEqual(TEXT("A far wall ahead: past it, without turning around"), FMath::Abs(FindAngle(MakeQuery(Center + Out * 2460.f, 0.f, Behind, Far))), 60.f, AngleTolerance);
+	TestEqual(TEXT("A close wall ahead: around to the centre, though there is room along it"), FMath::Abs(FindAngle(MakeQuery(Center + Out * 3000.f, 0.f, Behind, Far))), 180.f, AngleTolerance);
+	TestEqual(TEXT("Outside the edge, facing out: around to the centre"), FMath::Abs(FindAngle(MakeQuery(Center + Out * 4000.f, 0.f, Behind, Far))), 180.f, AngleTolerance);
+
+	{
+		const FBFWalkQuery Query = MakeQuery(Center, 0.f, 0.f, 1000.f);
+		const float Angle = FMath::Abs(FindAngle(Query));
+		TestTrue(FString::Printf(TEXT("A player 10 m in front: past him, no farther aside than it must (%.1f degrees)"), Angle), Angle >= 44.f && Angle <= 46.f);
+	}
+	TestEqual(TEXT("A player 7.5 m in front: wider than usual"), FMath::Abs(FindAngle(MakeQuery(Center, 0.f, 0.f, 750.f))), 69.f, AngleTolerance);
+	TestEqual(TEXT("A player 5 m in front: at a right angle, the farthest that a way passes him"), FMath::Abs(FindAngle(MakeQuery(Center, 0.f, 0.f, 500.f))), 90.f, 3.f);
+	TestTrue(TEXT("A player right beside the boss: away from him, not across him"), FindAngle(MakeQuery(Center, 0.f, 90.f, 200.f)) <= 0.f);
+	TestEqual(TEXT("A player at the side: straight ahead passes him"), FindAngle(MakeQuery(Center, 0.f, 90.f, 800.f)), 0.f, AngleTolerance);
+	TestEqual(TEXT("A player between the boss and the wall does not change the way"), FindAngle(MakeQuery(Center + Out * 3400.f, 90.f, -90.f, 800.f)), 60.f, AngleTolerance);
+	{
+		// The widest way, 60 degrees inward, goes through him.
+		const FBFWalkQuery Query = MakeQuery(Center + Out * 2460.f, 90.f, 60.f, 1000.f);
+		const float Angle = FindAngle(Query);
+		TestTrue(FString::Printf(TEXT("A player on the way from the wall: past him at the nearer side (%.1f degrees)"), Angle), Angle > 0.f && Angle < 17.f);
+	}
+
+	int32 Kinds[4] = {};
+	for (const float FromCenter : { 300.f, 2460.f, 3400.f })
+	{
+		for (float FacingYaw = -180.f; FacingYaw < 180.f; FacingYaw += 45.f)
+		{
+			for (float PlayerAngle = -180.f; PlayerAngle < 180.f; PlayerAngle += 30.f)
+			{
+				for (const float PlayerDistance : { 200.f, 600.f, 800.f, 1000.f })
+				{
+					const FBFWalkQuery Query = MakeQuery(Center + Out * FromCenter, FacingYaw, PlayerAngle, PlayerDistance);
+					const auto Room = [&Query](const FVector& Way) { return BFArenaBoundaryRules::GetRoom(Center, Radius, Margin, Query.Start, Way); };
+					// The most room past the player in front, then up to the wide angle, and the best side distance.
+					bool bRoomInFront = false;
+					float InFront = 0.f;
+					float Wide = 0.f;
+					float FarthestSide = -1.f;
+					for (float Angle = -Query.WideMaxAngle; Angle <= Query.WideMaxAngle; Angle += 5.f)
+					{
+						const FVector Way = Direction(FacingYaw + Angle);
+						if (Room(Way) < Query.Distance)
+						{
+							continue;
+						}
+						bRoomInFront |= FMath::Abs(Angle) <= Query.MaxAngle;
+						FarthestSide = FMath::Max(FarthestSide, Side(Query, Way));
+						if (Side(Query, Way) >= Query.SideDistance)
+						{
+							Wide = FMath::Max(Wide, Room(Way));
+							InFront = FMath::Abs(Angle) <= Query.MaxAngle ? FMath::Max(InFront, Room(Way)) : InFront;
+						}
+					}
+					const FVector Found = Find(Query);
+					const float Angle = FMath::Abs(FindAngle(Query));
+					const FString Where = FString::Printf(TEXT("%.0f cm out, facing %.0f, player at %.0f degrees and %.0f cm: %.0f degrees, room %.0f, side %.0f"), FromCenter, FacingYaw, PlayerAngle, PlayerDistance,
+						Angle, Room(Found), Side(Query, Found));
+					constexpr float Same = 2.f;
+					if (!bRoomInFront)
+					{
+						++Kinds[3];
+						TestTrue(Where + TEXT(". The centre"), FVector::DotProduct(Found, (Center - Query.Start).GetSafeNormal2D()) > 0.999f);
+					}
+					else if (InFront > 0.f)
+					{
+						++Kinds[0];
+						TestTrue(Where + TEXT(". The widest way in front past the player"), Angle <= Query.MaxAngle + 0.1f && Side(Query, Found) >= Query.SideDistance && Room(Found) >= InFront - Same);
+					}
+					else if (Wide > 0.f)
+					{
+						++Kinds[1];
+						TestTrue(Where + TEXT(". The widest way past the player"), Angle <= Query.WideMaxAngle + 0.1f && Side(Query, Found) >= Query.SideDistance && Room(Found) >= Wide - Same);
+					}
+					else
+					{
+						++Kinds[2];
+						TestTrue(Where + TEXT(". The way that passes the player farthest"), Room(Found) >= Query.Distance && Side(Query, Found) >= FMath::Min(FarthestSide, Query.SideDistance) - Same);
+					}
+				}
+			}
+		}
+	}
+	for (const int32 Count : Kinds)
+	{
+		TestTrue(FString::Printf(TEXT("Every kind of place came (%d, %d, %d, %d)"), Kinds[0], Kinds[1], Kinds[2], Kinds[3]), Count > 0);
+	}
 	return true;
 }
 

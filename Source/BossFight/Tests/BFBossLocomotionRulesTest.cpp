@@ -63,6 +63,29 @@ bool FBFBossLocomotionRulesTest::RunTest(const FString& Parameters)
 	TestFalse(TEXT("Beyond the small turn angle uses the 90-degree clip"), UseSmallTurn(60.5f, 60.f, true));
 	TestFalse(TEXT("Beyond the small turn angle on the left uses the 90-degree clip"), UseSmallTurn(-120.f, 60.f, true));
 	TestFalse(TEXT("Without a small clip every turn uses the 90-degree clip"), UseSmallTurn(30.f, 60.f, false));
+
+	const FVector Place(1000.f, 1000.f, 300.f);
+	TestEqual(TEXT("The way to a place is measured along the facing"), DistanceAhead(FVector(0.f, 1000.f, 0.f), 0.f, Place), 1000.f, 0.01f);
+	TestEqual(TEXT("Beside the place no way is left"), DistanceAhead(FVector(1000.f, 700.f, 0.f), 0.f, Place), 0.f, 0.01f);
+	TestEqual(TEXT("Past the place the way is negative"), DistanceAhead(FVector(1200.f, 1000.f, 0.f), 0.f, Place), -200.f, 0.01f);
+
+	{
+		constexpr float Radius = 500.f;
+		constexpr float Second = 1.f;
+		FVector StayPlace = FVector::ZeroVector;
+		float Seconds = 0.f;
+		for (const float X : { 100.f, -400.f, 450.f, 0.f })
+		{
+			Seconds = AdvanceStay(StayPlace, Seconds, FVector(X, 0.f, 0.f), Radius, Second);
+		}
+		TestEqual(TEXT("Steps around the place count as one stay"), Seconds, 4.f, 0.01f);
+		Seconds = AdvanceStay(StayPlace, Seconds, FVector(100.f, 0.f, 2000.f), Radius, Second);
+		TestEqual(TEXT("The height does not count"), Seconds, 5.f, 0.01f);
+		Seconds = AdvanceStay(StayPlace, Seconds, FVector(0.f, 510.f, 0.f), Radius, Second);
+		TestEqual(TEXT("Farther than the radius the stay starts again"), Seconds, 0.f);
+		Seconds = AdvanceStay(StayPlace, Seconds, FVector(0.f, 900.f, 0.f), Radius, Second);
+		TestEqual(TEXT("The new stay is around the new place"), Seconds, 1.f, 0.01f);
+	}
 	return true;
 }
 

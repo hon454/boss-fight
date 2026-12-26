@@ -47,4 +47,19 @@ namespace BFBossLocomotionRules
 	{
 		return bHasSmallTurn && FMath::Abs(SignedYaw) <= SmallTurnMaxAngle;
 	}
+
+	float DistanceAhead(const FVector& Location, float FacingYaw, const FVector& Place)
+	{
+		return static_cast<float>(FVector::DotProduct(Place - Location, FRotator(0.f, FacingYaw, 0.f).Vector()));
+	}
+
+	float AdvanceStay(FVector& StayPlace, float StaySeconds, const FVector& Location, float Radius, float DeltaTime)
+	{
+		if (FVector::Dist2D(Location, StayPlace) <= Radius)
+		{
+			return StaySeconds + DeltaTime;
+		}
+		StayPlace = Location;
+		return 0.f;
+	}
 }
