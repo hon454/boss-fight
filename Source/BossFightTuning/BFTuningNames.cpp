@@ -73,6 +73,7 @@ namespace
 		{ TEXT("BFBossLocomotionSettings"), TEXT(""), EBFTuningTiming::Now },
 		{ TEXT("BFBossLookAtSettings"), TEXT(""), EBFTuningTiming::Now },
 		{ TEXT("BFBossWatchSettings"), TEXT(""), EBFTuningTiming::Now },
+		{ TEXT("BFBossCameraFadeSettings"), TEXT(""), EBFTuningTiming::Now },
 		{ TEXT("BFBossBodyPushOutSettings"), TEXT(""), EBFTuningTiming::Now },
 		{ TEXT("BFBossHitReactionSettings"), TEXT("LightDistance"), EBFTuningTiming::NextAction },
 		{ TEXT("BFBossHitReactionSettings"), TEXT("MediumDistance"), EBFTuningTiming::NextAction },

@@ -1,11 +1,13 @@
 #pragma once
 
 #include "Animation/AnimInstance.h"
+#include "Boss/BFBossCameraFadeRules.h"
 #include "Boss/BFBossHitReaction.h"
 #include "Boss/BFBossLookAtRules.h"
 #include "Boss/BFBossLookAtSettings.h"
 #include "BFBossAnimInstance.generated.h"
 
+class UBFBossCameraFadeSettings;
 class UBFBossWatchSettings;
 
 UCLASS()
@@ -101,6 +103,7 @@ private:
 	FBFBossLookAtAngles FindDesiredLookAt(const UBFBossLookAtSettings& Settings, const FVector& Point, const FTransform& ActorTransform, const FVector& PivotWorld);
 	void UpdateLookAt(float DeltaSeconds);
 	void UpdateHitReaction(float DeltaSeconds);
+	void UpdateCameraFade(float DeltaSeconds);
 	bool ConfigureHitReaction(const UBFBossHitReactionSettings& Settings);
 
 	UPROPERTY(EditDefaultsOnly, Category = "Look At")
@@ -109,6 +112,10 @@ private:
 	// Empty keeps the head on the clip between attacks.
 	UPROPERTY(EditDefaultsOnly, Category = "Look At")
 	TObjectPtr<const UBFBossWatchSettings> WatchSettings;
+
+	// Empty keeps the head and the neck drawn, however close the camera is.
+	UPROPERTY(EditDefaultsOnly, Category = "Camera Fade")
+	TObjectPtr<const UBFBossCameraFadeSettings> CameraFadeSettings;
 
 	UPROPERTY(Transient)
 	TObjectPtr<const UBFBossLookAtSettings> WindowSettings;
@@ -124,6 +131,8 @@ private:
 	TOptional<FVector> KeptPoint;
 	FBFBossLookAtMotion LookAtMotion;
 	bool bLookAtEnabled = true;
+
+	FBFBossCameraFade CameraFade;
 
 	FBFBossHitReaction HitReaction;
 	FBFBossHitReactionPose HitReactionPose;

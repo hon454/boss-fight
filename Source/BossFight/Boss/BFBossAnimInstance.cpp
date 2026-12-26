@@ -1,9 +1,12 @@
 #include "Boss/BFBossAnimInstance.h"
 
 #include "Animation/AnimMontage.h"
+#include "Boss/BFBossCameraFadeSettings.h"
 #include "Boss/BFBossCombatComponent.h"
 #include "Boss/BFBossMouth.h"
 #include "Boss/BFBossWatchSettings.h"
+#include "Camera/CameraActor.h"
+#include "Camera/PlayerCameraManager.h"
 #include "Character/BFBossCharacter.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Engine/SkeletalMesh.h"
@@ -15,6 +18,7 @@ void UBFBossAnimInstance::NativeUpdateAnimation(float DeltaSeconds)
 	Super::NativeUpdateAnimation(DeltaSeconds);
 	UpdateLookAt(DeltaSeconds);
 	UpdateHitReaction(DeltaSeconds);
+	UpdateCameraFade(DeltaSeconds);
 }
 
 void UBFBossAnimInstance::NativePostEvaluateAnimation()
@@ -88,6 +92,44 @@ void UBFBossAnimInstance::UpdateHitReaction(float DeltaSeconds)
 		Moment->NextMove = GetWorld()->GetDeltaSeconds() * Moment->Rate;
 	}
 	HitReaction.Update(DeltaSeconds, Moment, HitReactionPose);
+}
+
+void UBFBossAnimInstance::UpdateCameraFade(float DeltaSeconds)
+{
+	USkeletalMeshComponent* Mesh = GetSkelMeshComponent();
+	const UWorld* World = GetWorld();
+	const APlayerController* Controller = World && World->IsGameWorld() ? World->GetFirstPlayerController() : nullptr;
+	if (!CameraFadeSettings || !Mesh || !Controller || !Controller->PlayerCameraManager)
+	{
+		return;
+	}
+	const float Shown = CameraFade.Hidden;
+	// A cutscene looks through a placed camera and frames the head on purpose. In play the view target is the game's camera actor.
+	if (Cast<ACameraActor>(Controller->GetViewTarget()))
+	{
+		CameraFade = FBFBossCameraFade();
+	}
+	else
+	{
+		TArray<FSphere, TInlineAllocator<8>> Tube;
+		for (const FBFBossCameraFadeBone& Point : CameraFadeSettings->Bones)
+		{
+			if (Mesh->DoesSocketExist(Point.Bone))
+			{
+				Tube.Emplace(Mesh->GetSocketLocation(Point.Bone), Point.Radius);
+			}
+		}
+		FBFBossCameraFadeParams Params;
+		Params.HideDistance = CameraFadeSettings->HideDistance;
+		Params.ShowDistance = CameraFadeSettings->ShowDistance;
+		Params.HideSeconds = CameraFadeSettings->HideSeconds;
+		Params.ShowSeconds = CameraFadeSettings->ShowSeconds;
+		CameraFade = BFBossCameraFadeRules::Advance(CameraFade, BFBossCameraFadeRules::DistanceToTube(Tube, Controller->PlayerCameraManager->GetCameraLocation()), Params, DeltaSeconds);
+	}
+	if (CameraFade.Hidden != Shown)
+	{
+		Mesh->SetScalarParameterForCustomPrimitiveData(CameraFadeSettings->HiddenParameter, CameraFade.Hidden);
+	}
 }
 
 FTransform UBFBossAnimInstance::GetFlinchRemoval(FName BoneOrSocket) const
