@@ -3,6 +3,7 @@
 #include "GameplayCueNotify_Actor.h"
 #include "BFGameplayCueNotify_DeathDissolve.generated.h"
 
+class UDecalComponent;
 class UMaterialInstanceDynamic;
 class UMaterialInterface;
 class UMeshComponent;
@@ -41,6 +42,12 @@ private:
 		int32 Index = INDEX_NONE;
 	};
 
+	struct FFadedDecal
+	{
+		TWeakObjectPtr<UDecalComponent> Component;
+		FLinearColor OriginalColor;
+	};
+
 	double GetWorldSeconds() const;
 	void SwapMaterials(AActor& Target);
 	void SetDissolveAmount(float Amount);
@@ -48,6 +55,8 @@ private:
 	void RestoreTarget();
 
 	TArray<FSwappedSlot> SwappedSlots;
+	// The shade under the feet. It goes with the body.
+	TArray<FFadedDecal> FadedDecals;
 	TWeakObjectPtr<AActor> DissolvedActor;
 	TWeakObjectPtr<UNiagaraComponent> AshComponent;
 	double StartTime = 0.0;

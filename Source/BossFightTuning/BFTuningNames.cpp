@@ -96,6 +96,7 @@ namespace
 		{ TEXT("BFHealthBarSettings"), TEXT(""), EBFTuningTiming::Now },
 		{ TEXT("BFBossHealthBarSettings"), TEXT(""), EBFTuningTiming::Now },
 		{ TEXT("BFArenaBoundarySettings"), TEXT(""), EBFTuningTiming::Now },
+		{ TEXT("BFContactShadeSettings"), TEXT(""), EBFTuningTiming::Now },
 	};
 
 	EBFTuningCategory FindCategory(const UObject& Object, const FString& Asset)

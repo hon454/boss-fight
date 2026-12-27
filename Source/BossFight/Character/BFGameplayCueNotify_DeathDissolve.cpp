@@ -1,6 +1,7 @@
 #include "Character/BFGameplayCueNotify_DeathDissolve.h"
 
 #include "BossFight.h"
+#include "Components/DecalComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Engine/World.h"
 #include "GameFramework/Character.h"
@@ -32,6 +33,10 @@ bool ABFGameplayCueNotify_DeathDissolve::OnActive_Implementation(AActor* MyTarge
 	StartTime = GetWorldSeconds();
 	bFinished = false;
 	SwapMaterials(*MyTarget);
+	for (UDecalComponent* Decal : TInlineComponentArray<UDecalComponent*>(MyTarget))
+	{
+		FadedDecals.Add({ Decal, Decal->DecalColor });
+	}
 
 	const ACharacter* Character = Cast<ACharacter>(MyTarget);
 	USkeletalMeshComponent* Body = Character ? Character->GetMesh() : nullptr;
@@ -135,6 +140,13 @@ void ABFGameplayCueNotify_DeathDissolve::SetDissolveAmount(float Amount)
 			Dissolve->SetScalarParameterValue(DissolveAmountParameter, Amount);
 		}
 	}
+	for (const FFadedDecal& Faded : FadedDecals)
+	{
+		if (UDecalComponent* Decal = Faded.Component.Get())
+		{
+			Decal->SetDecalColor(Faded.OriginalColor.CopyWithNewOpacity(Faded.OriginalColor.A * (1.f - Amount)));
+		}
+	}
 }
 
 void ABFGameplayCueNotify_DeathDissolve::FinishDissolve()
@@ -168,6 +180,13 @@ void ABFGameplayCueNotify_DeathDissolve::RestoreTarget()
 			++Restored;
 		}
 	}
+	for (const FFadedDecal& Faded : FadedDecals)
+	{
+		if (UDecalComponent* Decal = Faded.Component.Get())
+		{
+			Decal->SetDecalColor(Faded.OriginalColor);
+		}
+	}
 	const bool bHadAsh = AshComponent.IsValid();
 	if (UNiagaraComponent* Ash = AshComponent.Get())
 	{
@@ -180,6 +199,7 @@ void ABFGameplayCueNotify_DeathDissolve::RestoreTarget()
 			GetWorldSeconds(), GFrameCounter);
 	}
 	SwappedSlots.Reset();
+	FadedDecals.Reset();
 	AshComponent.Reset();
 	DissolvedActor.Reset();
 	SkippedSlots = 0;

@@ -10,7 +10,9 @@
 # Running the script again rebuilds MF_DeathDissolve in place and recreates the masters, instances and cue.
 # build_player_camera_fade.py then has to run again (it adds the camera fade to the masters).
 # Each knight material instance gets a copy whose parent is the copied master or the copied parent instance, so every
-# texture value of the original chain carries over. The original materials are not changed.
+# texture value of the original chain carries over. The original materials are not changed. The copies are brighter than the
+# originals: the knight always wears them, and Maps/Arena is dark. The steel is smoother, so its edges catch the light (spec
+# Q-046). apply_arena_look() sets only that.
 # NS_Player_DeathAsh copies NiagaraExamples NS_Player_Teleport_Out. Its mesh spawner emits ash flakes from the skinned
 # surface with the lit masked MI_SimpleDebris in User.Color (ash grey) and rises slowly. Its Glow emitter glows along
 # the bones in User.EmberColor. GC_Player_DeathDissolve holds the material map, the parameter name and the system.
@@ -48,6 +50,12 @@ INSTANCES = [
     '/Game/Fab/DARK_C_KNIGHT/MATERIALS/INSTANCES/OTHER/MI_DC_Knight_Cloth_Cape_dark_red',
     '/Game/Fab/DARK_C_KNIGHT/MATERIALS/INSTANCES/OTHER/MI_DC_Knight_Plume_red',
 ]
+
+BRIGHTNESS_PARAMETER = 'Brightness'
+BRIGHTNESS_SCALE = 1.2
+ROUGHNESS_PARAMETER = 'Roughness Intensity'
+ROUGHNESS_SCALE = 0.6
+STEEL = ('MI_DC_Knight_Gauntlets', 'MI_DC_Knight_Greaves', 'MI_DC_Knight_Body_armor', 'MI_DC_Knight_Head', 'MI_DC_Knight_Knife', 'MI_DC_Knight_Sword_Golden')
 
 SCALARS = {
     'Dissolve Amount': 0.0,
@@ -326,6 +334,26 @@ def _build_instances(copies, folder, instance_paths):
     return built
 
 
+def apply_arena_look(folder=DEFAULT_FOLDER, instance_paths=INSTANCES):
+    """Sets the brightness of every copy and the roughness of the steel from the originals, so a second run does not add up."""
+    applied = {}
+    for path in instance_paths:
+        source = _find_source(path)
+        copy = unreal.load_asset('%s/%s%s' % (folder, source.get_name(), SUFFIX))
+        scales = {BRIGHTNESS_PARAMETER: BRIGHTNESS_SCALE}
+        if source.get_name() in STEEL:
+            scales[ROUGHNESS_PARAMETER] = ROUGHNESS_SCALE
+        names = [str(name) for name in MEL.get_scalar_parameter_names(source)]
+        for parameter, scale in scales.items():
+            if parameter in names:
+                value = MEL.get_material_instance_scalar_parameter_value(source, parameter) * scale
+                MEL.set_material_instance_scalar_parameter_value(copy, parameter, value)
+                applied.setdefault(copy.get_name(), {})[parameter] = value
+        MEL.update_material_instance(copy)
+        unreal.EditorAssetLibrary.save_loaded_asset(copy, False)
+    return applied
+
+
 def _color(rgba):
     return {'r': rgba[0], 'g': rgba[1], 'b': rgba[2], 'a': rgba[3]}
 
@@ -403,6 +431,7 @@ async def build_player_death_dissolve(call_tool, folder=DEFAULT_FOLDER, masters=
         copies[source.get_path_name()] = copy
         report['masters'].append((source.get_path_name(), copy.get_path_name(), str(copy.get_editor_property('blend_mode'))))
     report['instances'] = _build_instances(copies, folder, instances or INSTANCES)
+    report['arena_look'] = apply_arena_look(folder, instances or INSTANCES)
     report['mapping'] = {k: v.get_path_name() for k, v in copies.items() if isinstance(v, unreal.MaterialInstance)}
     if with_cue:
         ash = await _build_ash_system(call_tool)

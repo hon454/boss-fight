@@ -26,11 +26,12 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFArenaRoomTest, "BossFight.Arena.Room",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFArenaCanReachFollowsRadiusTest, "BossFight.Arena.CanReachFollowsRadius",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFArenaWallFollowsRadiusTest, "BossFight.Arena.WallFollowsRadius",
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFArenaRingsFollowRadiusTest, "BossFight.Arena.RingsFollowRadius",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFArenaCookedGameRingsTest, "BossFight.Arena.CookedGameRings",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFArenaWallMaterialTest, "BossFight.Arena.WallMaterial",
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFArenaMaterialUsageTest, "BossFight.Arena.MaterialUsage",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
 
 namespace BFArenaBoundaryTestData
@@ -41,21 +42,18 @@ namespace BFArenaBoundaryTestData
 	constexpr float WideRadius = 6000.f;
 	constexpr float BodyMargin = 1500.f;
 	constexpr float BossMargin = 900.f;
-	constexpr float WallSetback = 2600.f;
-	constexpr float NearWallSetback = 800.f;
 	constexpr float CapsuleRadius = 34.f;
 	constexpr float CapsuleHalfHeight = 88.f;
-	constexpr float CameraProbeRadius = 10.f;
+	constexpr float ProbeRadius = 10.f;
 	// A blocked shape stands this close to its ring at least, so the ring stands at its radius and not somewhere inside.
 	constexpr float RingSlack = 20.f;
 
-	ABFArenaBoundary* SpawnBoundary(UWorld& World, float BoundaryRadius, float BoundaryWallSetback = WallSetback)
+	ABFArenaBoundary* SpawnBoundary(UWorld& World, float BoundaryRadius)
 	{
 		UBFArenaBoundarySettings* Settings = NewObject<UBFArenaBoundarySettings>();
 		Settings->Radius = BoundaryRadius;
 		Settings->BodyMargin = BodyMargin;
 		Settings->BossMargin = BossMargin;
-		Settings->WallSetback = BoundaryWallSetback;
 		const FTransform Transform(Center);
 		ABFArenaBoundary* Boundary = World.SpawnActorDeferred<ABFArenaBoundary>(ABFArenaBoundary::StaticClass(), Transform, nullptr, nullptr,
 			ESpawnActorCollisionHandlingMethod::AlwaysSpawn);
@@ -308,53 +306,45 @@ bool FBFArenaCanReachFollowsRadiusTest::RunTest(const FString& Parameters)
 	return true;
 }
 
-bool FBFArenaWallFollowsRadiusTest::RunTest(const FString& Parameters)
+// The rings stop the capsules and nothing else: a camera or a boss projectile stopped by them would stop at nothing the player sees (Q-046).
+bool FBFArenaRingsFollowRadiusTest::RunTest(const FString& Parameters)
 {
 	using namespace BFArenaBoundaryTestData;
 
 	const UCapsuleComponent& PlayerCapsule = *GetDefault<ABFPlayerCharacter>()->GetCapsuleComponent();
 	const UCapsuleComponent& BossCapsule = *GetDefault<ABFBossCharacter>()->GetCapsuleComponent();
-	const float CurbHeight = GetDefault<UBFArenaBoundarySettings>()->CurbHeight;
-	const int32 Segments = GetDefault<UBFArenaBoundarySettings>()->WallSegments;
+	const int32 Segments = GetDefault<UBFArenaBoundarySettings>()->RingSegments;
 	for (const float CircleRadius : { Radius, WideRadius })
 	{
-		for (const float Setback : { WallSetback, NearWallSetback })
+		FBFTestWorld World;
+		SpawnBoundary(*World.Get(), CircleRadius);
+		const FVector Start = Center + FVector(0.f, 0.f, CapsuleHalfHeight + 2.f);
+		// Every middle of a segment and every joint between two.
+		const int32 DirectionCount = Segments * 2;
+		for (int32 Index = 0; Index < DirectionCount; ++Index)
 		{
-			FBFTestWorld World;
-			SpawnBoundary(*World.Get(), CircleRadius, Setback);
-			const FVector Start = Center + FVector(0.f, 0.f, CapsuleHalfHeight + 2.f);
-			const FVector LowStart = Center + FVector(0.f, 0.f, CurbHeight * 0.5f);
-			const FVector HighStart = Start + FVector(0.f, 0.f, CurbHeight);
-			// Every middle of a segment and every joint between two.
-			const int32 DirectionCount = Segments * 2;
-			for (int32 Index = 0; Index < DirectionCount; ++Index)
+			const float Degrees = 360.f * Index / DirectionCount;
+			const FVector End = Start + DirectionAt(Degrees) * (CircleRadius + 3000.f);
+			const FString Where = FString::Printf(TEXT("Radius %.0f, %.1f degrees"), CircleRadius, Degrees);
+			const auto TestStop = [this, &Where](const TCHAR* What, bool bBlocked, const FHitResult& Hit, float RingRadius)
 			{
-				const float Degrees = 360.f * Index / DirectionCount;
-				const FVector Travel = DirectionAt(Degrees) * (CircleRadius + Setback + 1000.f);
-				const FString Where = FString::Printf(TEXT("Radius %.0f, wall +%.0f, %.1f degrees"), CircleRadius, Setback, Degrees);
-				const auto TestStop = [this, &Where](const TCHAR* What, bool bBlocked, const FHitResult& Hit, float RingRadius, float ShapeRadius)
+				if (TestTrue(FString::Printf(TEXT("%s: the %s is stopped"), *Where, What), bBlocked))
 				{
-					if (TestTrue(FString::Printf(TEXT("%s: the %s is stopped"), *Where, What), bBlocked))
-					{
-						const float Distance = FVector::Dist2D(Hit.Location, Center);
-						TestTrue(FString::Printf(TEXT("%s: the %s stops inside its ring (%.1f of %.0f cm)"), *Where, What, Distance, RingRadius), Distance < RingRadius);
-						TestTrue(FString::Printf(TEXT("%s: the %s stops at its ring (%.1f of %.0f cm)"), *Where, What, Distance, RingRadius), Distance > RingRadius - ShapeRadius - RingSlack);
-					}
-				};
+					const float Distance = FVector::Dist2D(Hit.Location, Center);
+					TestTrue(FString::Printf(TEXT("%s: the %s stops inside its ring (%.1f of %.0f cm)"), *Where, What, Distance, RingRadius), Distance < RingRadius);
+					TestTrue(FString::Printf(TEXT("%s: the %s stops at its ring (%.1f of %.0f cm)"), *Where, What, Distance, RingRadius), Distance > RingRadius - CapsuleRadius - RingSlack);
+				}
+			};
 
-				FHitResult Hit;
-				TestStop(TEXT("player"), SweepCapsule(*World.Get(), PlayerCapsule, Start, Start + Travel, Hit), Hit, CircleRadius, CapsuleRadius);
-				TestStop(TEXT("player above the curb"), SweepCapsule(*World.Get(), PlayerCapsule, HighStart, HighStart + Travel, Hit), Hit, CircleRadius, CapsuleRadius);
-				TestStop(TEXT("boss"), SweepCapsule(*World.Get(), BossCapsule, Start, Start + Travel, Hit), Hit, CircleRadius - BossMargin, CapsuleRadius);
-				const FCollisionShape CameraProbe = FCollisionShape::MakeSphere(CameraProbeRadius);
-				TestStop(TEXT("camera at the height of the curb"), World.Get()->SweepSingleByChannel(Hit, LowStart, LowStart + Travel, FQuat::Identity, ECC_Camera, CameraProbe),
-					Hit, CircleRadius + Setback, CameraProbeRadius);
-				// The objects of UBFBossProjectileComponent::FindWorldImpact.
-				FCollisionObjectQueryParams ProjectileTargets(FCollisionObjectQueryParams::InitType::AllStaticObjects);
-				ProjectileTargets.AddObjectTypesToQuery(ECC_WorldDynamic);
-				TestStop(TEXT("boss projectile above the curb"), World.Get()->SweepSingleByObjectType(Hit, Start, Start + Travel, FQuat::Identity, ProjectileTargets, CameraProbe),
-					Hit, CircleRadius + Setback, CameraProbeRadius);
-			}
+			FHitResult Hit;
+			TestStop(TEXT("player"), SweepCapsule(*World.Get(), PlayerCapsule, Start, End, Hit), Hit, CircleRadius);
+			TestStop(TEXT("boss"), SweepCapsule(*World.Get(), BossCapsule, Start, End, Hit), Hit, CircleRadius - BossMargin);
+			const FCollisionShape Probe = FCollisionShape::MakeSphere(ProbeRadius);
+			TestFalse(FString::Printf(TEXT("%s: the camera is not stopped"), *Where), World.Get()->SweepSingleByChannel(Hit, Start, End, FQuat::Identity, ECC_Camera, Probe));
+			// The objects of UBFBossProjectileComponent::FindWorldImpact.
+			FCollisionObjectQueryParams ProjectileTargets(FCollisionObjectQueryParams::InitType::AllStaticObjects);
+			ProjectileTargets.AddObjectTypesToQuery(ECC_WorldDynamic);
+			TestFalse(FString::Printf(TEXT("%s: a boss projectile does not burst"), *Where), World.Get()->SweepSingleByObjectType(Hit, Start, End, FQuat::Identity, ProjectileTargets, Probe));
 		}
 	}
 	return true;
@@ -369,7 +359,7 @@ bool FBFArenaCookedGameRingsTest::RunTest(const FString& Parameters)
 	FBFTestWorld World;
 	ABFArenaBoundary* Boundary = SpawnBoundary(*World.Get(), Radius);
 	TInlineComponentArray<UInstancedStaticMeshComponent*> Rings(Boundary);
-	TestEqual(TEXT("The boundary has the curb, the wall and the two hidden rings"), Rings.Num(), 4);
+	TestEqual(TEXT("The boundary has the ring of the player and the ring of the boss"), Rings.Num(), 2);
 	for (UInstancedStaticMeshComponent* Ring : Rings)
 	{
 		Ring->ClearInstances();
@@ -379,34 +369,47 @@ bool FBFArenaCookedGameRingsTest::RunTest(const FString& Parameters)
 
 	for (const UInstancedStaticMeshComponent* Ring : Rings)
 	{
-		TestEqual(FString::Printf(TEXT("The ring %s stands without OnConstruction"), *Ring->GetName()), Ring->GetInstanceCount(), Boundary->GetSettings()->WallSegments);
+		TestEqual(FString::Printf(TEXT("The ring %s stands without OnConstruction"), *Ring->GetName()), Ring->GetInstanceCount(), Boundary->GetSettings()->RingSegments);
 	}
 	return true;
 }
 
-// The editor hides a wall material that a packaged game cannot draw.
-bool FBFArenaWallMaterialTest::RunTest(const FString& Parameters)
+// The editor hides a material that a packaged game cannot draw on the mesh it is on.
+bool FBFArenaMaterialUsageTest::RunTest(const FString& Parameters)
 {
-	using namespace BFArenaBoundaryTestData;
-
-	// The editor sets a missing usage in memory when a ring with these settings registers, a packaged game does not. So the saved usage shows
-	// only as long as nothing has loaded the settings before.
-	const bool bLoadedBefore = FindObject<UBFArenaBoundarySettings>(nullptr, SettingsPath) != nullptr;
-	const UBFArenaBoundarySettings* SavedSettings = LoadObject<UBFArenaBoundarySettings>(nullptr, SettingsPath);
-	if (!TestNotNull(TEXT("The boundary's settings load"), SavedSettings) || !TestNotNull(TEXT("The wall has a material"), SavedSettings->WallMaterial.Get()))
+	struct FSavedUsage
 	{
-		return false;
-	}
-	if (bLoadedBefore)
+		const TCHAR* Material;
+		TArray<EMaterialUsage> Usages;
+	};
+	const FSavedUsage Saved[] = {
+		{ TEXT("M_Arena_Rock"), { MATUSAGE_Nanite, MATUSAGE_InstancedStaticMeshes } },
+		{ TEXT("M_Arena_Small"), { MATUSAGE_Nanite, MATUSAGE_InstancedStaticMeshes } },
+		{ TEXT("M_Arena_Tuft"), { MATUSAGE_Nanite, MATUSAGE_InstancedStaticMeshes } },
+		{ TEXT("M_Arena_Floor"), { MATUSAGE_Nanite } },
+		{ TEXT("M_Arena_Ground"), { MATUSAGE_Nanite } },
+	};
+	for (const FSavedUsage& Row : Saved)
 	{
-		AddInfo(TEXT("The saved usage of the wall's material is not checked: the settings were in memory before this test. Run the test in a new editor."));
+		const FString Path = FString::Printf(TEXT("/Game/_BossFight/Arena/Materials/%s.%s"), Row.Material, Row.Material);
+		// The editor sets a missing usage in memory when a mesh with the material registers, a packaged game does not. So the saved usage shows
+		// only as long as nothing has loaded the material before.
+		const bool bLoadedBefore = FindObject<UMaterial>(nullptr, *Path) != nullptr;
+		const UMaterial* Material = LoadObject<UMaterial>(nullptr, *Path);
+		if (!TestNotNull(Row.Material, Material))
+		{
+			continue;
+		}
+		if (bLoadedBefore)
+		{
+			AddInfo(FString::Printf(TEXT("The saved usage of %s is not checked: the material was in memory before this test. Run the test in a new editor."), Row.Material));
+			continue;
+		}
+		for (const EMaterialUsage Usage : Row.Usages)
+		{
+			TestTrue(FString::Printf(TEXT("%s is saved for %s"), Row.Material, *Material->GetUsageName(Usage)), Material->GetUsageByFlag(Usage));
+		}
 	}
-	else
-	{
-		TestTrue(TEXT("The wall's material is saved for instanced meshes"), SavedSettings->WallMaterial->GetUsageByFlag(MATUSAGE_InstancedStaticMeshes));
-	}
-	const FString BaseMaterialPath = SavedSettings->WallMaterial->GetMaterial()->GetPathName();
-	TestTrue(FString::Printf(TEXT("The wall's material is the project's own down to its base (%s)"), *BaseMaterialPath), BaseMaterialPath.StartsWith(TEXT("/Game/_BossFight/")));
 	return true;
 }
 
@@ -429,10 +432,10 @@ void BFTestArenaBoundary::CheckMap(FAutomationTestBase& Test, UWorld& World)
 		return;
 	}
 	const ABFArenaBoundary* Boundary = Boundaries[0];
-	const int32 Segments = SavedSettings->WallSegments;
+	const int32 Segments = SavedSettings->RingSegments;
 
 	TInlineComponentArray<UInstancedStaticMeshComponent*> Rings(Boundary);
-	Test.TestEqual(TEXT("The boundary has the curb, the wall and the two hidden rings"), Rings.Num(), 4);
+	Test.TestEqual(TEXT("The boundary has the ring of the player and the ring of the boss"), Rings.Num(), 2);
 	for (const UInstancedStaticMeshComponent* Ring : Rings)
 	{
 		Test.TestEqual(FString::Printf(TEXT("The ring %s stands in the running game"), *Ring->GetName()), Ring->GetInstanceCount(), Segments);
@@ -462,7 +465,7 @@ void BFTestArenaBoundary::CheckMap(FAutomationTestBase& Test, UWorld& World)
 	const ABFPlayerCharacter* Player = Cast<ABFPlayerCharacter>(World.GetFirstPlayerController()->GetPawn());
 	if (Test.TestNotNull(TEXT("The player's character"), Player) && Dragon)
 	{
-		Test.TestTrue(TEXT("The player is stopped at the curb"), Player->GetCapsuleComponent()->GetCollisionResponseToChannel(BFCollisionChannels::PlayerBounds) == ECR_Block);
+		Test.TestTrue(TEXT("The player is stopped at its ring"), Player->GetCapsuleComponent()->GetCollisionResponseToChannel(BFCollisionChannels::PlayerBounds) == ECR_Block);
 		Test.TestTrue(TEXT("The player walks through the boss's ring"), Player->GetCapsuleComponent()->GetCollisionResponseToChannel(BFCollisionChannels::BossBounds) == ECR_Ignore);
 		Test.TestTrue(TEXT("The dragon is stopped at its ring"), Dragon->GetCapsuleComponent()->GetCollisionResponseToChannel(BFCollisionChannels::BossBounds) == ECR_Block);
 	}

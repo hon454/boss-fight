@@ -22,6 +22,7 @@
 #include "Components/CapsuleComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Components/StateTreeAIComponent.h"
+#include "Engine/CollisionProfile.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "MotionWarpingComponent.h"
 #include "Player/BFFightFlowSubsystem.h"
@@ -42,6 +43,25 @@ ABFBossCharacter::ABFBossCharacter(const FObjectInitializer& ObjectInitializer)
 	Voice = CreateDefaultSubobject<UBFBossVoiceComponent>(TEXT("Voice"));
 	MotionWarping = CreateDefaultSubobject<UMotionWarpingComponent>(TEXT("MotionWarping"));
 	AIControllerClass = ABFBossAIController::StaticClass();
+
+	// Not on channel 1, the sun pools of Maps/Arena that the floor, the rocks and the player get.
+	GetMesh()->SetLightingChannels(true, false, true);
+	// The shade under its feet is a decal for the floor.
+	GetMesh()->SetReceivesDecals(false);
+	FloorShadow = CreateDefaultSubobject<USkeletalMeshComponent>(TEXT("FloorShadow"));
+	FloorShadow->SetupAttachment(GetMesh());
+	FloorShadow->SetLightingChannels(false, true, false);
+	FloorShadow->SetCollisionProfileName(UCollisionProfile::NoCollision_ProfileName);
+	FloorShadow->SetGenerateOverlapEvents(false);
+	FloorShadow->SetCanEverAffectNavigation(false);
+	FloorShadow->SetHiddenInGame(true);
+	FloorShadow->SetCastHiddenShadow(true);
+	FloorShadow->bCastShadowAsTwoSided = true;
+	FloorShadow->SetVisibleInRayTracing(false);
+	FloorShadow->SetAffectDynamicIndirectLighting(false);
+	FloorShadow->SetAffectDistanceFieldLighting(false);
+	FloorShadow->SetReceivesDecals(false);
+	FloorShadow->bUseBoundsFromLeaderPoseComponent = true;
 
 	// The player's weapon sweep traces HitDetection against the physics asset bodies.
 	GetMesh()->SetCollisionResponseToChannel(BFCollisionChannels::HitDetection, ECR_Overlap);
@@ -77,6 +97,8 @@ void ABFBossCharacter::BeginPlay()
 	Super::BeginPlay();
 
 	StartTransform = GetActorTransform();
+	FloorShadow->SetSkinnedAssetAndUpdate(GetMesh()->GetSkinnedAsset());
+	FloorShadow->SetLeaderPoseComponent(GetMesh());
 
 	UStateTreeAIComponent* StateTreeAI = GetStateTreeAI();
 	if (AIStateTree && StateTreeAI && bStartAIOnBeginPlay)

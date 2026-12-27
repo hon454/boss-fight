@@ -16,6 +16,7 @@ class UBFBossVoiceComponent;
 class UBFCombatAttributeSet;
 class UBFHitSweepComponent;
 class UBFLockOnPointSet;
+class USkeletalMeshComponent;
 class UMotionWarpingComponent;
 class UStateTree;
 class UStateTreeAIComponent;
@@ -109,4 +110,8 @@ private:
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Boss", meta = (AllowPrivateAccess = true))
 	TObjectPtr<UMotionWarpingComponent> MotionWarping;
+
+	// Never drawn. It throws the boss's shadow in the light that only the floor of Maps/Arena gets: the boss itself stays out of that light.
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Boss", meta = (AllowPrivateAccess = true))
+	TObjectPtr<USkeletalMeshComponent> FloorShadow;
 };

@@ -15,11 +15,13 @@
 #include "BossFightTuning.h"
 #include "Character/BFBossCharacter.h"
 #include "Character/BFPlayerCharacter.h"
+#include "Components/DecalComponent.h"
 #include "Combat/BFCombatSettings.h"
 #include "Combat/BFShieldDefinition.h"
 #include "Combat/BFWeaponDefinition.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GameplayEffect.h"
+#include "Materials/MaterialInterface.h"
 #include "Tests/BFTestWorld.h"
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFTuningApplyTest, "BossFight.Tuning.ApplyAgain", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
@@ -121,6 +123,20 @@ bool FBFTuningApplyTest::RunTest(const FString& Parameters)
 		Scene.PlayerASC->AddLooseGameplayTag(BFGameplayTags::State_Attack);
 		TestFalse(TEXT("and waits for the end of a swing"), BFTuningApply::Apply(*Scene.World.Get(), *Weapon));
 		Scene.PlayerASC->RemoveLooseGameplayTag(BFGameplayTags::State_Attack);
+	}
+
+	const FBFTuningEntry* SpotWidth = Find(Entries, TEXT("DA_Dragon_ContactShade"), TEXT("Spots[0].HalfWidth"));
+	const FBFTuningEntry* SpotOpacity = Find(Entries, TEXT("DA_Dragon_ContactShade"), TEXT("Spots[0].Opacity"));
+	const UDecalComponent* Spot = Scene.Dragon->FindComponentByClass<UDecalComponent>();
+	if (TestTrue(TEXT("The dragon has a spot under its foot and the spot is in the catalog"), SpotWidth && SpotOpacity && Spot))
+	{
+		Tuning->GetSession().Set(*SpotWidth, FBFTuningValue(123.0));
+		Tuning->GetSession().Set(*SpotOpacity, FBFTuningValue(0.25));
+		Tuning->Tick(0.01f);
+		float Strength = 0.f;
+		Spot->GetDecalMaterial()->GetScalarParameterValue(FName(TEXT("Strength")), Strength);
+		TestEqual(TEXT("The spot takes its new width"), Spot->DecalSize.Y, 123.0);
+		TestEqual(TEXT("and its new opacity"), Strength, 0.25f);
 	}
 
 	const FBFTuningEntry* DragonPower = Find(Entries, TEXT("GE_Dragon_InitAttributes"), TEXT("AttackPower"));

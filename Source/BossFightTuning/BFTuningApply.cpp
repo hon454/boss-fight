@@ -8,6 +8,8 @@
 #include "Arena/BFArenaBoundarySettings.h"
 #include "BFTuningCatalog.h"
 #include "BFTuningValues.h"
+#include "Character/BFContactShadeComponent.h"
+#include "Character/BFContactShadeSettings.h"
 #include "Character/BFPlayerCharacter.h"
 #include "Combat/BFCombatSettings.h"
 #include "Combat/BFShieldDefinition.h"
@@ -106,6 +108,14 @@ namespace BFTuningApply
 			for (TActorIterator<ABFArenaBoundary> It(&World); It; ++It)
 			{
 				It->RebuildRings();
+			}
+			return true;
+		}
+		if (Object->IsA<UBFContactShadeSettings>())
+		{
+			for (TActorIterator<ABFCharacterBase> It(&World); It; ++It)
+			{
+				It->GetContactShade()->ApplySettings();
 			}
 			return true;
 		}

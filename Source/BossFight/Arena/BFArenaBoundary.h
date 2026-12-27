@@ -7,7 +7,7 @@ class UBFArenaBoundarySettings;
 struct FBFWalkQuery;
 class UInstancedStaticMeshComponent;
 
-// The circle the player stays in, and the rings around and inside it. Its centre is the actor's location, at floor height.
+// The circle the player stays in and the smaller one the root of the boss stays in. Nothing of them is seen. Its centre is the actor's location, at floor height.
 UCLASS()
 class BOSSFIGHT_API ABFArenaBoundary : public AActor
 {
@@ -37,12 +37,6 @@ public:
 private:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Boundary", meta = (AllowPrivateAccess = "true"))
 	TObjectPtr<const UBFArenaBoundarySettings> Settings;
-
-	UPROPERTY(Transient)
-	TObjectPtr<UInstancedStaticMeshComponent> Curb;
-
-	UPROPERTY(Transient)
-	TObjectPtr<UInstancedStaticMeshComponent> Wall;
 
 	UPROPERTY(Transient)
 	TObjectPtr<UInstancedStaticMeshComponent> PlayerBounds;

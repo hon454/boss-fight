@@ -78,6 +78,14 @@ ABFPlayerCharacter::ABFPlayerCharacter(const FObjectInitializer& ObjectInitializ
 	FlaskMesh->SetCanEverAffectNavigation(false);
 	FlaskMesh->SetVisibility(false);
 
+	// The channels of Maps/Arena: the world, the floor's sun and the characters' own lights.
+	for (UPrimitiveComponent* Visible : { static_cast<UPrimitiveComponent*>(GetMesh()), static_cast<UPrimitiveComponent*>(WeaponMesh), static_cast<UPrimitiveComponent*>(ShieldMesh),
+		static_cast<UPrimitiveComponent*>(FlaskMesh) })
+	{
+		Visible->SetLightingChannels(true, true, true);
+		Visible->SetReceivesDecals(false);
+	}
+
 	bUseControllerRotationYaw = false;
 	bUseControllerRotationPitch = false;
 	bUseControllerRotationRoll = false;

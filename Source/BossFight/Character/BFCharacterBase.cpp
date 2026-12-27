@@ -5,6 +5,7 @@
 #include "AbilitySystem/BFGameplayTags.h"
 #include "Abilities/GameplayAbilityTypes.h"
 #include "AbilitySystemBlueprintLibrary.h"
+#include "Character/BFContactShadeComponent.h"
 #include "Footstep/BFFootstepComponent.h"
 #include "GameplayEffect.h"
 
@@ -18,6 +19,7 @@ ABFCharacterBase::ABFCharacterBase(const FObjectInitializer& ObjectInitializer)
 {
 	AbilitySystemComponent = CreateDefaultSubobject<UBFAbilitySystemComponent>(TEXT("AbilitySystemComponent"));
 	FootstepComponent = CreateDefaultSubobject<UBFFootstepComponent>(TEXT("FootstepComponent"));
+	ContactShade = CreateDefaultSubobject<UBFContactShadeComponent>(TEXT("ContactShade"));
 }
 
 UAbilitySystemComponent* ABFCharacterBase::GetAbilitySystemComponent() const

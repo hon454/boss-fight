@@ -2,7 +2,7 @@
 
 #include "Boss/BFBossProjectileRules.h"
 #include "Components/SkeletalMeshComponent.h"
-#include "GameFramework/Actor.h"
+#include "GameFramework/Character.h"
 #include "NiagaraComponent.h"
 
 bool ABFGameplayCueNotify_Looping::WhileActive_Implementation(AActor* Target, const FGameplayCueParameters& Parameters)
@@ -30,7 +30,9 @@ bool ABFGameplayCueNotify_Looping::WhileActive_Implementation(AActor* Target, co
 	{
 		SetStartAhead(*Target, Parameters.RawMagnitude);
 		// The notify may come before the target moves in this frame, when it still has the velocity of the frame before.
-		if (USkeletalMeshComponent* Mesh = Target->FindComponentByClass<USkeletalMeshComponent>())
+		// A character may carry a second skeletal mesh, like the boss's floor shadow.
+		const ACharacter* Character = Cast<ACharacter>(Target);
+		if (USkeletalMeshComponent* Mesh = Character ? Character->GetMesh() : Target->FindComponentByClass<USkeletalMeshComponent>())
 		{
 			const TSharedRef<FDelegateHandle> Handle = MakeShared<FDelegateHandle>();
 			*Handle = Mesh->RegisterOnBoneTransformsFinalizedDelegate(FOnBoneTransformsFinalizedMultiCast::FDelegate::CreateWeakLambda(this,

@@ -1,0 +1,37 @@
+// Slabs and sand: the port of the floor material of the Blender scene. P is the place in m in Blender axes, PX and PY its screen derivatives.
+struct F {
+  float2 gx, gy;
+  float4 G(Texture2D t, SamplerState s, float2 uv, float k) { k *= View.MaterialTextureDerivativeMultiply; return t.SampleGrad(s, float2(uv.x, -uv.y), float2(gx.x, -gx.y)*k, float2(gy.x, -gy.y)*k); }
+  float sm(float x, float a, float b) { float t = saturate((x-a)/(b-a)); return t*t*(3-2*t); }
+  float2 sl(float2 n) { n = n*2-1.00392; return -n/sqrt(max(.04, 1-dot(n, n))); }
+  float2 rot(float2 p, float a) { return float2(p.x*cos(a)-p.y*sin(a), p.x*sin(a)+p.y*cos(a)); }
+};
+F f; f.gx = PX; f.gy = PY;
+#define NZ(size) f.G(Noise, NoiseSampler, P/(16*(size))+(size)*.37, 1/(16*(size)))
+float3 mc = f.G(Macro, MacroSampler, (P+98)/196, 1/196.).rgb;
+float a = mc.r > .5 ? .64577182 : 0; float2 off = mc.r > .5 ? float2(7.3, 3.1) : 0;
+float2 q = (f.rot(P, a)+off)/26; F g; g.gx = f.rot(PX, a)/26; g.gy = f.rot(PY, a)/26;
+float4 h4 = g.G(Height, HeightSampler, q, 1), s4 = g.G(Slope, SlopeSampler, q, 1);
+float rock = -.16+.16*h4.r, loc = -.12+.17*h4.g, dist = 2*h4.b-1, val = h4.a, cover = lerp(-.05, .09, mc.g);
+float2 srock = f.rot(f.sl(s4.rg), -a), ssand = f.rot(f.sl(s4.ba), -a);
+float4 n3 = NZ(3.1), n1 = NZ(.75), n2 = NZ(.16), n05 = NZ(.05);
+float pk = f.sm(n3.a, .46, .54); float2 uA = (f.rot(P, .8)+float2(.7, .3))/3.4, uB = (f.rot(P, 3.9)+float2(1.9, .9))/4.3; F ga, gb; ga.gx = f.rot(PX, .8)/3.4; ga.gy = f.rot(PY, .8)/3.4; gb.gx = f.rot(PX, 3.9)/4.3; gb.gy = f.rot(PY, 3.9)/4.3;
+float4 rc = lerp(ga.G(Face, FaceSampler, uA, 1), gb.G(Face, FaceSampler, uB, 1), pk);
+float2 sf = lerp(f.rot(f.sl(ga.G(FaceSlope, FaceSlopeSampler, uA, 1).rg), -.8), f.rot(f.sl(gb.G(FaceSlope, FaceSlopeSampler, uB, 1).rg), -3.9), pk);
+float rockh = rock+(rc.a-.55)*.016+(n05.g-.5)*.004; srock += sf*.42;
+float patchy = lerp(.30, 1, f.sm(n3.r+.16*f.sm(-abs(dist), -.30, 0), .40, .62)), keep = f.sm(patchy, .15, .75);
+float4 gr = f.G(Gravel, GravelSampler, P/2, .5); float2 sg = f.sl(f.G(GravelSlope, GravelSlopeSampler, P/2, .5).rg);
+float s_ = min(loc+cover, -.0005), sandh = s_+(n2.r-.5)*.014+(n05.r-.5)*.003, grav = gr.r*.026*keep; ssand += sf*.12+sg*keep*.7;
+float on = f.sm(rockh-sandh+(n05.b-.5)*.012, -.0015, .0030), H = max(rockh, sandh)+grav*lerp(1, .25, on);
+// Color
+float3 r_ = rc.rgb; float lum = dot(r_, float3(.2126, .7152, .0722)); r_ = lerp(lum.xxx, r_, .62)*1.12; r_ *= lerp(float3(.40, .355, .325), float3(1, .895, .79), val);
+r_ *= lerp(1, float3(.58, .55, .52), .55*f.sm(n1.r, .40, .66)); r_ *= lerp(1, float3(1.55, 1.48, 1.38), .55*f.sm(-dist, -.09, 0)*f.sm(n2.g, .40, .60));
+r_ *= lerp(1, float3(1.42, 1.38, 1.30), f.sm(-dist, -.42, -.05)*lerp(.15, .75, f.sm(n1.g, .34, .60)));
+float3 sd = lerp(float3(.270, .198, .116), float3(.400, .298, .172), n3.b); sd *= lerp(1, float3(.62, .58, .54), .55*f.sm(n2.b, .35, .68)); sd *= lerp(float3(.86, .85, .84), float3(1.13, 1.12, 1.11), f.sm(n05.a, .35, .65));
+sd *= lerp(1, float3(.60, .52, .44), .5*f.sm(n1.b, .48, .68)); sd = lerp(sd, float3(.095, .066, .040), .75*f.sm(n05.g, .60, .72));
+sd *= lerp(1, float3(.26, .21, .175), f.sm(dist, -.24, -.02)*lerp(.40, .95, f.sm(n1.a, .30, .55)));
+sd = lerp(sd, lerp(float3(.085, .066, .052), float3(.46, .37, .275), gr.b), gr.g*keep);
+sd = lerp(sd, float3(.085, .058, .036), .72*f.sm(-abs(dist+.06), -.26, 0)*f.sm(n1.g, .44, .62));
+float veil = f.sm(.62*f.sm(sandh-rockh, -.011, 0)+.75*n2.b, .60, .86); veil = max(veil, .25*f.sm(n3.g, .64, .80)); r_ = lerp(r_, sd, veil); r_ = lerp(r_, float3(.215, .170, .125), gr.g*keep*f.sm(gr.b, .55, .75));
+float3 c = lerp(sd, r_, on); c *= lerp(1, float3(.30, .25, .21), .80*f.sm(-H, .022, .085)); c *= lerp(1, float3(.56, .51, .47), .26*mc.b);
+float2 sl = lerp(ssand, srock+sg*keep*.25, on); float3 n = normalize(float3(-sl, 1)); N = float3(n.x, -n.y, n.z); R = lerp(.95, .82, on); return c;

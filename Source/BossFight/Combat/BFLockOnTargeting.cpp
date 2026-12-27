@@ -3,7 +3,7 @@
 #include "BossFight.h"
 #include "Combat/BFTargetable.h"
 #include "Components/SkeletalMeshComponent.h"
-#include "GameFramework/Actor.h"
+#include "GameFramework/Character.h"
 
 namespace BFLockOnTargeting
 {
@@ -273,7 +273,9 @@ const USkeletalMeshComponent* FindPointMesh(const AActor& Target, FName BoneName
 	{
 		return nullptr;
 	}
-	const USkeletalMeshComponent* Mesh = Target.FindComponentByClass<USkeletalMeshComponent>();
+	// A character may carry a second skeletal mesh, like the boss's floor shadow.
+	const ACharacter* Character = Cast<ACharacter>(&Target);
+	const USkeletalMeshComponent* Mesh = Character ? Character->GetMesh() : Target.FindComponentByClass<USkeletalMeshComponent>();
 	return Mesh && Mesh->GetBoneIndex(BoneName) != INDEX_NONE ? Mesh : nullptr;
 }
 

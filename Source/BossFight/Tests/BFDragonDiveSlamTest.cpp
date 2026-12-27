@@ -455,7 +455,7 @@ bool FBFDragonDiveSlamBoundaryTest::RunTest(const FString& Parameters)
 	}
 	const float CapsuleRadius = DragonClass->GetDefaultObject<ABFBossCharacter>()->GetCapsuleComponent()->GetScaledCapsuleRadius();
 	const float BossRing = Boundary->Radius - Boundary->BossMargin;
-	const float RingStop = BFArenaBoundaryRules::GetRingInnerDistance(BossRing, Boundary->WallSegments) - CapsuleRadius;
+	const float RingStop = BFArenaBoundaryRules::GetRingInnerDistance(BossRing, Boundary->RingSegments) - CapsuleRadius;
 	const float RootLimit = BossRing - Attack->Dive.ArenaMargin + WallStopTolerance;
 	TestTrue(FString::Printf(TEXT("The limit tells a planned stop from a stop against the ring (limit %.1f cm, against the ring %.1f cm)"), RootLimit, RingStop), RootLimit < RingStop - RingContactTolerance);
 
