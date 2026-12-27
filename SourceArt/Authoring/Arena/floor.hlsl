@@ -34,4 +34,5 @@ sd = lerp(sd, lerp(float3(.085, .066, .052), float3(.46, .37, .275), gr.b), gr.g
 sd = lerp(sd, float3(.085, .058, .036), .72*f.sm(-abs(dist+.06), -.26, 0)*f.sm(n1.g, .44, .62));
 float veil = f.sm(.62*f.sm(sandh-rockh, -.011, 0)+.75*n2.b, .60, .86); veil = max(veil, .25*f.sm(n3.g, .64, .80)); r_ = lerp(r_, sd, veil); r_ = lerp(r_, float3(.215, .170, .125), gr.g*keep*f.sm(gr.b, .55, .75));
 float3 c = lerp(sd, r_, on); c *= lerp(1, float3(.30, .25, .21), .80*f.sm(-H, .022, .085)); c *= lerp(1, float3(.56, .51, .47), .26*mc.b);
+c = lerp(dot(c, float3(.2126, .7152, .0722)), c, .85)*float3(.69, .645, .63);   // darker than the Blender scene, less yellow: the shade is blue (spec Q-047)
 float2 sl = lerp(ssand, srock+sg*keep*.25, on); float3 n = normalize(float3(-sl, 1)); N = float3(n.x, -n.y, n.z); R = lerp(.95, .82, on); return c;

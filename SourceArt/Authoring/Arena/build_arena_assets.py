@@ -323,7 +323,7 @@ def sky_material():
     code = '''float3 d = -V;
 float2 q = d.xy/(abs(d.z)*.9+.35);
 float n = Noise.SampleLevel(NoiseSampler, q*.21, 0).b*.65+Noise.SampleLevel(NoiseSampler, q*.13+.4, 0).r*.35;
-return lerp(float3(.30, .265, .33), float3(.80, .72, .72), smoothstep(.38, .66, n))*1.7;'''
+return lerp(float3(.30, .265, .33), float3(.80, .72, .72), smoothstep(.38, .66, n))*1.19;'''
     graph.output(graph.code(code, {'V': graph.node('CameraVectorWS'), 'Noise': graph.texture_object('T_Noise')}, 3), MP.MP_EMISSIVE_COLOR)
     graph.save()
 
