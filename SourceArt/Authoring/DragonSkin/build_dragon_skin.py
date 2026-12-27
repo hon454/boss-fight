@@ -1,4 +1,4 @@
-# Builds the dragon's skin and eyes (Q-107, Q-108, Q-113): its textures, the skin nodes of M_Dragon and the values of its two instances.
+# Builds the dragon's skin and eyes (Q-107, Q-108, Q-113, Q-118): its textures, the skin nodes of M_Dragon and the values of its two instances.
 # Three steps. The first and the last run in the editor with Tools\Editor.ps1 python, the second with system Python:
 #   1. exec(open(unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_dir())+'SourceArt/Authoring/DragonSkin/build_dragon_skin.py', encoding='utf-8').read())
 #      result = export_dragon_skin()
@@ -28,6 +28,8 @@ SKIN_PARTS = ('Body', 'Wing')
 # The user chose the first three on 2026-12-27 from pictures (Q-046), and the look of the rest (Q-108).
 SKIN_VALUES = {
     'Skin Brightness': 1.3, 'Skin Dark Curve': 0.75, 'Skin Specular': 0.8,
+    # 1 leaves the color texture as it is. Horn Brightness works on the bone in A of _Surface. The user chose this look (Q-118).
+    'Horn Brightness': 1.0, 'Color Strength': 1.0,
     'Stain Strength': 1.0, 'Wing Transmission': 1.0,
     # Tiles across the whole UV range. About 23 m of body fit in it.
     'Detail Scale Tiles': 30.0, 'Detail Leather Tiles': 30.0, 'Detail Horn Tiles': 20.0, 'Large Scale Tiles': 7.0,
@@ -41,7 +43,9 @@ EYE_SWITCH = 'Eyes'
 EYE_GLOW_TINT = (1.0, 0.60, 0.30)
 # How much of the bumps lost at a distance goes to the roughness. At 1 the scales lose their shine at 17 m.
 SURFACE_COMPOSITE_POWER = 0.5
-WING_TINT = (1.15, 0.52, 0.27)
+WING_TINT = (1.10, 0.54, 0.30)
+# Set in the instances even where they equal the material's, so that they are ready to tune there.
+TUNED_IN_INSTANCES = {'Body': ('Horn Brightness', 'Color Strength', 'Eye Glow'), 'Wing': ('Horn Brightness', 'Color Strength')}
 # Parameter: (texture, sampler). %s is Body or Wing.
 SKIN_SAMPLES = {
     'BaseColor': ('T_Dragon_%s_C', 'COLOR'), 'Normal': ('T_Dragon_%s_N', 'NORMAL'), 'Skin Surface': ('T_Dragon_%s_Surface', 'MASKS'),
@@ -64,6 +68,7 @@ float large = Flat * LargeScaleStrength;
 return float3(tilt + (LargeScale.xy * 2 - 1) * large, height + (LargeScale.z - MEAN) * large * .5);'''.replace('MEAN', DETAIL_MEAN)
 # The stains must be the same as stain() in make_dragon_skin_textures.py, which keeps the mean brightness.
 SKIN_COLOR_CODE = '''const float3 weights = float3(.2126, .7152, .0722);
+Color = max(0, lerp(dot(Color, weights), Color, ColorStrength)) * lerp(1, HornBrightness, Bone);
 float3 stain = Stains * StainStrength;
 Color = lerp(Color, dot(Color, weights) * float3(1.05, 1, .93) * 1.5 + .034, stain.r * .85);
 Color = lerp(Color, Color * float3(.55, .5, .48), stain.g * .85);
@@ -227,8 +232,8 @@ def _build_skin(material):
         'Parts': (parts, 'RGB'), 'Membrane': (parts, 'A'), 'Flat': (stains, 'A'), 'Depth': (graph.node(unreal.MaterialExpressionPixelDepth), ''),
         'Scale': (tile['Detail Scale'], 'RGB'), 'Leather': (tile['Detail Leather'], 'RGB'), 'Horn': (tile['Detail Horn'], 'RGB'), 'LargeScale': (large, 'RGB'),
     }, ('Detail Scale Strength', 'Detail Leather Strength', 'Detail Horn Strength', 'Large Scale Strength', 'Detail Fade Start', 'Detail Fade End'))
-    color = graph.code(SKIN_COLOR_CODE, 3, {'Color': (texture['BaseColor'], 'RGB'), 'Stains': (stains, 'RGB'), 'Detail': (detail, '')},
-                       ('Stain Strength', 'Skin Brightness', 'Skin Dark Curve', 'Detail Color'))
+    color = graph.code(SKIN_COLOR_CODE, 3, {'Color': (texture['BaseColor'], 'RGB'), 'Bone': (surface, 'A'), 'Stains': (stains, 'RGB'), 'Detail': (detail, '')},
+                       ('Horn Brightness', 'Color Strength', 'Stain Strength', 'Skin Brightness', 'Skin Dark Curve', 'Detail Color'))
     normal = graph.code(SKIN_NORMAL_CODE, 3, {'Normal': (texture['Normal'], 'RGB'), 'Detail': (detail, '')})
     rough = graph.code(SKIN_ROUGHNESS_CODE, 1, {'Roughness': (surface, 'G'), 'Stains': (stains, 'RGB'), 'Detail': (detail, '')}, ('Stain Strength', 'Detail Roughness'))
     tint = graph.node(unreal.MaterialExpressionVectorParameter, parameter_name='Wing Tint', group='Skin', default_value=unreal.LinearColor(*WING_TINT, 1.0))
@@ -266,10 +271,10 @@ def _dress_instance(part):
     wanted = {'Emissive': unreal.load_asset(GLOW_TEXTURES[part]), **{name: unreal.load_asset('%s/%s' % (SKIN_TEXTURES, asset % part)) for name, (asset, _) in SKIN_SAMPLES.items()}}
     for name, texture in wanted.items():
         MEL.set_material_instance_texture_parameter_value(instance, name, texture)
+    for name in TUNED_IN_INSTANCES[part]:
+        MEL.set_material_instance_scalar_parameter_value(instance, name, SKIN_VALUES[name])
     if part == 'Body':
-        # Set here even where they equal the material's, so that they are ready to tune in the instance.
         MEL.set_material_instance_static_switch_parameter_value(instance, EYE_SWITCH, True)
-        MEL.set_material_instance_scalar_parameter_value(instance, 'Eye Glow', SKIN_VALUES['Eye Glow'])
         MEL.set_material_instance_vector_parameter_value(instance, 'Eye Glow Tint', unreal.LinearColor(*EYE_GLOW_TINT, 1.0))
     if part == 'Wing':
         overrides = instance.get_editor_property('base_property_overrides')

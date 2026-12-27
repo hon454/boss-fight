@@ -3,9 +3,11 @@
 # Reads what export_dragon_skin() wrote to context/out/build_dragon_skin/ and writes the pictures next to it. The same input gives the same
 # bytes: every random number has a fixed seed.
 #   T_Dragon_<part>_C        color. The painted scales do not lie on the sculpted ones, so they are blurred away and the grooves of the
-#                            normal map are drawn in their place. The mean brightness stays.
+#                            normal map are drawn in their place. Then the parts are told apart: the hue of the paint comes back stronger,
+#                            the horns turn to bright bone and the blotches of the wings return (Q-118). The mean brightness stays.
 #   T_Dragon_<part>_N        normal map. X comes from the alpha of the original (Q-107). Flat areas are raised a little.
-#   T_Dragon_<part>_Surface  R occlusion of the grooves, G roughness, B specular scale (0.5 leaves it as it is).
+#   T_Dragon_<part>_Surface  R occlusion of the grooves, G roughness, B specular scale (0.5 leaves it as it is), A bone: the horns and spikes
+#                            that Horn Brightness changes. R of _Parts also has the teeth and the claws, and misses half of the horns.
 #   T_Dragon_<part>_Parts    R horn and claws, G thick scales, B flesh and belly, A thin membrane.
 #   T_Dragon_<part>_Stains   R ash, G wet, B rust, A flat skin that gets large scales.
 #   T_Dragon_Body_E          the glow of the original, without the gray haze over the head and fainter in the grooves. None on the eyes: the
@@ -27,6 +29,12 @@ LUMINANCE = np.array([0.2126, 0.7152, 0.0722], np.float32)
 MAX_THICKNESS = 200.0       # cm
 # The stains are mixed in the material. SKIN_COLOR_CODE in build_dragon_skin.py must say the same. Here they only keep the mean brightness.
 ASH, WET, RUST = ((1.05, 1.0, 0.93), 1.5, 0.034, 0.85), ((0.55, 0.50, 0.48), 0.85), ((1.5, 0.85, 0.55), 0.8)
+# The material lifts what is darker than the first value with the second one, Skin Dark Curve.
+DARK, DARK_CURVE = 0.2, 0.75
+# The user chose the light one of three drafts (Q-118).
+HUE_STRENGTH, HORN_GAIN, SHOULDER_GAIN, BLOTCHES = 1.2, 2.1, 1.275, 0.4
+BRIGHTEST_BONE = 0.42       # linear. Brighter horns burn out in the sun of the arena.
+MOUTH_SHELL = 436           # triangles in the lining of the mouth
 
 
 def smooth(edge0, edge1, x):
@@ -168,6 +176,91 @@ def stain(color, ash, wet, rust):
     return mix(color, color * np.array(RUST[0], np.float32), rust[..., None] * RUST[1])
 
 
+def luminance_of(color):
+    return (color * LUMINANCE).sum(-1)
+
+
+def hue(*srgb):
+    # A color of luminance 1.
+    color = to_linear(np.array(srgb, np.float32) / 255)
+    return color / luminance_of(color)
+
+
+def recolor(mesh, triangle, painted, paint, position, up, horn, scale, membrane, stains, covered, slot):
+    # Keeps the light and dark of painted and gives it the hue of paint, the original. Works at SIZE and scales the finer picture by the result.
+    # Returns the color and the bone, without the teeth and the eyes.
+    before = np.dstack([resize(painted[..., i], SIZE, Image.BOX) for i in range(3)])
+    paint_light, soft_paint = luminance_of(paint), blur_color(paint, 4)
+    light = luminance_of(soft_paint)
+    warm = (soft_paint[..., 0] - soft_paint[..., 2]) / (light + 0.004)
+    ivory = smooth(0.022, 0.075, soft_paint[..., 0]) * smooth(0.35, 0.75, warm)
+    nothing = np.zeros((SIZE, SIZE), np.float32)
+
+    def on(*bones):
+        return mesh.of_bones(*bones)[triangle]
+
+    def region(sigma, *bones):
+        return blur(on(*bones), sigma)
+    if slot == 0:
+        shell = mesh.shell_sizes[triangle]
+        loose, head = shell <= 1000, on('Head', 'Jaw')
+        eye = on('Eye_l', 'Eye_r') & loose
+        across, down = np.meshgrid(np.arange(SIZE) / SIZE, np.arange(SIZE) / SIZE)
+        lip = blur((across > 0.095) & (across < 0.17) & (down > 0.18) & (down < 0.27), 2)
+        whole = eye | on('Tongue') | (loose & head) | (shell == MOUTH_SHELL)
+        kept = np.maximum.reduce([np.clip(blur(whole, 1.2) * 1.6, 0, 1), whole, lip])
+        # The paint of the horns is dark at their roots, so close to the head less ivory is enough. Not around the eyes.
+        from_eye = np.linalg.norm(np.abs(position) - np.abs(position[eye]).mean(0), axis=2)
+        away = smooth(14, 26, from_eye)
+        roots = smooth(0.009, 0.032, soft_paint[..., 0]) * smooth(0.25, 0.6, warm) * on('Head') * away * (position[..., 2] > 300)
+        bone = np.maximum(ivory * region(3, 'Head', 'Jaw', 'Neck') * np.where(head, away, 1), blur(roots, 2)) * (1 - lip)
+        bone = np.maximum(bone, ivory * region(3, 'Spine_03', 'Neck_01'))
+        shoulder = ivory * region(3, 'Clavicle', 'Upperarm', 'Chest', 'UpperChest', 'Wing_Clavicle', 'Wing_01', 'Lowerarm') * (1 - bone)
+        claw = horn * (light < 0.02)
+        snout = region(10, 'Head', 'Jaw') * (1 - bone)
+        neck = region(18, 'Neck', 'Spine_03') * smooth(-0.75, 0, up) * (1 - bone)
+        limb = region(12, 'Upperarm', 'Lowerarm', 'Hand', 'Carpals', 'Meta', 'Middle', 'Index', 'Thumb', 'Tarsus', 'Calf', 'Ball', 'Toe', 'Thigh', 'Clavicle')
+        limb = limb * (1 - shoulder) * (1 - claw) * (1 - bone) * np.where(on('Thigh'), 0.5, 1)
+        pink = nothing
+    else:
+        kept = claw = snout = neck = limb = nothing
+        bone = horn
+        shoulder = ivory * region(3, 'Wing_01', 'Wing_Clav', 'Upperarm', 'Clavicle') * (1 - bone)
+        pink = np.clip(membrane + 0.35 * scale, 0, 1) * (1 - bone) * (1 - shoulder)
+
+    tone = soft_paint / (light[..., None] + 0.0015)
+    tone = tone / np.maximum(luminance_of(tone), 0.2)[..., None]
+    tone = np.clip(1 + (tone - 1) * HUE_STRENGTH, 0.12, 5)
+    tone[..., 1] = np.minimum(tone[..., 1], (tone[..., 0] + tone[..., 2]) / 2 + 0.03)   # never green
+    for target, share in ((hue(92, 58, 76), 0.055 * neck), (hue(148, 84, 78), 0.07 * limb), (hue(56, 60, 76), 0.09 * snout), (hue(180, 114, 82), 0.07 * shoulder),
+                          (hue(156, 137, 138), 0.15 * pink), (hue(226, 203, 172), bone), (1, claw)):
+        tone = mix(tone, target, np.clip(share, 0, 1)[..., None])
+    tone = tone / luminance_of(tone)[..., None]
+
+    def around(image, sigma):
+        return blur(image * covered, sigma) / np.maximum(blur(covered, sigma), 0.05)
+    blotch = np.clip(around(light, 5) / (around(paint_light, 190) + 1e-4), 0.55, 1.7) ** BLOTCHES
+    gain = (1 + (HORN_GAIN - 1) * bone + (SHOULDER_GAIN - 1) * shoulder) * mix(1, blotch, membrane)
+    after = tone * (luminance_of(before) * gain)[..., None]
+    after = after * np.minimum(1, BRIGHTEST_BONE / np.maximum(luminance_of(after), 1e-4))[..., None]
+    after = mix(after, before, kept[..., None])
+
+    def seen(color):
+        value = np.maximum(luminance_of(stain(color, *stains))[covered], 1e-4)
+        return (value * np.maximum(1, (value / DARK) ** (DARK_CURVE - 1))).mean()
+    # The skin gives back the light that the horns took.
+    rest, wanted = ((1 - bone) * (1 - kept))[..., None], seen(before)
+    for _ in range(4):
+        after = after * mix(1, (wanted / seen(after)) ** 1.3, rest)
+
+    def full(image):
+        return resize(image, COLOR_SIZE, Image.BILINEAR)[..., None]
+    light_after = luminance_of(after)
+    ratio = np.clip(full(light_after / np.maximum(luminance_of(before), 1e-5)), 0, 6)
+    tone = np.dstack([full(after[..., i] / np.maximum(light_after, 1e-5)) for i in range(3)])
+    return mix(tone * luminance_of(painted)[..., None] * ratio, painted, full(kept)), bone * (1 - kept)
+
+
 def make_part(mesh, slot, part):
     field, triangle, covered = mesh.draw(slot, np.c_[mesh.positions, mesh.normals, mesh.thickness])
     # Mirrored: the user chose the stains from pictures made with the left and the right this way around.
@@ -227,7 +320,6 @@ def make_part(mesh, slot, part):
     rough = np.clip(np.where(eye, 0.12, np.where(tongue, 0.34, rough)), 0.12, 0.95)
     occlusion = np.where(eye, 1, np.clip(1 - 0.62 * gap - 0.25 * smooth(0.3, -2.0, large), 0.18, 1))
     specular = np.where(eye, 0.7, np.clip(0.50 + 0.30 * horn + (0.36 * scale + 0.06 * flesh) * peak + 0.28 * worn - 0.34 * gap, 0, 1))
-    save('T_Dragon_%s_Surface' % part, occlusion, rough, specular)
     save('T_Dragon_%s_Parts' % part, *(resize(m, MASK_SIZE, Image.BOX) for m in (horn, scale, flesh, membrane)))
 
     gain = 1.1 + 0.6 * flat + 0.25 * head
@@ -263,6 +355,8 @@ def make_part(mesh, slot, part):
     for _ in range(3):
         painted = painted * (wanted / (stain(painted, *stains) * LUMINANCE).sum(2)[inside].mean())
     painted = np.where(full(eye)[..., None] > 0.5, color, painted)
+    painted, bone = recolor(mesh, triangle, painted, small, position, up, horn, scale, membrane, (ash, wet, rust), covered, slot)
+    save('T_Dragon_%s_Surface' % part, occlusion, rough, specular, bone)
     save('T_Dragon_%s_C' % part, *(to_srgb(painted[..., i]) for i in range(3)))
 
     if slot == 0:
