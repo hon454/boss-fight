@@ -16,6 +16,7 @@ public class BossFightTuning : ModuleRules
 			"BossFight",
 			"CommonInput",
 			"CommonUI",
+			"EnhancedInput",
 			"GameplayAbilities",
 			"GameplayStateTreeModule",
 			"GameplayTags",

@@ -32,6 +32,9 @@ public:
 #if !UE_BUILD_SHIPPING
 	// For the cheats that stop the tree in the middle of the fight.
 	void SetEngagedWithoutTree(bool bEngaged) { bEngagedWithoutTree = bEngaged; }
+
+	// For the fight bot. Null between attacks.
+	const UBFBossAttackDefinition* GetCurrentAttack() const;
 #endif
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat")

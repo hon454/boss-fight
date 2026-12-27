@@ -1,0 +1,132 @@
+<#
+.SYNOPSIS
+  Lets the fight bot (Source/BossFightTuning/BFFightBotSubsystem.h) fight the boss in a packaged Development game.
+
+.DESCRIPTION
+  The bot fights by itself, writes one JSON record and ends the game. One fight in the middle is without invulnerability,
+  so that the bot dies and retries. The script checks how the game ended and the record, and prints one line per fight.
+  The game gets its own user folder, so the settings and saves of the user stay as they are, and it plays no sound.
+  It holds the capture lock (G:\BossFightShared\Notes\RECORDING.lock) while the game runs.
+
+  Exit codes
+    0   All fights are done and recorded at the wanted settings.
+    1   The game crashed, ended early or left no complete record.
+    2   The run did not start: no package, no commit, or another capture holds the lock.
+    3   The bot got stuck. The record says where ("stall").
+    4   The bot never lost, so the death and the retry were not seen.
+    5   The fights are done, but not at the wanted resolution, quality or frame rate limit.
+
+.PARAMETER Package
+  The folder with BossFight.exe. Default: Saved\Packages\Win64-Development of this workspace.
+.PARAMETER Commit
+  The commit of the package. Default: the first line of BUILD.txt in the package.
+.PARAMETER Fights
+  How many fights. With 1 the bot does not have to lose.
+.PARAMETER Out
+  The folder of the record, the log and the game's user folder. Default: context\out\fight-bot\<time>.
+.PARAMETER Window
+  Shows the game in a window. Without it the game renders off screen.
+.PARAMETER Csv
+  Also writes the engine's CSV of each fight.
+.PARAMETER GameArgs
+  More arguments for the game, for example -BFBotSeed=2, or -BFBotHoldAttacks to see the stall.
+
+.EXAMPLE
+  powershell -NoProfile -ExecutionPolicy Bypass -File Tools\Run-FightBot.ps1
+.EXAMPLE
+  powershell -NoProfile -ExecutionPolicy Bypass -File Tools\Run-FightBot.ps1 -Fights 1 -Window -Csv
+.EXAMPLE
+  powershell -NoProfile -ExecutionPolicy Bypass -File Tools\Run-FightBot.ps1 -Fights 1 -GameArgs:-BFBotHoldAttacks
+  # The colon keeps PowerShell from reading the value as a parameter.
+#>
+[CmdletBinding()]
+param(
+    [string]$Package,
+    [string]$Commit,
+    [ValidateRange(1, 100)][int]$Fights = 5,
+    [string]$Out,
+    [switch]$Window,
+    [switch]$Csv,
+    [string[]]$GameArgs = @()
+)
+
+$ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot 'lib\BossFightTools.ps1')
+
+$ws = Get-BFWorkspace -Path (Join-Path $PSScriptRoot '..')
+if (-not $Package) { $Package = Join-Path $ws.Root 'Saved\Packages\Win64-Development' }
+$Package = ConvertTo-BFPath $Package
+# BossFight.exe at the top only starts this one, and its PID and exit code are not the game's.
+$exe = Join-Path $Package 'BossFight\Binaries\Win64\BossFight.exe'
+if (-not (Test-Path $exe)) { Exit-BF "No packaged game: $exe" 2 }
+if (-not $Commit) {
+    $buildFile = Join-Path $Package 'BUILD.txt'
+    if (-not (Test-Path $buildFile)) { Exit-BF "No BUILD.txt in $Package. Give the commit of the package with -Commit." 2 }
+    $Commit = "$(Get-Content $buildFile -TotalCount 1)".Trim()
+    if (-not $Commit) { Exit-BF "$buildFile is empty. Write the commit of the package on its first line, or give it with -Commit." 2 }
+}
+if (-not $Out) { $Out = Join-Path $ws.Root ('context\out\fight-bot\{0:yyyy-MM-dd-HHmmss}' -f (Get-Date)) }
+$Out = ConvertTo-BFPath $Out
+$null = New-Item -ItemType Directory -Force $Out
+$recordFile = Join-Path $Out 'record.json'
+$log = Join-Path $Out 'game.log'
+if (Test-Path $recordFile) { Remove-Item $recordFile }
+
+$others = @(Get-Process -Name 'UnrealEditor', 'UnrealEditor-Cmd', 'BossFight', 'BossFight-Win64-*' -ErrorAction SilentlyContinue)
+$note = 'other-unreal-processes={0}' -f $others.Count
+
+$argList = @('/Game/_BossFight/Maps/Arena', '-windowed', '-ResX=2560', '-ResY=1440', '-ForceRes', '-unattended', '-nosplash', '-BFSpeaker=0',
+    ('-userdir="{0}"' -f (Join-Path $Out 'user')), ('-abslog="{0}"' -f $log), "-BFFightBot=$Fights", ('-BFBotRecord="{0}"' -f $recordFile),
+    ('-BFBotCommit="{0}"' -f $Commit), "-BFBotNote=$note")
+if (-not $Window) { $argList += '-RenderOffscreen' }
+if ($Csv) { $argList += '-BFBotCsv' }
+$argList += $GameArgs
+
+$locks = @(Get-BFRecordingLocks)
+if ($locks.Count -gt 0) { Exit-BF ('Another capture is running: {0}' -f "$(Get-Content -Raw $locks[0].FullName)".Trim()) 2 }
+$lock = Join-Path (Get-BFSharedRoot) 'Notes\RECORDING.lock'
+
+Write-Host "Game: $exe"
+Write-Host "Out: $Out"
+$start = Get-Date
+$game = Start-Process $exe -ArgumentList $argList -PassThru
+# Without the handle, Windows PowerShell 5.1 loses the exit code.
+$null = $game.Handle
+$ended = $false
+try {
+    [System.IO.File]::WriteAllText($lock, (Get-BFRecordingLockLine -Session 'fight bot' -Workspace $ws.Root -ProcessId $game.Id), $script:BFUtf8NoBom)
+    # The bot ends a fight after 15 minutes at the latest.
+    $ended = $game.WaitForExit((5 + 17 * $Fights) * 60 * 1000)
+} finally {
+    if (-not $game.HasExited) { Stop-Process -Id $game.Id -Force -ErrorAction SilentlyContinue }
+    if ((Test-Path $lock) -and (Get-Content -Raw $lock) -match ('pid {0}\s*$' -f $game.Id)) { Remove-Item $lock }
+}
+$code = if ($ended) { $game.ExitCode } else { $null }
+Write-Host ('Game exit code {0} after {1:N0} s' -f $(if ($ended) { $code } else { '(killed: timeout)' }), ((Get-Date) - $start).TotalSeconds)
+
+if (Test-Path $log) {
+    Select-String -Path $log -Pattern 'Fatal error|Ensure condition failed|Assertion failed|Unhandled Exception|Critical error' | Select-Object -First 10 | ForEach-Object { Write-Host ('LOG: ' + $_.Line) }
+}
+if (-not (Test-Path $recordFile)) { Exit-BF "The game ended without a record. Log: $log" 1 }
+$record = [System.IO.File]::ReadAllText($recordFile, $script:BFUtf8NoBom) | ConvertFrom-Json
+$index = 0
+foreach ($f in $record.fights) {
+    $index++
+    $attacks = 0
+    foreach ($a in $f.attacks.PSObject.Properties) { $attacks += $a.Value }
+    Write-Host ('fight {0}: {1} mortal={2} seconds={3} attacks={4} hitches={5} 1%low={6} average={7}' -f $index, $f.result, $f.mortal, $f.seconds, $attacks, $f.hitchCount, $f.onePercentLowFps, $f.averageFps)
+}
+Write-Host "Record: $recordFile"
+
+if ($record.result -eq 'stuck' -and $code -eq 2) { Exit-BF ('The bot got stuck: {0}' -f ($record.stall | ConvertTo-Json -Compress)) 3 }
+if ($record.result -eq 'neverLost' -and $code -eq 4) { Exit-BF 'The bot never lost.' 4 }
+if ($code -ne 0 -or $record.result -ne 'finished' -or $index -ne $Fights) {
+    Exit-BF ("The game did not finish its fights: result={0} fights={1}/{2}. Log: {3}" -f $record.result, $index, $Fights, $log) 1
+}
+if ($record.unusedAttacks.Count -gt 0) { Write-Host ('Attacks that the boss never did: {0}' -f ($record.unusedAttacks -join ', ')) }
+$s = $record.settings
+if ($s.resolution -ne '2560x1440' -or $s.qualityLevel -ne '3' -or $s.frameRateLimit -ne '60') {
+    Exit-BF ('Wrong settings: resolution={0} quality={1} limit={2}' -f $s.resolution, $s.qualityLevel, $s.frameRateLimit) 5
+}
+Write-Host 'OK'
+exit 0

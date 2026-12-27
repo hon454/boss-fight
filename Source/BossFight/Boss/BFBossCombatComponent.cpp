@@ -58,6 +58,16 @@ bool UBFBossCombatComponent::IsAttacking() const
 	return ASC && ASC->HasMatchingGameplayTag(BFGameplayTags::State_Attack);
 }
 
+#if !UE_BUILD_SHIPPING
+const UBFBossAttackDefinition* UBFBossCombatComponent::GetCurrentAttack() const
+{
+	UAbilitySystemComponent* ASC = IsAttacking() ? UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(GetOwner()) : nullptr;
+	const FGameplayAbilitySpec* Spec = ASC ? ASC->FindAbilitySpecFromClass(UBFBossAttackAbility::StaticClass()) : nullptr;
+	const UBFBossAttackAbility* Ability = Spec ? Cast<UBFBossAttackAbility>(Spec->GetPrimaryInstance()) : nullptr;
+	return Ability ? Ability->GetCurrentAttack() : nullptr;
+}
+#endif
+
 bool UBFBossCombatComponent::IsDead() const
 {
 	const UAbilitySystemComponent* ASC = UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(GetOwner());
