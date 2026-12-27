@@ -1,10 +1,10 @@
-# Builds the dragon's skin (Q-107, Q-108): its textures, the skin nodes of M_Dragon and the values of its two instances.
+# Builds the dragon's skin and eyes (Q-107, Q-108, Q-113): its textures, the skin nodes of M_Dragon and the values of its two instances.
 # Three steps. The first and the last run in the editor with Tools\Editor.ps1 python, the second with system Python:
 #   1. exec(open(unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_dir())+'SourceArt/Authoring/DragonSkin/build_dragon_skin.py', encoding='utf-8').read())
 #      result = export_dragon_skin()
 #   2. python SourceArt/Authoring/DragonSkin/make_dragon_skin_textures.py
 #   3. the exec line again, then: result = build_dragon_skin()
-# To change only the values of the material, run step 3 with build_dragon_skin(textures=False).
+# To change only the values of the material, run step 3 with build_dragon_skin(textures=False). A list of names imports only those textures.
 # The pictures between the steps stay in context/out/build_dragon_skin/. Content/Fab/UltimateDragonBoss stays as it is.
 # The skin of M_Dragon: stains on the color, then brightness, then tiled detail for close range by the part of the body. A second, larger
 # layer of scales lies where the sculpted skin is flat, and it stays at a distance. The wings are Two Sided Foliage, so light shines through.
@@ -12,6 +12,8 @@
 # and the nodes of the camera fade, and the camera fade links its specular to the skin's node when there is one. So the two scripts
 # can run in any order, and again. Every run removes the skin's own nodes and makes them anew. The inside of the body reads the skin color
 # too, but its flat share is INSIDE_SKIN in that script.
+# The eyes: a clear iris that glows a little and a black pupil. Both eyes share one circle of the UVs of the body. The switch Eyes is on in
+# MI_Dragon_Body only, so the wings do not pay for it. The glow goes in before the camera fade, so it leaves with the head.
 import json
 import os
 import unreal
@@ -32,7 +34,11 @@ SKIN_VALUES = {
     'Detail Scale Strength': 1.0, 'Detail Leather Strength': 1.1, 'Detail Horn Strength': 0.8, 'Large Scale Strength': 1.3,
     'Detail Roughness': 0.55, 'Detail Color': 1.0,
     'Detail Fade Start': 600.0, 'Detail Fade End': 3200.0,
+    # The user chose these from pictures (Q-113). Pupil Specular is the share of Eye Specular the pupil keeps: a bright floor or sky makes it gray.
+    'Eye Glow': 0.5, 'Eye Color': 1.1, 'Eye Roughness': 0.08, 'Eye Specular': 0.25, 'Eye Pupil Specular': 0.2,
 }
+EYE_SWITCH = 'Eyes'
+EYE_GLOW_TINT = (1.0, 0.60, 0.30)
 # How much of the bumps lost at a distance goes to the roughness. At 1 the scales lose their shine at 17 m.
 SURFACE_COMPOSITE_POWER = 0.5
 WING_TINT = (1.15, 0.52, 0.27)
@@ -71,6 +77,19 @@ SKIN_SPECULAR_CODE = 'return SkinSpecular * Scale * 2;'
 # The inside of the body, which the camera fade shows, takes no light.
 SKIN_TRANSMISSION_CODE = 'return Side < 0 ? 0 : saturate(Color * WingTint * WingTransmission * Membrane);'
 
+# X: the eyeball. Y: the iris inside it. Circles in the UVs of the body, measured on the mesh and on the color texture.
+EYE_MASK_CODE = '''float2 p = frac(UV);
+return float2(1 - smoothstep(.0398, .0404, length(p - float2(.0408, .0410))), 1 - smoothstep(.0225, .0305, length(p - float2(.0393, .0409))));'''
+# 0 in the pupil, 1 on the iris. Paint is the color before the skin nodes, which would lift the black of the pupil.
+EYE_IRIS_CODE = 'float iris = smoothstep(.015, .10, dot(Paint, float3(.2126, .7152, .0722)));\n'
+EYE_COLOR_CODE = EYE_IRIS_CODE + 'return lerp(Skin, Paint * EyeColor * lerp(.15, 1, iris), Mask.x);'
+EYE_GLOW_CODE = EYE_IRIS_CODE + 'return lerp(Skin, Paint * EyeGlowTint * iris * Mask.y * EyeGlow, Mask.x);'
+# The specular is multiplied by the camera fade's own (SPECULAR) after this.
+EYE_SPECULAR_CODE = EYE_IRIS_CODE + 'return lerp(Skin, EyeSpecular / %s * lerp(EyePupilSpecular, 1, iris), Mask.x);' % SPECULAR
+EYE_ROUGHNESS_CODE = 'return lerp(Skin, EyeRoughness, Mask.x);'
+# The eye of the normal map is rough and breaks the reflection into dots.
+EYE_NORMAL_CODE = 'return normalize(lerp(Skin, float3(0, 0, 1), Mask.x));'
+
 
 def export_dragon_skin():
     os.makedirs(SKIN_OUTPUT, exist_ok=True)
@@ -102,13 +121,14 @@ def export_dragon_skin():
     return {'vertices': len(vertices), 'triangles': len(triangles), 'folder': SKIN_OUTPUT}
 
 
-def _import_skin_textures():
+def _import_skin_textures(only=None):
     compression, group = unreal.TextureCompressionSettings, unreal.TextureGroup
     original = unreal.load_asset(SKIN_SOURCE + 'T_Dragon_Body_EM')
     glow = tuple(original.get_editor_property(key) for key in ('srgb', 'compression_settings', 'lod_group'))
     kinds = {'_E': glow, '_C': (True, compression.TC_DEFAULT, group.TEXTUREGROUP_WORLD), '_N': (False, compression.TC_NORMALMAP, group.TEXTUREGROUP_WORLD_NORMAL_MAP),
              '_Surface': (False, compression.TC_MASKS, group.TEXTUREGROUP_WORLD)}
     names = ['T_Dragon_%s' % part + kind for part in SKIN_PARTS for kind in ('_C', '_N', '_Surface', '_Parts', '_Stains')] + ['T_Dragon_Body_E'] + list(DETAIL_SAMPLES.values())
+    names = [name for name in names if not only or name in only]
     missing = [name for name in names if not os.path.exists(SKIN_OUTPUT + name + '.png')]
     if missing:
         raise RuntimeError('run make_dragon_skin_textures.py first, missing: ' + ', '.join(missing))
@@ -145,7 +165,7 @@ class _SkinGraph:
 
     def parameter(self, name):
         if name not in self.parameters:
-            self.parameters[name] = self.node(unreal.MaterialExpressionScalarParameter, parameter_name=name, group='Skin', default_value=SKIN_VALUES[name])
+            self.parameters[name] = self.node(unreal.MaterialExpressionScalarParameter, parameter_name=name, group='Eyes' if name.startswith('Eye') else 'Skin', default_value=SKIN_VALUES[name])
         return self.parameters[name], ''
 
     def sample(self, name, texture, sampler, tiles=None):
@@ -170,6 +190,13 @@ class _SkinGraph:
             _link(source, output, made, name)
         return made
 
+    def eyes(self, code, size, skin, inputs, parameters=()):
+        # The skin, or with the switch the skin and the eyes. The skin stays the second input: _build_skin looks for it there.
+        switch = self.node(unreal.MaterialExpressionStaticSwitchParameter, parameter_name=EYE_SWITCH, group='Eyes', default_value=False)
+        _link(self.code(code, size, {'Skin': skin, **inputs}, parameters), '', switch, 'True')
+        _link(*skin, switch, 'False')
+        return switch
+
 
 def _build_skin(material):
     P = unreal.MaterialProperty
@@ -178,6 +205,12 @@ def _build_skin(material):
     if specular and specular.get_editor_property('desc') == SKIN_NOTE:
         own = MEL.get_inputs_for_material_expression(material, specular)[0]
         own_output = MEL.get_input_node_output_name_for_material_expression(specular, own) if own else ''
+    glow_source = fade['own_outside'] if fade else None
+    glow = MEL.get_inputs_for_material_expression(material, glow_source)[0] if fade else MEL.get_material_property_input_node(material, P.MP_EMISSIVE_COLOR)
+    glow_output = MEL.get_input_node_output_name_for_material_expression(glow_source, glow) if fade else MEL.get_material_property_input_node_output_name(material, P.MP_EMISSIVE_COLOR)
+    if glow.get_editor_property('desc') == SKIN_NOTE:
+        switch, glow = glow, MEL.get_inputs_for_material_expression(material, glow)[1]
+        glow_output = MEL.get_input_node_output_name_for_material_expression(switch, glow)
     # Everything of an earlier run goes, and so do the textures this skin replaces.
     names = (*SKIN_SAMPLES, 'Roughness', 'AmbientOcclusion')
     for node in MEL.get_material_expressions(material):
@@ -200,17 +233,27 @@ def _build_skin(material):
     rough = graph.code(SKIN_ROUGHNESS_CODE, 1, {'Roughness': (surface, 'G'), 'Stains': (stains, 'RGB'), 'Detail': (detail, '')}, ('Stain Strength', 'Detail Roughness'))
     tint = graph.node(unreal.MaterialExpressionVectorParameter, parameter_name='Wing Tint', group='Skin', default_value=unreal.LinearColor(*WING_TINT, 1.0))
     through = graph.code(SKIN_TRANSMISSION_CODE, 3, {'Color': (color, ''), 'WingTint': (tint, ''), 'Membrane': (parts, 'A'), 'Side': (graph.node(unreal.MaterialExpressionTwoSidedSign), '')}, ('Wing Transmission',))
+    eye = {'Mask': (graph.code(EYE_MASK_CODE, 2, {'UV': (graph.node(unreal.MaterialExpressionTextureCoordinate), '')}), '')}
+    painted = {'Paint': (texture['BaseColor'], 'RGB'), **eye}
     # The camera fade links its own specular to A of this node.
     shine = graph.node(unreal.MaterialExpressionMultiply, const_a=SPECULAR)
     if own:
         _link(own, own_output, shine, 'A')
-    _link(graph.code(SKIN_SPECULAR_CODE, 1, {'Scale': (surface, 'B')}, ('Skin Specular',)), '', shine, 'B')
+    skin_specular = graph.code(SKIN_SPECULAR_CODE, 1, {'Scale': (surface, 'B')}, ('Skin Specular',))
+    _link(graph.eyes(EYE_SPECULAR_CODE, 1, (skin_specular, ''), painted, ('Eye Specular', 'Eye Pupil Specular')), '', shine, 'B')
 
+    eye_tint = graph.node(unreal.MaterialExpressionVectorParameter, parameter_name='Eye Glow Tint', group='Eyes', default_value=unreal.LinearColor(*EYE_GLOW_TINT, 1.0))
+    seen = graph.eyes(EYE_COLOR_CODE, 3, (color, ''), painted, ('Eye Color',))
+    glow = graph.eyes(EYE_GLOW_CODE, 3, (glow, glow_output), {**painted, 'EyeGlowTint': (eye_tint, '')}, ('Eye Glow',))
+    normal = graph.eyes(EYE_NORMAL_CODE, 3, (normal, ''), eye)
+    rough = graph.eyes(EYE_ROUGHNESS_CODE, 1, (rough, ''), eye, ('Eye Roughness',))
     if fade:
-        _link(color, '', fade['base'], 'A')
+        _link(seen, '', fade['base'], 'A')
         _link(color, '', fade['inside_texture'], 'A')
+        _link(glow, '', fade['own_outside'], 'A')
     else:
-        _connect(material, color, '', P.MP_BASE_COLOR)
+        _connect(material, seen, '', P.MP_BASE_COLOR)
+        _connect(material, glow, '', P.MP_EMISSIVE_COLOR)
     for node, output, prop in ((normal, '', P.MP_NORMAL), (rough, '', P.MP_ROUGHNESS), (surface, 'R', P.MP_AMBIENT_OCCLUSION), (shine, '', P.MP_SPECULAR), (through, '', P.MP_SUBSURFACE_COLOR)):
         _connect(material, node, output, prop)
     _save(material)
@@ -223,6 +266,11 @@ def _dress_instance(part):
     wanted = {'Emissive': unreal.load_asset(GLOW_TEXTURES[part]), **{name: unreal.load_asset('%s/%s' % (SKIN_TEXTURES, asset % part)) for name, (asset, _) in SKIN_SAMPLES.items()}}
     for name, texture in wanted.items():
         MEL.set_material_instance_texture_parameter_value(instance, name, texture)
+    if part == 'Body':
+        # Set here even where they equal the material's, so that they are ready to tune in the instance.
+        MEL.set_material_instance_static_switch_parameter_value(instance, EYE_SWITCH, True)
+        MEL.set_material_instance_scalar_parameter_value(instance, 'Eye Glow', SKIN_VALUES['Eye Glow'])
+        MEL.set_material_instance_vector_parameter_value(instance, 'Eye Glow Tint', unreal.LinearColor(*EYE_GLOW_TINT, 1.0))
     if part == 'Wing':
         overrides = instance.get_editor_property('base_property_overrides')
         overrides.set_editor_property('override_shading_model', True)
@@ -232,12 +280,14 @@ def _dress_instance(part):
     used = {name: MEL.get_material_instance_texture_parameter_value(instance, name) for name in wanted}
     if used != wanted:
         raise RuntimeError('%s reads %s' % (instance.get_name(), used))
+    if MEL.get_material_instance_static_switch_parameter_value(instance, EYE_SWITCH) != (part == 'Body'):
+        raise RuntimeError('%s has the wrong switch %s' % (instance.get_name(), EYE_SWITCH))
     unreal.EditorAssetLibrary.save_loaded_asset(instance, False)
     return {name: texture.get_name() for name, texture in used.items()}
 
 
 def build_dragon_skin(textures=True):
-    report = {'textures': _import_skin_textures() if textures else 'kept'}
+    report = {'textures': _import_skin_textures(None if textures is True else textures) if textures else 'kept'}
     material = unreal.load_asset('%s/%s' % (DRAGON_FOLDER, DRAGON_MATERIAL))
     if not material:
         raise RuntimeError('missing %s/%s' % (DRAGON_FOLDER, DRAGON_MATERIAL))

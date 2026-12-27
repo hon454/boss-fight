@@ -8,7 +8,8 @@
 #   T_Dragon_<part>_Surface  R occlusion of the grooves, G roughness, B specular scale (0.5 leaves it as it is).
 #   T_Dragon_<part>_Parts    R horn and claws, G thick scales, B flesh and belly, A thin membrane.
 #   T_Dragon_<part>_Stains   R ash, G wet, B rust, A flat skin that gets large scales.
-#   T_Dragon_Body_E          the glow of the original, without the gray haze over the head and fainter in the grooves. The eyes keep theirs.
+#   T_Dragon_Body_E          the glow of the original, without the gray haze over the head and fainter in the grooves. None on the eyes: the
+#                            gray there lay over the pupil and the iris, and the material makes their glow from the color (Q-113).
 #   T_Dragon_Detail_*        tiles for close range. R and G normal, B height.
 import json
 import pathlib
@@ -266,7 +267,7 @@ def make_part(mesh, slot, part):
 
     if slot == 0:
         glow = np.asarray(Image.open(FOLDER / 'T_Dragon_Body_EM.tga').convert('RGB').resize((MASK_SIZE, MASK_SIZE))).astype(np.float32) / 255
-        kept = np.where(eye, 1, np.clip(shade, 0.35, 1.25) * (1 - 0.95 * blur(np.maximum(head, tongue), 4)))
+        kept = np.where(eye, 0, np.clip(shade, 0.35, 1.25) * (1 - 0.95 * blur(np.maximum(head, tongue), 4)))
         kept = resize(kept, MASK_SIZE, Image.BOX)
         save('T_Dragon_Body_E', *(glow[..., i] * kept for i in range(3)))
 
