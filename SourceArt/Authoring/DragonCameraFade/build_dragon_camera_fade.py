@@ -13,6 +13,7 @@
 # The numbers of the material live in MPC_DragonCameraFade. The player's MF_CameraFade and MPC_PlayerCameraFade are not touched; this
 # script only borrows the helpers of build_player_camera_fade.py. M_Dragon is Masked and takes the dithered mask as its opacity mask.
 # MI_Dragon_Body and MI_Dragon_Wing inherit it.
+# DragonSkin/build_dragon_skin.py puts the skin color and the skin specular in the same material. The two run in any order.
 # Every step checks what is already there, so the script can run again. Build the C++ first: it has UBFBossCameraFadeSettings.
 import unreal
 
@@ -33,7 +34,8 @@ DRAGON_DISTANCES = {
     'Inside Glow': 0.22, 'Inside Skin Share': 0.5,
     'Inside Root Half Width': 220.0, 'Inside Root End': 400.0, 'Inside Root Bottom': 380.0,
 }
-# Linear. The mean of the skin on the chest.
+# Linear. The mean of the skin on the chest before build_dragon_skin.py brightens it. The texture share is brighter through that script. In
+# the Arena the inside has about half the screen brightness of the skin around it, as before the skin changed (Q-107).
 INSIDE_SKIN = (0.06, 0.043, 0.038)
 HEAD_PARAMETER = 'Head Hidden'
 HEAD_PRIMITIVE_DATA_INDEX = 0
@@ -53,6 +55,8 @@ OUTSIDE_CODE = 'return Side < 0 ? 0 : 1;'
 SPECULAR = 0.5
 INSIDE_COLOR_PARAMETERS = ('Inside Glow', 'Inside Skin Share', 'Inside Root Half Width', 'Inside Root End', 'Inside Root Bottom')
 INSIDE_NOTE = 'Camera fade: inside of the body'
+# On the nodes of build_dragon_skin.py.
+SKIN_NOTE = 'Dragon skin'
 DRAGON_SETTINGS = 'DA_Dragon_CameraFade'
 DRAGON_SETTINGS_VALUES = {
     'hidden_parameter': HEAD_PARAMETER,
@@ -143,18 +147,27 @@ def _connect(material, node, output, prop):
         raise RuntimeError('could not connect %s to %s of %s' % (output, prop, DRAGON_MATERIAL))
 
 
+def _inside_nodes(material):
+    # The nodes _light_only_outside made in an earlier run, or None.
+    base = MEL.get_material_property_input_node(material, unreal.MaterialProperty.MP_BASE_COLOR)
+    if base.get_editor_property('desc') != INSIDE_NOTE:
+        return None
+    glow = MEL.get_material_property_input_node(material, unreal.MaterialProperty.MP_EMISSIVE_COLOR)
+    own_outside, inside = MEL.get_inputs_for_material_expression(material, glow)[:2]
+    return {'base': base, 'glow': glow, 'own_outside': own_outside, 'inside': inside,
+            'inside_texture': MEL.get_inputs_for_material_expression(material, inside)[0]}
+
+
 def _light_only_outside(material, call):
     # Base color = the texture x Outside. Emissive = the dragon's own glow x Outside + the texture x Inside Glow + Inside Skin.
     # Rebuilding the function in place drops the links of the call. The nodes here keep theirs to the textures, so a second run finds
     # them by the note on them and links the call again.
     color, emissive, specular = unreal.MaterialProperty.MP_BASE_COLOR, unreal.MaterialProperty.MP_EMISSIVE_COLOR, unreal.MaterialProperty.MP_SPECULAR
-    base = MEL.get_material_property_input_node(material, color)
-    if base.get_editor_property('desc') == INSIDE_NOTE:
-        glow = MEL.get_material_property_input_node(material, emissive)
-        own_outside, inside = MEL.get_inputs_for_material_expression(material, glow)[:2]
-        inside_texture = MEL.get_inputs_for_material_expression(material, inside)[0]
+    nodes = _inside_nodes(material)
+    if nodes:
+        base, glow, own_outside, inside, inside_texture = (nodes[name] for name in ('base', 'glow', 'own_outside', 'inside', 'inside_texture'))
     else:
-        texture, texture_output = base, MEL.get_material_property_input_node_output_name(material, color)
+        texture, texture_output = MEL.get_material_property_input_node(material, color), MEL.get_material_property_input_node_output_name(material, color)
         own, own_output = MEL.get_material_property_input_node(material, emissive), MEL.get_material_property_input_node_output_name(material, emissive)
 
         def node(cls, x, y):
@@ -178,7 +191,11 @@ def _light_only_outside(material, call):
     _link(call, 'Inside Skin', inside, 'B')
     _connect(material, base, '', color)
     _connect(material, glow, '', emissive)
-    _connect(material, call, 'Outside Specular', specular)
+    skin = MEL.get_material_property_input_node(material, specular)
+    if skin and skin.get_editor_property('desc') == SKIN_NOTE:
+        _link(call, 'Outside Specular', skin, 'A')
+    else:
+        _connect(material, call, 'Outside Specular', specular)
 
 
 async def _fade_dragon_material(call_tool, function):
