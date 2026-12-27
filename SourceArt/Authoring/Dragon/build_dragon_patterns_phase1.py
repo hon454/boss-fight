@@ -12,6 +12,9 @@ if HERE not in sys.path:
     sys.path.insert(0, HERE)
 import build_dragon_combat as base
 importlib.reload(base)  # An editor that stays open would keep the values from before an edit.
+import breath_scale
+importlib.reload(breath_scale)
+BREATH_SCALE = breath_scale.BREATH_SCALE
 
 AT = unreal.AssetToolsHelpers.get_asset_tools()
 EAL = unreal.EditorAssetLibrary
@@ -529,13 +532,13 @@ def fireballs():
 # montage plays straight through. The head settles at Skill10_Start 3.0 s and holds the mouth 1,227-1,251 cm ahead, 235-290 cm
 # high through both loops (P8); it rises for the roar from Skill10_End 0.4 s. Breath: from the first loop's start to the second
 # loop's end. Follow-through: Skill10_End 0.40 s.
-# Spheres: one per 0.1 s, radius 60 -> 180 over the 2,500 cm range (Q12's 50 -> 150, 1.2 times by the user on 2026-12-17). Speed matches the flame (BREATH_SPEED, measured in
-# impl-1). They leave from BREATH_ORIGIN along the flame's own axis, not levelled, so the hit follows the flame through the head's bob. Levelled spheres from the Head bone left at mouth height (235-290 cm) and only grazed a standing
+# Spheres: one per 0.1 s, radius 60 -> 180 over the 2,500 cm range times BREATH_SCALE (Q-099). BREATH_SPEED, cm/s, is the flame's: seen from
+# the side, a player at 20 m and at 30 m is hit 0.04 s after the fire touches him. At 2,500 it was 0.15 s (PIE, Q-099). They leave from BREATH_ORIGIN along the flame's own axis, not levelled, so the hit follows the flame through the head's bob. Levelled spheres from the Head bone left at mouth height (235-290 cm) and only grazed a standing
 # player's head when the head bobbed down, once per loop (impl-1/pie/level_breath).
 # Aim (spec Q-033): the neck aims the flame's axis at the target through the wind-up. From the first flame to the last, the body and
-# the look-at keep the direction they have, so moving sideways gets out of the fire. The body stops turning 0.2 s
+# the look-at keep the direction they have, so running sideways gets out of the fire, and walking does not (Q-099). The body stops turning 0.2 s
 # before the flame, the neck stops following BREATH_AIM_LEAD before it.
-BREATH_SPEED = 2500.0
+BREATH_SPEED = 4000.0
 BREATH_FOLLOW_THROUGH_END = 0.40
 BREATH_HIT = ('DA_Dragon_LineBreathHit', 0.07, unreal.BFHitGrade.STAGGER, 20.0)
 # User.Lifetime sets where the dense flame ends. The spheres stop 2,680 cm from where the flame leaves (BREATH_RANGE + BREATH_SETBACK);
@@ -544,9 +547,8 @@ BREATH_HIT = ('DA_Dragon_LineBreathHit', 0.07, unreal.BFHitGrade.STAGGER, 20.0)
 BREATH_FLAME_LIFETIME = 1.1
 
 BREATH_LOOK_AT_ALPHA = 1.0
-# The neck stops following this long before the flame and keeps the place the target had. A breath aimed right up to the flame hits a
-# player who walks sideways (150 cm/s) once from 1,700 to 2,500 cm: the first spheres arrive before the player is out of their width.
-# In PIE 0.5 s still hit once at every distance, 0.6 s and 0.7 s did not (q033b, 2026-12-23).
+# The neck stops following this long before the flame and keeps the place the target had. It was set so that walking sideways (150 cm/s) got
+# out of the flame of BREATH_SCALE 1 (q033b, 2026-12-23). From the wider flame only running (430 cm/s) does.
 BREATH_AIM_LEAD = 0.7
 # The clip's pose is so low that the barbs of its chin already go 47 cm into the floor before the flame. Aiming down at the player
 # with much of the neck pushes them deeper: 65 cm with 30 % of the turn in the neck and the aim 40 cm above the player's middle,
@@ -582,9 +584,9 @@ JAW_HINGE = unreal.Vector(-0.010, 0.002, 1.0)
 BREATH_ORIGIN = unreal.Vector(40.0, -36.0, 0.0)
 BREATH_FLAME_DOWN = 27.0
 BREATH_FLAME_SYSTEM = '/Game/_BossFight/Dragon/FX/NS_Dragon_LineFlame'
-# The origin is this far behind BreathMuzzle, where the spheres left before. The spheres keep the size and the end they had in the room.
+# The origin is this far behind BreathMuzzle, where the spheres left before. BREATH_RADIUS is the size at the muzzle and at the end.
 BREATH_SETBACK = 180.0
-BREATH_RADIUS, BREATH_RANGE = (60.0, 180.0), 2500.0
+BREATH_RADIUS, BREATH_RANGE = (60.0 * BREATH_SCALE, 180.0 * BREATH_SCALE), 2500.0
 # From the moment the neck stops following, the head turns up to put the flame on the player. At 45 degrees a second it was still turning
 # at the first flame when the body had turned after a running player. The yaw limit is wider than the wind-up's: on a head turned far to
 # the left, the flame needs 52 degrees where the shut mouth needed 37.
@@ -662,12 +664,17 @@ def breath():
     a = attack('DA_Dragon_Attack_LineBreath', m, h, [], tracking=(30.0, 0.2), follow_through=starts[3] + BREATH_FOLLOW_THROUGH_END)
     return {'montage': m.get_path_name(), 'starts': starts, 'length': length, 'attack': a.get_path_name(), 'projectile': proj.get_path_name()}
 
-# --- FlameSweep (spec Q-037). The whole of Skill9 in one montage, split only where its speed changes (user, 2026-12-23: the wind-up at
-# 1.2, the 3.0-8.3 s the head stays on the left at 3.5, the sweep to the right at 1.0, the rest at 1.2).
-# The flame pours from clip 3.0 to 9.95 s, montage 2.50-5.66 s. It lands 65 degrees left first and passes the right side, where the
-# player is, at clip 9.2-9.9 s. The body does not turn toward the player: that would move the places the flame passes.
+# --- FlameSweep (specs Q-037, Q-099). The whole of Skill9 in one montage, split only where its speed changes: the wind-up at 1.2, the
+# 3.0-8.3 s the head stays on the left in 0.86 s, the sweep to the right at 1.0, the rest at 1.2. The left part starts slower, because the
+# tail whips there, and ends slower in steps, so that the head does not stop at once. The time on the left is a rule of the fight: a player who
+# runs in at once from 19 m gets behind the fire, and one who starts 3.5 s into the attack does not
+# (BossFight.Dragon.FlameSweep.RunningInAtOnceIsSafe).
+# The flame pours from clip 3.0 to 9.95 s, montage 2.50-5.01 s. It lands 65 degrees left first and passes the right side, where the
+# player is, at clip 9.2-9.9 s, 4.2-5.0 s into the attack. The body does not turn toward the player: that would move the places the flame passes.
 # Follow-through: the dragon rears up after the flame, and the head stops at the top at clip 10.8 s.
-SWEEP_PARTS = [(0.0, 3.0, 1.2), (3.0, 8.3, 3.5), (8.3, 10.0, 1.0), (10.0, None, 1.2)]
+# The far fire is turned back by the head's turn in this time: after a change of SWEEP_PARTS or SWEEP_FLAME measure yaw, orbit and closes of 'far' in
+# build_dragon_throat_flame_fx.py again.
+SWEEP_PARTS = [(0.0, 3.0, 1.2), (3.0, 3.5, 4.6), (3.5, 7.4, 8.25), (7.4, 8.0, 4.2), (8.0, 8.3, 2.2), (8.3, 10.0, 1.0), (10.0, None, 1.2)]
 SWEEP_FLAME = (3.0, 9.95)
 SWEEP_FOLLOW_THROUGH = 10.8
 SWEEP_FLAME_LIFETIME = 1.0
@@ -681,17 +688,30 @@ SWEEP_BONE = 'Head'
 SWEEP_ORIGIN = unreal.Vector(40.0, -29.0, 0.0)
 SWEEP_DIRECTION = unreal.Vector(0.804, 0.595, -0.006)
 SWEEP_FLAME_SYSTEM = '/Game/_BossFight/Dragon/FX/NS_Dragon_SweepFlame'
-# The hit spheres fill the flame, one degree wider than drawn: 13.4 cm of radius for each 100 cm, from a point 38 cm behind the origin.
-SWEEP_RADIUS = (5.0, 340.0)
+# The mouth is 10 to 11 m from the dragon's root, 2.5 m above the ground. The first spheres are far thinner than the fire that leaves the mouth:
+# they pass over whoever stands under the head, where there is no fire either, and they are wide enough for a standing player from 11 m on. So a
+# player who runs in to 10 m is safe unless the head pushes him out into the fire. The place under the head is wider at the side: the spheres reach
+# 50 degrees at 11 m, 60 at 12 m, 80 at 14 m and 90 from 16 m on. At a start of 120 cm they hit a player at 10 m, 60 degrees, whom the fire never
+# touched, and one in front 0.3 s before the fire did (PIE, Q-099).
+# The fire comes down to the ground ('bend' and 'floor' in build_dragon_throat_flame_fx.py), but the spheres keep the head's direction, and the
+# head rises from 4.9 s on: they are wide enough to reach the ground under those last spheres. When they grew to 340 cm over 2,500 cm, they passed
+# 30 cm above a player who stood in the fire 16 m away at 90 degrees (PIE, Q-099).
+# SWEEP_GROWTH is in cm of radius per cm of flight: the scale makes the spheres open wider, and a longer or shorter SWEEP_RANGE keeps their size at
+# every distance.
+SWEEP_START_RADIUS, SWEEP_GROWTH = 20.0, 0.195 * BREATH_SCALE
 # The head turns up to 125 degrees a second. At the breath's 0.1 s the spheres leave gaps that a player 17 m away can stand in.
 SWEEP_EMIT_INTERVAL = 1.0 / 30.0
 # The breath's 2,500 follows the end of a flame that stays in one direction. In a sweep the player sees the middle of the flame pass, and
 # it covers the first 10 m in 0.2 s (top view, 2026-12-23). At 2,500 a player 22 m away was hit 0.19 s after the flame had passed.
 SWEEP_SPEED = 4000.0
-SWEEP_RANGE = 2500.0
+# The spheres end with the fire that is seen ('far' in build_dragon_throat_flame_fx.py), 35 to 39 m from the root: change them together. At a
+# range of 1,250 cm, 25 to 28 m from the root, a player who began to run away from 24 m up to 1.3 s after the fire had started was safe (PIE,
+# Q-099).
+SWEEP_RANGE = 2000.0
+SWEEP_RADIUS = (SWEEP_START_RADIUS, SWEEP_START_RADIUS + SWEEP_GROWTH * SWEEP_RANGE)
 # One sweep hits a target once. The least time between two hits is longer than from the first sphere's launch to the last one's end by
-# this much, so no pair of spheres can hit the same target. The breath's 0.75 s does not promise that: the flame stays on the left for
-# over a second.
+# this much, so no pair of spheres can hit the same target. The breath's 0.75 s does not promise that: the flame lasts
+# 2.5 s.
 SWEEP_ONE_HIT_MARGIN = 0.5
 # The breath's damage, grade and guard cost, on a hit attack of its own.
 SWEEP_HIT = ('DA_Dragon_FlameSweepHit',) + BREATH_HIT[1:]
@@ -752,13 +772,17 @@ BACK_JUMP_FOLLOW_THROUGH = 88 / 24.0
 BACK_JUMP_BONE = 'Head'
 BACK_JUMP_ORIGIN = unreal.Vector(60.0, -15.0, 0.0)
 BACK_JUMP_FLAME_DOWN = 10.0
-# Seven lines leave no gap at the end of the range.
-BACK_JUMP_LINES, BACK_JUMP_FAN_DEGREES, BACK_JUMP_FAN_SIDE = 7, 40.0, unreal.Vector(0.0, 0.0, 1.0)
+# Seven lines leave no gap at the end of the range. The first fire was 40 degrees from line to line. Thicker and faster spheres need the lines
+# closer together to keep the way out: at BREATH_SCALE 2 a sprint to the side that starts 1.90, 1.97 or 2.05 s into the attack from 3, 6 or
+# 9 m gets away or is hit just as from the first fire, except for one of 18 that now gets away (PIE, Q-099). Each scale was measured on its
+# own, so another one needs a measurement first.
+BACK_JUMP_FANS = {1.0: 40.0, 1.5: 28.0, 2.0: 25.0}
+BACK_JUMP_LINES, BACK_JUMP_FAN_DEGREES, BACK_JUMP_FAN_SIDE = 7, BACK_JUMP_FANS[BREATH_SCALE], unreal.Vector(0.0, 0.0, 1.0)
 BACK_JUMP_EMIT_INTERVAL = 0.033
 # LineBreath's spheres, started this far behind the teeth (BreathMuzzle).
 BACK_JUMP_SETBACK = 158.0
-# The spheres' speed, cm/s, is LineBreath's. The flame is a copy that arrives with them (build_dragon_throat_flame_fx.py).
-BACK_JUMP_SPEED = 2500.0
+# cm/s. The flame is a copy of LineBreath's, slowed down to arrive with the spheres (build_dragon_throat_flame_fx.py).
+BACK_JUMP_SPEED = 3000.0
 BACK_JUMP_FLAME_SYSTEM = '/Game/_BossFight/Dragon/FX/NS_Dragon_BackJumpFlame'
 BACK_JUMP_FLAME_LIFETIME = BREATH_FLAME_LIFETIME
 # One jump hits a target once: longer than from the first sphere's launch to the last one's end (2.7 s).

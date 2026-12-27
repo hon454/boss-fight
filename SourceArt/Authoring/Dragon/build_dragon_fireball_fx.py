@@ -191,12 +191,13 @@ async def _sparks(s, rate, life, size, radius, speed, **stream):
     await s.renderer('Sparks', {'Material': _path(SPARK), 'Alignment': 'VelocityAligned', 'FacingMode': 'FaceCamera'})
 
 
-async def _fire_sprites(s, emitter, alpha, heat, grow, order):
-    """The breath's fire on an emitter of _many. alpha, heat and grow are HLSL of the particle's AGE, 0 to 1."""
+async def _fire_sprites(s, emitter, alpha, heat, grow, order, wear=0.15):
+    """The breath's fire on an emitter of _many. alpha, heat and grow are HLSL of the particle's AGE, 0 to 1. wear: how much of the flame's
+    picture is left at the end of its life. The noise eats the rest away."""
     age = 'Particles.NormalizedAge'
     await s.module(emitter, UPDATE, 'Update/SubUV/V2/SubUVAnimation', {'SubUV Animation Mode': 'Random'})
     # The material's parameters: wear (1 whole, 0 gone), offset of its noise, softness.
-    await s.dynamic(emitter, (_hlsl('lerp(0.95, 0.15, saturate((%s - 0.2) / 0.8))' % age), _hlsl('Particles.MaterialRandom * 2 - 1'), _hlsl('lerp(1.0, 0.5, %s)' % age)))
+    await s.dynamic(emitter, (_hlsl('lerp(0.95, %.2f, saturate((%s - 0.2) / 0.8))' % (wear, age)), _hlsl('Particles.MaterialRandom * 2 - 1'), _hlsl('lerp(1.0, 0.5, %s)' % age)))
     await s.write(emitter, UPDATE, {'Color': (COLOR, 'float4(%s, %s)' % (heat.replace('AGE', age), alpha.replace('AGE', age)))})
     await s.grow(emitter, '(%s) * float2(1, 1)' % grow.replace('AGE', age))
     await s.renderer(emitter, {'Material': _path(BREATH_FIRE), 'SubImageSize': {'x': 2, 'y': 2}, 'bCastShadows': False, 'SortOrderHint': order})

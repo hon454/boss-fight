@@ -57,9 +57,13 @@ namespace BFTestStateTree
 		float Nearest = 0.f;
 		float Farthest = 0.f;
 		float WidestAngle = 0.f;
+		// Set for an attack that is not for a target straight in front.
+		TOptional<float> NarrowestAngle;
+		// 1 for a target on the right only, -1 for the left only, 0 for both.
+		float Side = 0.f;
 	};
 
-	// Unset unless the state has exactly one nearest distance, one farthest distance and one widest angle.
+	// Unset unless the state has exactly one nearest distance, one farthest distance and one widest angle, and at most one narrowest angle.
 	inline TOptional<FBFTestPickRange> ReadPickRange(const UStateTree& Tree, const FCompactStateTreeState& State)
 	{
 		using UE::StateTree::EComparisonOperator;
@@ -67,12 +71,20 @@ namespace BFTestStateTree
 		TArray<float> Nearest;
 		TArray<float> Farthest;
 		TArray<float> WidestAngle;
+		TArray<float> NarrowestAngle;
+		float Side = 0.f;
 		for (int32 Index = 0; Index < State.EnterConditionsNum; ++Index)
 		{
 			const FBFTestEnterCondition Condition = GetEnterCondition(Tree, State, Index);
 			if (const FStateTreeCompareFloatCondition* Compare = Condition.Node.GetPtr<const FStateTreeCompareFloatCondition>())
 			{
 				const float Limit = static_cast<float>(Condition.Values.Get<const FStateTreeCompareFloatConditionInstanceData>().Right);
+				// Only the signed angle is compared with 0.
+				if (Limit == 0.f && Side == 0.f && !Compare->bInvert && (Compare->Operator == EComparisonOperator::Greater || Compare->Operator == EComparisonOperator::Less))
+				{
+					Side = Compare->Operator == EComparisonOperator::Greater ? 1.f : -1.f;
+					continue;
+				}
 				if (Compare->bInvert || (Compare->Operator != EComparisonOperator::GreaterOrEqual && Compare->Operator != EComparisonOperator::LessOrEqual))
 				{
 					return {};
@@ -81,18 +93,18 @@ namespace BFTestStateTree
 			}
 			else if (const FBFStateTreeCondition_AbsoluteAngleCompare* Angle = Condition.Node.GetPtr<const FBFStateTreeCondition_AbsoluteAngleCompare>())
 			{
-				if (Angle->bInvert || Angle->Operator != EComparisonOperator::LessOrEqual)
+				if (Angle->bInvert || (Angle->Operator != EComparisonOperator::GreaterOrEqual && Angle->Operator != EComparisonOperator::LessOrEqual))
 				{
 					return {};
 				}
-				WidestAngle.Add(Condition.Values.Get<const FBFStateTreeAbsoluteAngleCompareInstanceData>().Threshold);
+				(Angle->Operator == EComparisonOperator::GreaterOrEqual ? NarrowestAngle : WidestAngle).Add(Condition.Values.Get<const FBFStateTreeAbsoluteAngleCompareInstanceData>().Threshold);
 			}
 		}
-		if (Nearest.Num() != 1 || Farthest.Num() != 1 || WidestAngle.Num() != 1)
+		if (Nearest.Num() != 1 || Farthest.Num() != 1 || WidestAngle.Num() != 1 || NarrowestAngle.Num() > 1)
 		{
 			return {};
 		}
-		return FBFTestPickRange{ Nearest[0], Farthest[0], WidestAngle[0] };
+		return FBFTestPickRange{ Nearest[0], Farthest[0], WidestAngle[0], NarrowestAngle.IsEmpty() ? TOptional<float>() : NarrowestAngle[0], Side };
 	}
 }
 

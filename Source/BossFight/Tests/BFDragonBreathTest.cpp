@@ -17,11 +17,12 @@
 #include "Components/SkeletalMeshComponent.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/PlayerController.h"
+#include "Tests/BFTestPlayerMovement.h"
 #include "Tests/BFTestWorld.h"
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFDragonBreathAimTest, "BossFight.Dragon.Breath.AimsThenKeepsDirection",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFDragonBreathDodgeTest, "BossFight.Dragon.Breath.HitsStandingMissesWalking",
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFDragonBreathDodgeTest, "BossFight.Dragon.Breath.HitsWalkingMissesRunning",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
 
 namespace BFDragonBreathTestData
@@ -32,8 +33,6 @@ namespace BFDragonBreathTestData
 	const TCHAR* const ProjectilePath = TEXT("/Game/_BossFight/Dragon/Data/DA_Dragon_Projectile_Breath.DA_Dragon_Projectile_Breath");
 	constexpr float TickSeconds = 1.f / 60.f;
 	constexpr float PlayerHP = 100000.f;
-	constexpr float WalkSpeed = 150.f;
-	constexpr float RunSpeed = 430.f;
 	// The look-at lets go over 0.8 s after the last flame.
 	constexpr float ReleaseSeconds = 1.f;
 
@@ -276,14 +275,15 @@ bool FBFDragonBreathAimTest::RunTest(const FString& Parameters)
 	using namespace BFDragonBreathTestData;
 
 	const UBFBossAttackDefinition* Breath = LoadObject<UBFBossAttackDefinition>(nullptr, BreathPath);
-	if (!TestNotNull(TEXT("The breath loads"), Breath) || !TestTrue(TEXT("The breath has one flame"), FindFlame(*Breath->Montage).Min > 0.f)
+	const UBFPlayerMovementSettings* Movement = BFLoadPlayerMovement(*this);
+	if (!Movement || !TestNotNull(TEXT("The breath loads"), Breath) || !TestTrue(TEXT("The breath has one flame"), FindFlame(*Breath->Montage).Min > 0.f)
 		|| !TestTrue(TEXT("The head follows the player in the wind-up"), FindEndOfFollowing(*Breath->Montage) > 0.f))
 	{
 		return false;
 	}
 	ExpectWindowsMakeOneLookAt(*this, *Breath->Montage);
 	ExpectAimsThenKeeps(*this, *Breath, {2000.f, 30.f, 0.f}, TEXT("To the right"));
-	ExpectAimsThenKeeps(*this, *Breath, {1700.f, 0.f, RunSpeed}, TEXT("Running"));
+	ExpectAimsThenKeeps(*this, *Breath, {1700.f, 0.f, Movement->RunSpeed}, TEXT("Running"));
 
 	// A body that does not turn leaves the whole angle to the neck, so the flame starts with the head turned.
 	UBFBossAttackDefinition* Planted = DuplicateObject<UBFBossAttackDefinition>(Breath, GetTransientPackage());
@@ -298,10 +298,13 @@ bool FBFDragonBreathDodgeTest::RunTest(const FString& Parameters)
 	using namespace BFDragonBreathTestData;
 
 	const UBFBossAttackDefinition* Breath = LoadObject<UBFBossAttackDefinition>(nullptr, BreathPath);
-	if (!TestNotNull(TEXT("The breath loads"), Breath))
+	const UBFPlayerMovementSettings* Movement = BFLoadPlayerMovement(*this);
+	if (!Movement || !TestNotNull(TEXT("The breath loads"), Breath))
 	{
 		return false;
 	}
+	const float WalkSpeed = Movement->WalkSpeed;
+	const float RunSpeed = Movement->RunSpeed;
 	for (const float Distance : {1700.f, 3500.f})
 	{
 		FBreathRun Run;
@@ -312,13 +315,21 @@ bool FBFDragonBreathDodgeTest::RunTest(const FString& Parameters)
 			TestTrue(FString::Printf(TEXT("A standing player is hit (%s, %d hits)"), *Path.Describe(), Run.Hits), Run.Hits > 0);
 		}
 	}
-	// At 17 m a wider flame reaches the player who walks left first.
-	for (const FPlayerPath& Path : {FPlayerPath{1700.f, 0.f, WalkSpeed}, FPlayerPath{1700.f, 0.f, -WalkSpeed}, FPlayerPath{2500.f, 0.f, -WalkSpeed}})
+	struct FCase
+	{
+		FPlayerPath Path;
+		bool bHit;
+	};
+	const FCase Cases[] = {
+		{ { 1700.f, 0.f, WalkSpeed }, true }, { { 1700.f, 0.f, -WalkSpeed }, true }, { { 2500.f, 0.f, WalkSpeed }, true }, { { 2500.f, 0.f, -WalkSpeed }, true },
+		{ { 1700.f, 0.f, RunSpeed }, false }, { { 1700.f, 0.f, -RunSpeed }, false }, { { 3500.f, 0.f, RunSpeed }, false }, { { 3500.f, 0.f, -RunSpeed }, false }
+	};
+	for (const FCase& Case : Cases)
 	{
 		FBreathRun Run;
-		if (PlayBreath(*this, *Breath, Path, Run))
+		if (PlayBreath(*this, *Breath, Case.Path, Run))
 		{
-			TestEqual(FString::Printf(TEXT("Hits on a player who walks sideways (%s)"), *Path.Describe()), Run.Hits, 0);
+			TestEqual(FString::Printf(TEXT("A player who moves sideways is hit (%s, %d hits)"), *Case.Path.Describe(), Run.Hits), Run.Hits > 0, Case.bHit);
 		}
 	}
 	return true;

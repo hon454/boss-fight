@@ -14,13 +14,13 @@
 #include "Boss/BFBossCombatSettings.h"
 #include "Boss/BFBossLocomotionComponent.h"
 #include "Character/BFBossCharacter.h"
-#include "Character/BFPlayerMovementSettings.h"
 #include "Components/CapsuleComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "MotionWarpingComponent.h"
 #include "Tests/BFTestDummies.h"
 #include "Tests/BFTestStateTree.h"
+#include "Tests/BFTestPlayerMovement.h"
 #include "Tests/BFTestWorld.h"
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFDragonRushComboReachTest, "BossFight.Dragon.RushCombo.HitsEverywhereItIsPicked",
@@ -199,12 +199,6 @@ namespace BFDragonRushComboTestData
 		Right
 	};
 
-	const UBFPlayerMovementSettings* LoadMovement(FAutomationTestBase& Test)
-	{
-		const UBFPlayerMovementSettings* Movement = LoadObject<UBFPlayerMovementSettings>(nullptr, TEXT("/Game/_BossFight/Player/Data/DA_PlayerMovement.DA_PlayerMovement"));
-		return Test.TestTrue(TEXT("The player's movement settings load, with a speed and an acceleration"), Movement && Movement->RunSpeed > 0.f && Movement->MaxAcceleration > 0.f) ? Movement : nullptr;
-	}
-
 	// A player who runs from the first frame on, Distance ahead of the dragon's start: straight, or around that start.
 	// bFromStanding: the player gathers speed from that frame on. Otherwise the player already has the full speed there.
 	FVector RunFrom(const UBFPlayerMovementSettings& Movement, float Distance, EWay Way, bool bFromStanding, float Seconds)
@@ -236,7 +230,7 @@ bool FBFDragonRushComboReachTest::RunTest(const FString& Parameters)
 	}
 	const FCompactStateTreeState* State = BFTestStateTree::FindState(*Tree, TEXT("RushCombo"));
 	const TOptional<BFTestStateTree::FBFTestPickRange> Range = State ? BFTestStateTree::ReadPickRange(*Tree, *State) : TOptional<BFTestStateTree::FBFTestPickRange>();
-	if (!TestTrue(TEXT("The tree picks RushCombo by two distances and an angle"), Range.IsSet() && Range->Nearest < Range->Farthest))
+	if (!TestTrue(TEXT("The tree picks RushCombo by two distances and an angle"), Range.IsSet() && Range->Nearest < Range->Farthest && !Range->NarrowestAngle.IsSet() && Range->Side == 0.f))
 	{
 		return false;
 	}
@@ -377,7 +371,7 @@ bool FBFDragonRushComboRunnerTest::RunTest(const FString& Parameters)
 {
 	using namespace BFDragonRushComboTestData;
 
-	const UBFPlayerMovementSettings* Movement = LoadMovement(*this);
+	const UBFPlayerMovementSettings* Movement = BFLoadPlayerMovement(*this);
 	if (!Movement)
 	{
 		return false;
@@ -471,7 +465,7 @@ bool FBFDragonRushComboBoundaryTest::RunTest(const FString& Parameters)
 
 	const UBFArenaBoundarySettings* Boundary = LoadObject<UBFArenaBoundarySettings>(nullptr, BoundarySettingsPath);
 	const UBFBossAttackDefinition* Attack = LoadObject<UBFBossAttackDefinition>(nullptr, AttackPath);
-	const UBFPlayerMovementSettings* Movement = LoadMovement(*this);
+	const UBFPlayerMovementSettings* Movement = BFLoadPlayerMovement(*this);
 	if (!TestTrue(TEXT("The boundary and the attack load"), Boundary && Attack && Attack->Montage && !Attack->Aims.IsEmpty()) || !Movement)
 	{
 		return false;
