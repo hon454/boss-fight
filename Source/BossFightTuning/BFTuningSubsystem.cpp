@@ -77,6 +77,21 @@ namespace
 				Tuning ? Tuning->GetSession().GetChanges().Num() : 0);
 		}));
 
+	FAutoConsoleCommandWithWorldAndArgs ViewCommand(
+		TEXT("bf.Tuning.View"),
+		TEXT("bf.Tuning.View 90|75|75back. The field of view of the free and the lock-on camera, as the panel sets it. 75back also stands farther back, so the player keeps the size."),
+		FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
+		{
+			UBFTuningSubsystem* Tuning = FindTuning(World);
+			const TOptional<EBFCameraView> View = Args.Num() == 1 ? BFCameraViewRules::FindView(Args[0]) : TOptional<EBFCameraView>();
+			if (Tuning)
+			{
+				Tuning->GetEntries();
+			}
+			const bool bChosen = Tuning && View && Tuning->GetCameraViews().Choose(Tuning->GetSession(), *View);
+			UE_LOG(LogBFTuning, Log, TEXT("BFTuning view %s chosen=%d"), *FString::Join(Args, TEXT(" ")), bChosen ? 1 : 0);
+		}));
+
 	FAutoConsoleCommandWithWorldAndArgs ExportCommand(
 		TEXT("bf.Tuning.Export"),
 		TEXT("bf.Tuning.Export [memo]. Copies the changes as JSON and writes them to Saved/Tuning, as the panel does."),
@@ -180,6 +195,7 @@ void UBFTuningSubsystem::Tick(float DeltaTime)
 {
 	Super::Tick(DeltaTime);
 	Session.Tick();
+	CameraViews.Tick(Session, DeltaTime);
 	ApplyChanges();
 	Input.Update(*GetWorld(), bOpen && bPanelInControl);
 }
@@ -263,6 +279,7 @@ void UBFTuningSubsystem::CollectEntries()
 			Attacks.AddUnique(Attack);
 		}
 	}
+	CameraViews.SetEntries(Entries);
 	bCollected = true;
 	UE_LOG(LogBFTuning, Log, TEXT("BFTuning collected values=%d attacks=%d ms=%.1f"), Entries.Num(), Attacks.Num(), (FPlatformTime::Seconds() - Start) * 1000.0);
 }

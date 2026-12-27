@@ -200,6 +200,7 @@ void FBFTuningPanel::DrawSmallWindow(UBFTuningSubsystem& Tuning)
 	SlateIM::BeginBorder(&FBFTuningStyle::Get().Window, { .ContentPadding = FMargin(0.f, 6.f) });
 	DrawHeader(Tuning);
 	DrawSound();
+	DrawCameraView(Tuning);
 	DrawLine();
 	DrawPins(Tuning);
 	DrawLine();
@@ -271,6 +272,36 @@ void FBFTuningPanel::DrawSound()
 		if (Button(Each.Name, bOn ? Style.ButtonOn : Style.ButtonOff, FMargin(3.f, 0.f, 0.f, 0.f)))
 		{
 			BFSoundSwitches::Set(Each.Switch, !bOn);
+		}
+	}
+	EndRow();
+}
+
+void FBFTuningPanel::DrawCameraView(UBFTuningSubsystem& Tuning)
+{
+	struct FView
+	{
+		EBFCameraView View;
+		const TCHAR* Name;
+		const TCHAR* Note;
+	};
+	FBFCameraViews& Views = Tuning.GetCameraViews();
+	if (!Views.HasRigs())
+	{
+		return;
+	}
+	const FBFTuningStyle& Style = FBFTuningStyle::Get();
+	const TOptional<EBFCameraView> Chosen = Views.GetChosen(Tuning.GetSession());
+	BeginRow();
+	FillText(TEXT("시야각"), Style.Bright, Style.Text);
+	for (const FView& Each : { FView{ EBFCameraView::Original, TEXT("90"), TEXT("90도, 저장된 거리입니다") },
+		FView{ EBFCameraView::Narrow, TEXT("75"), TEXT("75도, 저장된 거리입니다. 기사와 드래곤이 크게 보입니다") },
+		FView{ EBFCameraView::NarrowBack, TEXT("75 뒤로"), TEXT("75도, 약 1.3배 뒤입니다. 기사의 크기는 90도와 같습니다") } })
+	{
+		SlateIM::SetToolTip(FString::Printf(TEXT("%s\n자유와 록온에 함께 걸립니다"), Each.Note));
+		if (Button(Each.Name, Chosen == Each.View ? Style.ButtonOn : Style.Button, FMargin(3.f, 0.f, 0.f, 0.f)))
+		{
+			Views.Choose(Tuning.GetSession(), Each.View);
 		}
 	}
 	EndRow();

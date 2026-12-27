@@ -1,5 +1,6 @@
 #pragma once
 
+#include "BFCameraViews.h"
 #include "BFTuningInput.h"
 #include "BFTuningSession.h"
 #include "Subsystems/WorldSubsystem.h"
@@ -33,6 +34,8 @@ public:
 	const FBFTuningEntry* FindEntry(const FString& Id);
 	const TArray<TWeakObjectPtr<const UBFBossAttackDefinition>>& GetAttacks();
 
+	FBFCameraViews& GetCameraViews() { return CameraViews; }
+
 	const TArray<FString>& GetPins();
 	bool IsPinned(const FString& Id);
 	void SetPinned(const FString& Id, bool bPinned);
@@ -57,6 +60,7 @@ private:
 	bool bCollected = false;
 	FBFTuningInput Input;
 	FBFTuningSession Session;
+	FBFCameraViews CameraViews;
 	TArray<FBFTuningEntry> Entries;
 	// An asset that only a cue uses would be unloaded with its tuned values.
 	UPROPERTY()

@@ -27,6 +27,24 @@ namespace
 	const FString ProjectContent = TEXT("/Game/_BossFight/");
 	const FString TrialFolder = TEXT("/Trial/");
 
+	// The values of the camera rigs that are tuned. Only the camera folder of the game knows the classes of the camera plugin.
+	struct FRigValue
+	{
+		FName NodeClass;
+		TArray<FName> Path;
+		TOptional<double> Min;
+		TOptional<double> Max;
+	};
+
+	const TArray<FRigValue>& GetRigValues()
+	{
+		static const TArray<FRigValue> Values = {
+			{ TEXT("FieldOfViewCameraNode"), { TEXT("FieldOfView"), TEXT("Value") }, 5.0, 170.0 },
+			{ TEXT("BoomArmCameraNode"), { TEXT("BoomOffset"), TEXT("Value"), TEXT("X") } },
+		};
+		return Values;
+	}
+
 	struct FWalk
 	{
 		UObject& Object;
@@ -191,6 +209,38 @@ namespace
 		return Array ? Array->Inner : CastFieldChecked<FMapProperty>(Step.Property)->ValueProp;
 	}
 
+	void AddRigValue(UObject& Node, const FRigValue& RigValue, TArray<FBFTuningEntry>& OutEntries)
+	{
+		FWalk Walk = { Node, OutEntries };
+		const UStruct* Struct = Node.GetClass();
+		void* Memory = &Node;
+		const FProperty* Property = nullptr;
+		for (const FName Name : RigValue.Path)
+		{
+			Property = Struct ? FindFProperty<FProperty>(Struct, Name) : nullptr;
+			if (!Property)
+			{
+				UE_LOG(LogBFTuning, Error, TEXT("BFTuning found no %s in %s"), *Name.ToString(), *Node.GetPathName());
+				return;
+			}
+			Memory = Property->ContainerPtrToValuePtr<void>(Memory);
+			Walk.Path.Add({ Property, INDEX_NONE });
+			Walk.Name += (Walk.Name.IsEmpty() ? TEXT("") : TEXT(".")) + Name.ToString();
+			const FStructProperty* Inner = CastField<FStructProperty>(Property);
+			Struct = Inner ? Inner->Struct.Get() : nullptr;
+		}
+		// The session tells the values apart by their asset and name. It could not put a second one back.
+		const FString Asset = Node.GetPackage()->GetName();
+		if (OutEntries.ContainsByPredicate([&Asset, &Walk](const FBFTuningEntry& Entry) { return Entry.Asset == Asset && Entry.Property == Walk.Name; }))
+		{
+			UE_LOG(LogBFTuning, Error, TEXT("BFTuning left out %s of %s: the rig has another node of its class"), *Walk.Name, *Node.GetPathName());
+			return;
+		}
+		AddEntry(Walk, *Property, Memory);
+		OutEntries.Last().Min = RigValue.Min;
+		OutEntries.Last().Max = RigValue.Max;
+	}
+
 	double ReadNumber(const FNumericProperty& Property, const void* Memory)
 	{
 		return Property.IsFloatingPoint() ? Property.GetFloatingPointPropertyValue(Memory) : static_cast<double>(Property.GetSignedIntPropertyValue(Memory));
@@ -340,7 +390,7 @@ bool FBFTuningEntry::Write(const FBFTuningValue& Value) const
 
 namespace BFTuningCatalog
 {
-	TArray<UObject*> FindAssets(UWorld& World)
+	static TArray<UObject*> FindObjects(UWorld& World, TFunctionRef<bool(const UObject&)> Keep)
 	{
 		TArray<UObject*> ToVisit;
 		TSet<UObject*> Seen;
@@ -375,7 +425,7 @@ namespace BFTuningCatalog
 		while (!ToVisit.IsEmpty())
 		{
 			UObject* Object = ToVisit.Pop(EAllowShrinking::No);
-			if (IsSettings(*Object) && !Object->HasAnyFlags(RF_ClassDefaultObject))
+			if (Keep(*Object) && !Object->HasAnyFlags(RF_ClassDefaultObject))
 			{
 				Assets.Add(Object);
 			}
@@ -393,6 +443,11 @@ namespace BFTuningCatalog
 		}
 		Assets.Sort([](const UObject& A, const UObject& B) { return A.GetPathName() < B.GetPathName(); });
 		return Assets;
+	}
+
+	TArray<UObject*> FindAssets(UWorld& World)
+	{
+		return FindObjects(World, &IsSettings);
 	}
 
 	void AddAsset(UObject& Asset, TArray<FBFTuningEntry>& OutEntries)
@@ -448,9 +503,15 @@ namespace BFTuningCatalog
 		{
 			AddAttributes(Effect, Entries);
 		}
-		const TArray<UObject*> Assets = FindAssets(World);
+		const auto FindRigValue = [](const UObject& Object) { return GetRigValues().FindByPredicate([&Object](const FRigValue& Value) { return Value.NodeClass == Object.GetClass()->GetFName(); }); };
+		const TArray<UObject*> Assets = FindObjects(World, [&FindRigValue](const UObject& Object) { return IsSettings(Object) || FindRigValue(Object); });
 		for (UObject* Asset : Assets)
 		{
+			if (const FRigValue* RigValue = FindRigValue(*Asset))
+			{
+				AddRigValue(*Asset, *RigValue, Entries);
+				continue;
+			}
 			AddAsset(*Asset, Entries);
 		}
 		UE_LOG(LogBFTuning, Log, TEXT("BFTuning catalog assets=%d effects=%d values=%d tunable=%d"), Assets.Num(), Effects.Num(), Entries.Num(),
