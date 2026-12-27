@@ -5,6 +5,7 @@
 
 class APlayerController;
 class UBFCameraSettings;
+class UGameplayCameraComponent;
 
 UENUM(BlueprintType)
 enum class EBFCameraRig : uint8
@@ -34,6 +35,10 @@ public:
 	void RequestFreeRig();
 	void RequestLockOn(AActor* Target, FName PointName);
 	void ClearLockOn();
+	// For a pawn that was just teleported: the camera goes with it in one frame instead of flying after it.
+	void CutToPawn();
+	// Whether the camera cut in its last tick, where it also evaluates.
+	bool WasLastUpdateCut() const;
 	void SetLockOnYawDeadZone(const FBFCameraYawDeadZone& DeadZone) { LockOnYawDeadZone = DeadZone; }
 
 	void AddStickLookInput(const FVector2D& Axis, float DeltaSeconds);
@@ -53,6 +58,7 @@ public:
 	TObjectPtr<const UBFCameraSettings> Settings;
 
 private:
+	UGameplayCameraComponent* GetCameraComponent() const;
 	void AddLookDegrees(float YawDegrees, float PitchDegrees);
 	APlayerController* GetOwningPlayerController() const;
 

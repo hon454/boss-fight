@@ -2,20 +2,25 @@
 
 #include "BFTuningSession.h"
 
-// The views that are compared for the field of view of the game (Q-111).
+// The views that are compared for the field of view of the game (Q-111, Q-119).
 enum class EBFCameraView : uint8
 {
-	// The rigs as they are saved: 90 degrees.
+	// The rigs as they are saved: 63 degrees, close to the player.
 	Original,
-	Narrow,
-	// Farther back, so the player is as large as in the original.
-	NarrowBack
+	// The rigs as they stood before Q-119, at two fields of view.
+	Before75,
+	Before90
 };
 
 struct FBFCameraViewValues
 {
 	double FieldOfView = 0.0;
 	double BoomX = 0.0;
+	double BoomZ = 0.0;
+	// Only the lock-on rig frames a point.
+	TOptional<double> FramingY;
+
+	bool operator==(const FBFCameraViewValues& Other) const = default;
 };
 
 namespace BFCameraViewRules
@@ -40,6 +45,8 @@ private:
 	{
 		FBFTuningEntry FieldOfView;
 		FBFTuningEntry BoomX;
+		FBFTuningEntry BoomZ;
+		TOptional<FBFTuningEntry> FramingY;
 	};
 
 	struct FMove
@@ -51,6 +58,8 @@ private:
 	};
 
 	static FBFCameraViewValues GetOriginal(const FBFTuningSession& Session, const FRig& Rig);
+	// Each value of the rig with the number it has in the view.
+	static TArray<TPair<const FBFTuningEntry*, double>> GetWanted(const FBFTuningSession& Session, const FRig& Rig, EBFCameraView View);
 
 	TArray<FRig> Rigs;
 	TArray<FMove> Moves;

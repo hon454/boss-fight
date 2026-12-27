@@ -294,9 +294,9 @@ void FBFTuningPanel::DrawCameraView(UBFTuningSubsystem& Tuning)
 	const TOptional<EBFCameraView> Chosen = Views.GetChosen(Tuning.GetSession());
 	BeginRow();
 	FillText(TEXT("시야각"), Style.Bright, Style.Text);
-	for (const FView& Each : { FView{ EBFCameraView::Original, TEXT("90"), TEXT("90도, 저장된 거리입니다") },
-		FView{ EBFCameraView::Narrow, TEXT("75"), TEXT("75도, 저장된 거리입니다. 기사와 드래곤이 크게 보입니다") },
-		FView{ EBFCameraView::NarrowBack, TEXT("75 뒤로"), TEXT("75도, 약 1.3배 뒤입니다. 기사의 크기는 90도와 같습니다") } })
+	for (const FView& Each : { FView{ EBFCameraView::Original, TEXT("63"), TEXT("63도, 저장된 자리입니다") },
+		FView{ EBFCameraView::Before75, TEXT("75"), TEXT("75도, 바꾸기 전의 자리입니다") },
+		FView{ EBFCameraView::Before90, TEXT("90"), TEXT("90도, 바꾸기 전의 자리입니다. 기사와 드래곤이 작게 보입니다") } })
 	{
 		SlateIM::SetToolTip(FString::Printf(TEXT("%s\n자유와 록온에 함께 걸립니다"), Each.Note));
 		if (Button(Each.Name, Chosen == Each.View ? Style.ButtonOn : Style.Button, FMargin(3.f, 0.f, 0.f, 0.f)))

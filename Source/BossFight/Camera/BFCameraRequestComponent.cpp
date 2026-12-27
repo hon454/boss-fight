@@ -3,6 +3,7 @@
 #include "BossFight.h"
 #include "Camera/BFCameraSettings.h"
 #include "Components/SceneComponent.h"
+#include "Core/CameraEvaluationContext.h"
 #include "Engine/World.h"
 #include "GameFramework/GameplayCameraActor.h"
 #include "GameFramework/GameplayCameraComponent.h"
@@ -57,6 +58,28 @@ void UBFCameraRequestComponent::ClearLockOn()
 	LockOnPointName = NAME_None;
 	LockOnYawDeadZone = FBFCameraYawDeadZone();
 	RequestFreeRig();
+}
+
+void UBFCameraRequestComponent::CutToPawn()
+{
+	if (UGameplayCameraComponent* CameraComponent = GetCameraComponent())
+	{
+		// The component cuts only for a teleport of its own. A real move of the camera actor would send none when the actor is there already.
+		CameraComponent->OnUpdateTransform(EUpdateTransformFlags::None, ETeleportType::TeleportPhysics);
+	}
+}
+
+bool UBFCameraRequestComponent::WasLastUpdateCut() const
+{
+	const UGameplayCameraComponent* CameraComponent = GetCameraComponent();
+	const TSharedPtr<const UE::Cameras::FCameraEvaluationContext> Context = CameraComponent ? CameraComponent->GetEvaluationContext() : nullptr;
+	return Context && Context->GetInitialResult().bIsCameraCut;
+}
+
+UGameplayCameraComponent* UBFCameraRequestComponent::GetCameraComponent() const
+{
+	const AGameplayCameraActor* GameplayCamera = Cast<AGameplayCameraActor>(CameraActor.Get());
+	return GameplayCamera ? GameplayCamera->GetCameraComponent() : nullptr;
 }
 
 AActor* UBFCameraRequestComponent::PlaceLockOnMark(const FVector& Location)

@@ -16,6 +16,7 @@
 #include "Boss/BFBossLocomotionComponent.h"
 #include "Boss/BFBossProjectileComponent.h"
 #include "Boss/BFBossProjectileDefinition.h"
+#include "Camera/BFCameraRequestComponent.h"
 #include "Character/BFBossCharacter.h"
 #include "Character/BFPlayerCharacter.h"
 #include "Character/BFTrainingDummy.h"
@@ -472,6 +473,20 @@ bool FBFRetryRespawnsAtPlayerStartTest::RunTest(const FString& Parameters)
 		PlayerASC.GetNumericAttribute(UBFPlayerAttributeSet::GetMaxFlaskChargesAttribute()));
 	TestTrue(FString::Printf(TEXT("The dragon stays Dormant (in %s)"), *Scene.States()), Scene.IsIn(TEXT("Dormant")));
 	Scene.Tree->StopLogic(TEXT("Test end"));
+
+	// The camera follows the player with a lag, so a respawn without a cut flies it across the arena. Twice, as the second retry respawns at the same spot.
+	const UBFCameraRequestComponent& Camera = *CastChecked<ABFPlayerCharacter>(Scene.Player)->GetCameraRequest();
+	// Uses up the cut of the retry above.
+	Scene.Tick();
+	for (int32 Retry = 1; Retry <= 2; ++Retry)
+	{
+		Scene.Player->SetActorLocation(SpawnSpot.GetLocation());
+		Scene.Tick();
+		TestFalse(FString::Printf(TEXT("The camera follows before retry %d"), Retry), Camera.WasLastUpdateCut());
+		Scene.Flow->StartRetry();
+		Scene.Tick();
+		TestTrue(FString::Printf(TEXT("The camera cuts in the first tick after retry %d"), Retry), Camera.WasLastUpdateCut());
+	}
 	return true;
 }
 

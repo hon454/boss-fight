@@ -2,7 +2,10 @@
 
 namespace
 {
-	constexpr double NarrowFieldOfView = 75.0;
+	// The lock-on rig before Q-119. The free rig had its place already.
+	constexpr double LockOnBoomXBefore = -550.0;
+	constexpr double LockOnBoomZBefore = 120.0;
+	constexpr double LockOnFramingYBefore = 0.45;
 	// As long as the blend between the free and the lock-on rig.
 	constexpr float MoveSeconds = 0.6f;
 
@@ -16,7 +19,7 @@ namespace
 
 TOptional<EBFCameraView> BFCameraViewRules::FindView(const FString& Name)
 {
-	static const TMap<FString, EBFCameraView> Views = { { TEXT("90"), EBFCameraView::Original }, { TEXT("75"), EBFCameraView::Narrow }, { TEXT("75back"), EBFCameraView::NarrowBack } };
+	static const TMap<FString, EBFCameraView> Views = { { TEXT("63"), EBFCameraView::Original }, { TEXT("75"), EBFCameraView::Before75 }, { TEXT("90"), EBFCameraView::Before90 } };
 	const EBFCameraView* View = Views.Find(Name);
 	return View ? *View : TOptional<EBFCameraView>();
 }
@@ -27,10 +30,13 @@ FBFCameraViewValues BFCameraViewRules::GetValues(EBFCameraView View, const FBFCa
 	{
 		return Original;
 	}
-	FBFCameraViewValues Values = { NarrowFieldOfView, Original.BoomX };
-	if (View == EBFCameraView::NarrowBack)
+	FBFCameraViewValues Values = Original;
+	Values.FieldOfView = View == EBFCameraView::Before75 ? 75.0 : 90.0;
+	if (Original.FramingY)
 	{
-		Values.BoomX *= FMath::Tan(FMath::DegreesToRadians(Original.FieldOfView * 0.5)) / FMath::Tan(FMath::DegreesToRadians(NarrowFieldOfView * 0.5));
+		Values.BoomX = LockOnBoomXBefore;
+		Values.BoomZ = LockOnBoomZBefore;
+		Values.FramingY = LockOnFramingYBefore;
 	}
 	return Values;
 }
@@ -44,16 +50,35 @@ void FBFCameraViews::SetEntries(const TArray<FBFTuningEntry>& Entries)
 		{
 			continue;
 		}
-		if (const FBFTuningEntry* BoomX = Entries.FindByPredicate([&Entry](const FBFTuningEntry& Candidate) { return Candidate.Asset == Entry.Asset && Candidate.Property == TEXT("BoomOffset.Value.X"); }))
+		const auto Find = [&Entries, &Entry](const TCHAR* Property)
 		{
-			Rigs.Add({ Entry, *BoomX });
+			return Entries.FindByPredicate([&Entry, Property](const FBFTuningEntry& Candidate) { return Candidate.Asset == Entry.Asset && Candidate.Property == Property; });
+		};
+		const FBFTuningEntry* BoomX = Find(TEXT("BoomOffset.Value.X"));
+		const FBFTuningEntry* BoomZ = Find(TEXT("BoomOffset.Value.Z"));
+		if (BoomX && BoomZ)
+		{
+			const FBFTuningEntry* FramingY = Find(TEXT("IdealFramingLocation.Value.Y"));
+			Rigs.Add({ Entry, *BoomX, *BoomZ, FramingY ? *FramingY : TOptional<FBFTuningEntry>() });
 		}
 	}
 }
 
 FBFCameraViewValues FBFCameraViews::GetOriginal(const FBFTuningSession& Session, const FRig& Rig)
 {
-	return { Session.GetOriginal(Rig.FieldOfView).Get(), Session.GetOriginal(Rig.BoomX).Get() };
+	return { Session.GetOriginal(Rig.FieldOfView).Get(), Session.GetOriginal(Rig.BoomX).Get(), Session.GetOriginal(Rig.BoomZ).Get(),
+		Rig.FramingY ? Session.GetOriginal(*Rig.FramingY).Get() : TOptional<double>() };
+}
+
+TArray<TPair<const FBFTuningEntry*, double>> FBFCameraViews::GetWanted(const FBFTuningSession& Session, const FRig& Rig, EBFCameraView View)
+{
+	const FBFCameraViewValues Values = BFCameraViewRules::GetValues(View, GetOriginal(Session, Rig));
+	TArray<TPair<const FBFTuningEntry*, double>> Wanted = { { &Rig.FieldOfView, Values.FieldOfView }, { &Rig.BoomX, Values.BoomX }, { &Rig.BoomZ, Values.BoomZ } };
+	if (Rig.FramingY && Values.FramingY)
+	{
+		Wanted.Add({ &*Rig.FramingY, *Values.FramingY });
+	}
+	return Wanted;
 }
 
 bool FBFCameraViews::Choose(FBFTuningSession& Session, EBFCameraView View)
@@ -63,8 +88,7 @@ bool FBFCameraViews::Choose(FBFTuningSession& Session, EBFCameraView View)
 	Target = View;
 	for (const FRig& Rig : Rigs)
 	{
-		const FBFCameraViewValues Values = BFCameraViewRules::GetValues(View, GetOriginal(Session, Rig));
-		for (const TPair<const FBFTuningEntry*, double>& Wanted : { TPair<const FBFTuningEntry*, double>(&Rig.FieldOfView, Values.FieldOfView), TPair<const FBFTuningEntry*, double>(&Rig.BoomX, Values.BoomX) })
+		for (const TPair<const FBFTuningEntry*, double>& Wanted : GetWanted(Session, Rig, View))
 		{
 			const double Now = Read(*Wanted.Key);
 			Moves.Add({ *Wanted.Key, Now, Wanted.Value, Now });
@@ -105,12 +129,11 @@ TOptional<EBFCameraView> FBFCameraViews::GetChosen(const FBFTuningSession& Sessi
 	{
 		return Target;
 	}
-	for (const EBFCameraView View : { EBFCameraView::Original, EBFCameraView::Narrow, EBFCameraView::NarrowBack })
+	for (const EBFCameraView View : { EBFCameraView::Original, EBFCameraView::Before75, EBFCameraView::Before90 })
 	{
 		const bool bHasView = HasRigs() && !Rigs.ContainsByPredicate([&Session, View](const FRig& Rig)
 		{
-			const FBFCameraViewValues Values = BFCameraViewRules::GetValues(View, GetOriginal(Session, Rig));
-			return !FMath::IsNearlyEqual(Read(Rig.FieldOfView), Values.FieldOfView, 1e-3) || !FMath::IsNearlyEqual(Read(Rig.BoomX), Values.BoomX, 1e-3);
+			return GetWanted(Session, Rig, View).ContainsByPredicate([](const TPair<const FBFTuningEntry*, double>& Wanted) { return !FMath::IsNearlyEqual(Read(*Wanted.Key), Wanted.Value, 1e-3); });
 		});
 		if (bHasView)
 		{

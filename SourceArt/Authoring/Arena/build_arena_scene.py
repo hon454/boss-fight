@@ -182,7 +182,8 @@ MOVED_ROCKS = {
     3920: ('flat_1', (-6303, 5415), 99), 3921: ('block_1', (-6118, 5416), 243), 3922: ('flat_1', (-6217, 5379), 91),
 }
 # Where the camera goes: no rock may be there. With the player's back at the boundary the lock-on camera is 81.8 m from the centre at a height of 2.1 m.
-# The free camera is 79.9 m away at 0.1 to 1.6 m and climbs to 5.7 m at 76.7 m. Measured in PIE at the widest view, 'bf.Tuning.View 75back' (2026-12-27).
+# The free camera is 79.9 m away at 0.1 to 1.6 m and climbs to 5.7 m at 76.7 m. Measured in PIE
+# with '75back', the widest view before Q-119 (2026-12-27). The saved view is closer: its lock-on camera is 79.0 m from the centre (2026-12-28).
 CAMERA_RADIUS = 8300.0
 CAMERA_HEIGHTS = (10.0, 600.0)
 # The small things stand this far above the plane, about the mean height of the sand.

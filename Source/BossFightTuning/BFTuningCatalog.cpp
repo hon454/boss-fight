@@ -41,6 +41,8 @@ namespace
 		static const TArray<FRigValue> Values = {
 			{ TEXT("FieldOfViewCameraNode"), { TEXT("FieldOfView"), TEXT("Value") }, 5.0, 170.0 },
 			{ TEXT("BoomArmCameraNode"), { TEXT("BoomOffset"), TEXT("Value"), TEXT("X") } },
+			{ TEXT("BoomArmCameraNode"), { TEXT("BoomOffset"), TEXT("Value"), TEXT("Z") } },
+			{ TEXT("PanningFramingCameraNode"), { TEXT("IdealFramingLocation"), TEXT("Value"), TEXT("Y") }, 0.0, 1.0 },
 		};
 		return Values;
 	}
@@ -239,6 +241,11 @@ namespace
 		AddEntry(Walk, *Property, Memory);
 		OutEntries.Last().Min = RigValue.Min;
 		OutEntries.Last().Max = RigValue.Max;
+	}
+
+	bool HasRigValues(const UObject& Object)
+	{
+		return GetRigValues().ContainsByPredicate([&Object](const FRigValue& Value) { return Value.NodeClass == Object.GetClass()->GetFName(); });
 	}
 
 	double ReadNumber(const FNumericProperty& Property, const void* Memory)
@@ -450,6 +457,17 @@ namespace BFTuningCatalog
 		return FindObjects(World, &IsSettings);
 	}
 
+	void AddRigValues(UObject& Node, TArray<FBFTuningEntry>& OutEntries)
+	{
+		for (const FRigValue& RigValue : GetRigValues())
+		{
+			if (RigValue.NodeClass == Node.GetClass()->GetFName())
+			{
+				AddRigValue(Node, RigValue, OutEntries);
+			}
+		}
+	}
+
 	void AddAsset(UObject& Asset, TArray<FBFTuningEntry>& OutEntries)
 	{
 		WalkMembers({ Asset, OutEntries }, *Asset.GetClass(), &Asset);
@@ -503,13 +521,12 @@ namespace BFTuningCatalog
 		{
 			AddAttributes(Effect, Entries);
 		}
-		const auto FindRigValue = [](const UObject& Object) { return GetRigValues().FindByPredicate([&Object](const FRigValue& Value) { return Value.NodeClass == Object.GetClass()->GetFName(); }); };
-		const TArray<UObject*> Assets = FindObjects(World, [&FindRigValue](const UObject& Object) { return IsSettings(Object) || FindRigValue(Object); });
+		const TArray<UObject*> Assets = FindObjects(World, [](const UObject& Object) { return IsSettings(Object) || HasRigValues(Object); });
 		for (UObject* Asset : Assets)
 		{
-			if (const FRigValue* RigValue = FindRigValue(*Asset))
+			if (HasRigValues(*Asset))
 			{
-				AddRigValue(*Asset, *RigValue, Entries);
+				AddRigValues(*Asset, Entries);
 				continue;
 			}
 			AddAsset(*Asset, Entries);

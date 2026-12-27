@@ -92,6 +92,8 @@ namespace BFTuningCatalog
 	// The settings the fight in this world uses: the UBF* data assets its actors, abilities, trees and cues reach, without the trial assets.
 	BOSSFIGHTTUNING_API TArray<UObject*> FindAssets(UWorld& World);
 	BOSSFIGHTTUNING_API void AddAsset(UObject& Asset, TArray<FBFTuningEntry>& OutEntries);
+	// The values of a node of a camera rig. Other objects add nothing.
+	BOSSFIGHTTUNING_API void AddRigValues(UObject& Node, TArray<FBFTuningEntry>& OutEntries);
 	BOSSFIGHTTUNING_API void AddAttributes(const TSubclassOf<UGameplayEffect>& EffectClass, TArray<FBFTuningEntry>& OutEntries);
 	BOSSFIGHTTUNING_API TArray<FBFTuningEntry> Build(UWorld& World);
 

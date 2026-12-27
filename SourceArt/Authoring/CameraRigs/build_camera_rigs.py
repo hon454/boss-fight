@@ -17,10 +17,14 @@ LOCK_ON_TARGETS = 'LockOnTargets'
 NODE = '/Script/GameplayCameras.'
 BF_NODE = '/Script/BossFight.'
 
-FIELD_OF_VIEW = 90.0
+# 2026-12-28: the closer camera that the user chose on 2026-12-15 (Q-119). It was 90 degrees with the lock-on boom at (-550, 0, 120), the
+# framing at 0.45 and no damping. BFCameraViews.cpp keeps those values to show them again.
+FIELD_OF_VIEW = 63.0
+# How the camera follows the player's place. At a steady speed it stays 2 * speed / factor behind.
+POSITION_DAMPING = 10.0
 FREE_BOOM_OFFSET = {'x': -400.0, 'y': 0.0, 'z': 60.0}
-LOCK_ON_BOOM_OFFSET = {'x': -550.0, 'y': 0.0, 'z': 120.0}
-LOCK_ON_IDEAL_FRAMING = {'x': 0.5, 'y': 0.45}
+LOCK_ON_BOOM_OFFSET = {'x': -480.0, 'y': 0.0, 'z': 80.0}
+LOCK_ON_IDEAL_FRAMING = {'x': 0.5, 'y': 0.38}
 LOCK_ON_DEAD_ZONE = {'Left': 0.02, 'Top': 0.02, 'Right': 0.02, 'Bottom': 0.02}
 LOCK_ON_REFRAME_DAMPING = 15.0
 LOCK_ON_REENGAGE_SECONDS = 0.1
@@ -78,10 +82,18 @@ async def _build_rig(call_tool, rig, boom_offset, with_framing):
 
     fov = _node(root, 'FieldOfViewCameraNode', 'Children')
     attach = _node(root, 'AttachToPlayerPawnCameraNode', 'Children')
+    # Before the boom, so a turn of the view does not change the distance.
+    damping = _node(root, 'DampenPositionCameraNode', 'Children')
     boom = _node(root, 'BoomArmCameraNode', 'Children')
     collision = _node(root, 'CollisionPushCameraNode', 'Children')
-    children = [fov, attach, boom, collision]
+    children = [fov, attach, damping, boom, collision]
     await _set(call_tool, fov, {'FieldOfView': {'Value': FIELD_OF_VIEW}})
+    await _set(call_tool, damping, {
+        'ForwardDampingFactor': {'Value': POSITION_DAMPING},
+        'LateralDampingFactor': {'Value': POSITION_DAMPING},
+        'VerticalDampingFactor': {'Value': POSITION_DAMPING},
+        'DampenSpace': 'World',
+    })
     await _set(call_tool, boom, {'BoomOffset': {'Value': boom_offset}})
 
     getter = None

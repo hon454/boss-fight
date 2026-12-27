@@ -79,7 +79,7 @@ namespace
 
 	FAutoConsoleCommandWithWorldAndArgs ViewCommand(
 		TEXT("bf.Tuning.View"),
-		TEXT("bf.Tuning.View 90|75|75back. The field of view of the free and the lock-on camera, as the panel sets it. 75back also stands farther back, so the player keeps the size."),
+		TEXT("bf.Tuning.View 63|75|90. The view of the free and the lock-on camera, as the panel sets it. 63 is the saved one. 75 and 90 also put the lock-on camera where it stood before."),
 		FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
 		{
 			UBFTuningSubsystem* Tuning = FindTuning(World);
