@@ -37,6 +37,9 @@ namespace BFBossLookAtRulesTestData
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFBossLookAtMotionTest, "BossFight.Dragon.LookAt.Motion",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFBossLookAtEasedFollowTest, "BossFight.Dragon.LookAt.EasedFollow",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFBossLookAtAnglesTest, "BossFight.Dragon.LookAt.Angles",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
 
@@ -310,6 +313,23 @@ bool FBFBossLookAtMotionTest::RunTest(const FString& Parameters)
 	TestTrue(FString::Printf(TEXT("The neck comes down without a jump (%.3f degrees in a frame)"), LiftStep), LiftStep > 0.f && LiftStep < 0.1f * Lift);
 	TestTrue(TEXT("The window has its weight and its neck"), Taken.Weight == 1.f && Taken.Neck == FBFBossLookAtNeck{ { WindowShares[0], WindowShares[1] } });
 
+	// The next window of the attack lifts the neck while the head goes on to its goal.
+	FBFBossLookAtGoal Straight = MakeGoal({ Motion.Angles.Yaw + 30.f, Motion.Angles.Pitch }, 1.f, WindowShares, 0.5f);
+	FBFBossLookAtGoal Lifting = Straight;
+	Lifting.Neck.LiftDegrees = Lift;
+	FBFBossLookAtMotion Unlifted = Taken;
+	float Rise = 0.f;
+	for (int32 Frame = 0; Frame < 31; ++Frame)
+	{
+		const FBFBossLookAtMotion Next = Advance(Taken, Lifting, TickSeconds);
+		Unlifted = Advance(Unlifted, Straight, TickSeconds);
+		Rise = FMath::Max(Rise, FMath::Abs(Next.Neck.LiftDegrees - Taken.Neck.LiftDegrees));
+		Taken = Next;
+	}
+	TestTrue(FString::Printf(TEXT("The neck goes up without a jump (%.3f degrees in a frame)"), Rise), Rise > 0.f && Rise < 0.1f * Lift);
+	TestTrue(TEXT("The neck has the window's lift"), Taken.Neck == Lifting.Neck);
+	TestTrue(TEXT("The lift changes neither the head's angles nor its weight"), Taken.Weight == 1.f && Distance(Taken.Angles, Unlifted.Angles) == 0.f);
+
 	// The watch's maximum speed holds until the window's blend ends. After that, and for a head that shows nothing, the window has its own speed.
 	constexpr float WindowFollow = 400.f;
 	FBFBossLookAtGoal Window = MakeGoal({ -Motion.Angles.Yaw, 0.f }, 1.f, WindowShares, 0.2f);
@@ -337,6 +357,59 @@ bool FBFBossLookAtMotionTest::RunTest(const FString& Parameters)
 	FBFBossLookAtMotion Nothing = Advance(Released, LetGo, TickSeconds);
 	const float FreshSpeed = FastestInWindow(Nothing, 300);
 	TestTrue(FString::Printf(TEXT("A window that starts from the clip has its own speed (%.2f degrees a second)"), FreshSpeed), FreshSpeed > 1.5f * MaxTurn);
+	return true;
+}
+
+bool FBFBossLookAtEasedFollowTest::RunTest(const FString& Parameters)
+{
+	using namespace BFBossLookAtRules;
+	using namespace BFBossLookAtRulesTestData;
+
+	const float Shares[] = { 1.f };
+	constexpr float MaxSpeed = 60.f;
+	constexpr float EaseSeconds = 0.5f;
+	constexpr float Tolerance = 0.01f;
+	FBFBossLookAtMotion Motion;
+	float Fastest = 0.f;
+	float SharpestChange = 0.f;
+	const auto Follow = [&](const FBFBossLookAtAngles& Goal, float Seconds)
+	{
+		FBFBossLookAtGoal Eased = MakeGoal(Goal, 1.f, Shares, 0.f);
+		Eased.FollowEaseSeconds = EaseSeconds;
+		float Passed = 0.f;
+		const float Side = FMath::Sign(Goal.Yaw - Motion.Angles.Yaw);
+		for (int32 Frame = 0; Frame < FMath::RoundToInt32(Seconds / TickSeconds); ++Frame)
+		{
+			const FBFBossLookAtMotion Next = Advance(Motion, Eased, TickSeconds);
+			Fastest = FMath::Max(Fastest, Distance(Next.Angles, Motion.Angles) / TickSeconds);
+			SharpestChange = FMath::Max(SharpestChange, Distance(Next.Speed, Motion.Speed) / TickSeconds);
+			Motion = Next;
+			Passed = FMath::Max(Passed, (Motion.Angles.Yaw - Goal.Yaw) * Side);
+		}
+		return Passed;
+	};
+
+	const float Passed = Follow({ 90.f, 20.f }, 3.f);
+	TestTrue(FString::Printf(TEXT("The head arrives (%.3f, %.3f)"), Motion.Angles.Yaw, Motion.Angles.Pitch), Distance(Motion.Angles, { 90.f, 20.f }) <= Tolerance);
+	TestTrue(FString::Printf(TEXT("The head stops on its goal without going past it (%.4f degrees)"), Passed), Passed <= Tolerance);
+
+	// The goal goes over to the other side while the head is at its full speed.
+	Follow({ -90.f, 0.f }, 1.f);
+	TestEqual(TEXT("The head goes at its full speed"), Distance(Motion.Speed, {}), MaxSpeed, Tolerance);
+	Follow({ 90.f, 0.f }, 1.f);
+	TestTrue(TEXT("The head has turned back"), Motion.Speed.Yaw > 0.f);
+
+	// A look-at that keeps its angles or lets go asks for the angles the head has.
+	const float From = Motion.Angles.Yaw;
+	for (float Seconds = 0.f; Seconds < EaseSeconds + 2.f * TickSeconds; Seconds += TickSeconds)
+	{
+		Follow(Motion.Angles, TickSeconds);
+	}
+	TestEqual(TEXT("The head comes to a stop"), Distance(Motion.Speed, {}), 0.f, Tolerance);
+	TestTrue(FString::Printf(TEXT("The head runs on a little before it stops (%.2f degrees)"), Motion.Angles.Yaw - From), Motion.Angles.Yaw - From > 0.2f * MaxSpeed * EaseSeconds);
+
+	TestTrue(FString::Printf(TEXT("The head never passes the follow speed (%.3f degrees a second)"), Fastest), Fastest <= MaxSpeed + Tolerance);
+	TestTrue(FString::Printf(TEXT("The speed changes over the ease time (%.2f degrees a second squared)"), SharpestChange), SharpestChange <= MaxSpeed / EaseSeconds + 0.1f);
 	return true;
 }
 

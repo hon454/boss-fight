@@ -107,7 +107,7 @@ PATTERNS = [
     ('LineBreath', 1700.0, 3500.0, 0.0, 45.0, 15.0, 2.0, 0.0),
     # A flame that sweeps from the dragon's left to its right (Q-037), for a player on its right only (SIDES). A player who stands anywhere in
     # this range is hit once (BossFight.Dragon.FlameSweep.HitsRightSideOnce). 2026-12-27: from 1,600-2,200 cm and 30-75 degrees, with the larger
-    # flame (Q-099). Nearer it passes only the front: at 1,200 cm nobody beyond 70 degrees is hit.
+    # flame (Q-099). Nearer it passes only the front: at 1,200 cm nobody beyond 60 degrees is hit.
     ('FlameSweep', 1400.0, 2400.0, 20.0, 80.0, 20.0, 2.0, 0.0),
     # 2026-12-23: a claw that turns the dragon 135 degrees toward a player at its flank (Q-035). SIDES and NEAR below complete the rows.
     # The angle starts at 75 degrees: a player who stands still is then at most 60 degrees off on the other side after the turn, so the

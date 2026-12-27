@@ -117,7 +117,7 @@ def projectile_shots(m, times, projectile):
         shot = unreal.AnimationLibrary.add_animation_notify_event(m, 'Projectile', time, unreal.BFAnimNotify_BossProjectile)
         shot.set_editor_property('projectile', projectile)
 
-FOLLOW, KEEP_POINT, KEEP_ANGLES = (unreal.BFBossLookAtAim.FOLLOW_TARGET, unreal.BFBossLookAtAim.KEEP_POINT, unreal.BFBossLookAtAim.KEEP_ANGLES)
+FOLLOW, KEEP_POINT = unreal.BFBossLookAtAim.FOLLOW_TARGET, unreal.BFBossLookAtAim.KEEP_POINT
 
 def look_at_windows(m, windows, alpha):
     # windows: [(start, end, aim, settings)]
@@ -478,12 +478,14 @@ def look_at_settings(name, v, mouth_origin, mouth_opening):
     limits.set_editor_property('beyond_limit', unreal.BFBossLookAtBeyondLimit.HOLD_AT_LIMIT)
     s.set_editor_property('limits', limits)
     s.set_editor_property('follow_speed_degrees_per_second', v['follow_speed'])
+    s.set_editor_property('follow_ease_seconds', v.get('follow_ease', 0.0))
     s.set_editor_property('alpha_blend_seconds', v['alpha_blend'])
     s.set_editor_property('alpha_blend_out_seconds', v.get('alpha_blend_out', 0.0))
     s.set_editor_property('pivot_bone', v['pivot'])
     s.set_editor_property('target_offset', unreal.Vector(*v['target_offset']))
     s.set_editor_property('aim_distance', v['aim_distance'])
     s.set_editor_property('chain_shares', v['shares'])
+    s.set_editor_property('neck_lift_degrees', v.get('neck_lift', 0.0))
     set_mouth(s)
     s.set_editor_property('mouth_origin', mouth_origin)
     s.set_editor_property('mouth_opening', mouth_opening)
@@ -532,12 +534,12 @@ def fireballs():
 # montage plays straight through. The head settles at Skill10_Start 3.0 s and holds the mouth 1,227-1,251 cm ahead, 235-290 cm
 # high through both loops (P8); it rises for the roar from Skill10_End 0.4 s. Breath: from the first loop's start to the second
 # loop's end. Follow-through: Skill10_End 0.40 s.
-# Spheres: one per 0.1 s, radius 60 -> 180 over the 2,500 cm range times BREATH_SCALE (Q-099). BREATH_SPEED, cm/s, is the flame's: seen from
+# Spheres: one per 0.1 s, radius LINE_BREATH_START_RADIUS -> 180 * BREATH_SCALE over the range (Q-099, Q-121). BREATH_SPEED, cm/s, is the flame's: seen from
 # the side, a player at 20 m and at 30 m is hit 0.04 s after the fire touches him. At 2,500 it was 0.15 s (PIE, Q-099). They leave from BREATH_ORIGIN along the flame's own axis, not levelled, so the hit follows the flame through the head's bob. Levelled spheres from the Head bone left at mouth height (235-290 cm) and only grazed a standing
 # player's head when the head bobbed down, once per loop (impl-1/pie/level_breath).
-# Aim (spec Q-033): the neck aims the flame's axis at the target through the wind-up. From the first flame to the last, the body and
-# the look-at keep the direction they have, so running sideways gets out of the fire, and walking does not (Q-099). The body stops turning 0.2 s
-# before the flame, the neck stops following BREATH_AIM_LEAD before it.
+# Aim (spec Q-033): the neck aims the flame's axis at the target through the wind-up. The body stops turning 0.2 s before
+# the flame, the neck stops following BREATH_AIM_LEAD before it. From the first flame to the last the body stands still and the head goes after
+# the target at the speed of BREATH_FOLLOW_LOOK_AT: who keeps running sideways gets out of the fire, who walks (Q-099) or stops does not (Q-121).
 BREATH_SPEED = 4000.0
 BREATH_FOLLOW_THROUGH_END = 0.40
 BREATH_HIT = ('DA_Dragon_LineBreathHit', 0.07, unreal.BFHitGrade.STAGGER, 20.0)
@@ -587,10 +589,20 @@ BREATH_FLAME_SYSTEM = '/Game/_BossFight/Dragon/FX/NS_Dragon_LineFlame'
 # The origin is this far behind BreathMuzzle, where the spheres left before. BREATH_RADIUS is the size at the muzzle and at the end.
 BREATH_SETBACK = 180.0
 BREATH_RADIUS, BREATH_RANGE = (60.0 * BREATH_SCALE, 180.0 * BREATH_SCALE), 2500.0
+# The line breath's spheres start this wide at BREATH_ORIGIN and are as wide as the others at the end. From BREATH_RADIUS it would be 103, wider
+# than the flame close to the mouth: when the head turned after a player who had stopped at 1,700 cm, he was hit up to 0.7 s before the flame
+# touched him (0.4 s with 80, at most 0.02 s with 60). With 40, who walks to the left at 1,700 cm gets out (PIE, Q-121).
+LINE_BREATH_START_RADIUS = 60.0
 # From the moment the neck stops following, the head turns up to put the flame on the player. At 45 degrees a second it was still turning
 # at the first flame when the body had turned after a running player. The yaw limit is wider than the wind-up's: on a head turned far to
 # the left, the flame needs 52 degrees where the shut mouth needed 37.
 BREATH_FIRE_LOOK_AT = dict(BREATH_LOOK_AT, yaw_limit=55.0, pitch_up_limit=45.0, follow_speed=60.0)
+# While the flame burns the head goes after the player this slowly (spec Q-121). The jaw comes lower when the head turns to the front, and the
+# clip's bob takes it down again 1.3 s after the first flame. The neck therefore goes up by neck_lift within alpha_blend, which with the weight
+# already full blends only the neck: the lowest point of the head stays 6 cm or more above the floor, where it went 11 cm into it without the
+# lift. The look-at lets go in 0.6 s, because the clip shuts the jaw close to the floor: with 0.8 s the fin went up to 92 cm into the floor,
+# with 0.6 s it goes 68 (players from 1,000 to 3,500 cm who stand, run in, out and to the side, 2026-12-28).
+BREATH_FOLLOW_LOOK_AT = dict(BREATH_FIRE_LOOK_AT, follow_speed=8.0, follow_ease=0.3, neck_lift=2.0, alpha_blend=1.0, alpha_blend_out=0.6)
 
 def smooth(t, start, end):
     x = min(max((t - start) / (end - start), 0.0), 1.0)
@@ -644,10 +656,9 @@ def breath():
     h = hit(n, f, g, c, unreal.BFDamageType.FIRE)
     down = math.radians(BREATH_FLAME_DOWN)
     direction = unreal.Vector(math.cos(down), math.sin(down), 0.0)
-    growth = (BREATH_RADIUS[1] - BREATH_RADIUS[0]) / BREATH_RANGE
     proj = projectile('DA_Dragon_Projectile_Breath', path=unreal.BFBossProjectilePath.STRAIGHT, spawn_bone=MUZZLE_BONE, spawn_offset=BREATH_ORIGIN,
                       spawn_direction=direction, level_direction=False, emit_interval=0.1, speed=BREATH_SPEED,
-                      start_radius=BREATH_RADIUS[0] - growth * BREATH_SETBACK, end_radius=BREATH_RADIUS[1], range=BREATH_RANGE + BREATH_SETBACK,
+                      start_radius=LINE_BREATH_START_RADIUS, end_radius=BREATH_RADIUS[1], range=BREATH_RANGE + BREATH_SETBACK,
                       min_hit_interval=0.75, hit_attack=h, damage_effect=ge_class())
     emit = (starts[1], starts[3])
     reset_track(m, 'HitWindow')
@@ -657,8 +668,9 @@ def breath():
     gap = BREATH_ORIGIN.x * direction.y - BREATH_ORIGIN.y * direction.x
     x, y, z = BREATH_LOOK_AT['target_offset']
     windup_aim = look_at_settings('DA_Dragon_LookAt_Breath', BREATH_LOOK_AT, MUZZLE, opening_to(muzzle_axis()))
-    fire_aim = look_at_settings('DA_Dragon_LookAt_BreathFire', dict(BREATH_FIRE_LOOK_AT, target_offset=(x, y, z - gap)), MUZZLE_BONE, opening_to(direction))
-    look_at_windows(m, [(0.0, kept, FOLLOW, windup_aim), (kept, emit[0], KEEP_POINT, fire_aim), (emit[0], emit[1], KEEP_ANGLES, fire_aim)], BREATH_LOOK_AT_ALPHA)
+    fire_aim, follow_aim = (look_at_settings('DA_Dragon_LookAt_' + name, dict(v, target_offset=(x, y, z - gap)), MUZZLE_BONE, opening_to(direction))
+                            for name, v in (('BreathFire', BREATH_FIRE_LOOK_AT), ('BreathFollow', BREATH_FOLLOW_LOOK_AT)))
+    look_at_windows(m, [(0.0, kept, FOLLOW, windup_aim), (kept, emit[0], KEEP_POINT, fire_aim), (emit[0], emit[1], FOLLOW, follow_aim)], BREATH_LOOK_AT_ALPHA)
     cue_track(m, actives=[(emit[0], emit[1], 'GameplayCue.Dragon.Breath')])
     flame_cue('Breath')
     a = attack('DA_Dragon_Attack_LineBreath', m, h, [], tracking=(30.0, 0.2), follow_through=starts[3] + BREATH_FOLLOW_THROUGH_END)
@@ -1123,7 +1135,7 @@ PATHS = ['/Montages/AM_Dragon_RightClawAndBiteCombo', '/Montages/AM_Dragon_Roar'
          '/Montages/AM_Dragon_RearingFireballs', '/Montages/AM_Dragon_LineBreath', '/Montages/AM_Dragon_FlameSweep',
          '/Data/DA_Dragon_RightClawAndBiteComboHit', '/Data/DA_Dragon_RightClawAndBiteComboHit2',
          '/Data/DA_Dragon_RoarHit', '/Data/DA_Dragon_RearingFireballsExplosionHit', '/Data/DA_Dragon_RearingFireballsLandingHit',
-         '/Data/DA_Dragon_LineBreathHit', '/Data/DA_Dragon_FlameSweepHit', '/Data/DA_Dragon_Projectile_FlameSweep', '/Data/DA_Dragon_Projectile_Fireball', '/Data/DA_Dragon_Projectile_Breath', '/Data/DA_Dragon_LookAt_Fireball', '/Data/DA_Dragon_LookAt_Breath', '/Data/DA_Dragon_LookAt_BreathFire',
+         '/Data/DA_Dragon_LineBreathHit', '/Data/DA_Dragon_FlameSweepHit', '/Data/DA_Dragon_Projectile_FlameSweep', '/Data/DA_Dragon_Projectile_Fireball', '/Data/DA_Dragon_Projectile_Breath', '/Data/DA_Dragon_LookAt_Fireball', '/Data/DA_Dragon_LookAt_Breath', '/Data/DA_Dragon_LookAt_BreathFire', '/Data/DA_Dragon_LookAt_BreathFollow',
          '/Data/DA_Dragon_Attack_RightClawAndBiteCombo', '/Data/DA_Dragon_Attack_Roar',
          '/Data/DA_Dragon_Attack_RearingFireballs', '/Data/DA_Dragon_Attack_LineBreath', '/Data/DA_Dragon_Attack_FlameSweep', '/Data/DA_Dragon_Attack_RightClawSwipe', '/Data/DA_Dragon_Attack_LeftClawSwipe',
          '/Data/DA_Dragon_Attack_TailSwipeDouble',

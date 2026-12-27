@@ -295,8 +295,10 @@ void UBFBossAnimInstance::UpdateLookAt(float DeltaSeconds)
 	const UBFBossWatchSettings* Watch = Cast<UBFBossWatchSettings>(&Settings);
 	FBFBossLookAtGoal Goal;
 	Goal.Weight = Weight;
-	Goal.Neck = Watch ? BFBossLookAtRules::WatchNeck(Watch->ChainShares, Watch->NeckLiftDegrees, Watch->Weight) : FBFBossLookAtNeck{ Settings.ChainShares };
+	Goal.Neck = Watch ? BFBossLookAtRules::WatchNeck(Watch->ChainShares, Watch->NeckLiftDegrees, Watch->Weight)
+		: FBFBossLookAtNeck{ Settings.ChainShares, 0.f, Settings.NeckLiftDegrees };
 	Goal.FollowDegreesPerSecond = Settings.FollowSpeedDegreesPerSecond;
+	Goal.FollowEaseSeconds = Settings.FollowEaseSeconds;
 	Goal.BlendSeconds = BFBossLookAtRules::BlendSeconds(LookAtMotion.Weight, Weight, Settings.AlphaBlendSeconds, Settings.AlphaBlendOutSeconds);
 	Goal.MaxTurnDegreesPerSecond = Watch ? Watch->MaxTurnDegreesPerSecond : 0.f;
 	// While the look-at keeps its angles or lets go, the head keeps its last aim. Letting go moves only the weight, so the head

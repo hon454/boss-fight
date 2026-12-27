@@ -71,6 +71,8 @@ struct FBFBossLookAtSteadyPoint
 struct FBFBossLookAtMotion
 {
 	FBFBossLookAtAngles Angles;
+	// Degrees per second.
+	FBFBossLookAtAngles Speed;
 	// The yaw of the last goal, which the angles may still be on their way to.
 	float GoalYaw = 0.f;
 	float Weight = 0.f;
@@ -92,6 +94,7 @@ struct FBFBossLookAtGoal
 	float Weight = 0.f;
 	FBFBossLookAtNeck Neck;
 	float FollowDegreesPerSecond = 0.f;
+	float FollowEaseSeconds = 0.f;
 	float BlendSeconds = 0.f;
 	// 0 leaves the turn to the follow speed and the blend, once the blend that takes over from a goal with a maximum has ended.
 	float MaxTurnDegreesPerSecond = 0.f;
@@ -108,6 +111,9 @@ namespace BFBossLookAtRules
 	BOSSFIGHT_API FBFBossLookAtAngles WatchAngles(const FVector& PivotLocal, const FVector& TargetLocal, const FBFBossLookAtMotion& Motion,
 		const FBFBossLookAtSteadyPoint& Steady, const FBFBossLookAtLimits& Limits);
 	BOSSFIGHT_API FBFBossLookAtAngles StepToward(const FBFBossLookAtAngles& Current, const FBFBossLookAtAngles& Desired, float MaxDegreesPerSecond, float DeltaSeconds);
+	// The speed after one frame of a follow that takes EaseSeconds to reach MaxDegreesPerSecond and to stop from it. It is slow enough to stop on Desired.
+	BOSSFIGHT_API FBFBossLookAtAngles EaseSpeed(const FBFBossLookAtAngles& Speed, const FBFBossLookAtAngles& Current, const FBFBossLookAtAngles& Desired,
+		float MaxDegreesPerSecond, float EaseSeconds, float DeltaSeconds);
 	BOSSFIGHT_API FVector AimPoint(const FVector& PivotLocal, const FBFBossLookAtAngles& Angles, float Distance);
 	BOSSFIGHT_API float StepAlpha(float Current, float Target, float BlendSeconds, float DeltaSeconds);
 	// The blend time for a step from Current toward Target: BlendOutSeconds when falling, if set, else BlendInSeconds.

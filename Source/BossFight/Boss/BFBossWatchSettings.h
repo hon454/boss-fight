@@ -20,11 +20,6 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Watch", meta = (ClampMin = 1.0, Units = "deg/s"))
 	float MaxTurnDegreesPerSecond = 1.f;
 
-	// How far the neck goes up at its root while the boss watches. Between attacks the neck bones turn only sideways and keep the clip's curve, so
-	// this is what keeps the jaw off the floor when the head looks down at the target.
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Watch", meta = (ClampMin = 0.0, ClampMax = 45.0, Units = "deg"))
-	float NeckLiftDegrees = 0.f;
-
 	// A point that the head's turn and the clip do not move, this far ahead of the boss's origin at the middle of the neck. The side of the head and
 	// the direction to a close target are measured from here.
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Watch|Close", meta = (ClampMin = 0.0, Units = "cm"))

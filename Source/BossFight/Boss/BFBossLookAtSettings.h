@@ -53,6 +53,10 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Look At", meta = (ClampMin = 0.0, Units = "deg/s"))
 	float FollowSpeedDegreesPerSecond = 0.f;
 
+	// How long the head takes to come up to the follow speed, and to stop from it. 0 starts and stops at once.
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Look At", meta = (ClampMin = 0.0, Units = "s"))
+	float FollowEaseSeconds = 0.f;
+
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Look At", meta = (ClampMin = 0.0, Units = "s"))
 	float AlphaBlendSeconds = 0.f;
 
@@ -88,4 +92,8 @@ public:
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Look At", meta = (ClampMin = 0.0))
 	TArray<float> ChainShares;
+
+	// How far the neck goes up at its root. It keeps the jaw off the floor when the head looks down at the target. The head still aims at the target.
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Look At", meta = (ClampMin = 0.0, ClampMax = 45.0, Units = "deg"))
+	float NeckLiftDegrees = 0.f;
 };

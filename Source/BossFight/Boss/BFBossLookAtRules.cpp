@@ -44,7 +44,17 @@ namespace
 	FBFBossLookAtMotion Move(const FBFBossLookAtMotion& From, const FBFBossLookAtGoal& Goal, float MaxTurn, float Seconds)
 	{
 		FBFBossLookAtMotion Moved = From;
-		Moved.Angles = BFBossLookAtRules::StepToward(From.Angles, Goal.Angles, Goal.FollowDegreesPerSecond, Seconds);
+		if (Goal.FollowEaseSeconds > 0.f && Goal.FollowDegreesPerSecond > 0.f)
+		{
+			Moved.Speed = BFBossLookAtRules::EaseSpeed(From.Speed, From.Angles, Goal.Angles, Goal.FollowDegreesPerSecond, Goal.FollowEaseSeconds, Seconds);
+			Moved.Angles = { From.Angles.Yaw + Moved.Speed.Yaw * Seconds, From.Angles.Pitch + Moved.Speed.Pitch * Seconds };
+		}
+		else
+		{
+			Moved.Angles = BFBossLookAtRules::StepToward(From.Angles, Goal.Angles, Goal.FollowDegreesPerSecond, Seconds);
+			const float PerSecond = Seconds > 0.f ? 1.f / Seconds : 0.f;
+			Moved.Speed = { (Moved.Angles.Yaw - From.Angles.Yaw) * PerSecond, (Moved.Angles.Pitch - From.Angles.Pitch) * PerSecond };
+		}
 		Moved.GoalYaw = Goal.Angles.Yaw;
 		// A blend without a length cannot run slower.
 		const float BlendSeconds = MaxTurn > 0.f ? FMath::Max(Goal.BlendSeconds, UE_KINDA_SMALL_NUMBER) : Goal.BlendSeconds;
@@ -165,6 +175,21 @@ namespace BFBossLookAtRules
 			return Desired;
 		}
 		const FVector2D To = From + Delta * (MaxStep / Length);
+		return { static_cast<float>(To.X), static_cast<float>(To.Y) };
+	}
+
+	FBFBossLookAtAngles EaseSpeed(const FBFBossLookAtAngles& Speed, const FBFBossLookAtAngles& Current, const FBFBossLookAtAngles& Desired,
+		float MaxDegreesPerSecond, float EaseSeconds, float DeltaSeconds)
+	{
+		const double Seconds = FMath::Max(0.f, DeltaSeconds);
+		const double MaxSpeed = FMath::Max(0.f, MaxDegreesPerSecond);
+		const double Acceleration = MaxSpeed / FMath::Max(EaseSeconds, UE_KINDA_SMALL_NUMBER);
+		const FVector2D From = FVector2D(Speed.Yaw, Speed.Pitch).GetClampedToMaxSize(MaxSpeed);
+		const FVector2D Left(Desired.Yaw - Current.Yaw, Desired.Pitch - Current.Pitch);
+		// This frame's step and the way to a stop after it, v * t + v * v / (2 * a), take all that is left.
+		const double Stopping = Acceleration * (FMath::Sqrt(Seconds * Seconds + 2.0 * Left.Size() / FMath::Max(Acceleration, UE_DOUBLE_SMALL_NUMBER)) - Seconds);
+		const FVector2D Wanted = Left.GetSafeNormal() * FMath::Min(Stopping, MaxSpeed);
+		const FVector2D To = From + (Wanted - From).GetClampedToMaxSize(Acceleration * Seconds);
 		return { static_cast<float>(To.X), static_cast<float>(To.Y) };
 	}
 
