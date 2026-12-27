@@ -21,6 +21,28 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Pitch", meta = (ClampMin = 0.0, ClampMax = 1.0))
 	float MinPlayerVisibleFraction = 0.f;
 
+	// Height of the lock-on point above the player's feet where the raised values below begin to replace the two shares above.
+	UPROPERTY(EditAnywhere, Category = "Raised Point", meta = (ClampMin = 0.0, Units = "cm"))
+	float RaisedPointStartHeight = 0.f;
+
+	// Height from which the raised values apply in full. The raised values are off when this is not above RaisedPointStartHeight.
+	UPROPERTY(EditAnywhere, Category = "Raised Point", meta = (ClampMin = 0.0, Units = "cm"))
+	float RaisedPointFullHeight = 0.f;
+
+	UPROPERTY(EditAnywhere, Category = "Raised Point", meta = (ClampMin = 0.0, ClampMax = 1.0))
+	float RaisedFollowFraction = 1.f;
+
+	UPROPERTY(EditAnywhere, Category = "Raised Point", meta = (ClampMin = 0.0, ClampMax = 1.0))
+	float RaisedMinPlayerVisibleFraction = 0.f;
+
+	// Highest angle at which the camera stands above the player's centre. A lower camera can look up further with the same share of the player on screen. 90 keeps the camera's place.
+	UPROPERTY(EditAnywhere, Category = "Raised Point", meta = (ClampMin = 0.0, ClampMax = 90.0, Units = "deg"))
+	float RaisedMaxCameraElevationDegrees = 90.f;
+
+	// Damping of the change between the usual and the raised values. 0 changes at once.
+	UPROPERTY(EditAnywhere, Category = "Raised Point", meta = (ClampMin = 0.0))
+	float RaisedDampingFactor = 0.f;
+
 	// Damping of the held yaw toward the framing node's yaw while the point is outside the yaw dead zone.
 	UPROPERTY(EditAnywhere, Category = "Yaw", meta = (ClampMin = 0.0))
 	float YawDampingFactor = 0.f;

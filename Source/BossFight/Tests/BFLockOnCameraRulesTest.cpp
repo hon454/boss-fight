@@ -84,6 +84,34 @@ bool FBFLockOnPitchLimitTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFLockOnRaisedPointTest, "BossFight.MovementAndCamera.LockOnRaisedPoint",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+
+bool FBFLockOnRaisedPointTest::RunTest(const FString& Parameters)
+{
+	using namespace BFLockOnCameraRules;
+
+	TestEqual(TEXT("Without a height range no point is raised"), GetRaisedAlpha(5000.0, 0.0, 0.0), 0.0);
+	TestEqual(TEXT("A point below the range is not raised"), GetRaisedAlpha(600.0, 700.0, 900.0), 0.0);
+	TestEqual(TEXT("A point above the range is raised in full"), GetRaisedAlpha(1000.0, 700.0, 900.0), 1.0);
+	TestTrue(TEXT("Without damping the change is at once"), FMath::IsNearlyEqual(StepRaisedAlpha(0.0, 1.0, 0.0, 0.02), 1.0));
+	TestTrue(TEXT("Two half steps of the damping are one whole step"),
+		FMath::IsNearlyEqual(StepRaisedAlpha(StepRaisedAlpha(0.2, 1.0, 5.0, 0.01), 1.0, 5.0, 0.01), StepRaisedAlpha(0.2, 1.0, 5.0, 0.02), 1e-9));
+
+	const FVector Centre(100.0, 200.0, 90.0);
+	const FVector Camera = Centre + FRotator(20.0, 30.0, 0.0).Vector() * 480.0;
+	const auto ElevationOf = [&Centre](const FVector& Location) { return (Location - Centre).Rotation().Pitch; };
+	const FVector Lowered = LowerCamera(Centre, Camera, 5.0, 1.0);
+	TestTrue(TEXT("The lowered camera stands at the highest angle allowed"), FMath::IsNearlyEqual(ElevationOf(Lowered), 5.0, 1e-6));
+	TestTrue(TEXT("The lowered camera keeps its distance"), FMath::IsNearlyEqual((Lowered - Centre).Size(), 480.0, 1e-6));
+	TestTrue(TEXT("The lowered camera keeps its side"), FMath::IsNearlyEqual((Lowered - Centre).Rotation().Yaw, 30.0, 1e-6));
+	TestTrue(TEXT("Half the share lowers it half the way"), FMath::IsNearlyEqual(ElevationOf(LowerCamera(Centre, Camera, 5.0, 0.5)), 12.5, 1e-6));
+	TestTrue(TEXT("Without a share the camera keeps its place"), LowerCamera(Centre, Camera, 5.0, 0.0).Equals(Camera, 1e-6));
+	const FVector Low = Centre + FRotator(-10.0, 30.0, 0.0).Vector() * 480.0;
+	TestTrue(TEXT("A camera that is already lower is not lifted"), LowerCamera(Centre, Low, 5.0, 1.0).Equals(Low, 1e-6));
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFLockOnHeldYawTest, "BossFight.MovementAndCamera.LockOnHeldYaw",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
 

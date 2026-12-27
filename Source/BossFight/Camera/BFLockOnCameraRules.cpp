@@ -108,6 +108,28 @@ double SolvePitch(const FBFLockOnPitchQuery& Query)
 	return BestPitch;
 }
 
+FVector LowerCamera(const FVector& PlayerCentre, const FVector& CameraLocation, double MaxElevationDegrees, double Alpha)
+{
+	const FVector Offset = CameraLocation - PlayerCentre;
+	FRotator Direction = Offset.Rotation();
+	if (Direction.Pitch <= MaxElevationDegrees)
+	{
+		return CameraLocation;
+	}
+	Direction.Pitch = FMath::Lerp(Direction.Pitch, MaxElevationDegrees, Alpha);
+	return PlayerCentre + Direction.Vector() * Offset.Size();
+}
+
+double GetRaisedAlpha(double PointHeight, double StartHeight, double FullHeight)
+{
+	return FullHeight > StartHeight ? FMath::SmoothStep(StartHeight, FullHeight, PointHeight) : 0.0;
+}
+
+double StepRaisedAlpha(double HeldAlpha, double WantedAlpha, double DampingFactor, double DeltaSeconds)
+{
+	return DampingFactor > 0.0 ? FMath::Lerp(HeldAlpha, WantedAlpha, 1.0 - FMath::Exp(-DampingFactor * DeltaSeconds)) : WantedAlpha;
+}
+
 TOptional<double> GetScreenX(const FVector& CameraLocation, const FRotator& Rotation, double HorizontalHalfTan, const FVector& Point)
 {
 	const FRotationMatrix Matrix(Rotation);

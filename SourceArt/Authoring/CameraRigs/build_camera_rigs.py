@@ -37,6 +37,14 @@ LOCK_ON_LIMIT = {
     'MaxYawDegreesPerSecond': 180.0,
     'MaxYawDegreesPerSecondClose': 0.0,
     'YawReengageSeconds': 0.0,
+    # A dragon that rears or flies strikes from above the picture (Q-122). The camera then swings down around the player and looks up further
+    # with as much of the player on screen. The chest of a standing dragon is at 540 to 570, that of a rearing one at 960.
+    'RaisedPointStartHeight': 800.0,
+    'RaisedPointFullHeight': 950.0,
+    'RaisedFollowFraction': 1.0,
+    'RaisedMinPlayerVisibleFraction': 0.65,
+    'RaisedMaxCameraElevationDegrees': 6.0,
+    'RaisedDampingFactor': 2.0,
 }
 ENTER_BLEND_SECONDS = 0.6
 

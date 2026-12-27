@@ -40,6 +40,7 @@ private:
 	double HeldYaw = 0.0;
 	double SecondsOutside = 0.0;
 	double HeldYawRate = 0.0;
+	double HeldRaisedAlpha = 0.0;
 	bool bHasHeldYaw = false;
 };
 
@@ -105,6 +106,16 @@ void FBFLockOnLimitCameraNodeEvaluator::OnRun(const UE::Cameras::FCameraNodeEval
 
 	AActor* Target = Request ? Request->GetLockOnTarget() : nullptr;
 	const FName PointName = Request ? Request->GetLockOnPointName() : NAME_None;
+	const FVector PointLocation = Target ? BFLockOnTargeting::GetPointLocation(*Target, PointName) : FVector::ZeroVector;
+	if (Capsule)
+	{
+		const double RaisedAlpha = Target ? BFLockOnCameraRules::GetRaisedAlpha(PointLocation.Z - PitchQuery.CapsuleBottom.Z, Node->RaisedPointStartHeight, Node->RaisedPointFullHeight) : 0.0;
+		HeldRaisedAlpha = Params.bIsFirstFrame ? RaisedAlpha : BFLockOnCameraRules::StepRaisedAlpha(HeldRaisedAlpha, RaisedAlpha, Node->RaisedDampingFactor, Params.DeltaTime);
+		PitchQuery.FollowFraction = FMath::Lerp(PitchQuery.FollowFraction, static_cast<double>(Node->RaisedFollowFraction), HeldRaisedAlpha);
+		PitchQuery.MinPlayerVisibleFraction = FMath::Lerp(PitchQuery.MinPlayerVisibleFraction, static_cast<double>(Node->RaisedMinPlayerVisibleFraction), HeldRaisedAlpha);
+		PitchQuery.CameraLocation = BFLockOnCameraRules::LowerCamera(Capsule->GetComponentLocation(), PitchQuery.CameraLocation, Node->RaisedMaxCameraElevationDegrees, HeldRaisedAlpha);
+		OutResult.CameraPose.SetLocation(PitchQuery.CameraLocation);
+	}
 	if (!Target)
 	{
 		bHasHeldYaw = false;
@@ -124,9 +135,8 @@ void FBFLockOnLimitCameraNodeEvaluator::OnRun(const UE::Cameras::FCameraNodeEval
 
 	PitchQuery.Yaw = HeldYaw;
 	double Pitch = BFLockOnCameraRules::SolvePitch(PitchQuery);
-	const FVector PointLocation = BFLockOnTargeting::GetPointLocation(*Target, PointName);
 	const FBFCameraYawDeadZone& DeadZone = Request->GetLockOnYawDeadZone();
-	const TOptional<double> ScreenX = BFLockOnCameraRules::GetScreenX(Pose.GetLocation(), FRotator3d(Pitch, HeldYaw, 0.0), Tangents.Horizontal, PointLocation);
+	const TOptional<double> ScreenX = BFLockOnCameraRules::GetScreenX(PitchQuery.CameraLocation, FRotator3d(Pitch, HeldYaw, 0.0), Tangents.Horizontal, PointLocation);
 	const float EdgeEngagement = BFLockOnTargeting::GetYawDeadZoneEngagement(ScreenX, DeadZone.CenterX, DeadZone.HalfWidth, DeadZone.SoftWidth);
 	SecondsOutside = EdgeEngagement <= 0.f ? 0.0 : SecondsOutside + Params.DeltaTime;
 	if (EdgeEngagement > 0.f || DeadZone.LeadDegreesPerSecond != 0.f)
