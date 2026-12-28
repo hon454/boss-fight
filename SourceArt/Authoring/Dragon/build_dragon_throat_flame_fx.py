@@ -54,6 +54,13 @@ COLLISION_START = 0.1
 # The flame's lights take the particles' colour and opacity and cast no shadow. At full strength the opaque start paints the outside of
 # the head red through the skin.
 LIGHT_SCALE = 0.015
+# The Fab flame gives every particle of Main_Flame and Ground_fire a light of its own. BackJumpFlame plays seven times at once and had up to 2700
+# lights, and each is a draw call of its own or more: the render thread took 25 ms and the breath ran at 35 fps (spec Q-078). 'lights' of a
+# shape thins them out, for each emitter:
+#   every is how many particles share one light, a power of 2. The light is wide times as large. In a cloud of particles the light that falls on a
+#   place is the number of lights times radius^3 times strength, so with wide^3 = every the scene is as bright at the same strength.
+#   near is the age, s, up to which every particle keeps its light. Larger lights at the mouth paint the smoke there red.
+#   air is whether the lights light the smoke. Fewer and larger ones make red clouds of it.
 # The light of the fire on the ground and on the knight (spec Q-109), lights of its own next to the ones above. They cast no shadow, so they
 # must not reach the head: a light that is lit is smaller than its way to the throat, less GLOW_CLEAR.
 # GLOW_RADIUS is the largest radius, cm. 800 is the variant with a small pool of light. Nothing else changes with it: a smaller light is
@@ -118,7 +125,9 @@ FLAME_ALPHA = [(0.0, 1.0), (0.344, 1.0), (1.0, 0.0)]
 #   side is how fast it opens. It is wider than the floor's, because the hits grow on their way. rise is its speed up. wear is how much of a flame's
 #   picture is left when it dies. With the floor's 0.15 and fewer flames the last 6 m were scraps (PIE, Q-099).
 #   whole is how far along the flame it has its full size, cm. Nearer to the mouth it is smaller, like the flame.
-# green replaces the green of an emitter's colour: (share of the particle's life, value) keys.
+# lights thins out the flame's own lights (see LIGHT_SCALE).
+# green replaces the green of an emitter's colour: (share of the particle's life, value) keys. Only the light of that emitter shows it. The sprites take
+# just the red of the particle's colour into the core (see CORE), and the glow has a colour of its own.
 SHAPES = {
     'NS_Dragon_SweepFlame': {'cone': 15.0, 'mouth': 0.05, 'leaves': 0.055, 'size': [(0.0, 0.12), (0.05, 0.22), (0.28, 0.75), (0.6, 1.2)],
                              'bend': {'from': 0.05, 'over': 0.07, 'down': 23.0}, 'collide': 0.07,
@@ -143,8 +152,10 @@ SHAPES = {
                                 # (from 1.2 s on, 3.0 s into the attack; standing players up to 28 m, PIE, Q-099). The fire above the players in the same time hides the head too. With both gone
                                 # early the head is hidden for 0.4 s, without for 0.9 s.
                                 'late': {'from': 1.2, 'out': 0.15, 'fade': 0.1, 'sinks': 1.6, 'over': 0.12, 'below': (100.0, 200.0)},
-                                # The Fab flame turns pure red as it burns out, and here the player looks at that end of it: the fire on the ground was
-                                # redder than the mouth's. A tenth of the red in green keeps it orange (Q-099).
+                                'lights': {'Main_Flame': {'every': 16, 'wide': 2.52, 'near': 0.12, 'air': True},
+                                           'Ground_fire': {'every': 4, 'wide': 1.587, 'near': 0.0, 'air': False}},
+                                # The Fab flame's colour turns pure red as it burns out, and so did its light. A tenth of the red in green keeps the light
+                                # orange (Q-099). Main_Flame_Volume has no light, so its green shows nowhere.
                                 'green': {'Main_Flame': [(0.0, 0.0), (0.17, 0.049), (1.0, 0.5)], 'Main_Flame_Volume': [(0.0, 0.0), (0.17, 0.049), (1.0, 0.5)], 'Ground_fire': [(0.0, 15.0), (1.0, 0.0)]},
                                 # The fire comes down on the player from the front, and the dragon is 35 m away behind it. With the other flames'
                                 # fade the dragon was gone for about a second (Q-099). The camera is down on the ground, 2.5 m from the knight, and few
@@ -175,7 +186,7 @@ MATERIALS = {
 # The inside of the fire (spec Q-116). The Fab flame's own colours went to red and yellow without a dark place in between. The core picks a colour
 # from dark red over orange to yellow by the fire's own light and dark, leaves yellow only near the mouth and in the middle, and puts dark gaps
 # between the flames. It leaves the opacity alone: with thinner gaps the fire covered less of the screen. The user chose it on
-# 2026-12-29 from three drafts (all three are in commit 306fa880).
+# 2026-12-29 from three drafts (all three are at the tag q116-drafts).
 CORED = ('BreathFire', 'BreathGroundFire')
 CORE_NOISE = '/Game/Fab/DragonAndFlameFX/Texture/T_Noise_5'
 # Numbers of the core, scalar parameters of the materials. Local is the place of the pixel seen from the throat, cm, x along the breath.
@@ -464,11 +475,34 @@ def _is_fade(n):
     return isinstance(n, (unreal.MaterialExpressionPixelDepth, unreal.MaterialExpressionScreenPosition))
 
 
+def _old_fade(name):
+    """The nodes of the fade that _fading made in a material, all that hangs on the second pin of its opacity. None without the material.
+    Changes nothing, and stops at nodes that _fading did not make."""
+    mel, path = unreal.MaterialEditingLibrary, SYSTEM_DIR + '/' + name
+    if not unreal.EditorAssetLibrary.does_asset_exist(path):
+        return None
+    material = unreal.load_asset(path)
+    out = mel.get_material_property_input_node(material, unreal.MaterialProperty.MP_OPACITY)
+    if not isinstance(out, unreal.MaterialExpressionMultiply):
+        raise RuntimeError('%s: the opacity is not the product with the fade' % name)
+    fade, old = [], [mel.get_inputs_for_material_expression(material, out)[1]]
+    while old:
+        n = old.pop()
+        if n and n not in fade:
+            fade.append(n)
+            old += mel.get_inputs_for_material_expression(material, n)
+    strange = [n.get_name() for n in fade if not _is_fade(n)]
+    if strange:
+        raise RuntimeError('%s: these nodes hang where the fade belongs, and the fade did not make them: %s' % (name, strange))
+    return fade
+
+
 def _fading(source, name):
     """A copy of a fire or smoke material that goes thin in front of the camera."""
     mel, eal = unreal.MaterialEditingLibrary, unreal.EditorAssetLibrary
     path, opacity = SYSTEM_DIR + '/' + name, unreal.MaterialProperty.MP_OPACITY
-    made = not eal.does_asset_exist(path)
+    fade = _old_fade(name)
+    made = fade is None
     if made:
         eal.duplicate_asset(source, path)
     material = unreal.load_asset(path)
@@ -479,19 +513,8 @@ def _fading(source, name):
         whole, output = out, mel.get_material_property_input_node_output_name(material, opacity)
         out = node(unreal.MaterialExpressionMultiply, 700, 600)
         links = [mel.connect_material_expressions(whole, output, out, 'A'), mel.connect_material_property(out, '', opacity)]
-    elif not isinstance(out, unreal.MaterialExpressionMultiply):
-        raise RuntimeError('%s: the opacity is not the product with the fade' % name)
-    # Every run builds the fade again. It is all that hangs on the product's second pin.
-    old, fade = [mel.get_inputs_for_material_expression(material, out)[1]], []
-    while old:
-        n = old.pop()
-        if n and n not in fade:
-            fade.append(n)
-            old += mel.get_inputs_for_material_expression(material, n)
-    strange = [n.get_name() for n in fade if not _is_fade(n)]
-    if strange:
-        raise RuntimeError('%s: these nodes hang where the fade belongs, and the fade did not make them: %s' % (name, strange))
-    for n in fade:
+    # Every run builds the fade again.
+    for n in fade or []:
         mel.delete_material_expression(material, n)
     share, inputs = node(unreal.MaterialExpressionCustom, 400, 800), []
     for pin in ('Depth', 'Screen') + FADE_NUMBERS:
@@ -517,6 +540,12 @@ def _materials(own):
     """The flame's materials with the fade. own: the fade of the flame. Returns {emitter: material path}."""
     mel, eal = unreal.MaterialEditingLibrary, unreal.EditorAssetLibrary
     made = {}
+    # All of them are checked before any is changed.
+    for name, (_, _, _, fade) in MATERIALS.items():
+        _old_fade('M_Dragon_' + name)
+        used, fade = own.get(name, (name, fade))
+        if set(fade) != set(FADE_NUMBERS):
+            raise RuntimeError('%s: the fade needs %s and has %s' % (used, sorted(FADE_NUMBERS), sorted(fade)))
     for name, (source, instance, emitters, fade) in MATERIALS.items():
         master = _fading(source, 'M_Dragon_' + name)
         used, fade = own.get(name, (name, fade))
@@ -530,8 +559,6 @@ def _materials(own):
         if name in CORED:
             _cored(master)
         mel.set_material_instance_parent(mi, master)
-        if set(fade) != set(FADE_NUMBERS):
-            raise RuntimeError('%s: the fade needs %s and has %s' % (used, sorted(FADE_NUMBERS), sorted(fade)))
         numbers = dict(fade, **(dict(CORE_NUMBERS, **CORE_OWN.get(used, {})) if name in CORED else {}))
         for key, value in numbers.items():
             mel.set_material_instance_scalar_parameter_value(mi, key, value)
@@ -674,6 +701,19 @@ def _bound(binding, name):
     return dict(binding, rootName=name, dataSetName=name, cachedDisplayName='Particles.' + name, paramMapVariable=variable)
 
 
+async def _few_lights(call_tool, path, emitter, lights):
+    """Gives one particle in every a larger light and the others none (see LIGHT_SCALE). The renderer reads LightRadius, which the Fab flame
+    does not write: each particle had the default radius, 100 cm."""
+    await _attributes(call_tool, path, emitter, 'ParticleUpdateScript', {
+        'LightRadius': ('/Script/Niagara.NiagaraFloat', 'Particles.Age < %.2f ? 100 : (((Particles.UniqueID + Engine.Emitter.InstanceSeed) & %d) == 0 ? %.1f : 0)' % (
+            lights['near'], lights['every'] - 1, 100 * lights['wide']))})
+    ref = {'system': _system(path), 'emitterName': emitter, 'rendererIndex': 1}
+    await call_tool(T + 'SetRendererData', rendererRef=ref, rendererData={'propertyValues': json.dumps({'bAffectsTranslucency': lights['air']})})
+    binding = json.loads(_plain(await call_tool(T + 'GetRendererData', rendererRef=ref))['propertyValues'])['RadiusBinding']
+    if not binding['bBindingExistsOnSource'] or binding['paramMapVariable']['name'] != 'Particles.LightRadius':
+        raise RuntimeError('%s: the lights of %s do not read LightRadius' % (path, emitter))
+
+
 async def _glow(call_tool, path, emitter, glow, late=None):
     """The light of an emitter's fire on the ground and on the knight (see GLOW). late: that of the fire (see SHAPES), the light goes with it."""
     # The flame's own renderers come first: the sprites, and on Main_Flame its small lights.
@@ -767,6 +807,8 @@ async def build(call_tool, name, scale=None, path=None):
         await _floor(call_tool, path, shape['floor'], materials['Main_Flame'])
     if 'far' in shape:
         await _far(call_tool, path, shape['far'], materials['Main_Flame'])
+    for emitter, lights in shape.get('lights', {}).items():
+        await _few_lights(call_tool, path, emitter, lights)
     for emitter, glow in GLOW[name].items():
         await _glow(call_tool, path, emitter, glow, shape.get('late') if emitter == 'Main_Flame' else None)
     await _compiled(call_tool, path)

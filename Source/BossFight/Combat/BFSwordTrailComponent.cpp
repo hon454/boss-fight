@@ -124,6 +124,11 @@ void UBFSwordTrailComponent::ClearTrail()
 	}
 }
 
+void UBFSwordTrailComponent::CollectPSOPrecacheData(const FPSOPrecacheParams& BaseParams, FMaterialInterfacePSOPrecacheParamsList& OutParams)
+{
+	FBFTrailRibbon::CollectPSOPrecacheData(GetMaterial(0), BaseParams, OutParams);
+}
+
 void UBFSwordTrailComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
 	UnbindPoseMesh();

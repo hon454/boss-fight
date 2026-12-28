@@ -30,6 +30,7 @@ public:
 	// Logs the values in use, console overrides applied (bf.Trail.Print).
 	void PrintTunedTrail() const;
 
+	virtual void CollectPSOPrecacheData(const FPSOPrecacheParams& BaseParams, FMaterialInterfacePSOPrecacheParamsList& OutParams) override;
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 
 private:

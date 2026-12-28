@@ -34,9 +34,19 @@ UBFBossClawTrailComponent::UBFBossClawTrailComponent(const FObjectInitializer& O
 	bCastDynamicShadow = false;
 }
 
+void UBFBossClawTrailComponent::CollectPSOPrecacheData(const FPSOPrecacheParams& BaseParams, FMaterialInterfacePSOPrecacheParamsList& OutParams)
+{
+	FBFTrailRibbon::CollectPSOPrecacheData(GetMaterial(0), BaseParams, OutParams);
+}
+
 void UBFBossClawTrailComponent::BeginPlay()
 {
 	Super::BeginPlay();
+	if (Settings)
+	{
+		// Before the first trail, so its pipeline states are ready when it is drawn.
+		SetMaterial(0, Settings->Material);
+	}
 	const ACharacter* Character = Cast<ACharacter>(GetOwner());
 	PoseMesh = Character ? Character->GetMesh() : nullptr;
 	if (PoseMesh)

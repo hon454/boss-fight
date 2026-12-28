@@ -1,6 +1,9 @@
 #include "Combat/BFTrailRibbon.h"
 
+#include "LocalVertexFactory.h"
+#include "Materials/MaterialInterface.h"
 #include "ProceduralMeshComponent.h"
+#include "PSOPrecache.h"
 
 void FBFTrailRibbon::Add(const FBFSwordTrailSample& Sample)
 {
@@ -33,6 +36,19 @@ void FBFTrailRibbon::Prune(double Now, float Lifetime, bool bRecording)
 	{
 		Samples.Reset();
 	}
+}
+
+void FBFTrailRibbon::CollectPSOPrecacheData(UMaterialInterface* Material, const FPSOPrecacheParams& BaseParams, FMaterialInterfacePSOPrecacheParamsList& OutParams)
+{
+	if (!Material)
+	{
+		return;
+	}
+	FMaterialInterfacePSOPrecacheParams& Params = OutParams.AddDefaulted_GetRef();
+	Params.MaterialInterface = Material;
+	Params.PSOPrecacheParams = BaseParams;
+	// The vertex factory of UProceduralMeshComponent's sections.
+	Params.VertexFactoryDataList.Add(FPSOPrecacheVertexFactoryData(&FLocalVertexFactory::StaticType));
 }
 
 void FBFTrailRibbon::Draw(UProceduralMeshComponent& Mesh, TConstArrayView<FBFSwordTrailPoint> Points, float Span, const FLinearColor& Color) const

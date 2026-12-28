@@ -1,8 +1,11 @@
 #pragma once
 
 #include "Combat/BFSwordTrailRules.h"
+#include "PSOPrecacheFwd.h"
 
+class UMaterialInterface;
 class UProceduralMeshComponent;
+struct FPSOPrecacheParams;
 
 // The recent samples of one trail sheet and the mesh section that shows them.
 class BOSSFIGHT_API FBFTrailRibbon
@@ -18,6 +21,10 @@ public:
 	void Reset() { Samples.Reset(); }
 	// Points are newest first. U runs from 0 now to 1 at Span seconds ago. The tangent is the way the edge went.
 	void Draw(UProceduralMeshComponent& Mesh, TConstArrayView<FBFSwordTrailPoint> Points, float Span, const FLinearColor& Color) const;
+
+	// Asks for the pipeline states a sheet draws with. UProceduralMeshComponent asks for none, so the first sheet would stop the game while
+	// the driver compiles them.
+	static void CollectPSOPrecacheData(UMaterialInterface* Material, const FPSOPrecacheParams& BaseParams, FMaterialInterfacePSOPrecacheParamsList& OutParams);
 
 	TConstArrayView<FBFSwordTrailSample> GetSamples() const { return Samples; }
 	bool IsEmpty() const { return Samples.IsEmpty(); }
