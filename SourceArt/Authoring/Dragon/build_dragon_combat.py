@@ -1,6 +1,11 @@
 # Builds the dragon combat data for the overnight attack/AI stages.
 # After this script has built a montage again, run check() of build_dragon_sounds.py: the sounds of the swings may be at their old times.
-import functools, json, os, unreal
+import functools, importlib, json, os, sys, unreal
+HERE = unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_dir()) + 'SourceArt/Authoring/Dragon'
+if HERE not in sys.path:
+    sys.path.insert(0, HERE)
+import turn_curve
+importlib.reload(turn_curve)
 AT = unreal.AssetToolsHelpers.get_asset_tools()
 EAL = unreal.EditorAssetLibrary
 D = '/Game/_BossFight/Dragon'
@@ -260,14 +265,20 @@ def turn_warp():
     loco.set_editor_property('turn_warp_max_angle', 180.0)
     return res
 
+def set_tracking(attack, name):
+    # An attack that turns gathers the turn where its forepaws swing. Returns those stretches.
+    rate, lead = TRACKING[name]
+    attack.set_editor_property('tracking_rate', rate)
+    attack.set_editor_property('facing_lock_lead', lead)
+    return turn_curve.set_turn_curve(attack) if rate > 0.0 else []
+
 def tracking():
     # Sets each attack's wind-up tracking and the double tail swipe's shapes. Returns what the assets hold afterwards.
     res = {}
-    for name, (rate, lead) in TRACKING.items():
+    for name in TRACKING:
         a = EAL.load_asset(D + '/Data/' + name)
-        a.set_editor_property('tracking_rate', rate)
-        a.set_editor_property('facing_lock_lead', lead)
-        res[name] = {'tracking_rate': a.get_editor_property('tracking_rate'), 'facing_lock_lead': a.get_editor_property('facing_lock_lead')}
+        gathered = set_tracking(a, name)
+        res[name] = {'tracking_rate': a.get_editor_property('tracking_rate'), 'facing_lock_lead': a.get_editor_property('facing_lock_lead'), 'turn_gathers': gathered}
     swipe = EAL.load_asset(D + '/Data/DA_Dragon_Attack_TailSwipeDouble')
     swipe.set_editor_property('shapes', [shape(*x) for x in SWIPE_SHAPES])
     res['swipe_shapes'] = [x.export_text() for x in swipe.get_editor_property('shapes')]
@@ -456,9 +467,7 @@ def left_claw_swipe():
     a.set_editor_property('shapes', [shape(*x) for x in LEFT_CLAW_SHAPES])
     a.set_editor_property('hit_attack', hit)
     a.set_editor_property('damage_effect', ge.generated_class() if hasattr(ge, 'generated_class') else ge)
-    rate, lead = TRACKING['DA_Dragon_Attack_LeftClawSwipe']
-    a.set_editor_property('tracking_rate', rate)
-    a.set_editor_property('facing_lock_lead', lead)
+    set_tracking(a, 'DA_Dragon_Attack_LeftClawSwipe')
     right_attack = EAL.load_asset(D + '/Data/DA_Dragon_Attack_RightClawSwipe')
     return {'sequence': seq.get_path_name(), 'montage': m.get_path_name(),
             'notifies': [e.export_text() for e in unreal.AnimationLibrary.get_animation_notify_events(m)],
@@ -633,9 +642,7 @@ def turning_claw(name, v):
     a.set_editor_property('shapes', [shape('Lowerarm_' + v['paw'], 115.0, 'Carpals_' + v['paw']), shape('MetaCarpals_' + v['paw'], 200.0)])
     a.set_editor_property('hit_attack', hit)
     a.set_editor_property('damage_effect', ge.generated_class() if hasattr(ge, 'generated_class') else ge)
-    rate, lead = TRACKING['DA_Dragon_Attack_' + name]
-    a.set_editor_property('tracking_rate', rate)
-    a.set_editor_property('facing_lock_lead', lead)
+    set_tracking(a, 'DA_Dragon_Attack_' + name)
     a.set_editor_property('follow_through_end', v['follow_through'])
     root = unreal.AnimationLibrary.get_bone_pose_for_time(seq, 'Root', seq.get_play_length(), False)
     return {'length_s': seq.get_play_length(), 'root_end': str(root.rotation.rotator()), 'root_end_location': str(root.translation),

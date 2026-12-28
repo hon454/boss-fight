@@ -63,6 +63,22 @@ float UBFBossAttackAbility::FindFirstAttackStart(const UAnimMontage& Montage)
 	return Intervals.Num() > 0 ? Intervals[0].Min : -1.f;
 }
 
+FFloatInterval UBFBossAttackAbility::FindLinkGap(const UBFBossAttackDefinition& Attack)
+{
+	const UAnimMontage* Montage = Attack.Montage;
+	const int32 From = Attack.HasOptionalLink() && Montage ? Montage->GetSectionIndex(Attack.OptionalLinkFrom) : INDEX_NONE;
+	const int32 To = From != INDEX_NONE ? Montage->GetSectionIndex(Attack.OptionalLinkTo) : INDEX_NONE;
+	if (To == INDEX_NONE)
+	{
+		return FFloatInterval();
+	}
+	float FromStart = 0.f;
+	FFloatInterval Gap;
+	Montage->GetSectionStartAndEndTime(From, FromStart, Gap.Min);
+	Montage->GetSectionStartAndEndTime(To, Gap.Max, FromStart);
+	return Gap;
+}
+
 void UBFBossAttackAbility::ActivateAbility(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo, const FGameplayAbilityActivationInfo ActivationInfo, const FGameplayEventData* TriggerEventData)
 {
 	CurrentAttack = TriggerEventData ? Cast<UBFBossAttackDefinition>(TriggerEventData->OptionalObject) : nullptr;
@@ -104,6 +120,7 @@ void UBFBossAttackAbility::ActivateAbility(const FGameplayAbilitySpecHandle Hand
 
 	UBFBossLocomotionComponent* Locomotion = GetLocomotion();
 	const float WindowStart = FindFirstAttackStart(*CurrentAttack->Montage);
+	const bool bTakeLink = CurrentAttack->HasOptionalLink() && TakesOptionalLink(CurrentAttack->OptionalLinkChance, FMath::FRand());
 	float LockAt = -1.f;
 	float LockDelay = -1.f;
 	if (Locomotion)
@@ -115,6 +132,11 @@ void UBFBossAttackAbility::ActivateAbility(const FGameplayAbilitySpecHandle Hand
 			LockAt = BFBossLocomotionRules::FacingLockTime(WindowStart, CurrentAttack->FacingLockLead);
 			LockDelay = LockAt / CurrentAttack->PlayRate;
 			Locomotion->SetFacingLockPosition(CurrentAttack->Montage, LockAt, CurrentAttack->TrackingStart);
+			Locomotion->SetTurnCurve(FBFBossTurnCurve(*CurrentAttack->TrackingCurve.GetRichCurveConst(), CurrentAttack->TrackingStart, LockAt, bTakeLink ? FindLinkGap(*CurrentAttack) : FFloatInterval()),
+				CurrentAttack->TrackingEaseSeconds);
+			TArray<FFloatInterval> Intervals;
+			FindAttackIntervals(*CurrentAttack->Montage, Intervals);
+			Locomotion->SetHitTrackingEnd(Intervals.Last().Max, CurrentAttack->HitTrackingEnd);
 			Locomotion->BeginDive(CurrentAttack->Dive);
 			Locomotion->BeginAims(CurrentAttack->Aims);
 		}
@@ -129,7 +151,6 @@ void UBFBossAttackAbility::ActivateAbility(const FGameplayAbilitySpecHandle Hand
 	MontageTask->OnCancelled.AddDynamic(this, &ThisClass::OnMontageInterrupted);
 	MontageTask->ReadyForActivation();
 
-	const bool bTakeLink = CurrentAttack->HasOptionalLink() && TakesOptionalLink(CurrentAttack->OptionalLinkChance, FMath::FRand());
 	if (bTakeLink)
 	{
 		const ACharacter* Character = Cast<ACharacter>(GetAvatarActorFromActorInfo());

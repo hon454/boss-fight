@@ -11,6 +11,10 @@ namespace BFBossLocomotionRules
 	BOSSFIGHT_API bool ShouldLockFacing(float MontagePosition, float LockPosition);
 	// True from StartPosition of the montage on.
 	BOSSFIGHT_API bool ShouldTrack(float MontagePosition, float StartPosition);
+	// Slows a turn down over its last yaw, so that it reaches the aim without a stop in one frame.
+	BOSSFIGHT_API float SlowTowardAim(float DegreesPerSecond, float YawLeft, float EaseSeconds);
+	// The turn rate after the facing locks. It falls from SlowdownStart on and is 0 from End on (montage seconds). An End of 0 keeps the rate.
+	BOSSFIGHT_API float HitTurnRate(float DegreesPerSecond, float MontagePosition, float SlowdownStart, float End);
 	BOSSFIGHT_API float AimedFacingYaw(const FVector& Location, const FVector& Target, float AimYawDegrees);
 	BOSSFIGHT_API float TurnWarpYaw(float TurnStartYaw, float SignedYawFromTurnStart, float MaxWarpAngle);
 	// True when a turn of SignedYaw plays the small turn clip: its size is at most SmallTurnMaxAngle and the clip exists.

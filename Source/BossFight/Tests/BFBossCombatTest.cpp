@@ -236,86 +236,132 @@ bool FBFBossOutOfHPTest::RunTest(const FString& Parameters)
 	return true;
 }
 
-bool FBFBossAttackTrackAndLockTest::RunTest(const FString& Parameters)
+namespace BFBossCombatTestData
 {
-	using namespace BFBossCombatTestData;
+	// Plays Attack at a target too far around to reach, with a hitstop before the lock. The boss turns by the whole tracking rate times the time
+	// to the lock, however its curve shares the turn out and whether or not the optional link leaves a part of the curve out, and never farther.
+	void CheckTrackAndLock(FAutomationTestBase& Test, const UBFBossAttackDefinition& Asset, bool bTakeLink)
+	{
+		const FString Name = Asset.GetName() + (Asset.HasOptionalLink() ? (bTakeLink ? TEXT(" with its link") : TEXT(" without its link")) : TEXT(""));
+		UBFBossAttackDefinition* Attack = DuplicateObject<UBFBossAttackDefinition>(&Asset, GetTransientPackage());
+		Attack->OptionalLinkChance = bTakeLink ? 1.f : 0.f;
+		FBFTestWorld World;
+		FBossCombatScene Scene;
+		if (!SpawnScene(Test, World, Scene))
+		{
+			return;
+		}
+		// Tracking turns through the AI controller's focus; a spawned actor in a test world has none yet.
+		Scene.Dragon->SpawnDefaultController();
+		UAnimInstance* AnimInstance = Scene.Dragon->GetMesh()->GetAnimInstance();
+		if (!Test.TestNotNull(TEXT("Dragon has an AI controller"), Scene.Dragon->GetController()) || !Test.TestNotNull(TEXT("Dragon has an anim instance"), AnimInstance))
+		{
+			return;
+		}
+		const UAnimMontage* Montage = Attack->Montage;
+		const float LockAt = BFBossLocomotionRules::FacingLockTime(UBFBossAttackAbility::FindFirstAttackStart(*Montage), Attack->FacingLockLead);
+		// Far enough past the reach that the turn never slows down for its aim.
+		constexpr float OutOfReach = 60.f;
+		constexpr float MaxBearing = 175.f;
+		const float Reach = Attack->TrackingRate * LockAt;
+		const float Bearing = FMath::Min(Reach + OutOfReach, MaxBearing);
+		if (!Test.TestTrue(FString::Printf(TEXT("%s: a target at %.0f degrees is out of its reach of %.0f"), *Name, Bearing, Reach), Bearing > Reach))
+		{
+			return;
+		}
+		Scene.Target->SetActorLocation(FRotator(0.f, Bearing, 0.f).Vector() * 3000.f);
+		const float StartYaw = Scene.Dragon->GetActorRotation().Yaw;
+		if (!Test.TestTrue(Name + TEXT(" starts"), Scene.Combat->StartAttack(Scene.Target, Attack)))
+		{
+			return;
+		}
 
-	FBFTestWorld World;
-	FBossCombatScene Scene;
-	if (!SpawnScene(*this, World, Scene))
-	{
-		return false;
-	}
-	// Tracking turns through the AI controller's focus; a spawned actor in a test world has none yet.
-	Scene.Dragon->SpawnDefaultController();
-	if (!TestNotNull(TEXT("Dragon has an AI controller"), Scene.Dragon->GetController()))
-	{
-		return false;
-	}
-	// Target 40 degrees to the right: the claw must turn toward it, then hold still from the lock.
-	Scene.Target->SetActorLocation(FVector(766.f, 643.f, 0.f));
-	UAnimInstance* AnimInstance = Scene.Dragon->GetMesh()->GetAnimInstance();
-	const UAnimMontage* Montage = Scene.ClawSwipe->Montage;
-	const float LockAt = BFBossLocomotionRules::FacingLockTime(UBFBossAttackAbility::FindFirstHitWindowStart(*Montage), Scene.ClawSwipe->FacingLockLead);
-	const float StartYaw = Scene.Dragon->GetActorRotation().Yaw;
-	if (!TestNotNull(TEXT("Dragon has an anim instance"), AnimInstance) || !TestTrue(TEXT("The claw swipe starts"), Scene.Combat->StartAttack(Scene.Target, Scene.ClawSwipe)))
-	{
-		return false;
-	}
-
-	// The same hitstop the verification measured: dilation 0.05 for 0.05 s, at montage 0.8 s, before the lock.
-	constexpr float HitStopAt = 0.8f;
-	constexpr int32 HitStopFrames = 3;
-	int32 HitStopFramesLeft = -1;
-	float LockedPosition = -1.f;
-	float LockedYaw = 0.f;
-	float MaxYawChangeAfterLock = 0.f;
-	// The dragon's own clock (world time times its dilation) up to the lock, for the tracking speed.
-	float DragonSecondsToLock = 0.f;
-	FString YawRecord;
-	for (int32 Frame = 0; Frame < 600 && IsAttackAbilityActive(*Scene.DragonASC); ++Frame)
-	{
-		const float Position = AnimInstance->Montage_GetPosition(Montage);
-		if (HitStopFramesLeft < 0 && Position >= HitStopAt)
+		// The same hitstop the verification measured: dilation 0.05 for 0.05 s, at montage 0.8 s, before the lock.
+		constexpr float HitStopAt = 0.8f;
+		constexpr int32 HitStopFrames = 3;
+		int32 HitStopFramesLeft = -1;
+		float LockedPosition = -1.f;
+		float LockedYaw = 0.f;
+		// The yaw at which the dragon must stand still for the rest of the attack.
+		const bool bTurnsAfterLock = Attack->HitTrackingRate > 0.f;
+		const float StillFrom = bTurnsAfterLock ? Attack->HitTrackingEnd : LockAt;
+		TOptional<float> StillYaw;
+		float MaxYawChangeWhenStill = 0.f;
+		// The dragon's own clock (world time times its dilation) up to the lock, for the tracking speed.
+		float DragonSecondsToLock = 0.f;
+		float FastestTurn = 0.f;
+		FString YawRecord;
+		for (int32 Frame = 0; Frame < 1200 && IsAttackAbilityActive(*Scene.DragonASC); ++Frame)
 		{
-			HitStopFramesLeft = HitStopFrames;
-			Scene.Dragon->CustomTimeDilation = 0.05f;
-		}
-		else if (HitStopFramesLeft > 0 && --HitStopFramesLeft == 0)
-		{
-			Scene.Dragon->CustomTimeDilation = 1.f;
-		}
-		const float Dilation = Scene.Dragon->CustomTimeDilation;
-		Tick(World);
-		const float Yaw = Scene.Dragon->GetActorRotation().Yaw;
-		YawRecord += FString::Printf(TEXT("%d:%.2f@%.3f "), Frame, Yaw, AnimInstance->Montage_GetPosition(Montage));
-		if (LockedPosition < 0.f)
-		{
-			DragonSecondsToLock += TickSeconds * Dilation;
-		}
-		if (Scene.Locomotion->IsFacingLocked())
-		{
+			const float Position = AnimInstance->Montage_GetPosition(Montage);
+			if (HitStopFramesLeft < 0 && Position >= HitStopAt)
+			{
+				HitStopFramesLeft = HitStopFrames;
+				Scene.Dragon->CustomTimeDilation = 0.05f;
+			}
+			else if (HitStopFramesLeft > 0 && --HitStopFramesLeft == 0)
+			{
+				Scene.Dragon->CustomTimeDilation = 1.f;
+			}
+			const float Dilation = Scene.Dragon->CustomTimeDilation;
+			const float YawBefore = Scene.Dragon->GetActorRotation().Yaw;
+			Tick(World);
+			const float Yaw = Scene.Dragon->GetActorRotation().Yaw;
+			const float NewPosition = AnimInstance->Montage_GetPosition(Montage);
+			YawRecord += FString::Printf(TEXT("%d:%.2f@%.3f "), Frame, Yaw, NewPosition);
 			if (LockedPosition < 0.f)
 			{
-				LockedPosition = AnimInstance->Montage_GetPosition(Montage);
-				LockedYaw = Yaw;
+				DragonSecondsToLock += TickSeconds * Dilation;
+				FastestTurn = FMath::Max(FastestTurn, FMath::Abs(FMath::FindDeltaAngleDegrees(YawBefore, Yaw)) / (TickSeconds * Dilation));
+				if (Scene.Locomotion->IsFacingLocked())
+				{
+					LockedPosition = NewPosition;
+					LockedYaw = Yaw;
+					if (!bTurnsAfterLock)
+					{
+						StillYaw = LockedYaw;
+					}
+				}
 			}
-			MaxYawChangeAfterLock = FMath::Max(MaxYawChangeAfterLock, FMath::Abs(FMath::FindDeltaAngleDegrees(LockedYaw, Yaw)));
+			// With a turn after the lock, the frame that passes its end may still turn.
+			if (Scene.Locomotion->IsFacingLocked() && Position >= StillFrom)
+			{
+				StillYaw = StillYaw.Get(Yaw);
+				MaxYawChangeWhenStill = FMath::Max(MaxYawChangeWhenStill, FMath::Abs(FMath::FindDeltaAngleDegrees(StillYaw.GetValue(), Yaw)));
+			}
+		}
+
+		Test.TestTrue(Name + TEXT(": the hitstop happened before the lock"), HitStopFramesLeft >= 0);
+		Test.TestTrue(Name + TEXT(": the facing locked"), LockedPosition >= 0.f);
+		// One frame of montage time is the step between two checks.
+		Test.TestTrue(FString::Printf(TEXT("%s: the lock waits for the montage lock position %.3f despite the hitstop (locked at %.4f)"), *Name, LockAt, LockedPosition),
+			LockedPosition >= LockAt - UE_KINDA_SMALL_NUMBER && LockedPosition <= LockAt + 2.f * TickSeconds * Attack->PlayRate);
+		const float Turned = FRotator::ClampAxis(LockedYaw - StartYaw);
+		const float Most = Attack->TrackingRate * DragonSecondsToLock;
+		Test.TestTrue(FString::Printf(TEXT("%s turns by its whole rate and no farther (%.2f of %.2f degrees in %.3f s)"), *Name, Turned, Most, DragonSecondsToLock), Turned <= Most + 0.1f && Turned >= Most * 0.95f);
+		Test.TestTrue(FString::Printf(TEXT("%s: the turn gathers, faster than its rate of %.0f degrees a second at its fastest (%.1f)"), *Name, Attack->TrackingRate, FastestTurn), FastestTurn > Attack->TrackingRate * 1.05f);
+		Test.AddInfo(Name + TEXT(" yaw per frame (frame:yaw@montage) ") + YawRecord);
+		Test.TestTrue(FString::Printf(TEXT("%s: the yaw does not change from montage %.2f s on (max %.4f)"), *Name, StillFrom, MaxYawChangeWhenStill), StillYaw.IsSet() && MaxYawChangeWhenStill <= Tolerance);
+	}
+}
+
+bool FBFBossAttackTrackAndLockTest::RunTest(const FString& Parameters)
+{
+	int32 Checked = 0;
+	for (const UBFBossAttackDefinition* Attack : BFTestBossAttacks::LoadDragonAttacks(*this))
+	{
+		if (Attack->TrackingCurve.GetRichCurveConst()->IsEmpty())
+		{
+			continue;
+		}
+		++Checked;
+		BFBossCombatTestData::CheckTrackAndLock(*this, *Attack, false);
+		if (Attack->HasOptionalLink())
+		{
+			BFBossCombatTestData::CheckTrackAndLock(*this, *Attack, true);
 		}
 	}
-
-	TestTrue(TEXT("The hitstop happened before the lock"), HitStopFramesLeft >= 0);
-	TestTrue(TEXT("The facing locked"), LockedPosition >= 0.f);
-	// One frame of montage time is the step between two checks.
-	TestTrue(FString::Printf(TEXT("The lock waits for the montage lock position %.3f despite the hitstop (locked at %.4f)"), LockAt, LockedPosition),
-		LockedPosition >= LockAt - UE_KINDA_SMALL_NUMBER && LockedPosition <= LockAt + 2.f * TickSeconds * Scene.ClawSwipe->PlayRate);
-	TestTrue(FString::Printf(TEXT("Before the lock the dragon turned toward the target (%.2f -> %.2f)"), StartYaw, LockedYaw), FMath::FindDeltaAngleDegrees(StartYaw, LockedYaw) > 5.f);
-	// The target stays outside the turn for the whole wind-up (40 degrees away, 30 deg/s for 1 s), so the dragon turns at the full tracking rate.
-	const float TrackingRate = DragonSecondsToLock > 0.f ? FMath::FindDeltaAngleDegrees(StartYaw, LockedYaw) / DragonSecondsToLock : 0.f;
-	const float SettingsRate = Scene.ClawSwipe->TrackingRate;
-	TestTrue(FString::Printf(TEXT("Tracking turns at the claw's rate %.1f deg/s (measured %.2f over %.3f s)"), SettingsRate, TrackingRate, DragonSecondsToLock), FMath::Abs(TrackingRate - SettingsRate) <= SettingsRate * 0.05f);
-	AddInfo(TEXT("Yaw per frame (frame:yaw@montage) ") + YawRecord);
-	TestTrue(FString::Printf(TEXT("After the lock the yaw does not change (max %.4f)"), MaxYawChangeAfterLock), MaxYawChangeAfterLock <= Tolerance);
+	TestTrue(TEXT("Some attacks share their turn out by a curve"), Checked > 0);
 	return true;
 }
 

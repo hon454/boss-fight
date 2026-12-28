@@ -14,6 +14,7 @@ import build_dragon_combat as base
 importlib.reload(base)  # An editor that stays open would keep the values from before an edit.
 import breath_scale
 importlib.reload(breath_scale)
+import turn_curve  # base has just loaded it again.
 BREATH_SCALE = breath_scale.BREATH_SCALE
 
 AT = unreal.AssetToolsHelpers.get_asset_tools()
@@ -167,7 +168,7 @@ def shapes_list(shapes):
     lst.import_text('(Shapes=(%s))' % ','.join(s.export_text() for s in shapes))
     return lst
 
-def attack(name, montage, hit_attack, shapes, aim=0.0, tracking=(0.0, 0.2), hit_tracking=0.0, follow_through=0.0, window_hits=(), window_shapes=(), link=None, tracking_start=0.0, dive='', aims=(), shockwave=''):
+def attack(name, montage, hit_attack, shapes, aim=0.0, tracking=(0.0, 0.2), hit_tracking=0.0, follow_through=0.0, window_hits=(), window_shapes=(), link=None, tracking_start=0.0, dive='', aims=(), shockwave='', gathers_turn=False, hit_tracking_end=0.0):
     a = base.data_asset(unreal.BFBossAttackDefinition, D + '/Data', name)
     a.set_editor_property('montage', montage)
     a.set_editor_property('hit_attack', hit_attack)
@@ -179,6 +180,11 @@ def attack(name, montage, hit_attack, shapes, aim=0.0, tracking=(0.0, 0.2), hit_
     a.set_editor_property('facing_lock_lead', tracking[1])
     a.set_editor_property('hit_tracking_rate', hit_tracking)
     a.set_editor_property('tracking_start', tracking_start)
+    a.set_editor_property('hit_tracking_end', hit_tracking_end)
+    if gathers_turn:
+        turn_curve.set_turn_curve(a)
+    else:
+        a.set_editor_property('tracking_curve', unreal.RuntimeFloatCurve())
     # The fields of Dive, Aims and Shockwave are EditDefaultsOnly, as the shapes' are.
     way = unreal.BFBossDive()
     way.import_text('(%s)' % dive)
@@ -218,7 +224,8 @@ COMBO_FOLLOW_THROUGH = 3.10
 # capsule starts at Neck_02 so a still player inside the claw's band (900-1300 cm) is bitten too.
 BITE_SHAPES = [('Neck_02', 150.0, 'Head'), ('Jaw', 250.0)]
 # The bite lands 0-20 degrees left of the facing, so the dragon faces 8 degrees right of the target (negative aim). It keeps
-# turning toward the target through the hit windows, so the bite aims again after the claw (user, 2026-12-17).
+# turning toward the target through the hit windows, so the bite aims again after the claw (user, 2026-12-17). It slows down when the bite
+# is over and stands still by the end of the follow-through (user, 2026-12-27).
 COMBO_AIM = -8.0
 COMBO_HIT_TRACKING = 30.0
 # Damage and grade (spec 3 "밸런스 추천값", Q13). Guard Stamina costs are the implementation's first values: the claw part is
@@ -236,7 +243,7 @@ def combo():
     hits = [hit(n, f, g, c, contact=k) for n, f, g, c, k in COMBO_HITS]
     claw_shapes = [shape(*s) for s in CLAW_SHAPES]
     a = attack('DA_Dragon_Attack_RightClawAndBiteCombo', m, hits[0], claw_shapes, aim=COMBO_AIM, tracking=(30.0, 0.2),
-               hit_tracking=COMBO_HIT_TRACKING, follow_through=COMBO_FOLLOW_THROUGH,
+               hit_tracking=COMBO_HIT_TRACKING, hit_tracking_end=COMBO_FOLLOW_THROUGH, gathers_turn=True, follow_through=COMBO_FOLLOW_THROUGH,
                window_hits=hits, window_shapes=[claw_shapes, [shape(*s) for s in BITE_SHAPES]])
     return {'montage': m.get_path_name(), 'starts': starts, 'length': length, 'attack': a.get_path_name()}
 
@@ -274,7 +281,7 @@ def claw_slam(side):
     cue_track(m, executes=[(time, tag, paw) for time, tag in zip(SLAM_CUE_TIMES, SLAM_CUES)])
     hits = [hit('DA_Dragon_%s%s' % (name, suffix), f, g, c) for suffix, f, g, c in SLAM_HITS]
     claw = [shape(*s) for s in claw_shapes(v['paw'])]
-    a = attack('DA_Dragon_Attack_' + name, m, hits[0], claw, aim=v['aim'], tracking=(30.0, 0.2), follow_through=SLAM_FOLLOW_THROUGH,
+    a = attack('DA_Dragon_Attack_' + name, m, hits[0], claw, aim=v['aim'], tracking=(30.0, 0.2), gathers_turn=True, follow_through=SLAM_FOLLOW_THROUGH,
                window_hits=hits, window_shapes=[claw, [shape(paw, SLAM_PRESS_RADIUS)]])
     return {'montage': m.get_path_name(), 'attack': a.get_path_name()}
 
@@ -526,7 +533,7 @@ def fireballs():
     # the planted hind feet slide less and the head visibly leads; a player sprinting round at 1000 cm gets past the neck's limit
     # in about 5 s (user picked 15 from 30/15/10, 2026-12-18).
     a = attack('DA_Dragon_Attack_RearingFireballs', m, land, [shape(*s) for s in LAND_SHAPES + [LAND_WAVE_SHAPE]],
-               tracking=(FIRE_TRACKING, FIRE_LAND_WINDOW[0] - FIRE_LAND_FACING_LOCK),
+               tracking=(FIRE_TRACKING, FIRE_LAND_WINDOW[0] - FIRE_LAND_FACING_LOCK), gathers_turn=True,
                follow_through=starts[4] + FIRE_FOLLOW_THROUGH, link=('Loop2', 'End', 0.5))
     return {'montage': m.get_path_name(), 'starts': starts, 'length': length, 'attack': a.get_path_name(), 'projectile': proj.get_path_name()}
 
@@ -673,7 +680,7 @@ def breath():
     look_at_windows(m, [(0.0, kept, FOLLOW, windup_aim), (kept, emit[0], KEEP_POINT, fire_aim), (emit[0], emit[1], FOLLOW, follow_aim)], BREATH_LOOK_AT_ALPHA)
     cue_track(m, actives=[(emit[0], emit[1], 'GameplayCue.Dragon.Breath')])
     flame_cue('Breath')
-    a = attack('DA_Dragon_Attack_LineBreath', m, h, [], tracking=(30.0, 0.2), follow_through=starts[3] + BREATH_FOLLOW_THROUGH_END)
+    a = attack('DA_Dragon_Attack_LineBreath', m, h, [], tracking=(30.0, 0.2), gathers_turn=True, follow_through=starts[3] + BREATH_FOLLOW_THROUGH_END)
     return {'montage': m.get_path_name(), 'starts': starts, 'length': length, 'attack': a.get_path_name(), 'projectile': proj.get_path_name()}
 
 # --- FlameSweep (specs Q-037, Q-099). The whole of Skill9 in one montage, split only where its speed changes: the wind-up at 1.2, the

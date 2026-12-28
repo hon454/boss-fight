@@ -33,6 +33,16 @@ namespace BFBossLocomotionRules
 		return MontagePosition >= StartPosition - UE_KINDA_SMALL_NUMBER;
 	}
 
+	float SlowTowardAim(float DegreesPerSecond, float YawLeft, float EaseSeconds)
+	{
+		return EaseSeconds > 0.f ? FMath::Min(DegreesPerSecond, FMath::Abs(YawLeft) / EaseSeconds) : DegreesPerSecond;
+	}
+
+	float HitTurnRate(float DegreesPerSecond, float MontagePosition, float SlowdownStart, float End)
+	{
+		return End > 0.f ? DegreesPerSecond * (1.f - FMath::SmoothStep(FMath::Min(SlowdownStart, End), End, MontagePosition)) : DegreesPerSecond;
+	}
+
 	float AimedFacingYaw(const FVector& Location, const FVector& Target, float AimYawDegrees)
 	{
 		return FRotator::NormalizeAxis(SignedYawToTarget(Location, 0.f, Target) - AimYawDegrees);

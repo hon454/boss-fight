@@ -4,6 +4,7 @@
 #include "Boss/BFBossDive.h"
 #include "Combat/BFBoneSweepShape.h"
 #include "Combat/BFShockwave.h"
+#include "Curves/CurveFloat.h"
 #include "Engine/DataAsset.h"
 #include "BFBossAttackDefinition.generated.h"
 
@@ -49,10 +50,25 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Tracking", meta = (ClampMin = 0.0, Units = "s"))
 	float TrackingStart = 0.f;
 
+	// Where in the wind-up the turn happens: the shares of TrackingRate over montage seconds, from TrackingStart to the facing lock. Only the
+	// shape counts: the shares are scaled until their mean over the seconds that are really played is 1. Without keys the rate stays the same.
+	// Used only with a montage that has a hit window or fires projectiles.
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Tracking")
+	FRuntimeFloatCurve TrackingCurve;
+
+	// With TrackingCurve the boss turns at most the yaw that is left divided by this, so it slows down before it faces the target.
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Tracking", meta = (ClampMin = 0.0, Units = "s"))
+	float TrackingEaseSeconds = 0.25f;
+
 	// How fast the boss keeps turning toward the target after the facing locks, through the hit windows. 0 holds the
 	// locked facing until the attack ends.
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Tracking", meta = (ClampMin = 0.0, Units = "deg/s"))
 	float HitTrackingRate = 0.f;
+
+	// When the turn after the facing lock is over, in montage seconds. It slows down from the end of the last hit window on. 0 turns until the
+	// attack ends.
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Tracking", meta = (ClampMin = 0.0, Units = "s"))
+	float HitTrackingEnd = 0.f;
 
 	// End of the follow-through pose after the last hit window, in montage seconds. The Windup and the hit windows come
 	// from the montage's hit window notifies; Recovery runs from here to the end of the montage.

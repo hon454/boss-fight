@@ -131,6 +131,7 @@ void UBFBossLocomotionComponent::ResetForRetry()
 	LockMontage.Reset();
 	LockPosition = -1.f;
 	TrackingStart = 0.f;
+	ResetTurnTiming();
 	EndDive();
 	EndAims();
 	UMotionWarpingComponent* MotionWarping = GetMotionWarping();
@@ -167,7 +168,7 @@ void UBFBossLocomotionComponent::TickComponent(float DeltaTime, ELevelTick TickT
 			const float Position = GetAnimInstance()->Montage_GetPosition(LockMontage.Get());
 			if (BFBossLocomotionRules::ShouldTrack(Position, TrackingStart))
 			{
-				SetRotationRate(TrackingRate);
+				SetRotationRate(GetTrackingRate(Position, DeltaTime));
 			}
 			// Before the lock: the windows that follow it must find their targets, or the engine turns them off for good.
 			UpdateDiveWarp();
@@ -179,7 +180,12 @@ void UBFBossLocomotionComponent::TickComponent(float DeltaTime, ELevelTick TickT
 	}
 	if (TrackedTarget.IsValid() && IsPlaying(LockMontage.Get()))
 	{
-		UpdateAimWarps(GetAnimInstance()->Montage_GetPosition(LockMontage.Get()));
+		const float Position = GetAnimInstance()->Montage_GetPosition(LockMontage.Get());
+		if (bFacingLocked)
+		{
+			SetRotationRate(BFBossLocomotionRules::HitTurnRate(HitTrackingRate, Position, HitSlowdownStart, HitTrackingEnd));
+		}
+		UpdateAimWarps(Position);
 	}
 	if (TrackedTarget.IsValid() && (!bFacingLocked || HitTrackingRate > 0.f))
 	{
@@ -197,6 +203,42 @@ void UBFBossLocomotionComponent::SetFacingLockPosition(const UAnimMontage* Monta
 	{
 		SetRotationRate(0.f);
 	}
+}
+
+void UBFBossLocomotionComponent::SetTurnCurve(const FBFBossTurnCurve& InTurnCurve, float InTurnEaseSeconds)
+{
+	TurnCurve = InTurnCurve;
+	TurnEaseSeconds = InTurnEaseSeconds;
+	if (TurnCurve.IsSet())
+	{
+		SetRotationRate(0.f);
+	}
+}
+
+void UBFBossLocomotionComponent::SetHitTrackingEnd(float InHitSlowdownStart, float InHitTrackingEnd)
+{
+	HitSlowdownStart = InHitSlowdownStart;
+	HitTrackingEnd = InHitTrackingEnd;
+}
+
+void UBFBossLocomotionComponent::ResetTurnTiming()
+{
+	TurnCurve = FBFBossTurnCurve();
+	TurnEaseSeconds = 0.f;
+	HitSlowdownStart = 0.f;
+	HitTrackingEnd = 0.f;
+}
+
+float UBFBossLocomotionComponent::GetTrackingRate(float Position, float DeltaTime) const
+{
+	if (!TurnCurve.IsSet())
+	{
+		return TrackingRate;
+	}
+	const AActor* Owner = GetOwner();
+	const float Step = DeltaTime * GetAnimInstance()->Montage_GetEffectivePlayRate(LockMontage.Get());
+	const float AimYaw = BFBossLocomotionRules::AimedFacingYaw(Owner->GetActorLocation(), TrackedTarget->GetActorLocation(), TrackedAimYaw);
+	return BFBossLocomotionRules::SlowTowardAim(TrackingRate * TurnCurve.GetScale(Position, Step), FRotator::NormalizeAxis(AimYaw - Owner->GetActorRotation().Yaw), TurnEaseSeconds);
 }
 
 void UBFBossLocomotionComponent::BeginDive(const FBFBossDive& InDive)
@@ -221,6 +263,7 @@ void UBFBossLocomotionComponent::BeginAttackTracking(const AActor* Target, float
 	LockMontage.Reset();
 	LockPosition = -1.f;
 	TrackingStart = 0.f;
+	ResetTurnTiming();
 	EndDive();
 	EndAims();
 	TrackedTarget = Target;
@@ -252,6 +295,7 @@ void UBFBossLocomotionComponent::EndAttackTracking()
 	LockMontage.Reset();
 	LockPosition = -1.f;
 	TrackingStart = 0.f;
+	ResetTurnTiming();
 	EndDive();
 	EndAims();
 	SetRotationRate(0.f);

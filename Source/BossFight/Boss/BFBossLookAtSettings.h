@@ -94,6 +94,7 @@ public:
 	TArray<float> ChainShares;
 
 	// How far the neck goes up at its root. It keeps the jaw off the floor when the head looks down at the target. The head still aims at the target.
+	// In an attack it is the value before the weight of the look-at window multiplies it.
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Look At", meta = (ClampMin = 0.0, ClampMax = 45.0, Units = "deg"))
 	float NeckLiftDegrees = 0.f;
 };

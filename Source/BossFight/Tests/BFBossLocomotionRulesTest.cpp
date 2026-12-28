@@ -46,6 +46,15 @@ bool FBFBossLocomotionRulesTest::RunTest(const FString& Parameters)
 	TestFalse(TEXT("Tracking waits for its start"), ShouldTrack(2.49f, 2.5f));
 	TestTrue(TEXT("Tracking runs from its start on"), ShouldTrack(2.5f, 2.5f));
 
+	TestEqual(TEXT("Far from the aim the turn keeps its rate"), SlowTowardAim(60.f, -90.f, 0.25f), 60.f);
+	TestEqual(TEXT("Near the aim the turn slows down"), SlowTowardAim(60.f, -5.f, 0.25f), 20.f, 0.01f);
+	TestEqual(TEXT("At the aim the turn is over"), SlowTowardAim(60.f, 0.f, 0.25f), 0.f);
+
+	TestEqual(TEXT("The turn after the lock keeps its rate through the last hit window"), HitTurnRate(30.f, 2.87f, 2.87f, 3.1f), 30.f, 0.01f);
+	TestTrue(TEXT("Then it slows down"), HitTurnRate(30.f, 3.f, 2.87f, 3.1f) > 1.f && HitTurnRate(30.f, 3.f, 2.87f, 3.1f) < 29.f);
+	TestEqual(TEXT("It is over at its end"), HitTurnRate(30.f, 3.1f, 2.87f, 3.1f), 0.f, 0.01f);
+	TestEqual(TEXT("Without an end it keeps its rate"), HitTurnRate(30.f, 4.f, 2.87f, 0.f), 30.f);
+
 	const float Facing = AimedFacingYaw(FVector::ZeroVector, FVector(100.f, 0.f, 0.f), -27.5f);
 	TestEqual(TEXT("An aim of -27.5 faces 27.5 to the right of the target"), Facing, 27.5f, 0.01f);
 	TestEqual(TEXT("Facing that yaw puts the target at the aim angle"), SignedYawToTarget(FVector::ZeroVector, Facing, FVector(100.f, 0.f, 0.f)), -27.5f, 0.01f);

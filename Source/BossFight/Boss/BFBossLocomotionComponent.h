@@ -2,6 +2,7 @@
 
 #include "Boss/BFBossAim.h"
 #include "Boss/BFBossDive.h"
+#include "Boss/BFBossTurnCurve.h"
 #include "Components/ActorComponent.h"
 #include "BFBossLocomotionComponent.generated.h"
 
@@ -51,6 +52,10 @@ public:
 	// Holds the facing until Montage reaches TrackingStart and locks it once Montage reaches LockPosition (montage seconds). Checked every
 	// tick while tracking.
 	void SetFacingLockPosition(const UAnimMontage* Montage, float LockPosition, float TrackingStart = 0.f);
+	// Turns by InTurnCurve instead of at the constant tracking rate, and slows down over the last yaw (see SlowTowardAim).
+	void SetTurnCurve(const FBFBossTurnCurve& InTurnCurve, float InTurnEaseSeconds);
+	// Ends the turn after the facing lock (see HitTurnRate). Montage seconds.
+	void SetHitTrackingEnd(float InHitSlowdownStart, float InHitTrackingEnd);
 	// Moves the boss onto the tracked target through the motion warping windows of the montage that locks the facing. The way follows the
 	// target until the facing locks.
 	void BeginDive(const FBFBossDive& InDive);
@@ -79,6 +84,8 @@ protected:
 
 private:
 	bool CanMove() const;
+	float GetTrackingRate(float Position, float DeltaTime) const;
+	void ResetTurnTiming();
 	EBFBossMoveResult Walk(float DistanceLeft);
 	EBFBossMoveResult Turn(float SignedYaw);
 	UAnimInstance* GetAnimInstance() const;
@@ -108,6 +115,10 @@ private:
 	TWeakObjectPtr<const UAnimMontage> LockMontage;
 	float LockPosition = -1.f;
 	float TrackingStart = 0.f;
+	FBFBossTurnCurve TurnCurve;
+	float TurnEaseSeconds = 0.f;
+	float HitSlowdownStart = 0.f;
+	float HitTrackingEnd = 0.f;
 	FBFBossDive Dive;
 	TArray<FBFBossAim> Aims;
 	// For each aim, where the clip alone leaves the root at the end of the aim's window. Fixed when that window opens, so that the limits of the
