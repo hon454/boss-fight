@@ -70,13 +70,15 @@ RIPPLE_WIDTH = 450.0
 
 # (Wake, cuts, eyes).
 # cut: (name, start, end, lens in mm, exposure bias, keys, effects). Effects are as in ROAR. A cut without them leaves the last out.
+# An exposure bias takes the place of the arena's own (EXPOSURE in build_arena_scene.py), it is not added to it. 0 keeps the arena's, as in
+# the fight, for the face and the eye too (the user, 2026-12-28).
 # key: (time, camera, aim). Times are seconds of the sequence. Between two keys the camera eases in and out. A key that ends with a list of speeds, as in ROAR_SPEEDS, is reached at those speeds instead.
 # The eyes open 0.7 s into the eye cut, when the last breath of the sleep is over (the user, 2026-12-26): sleep_left of Stand is left then, in which
 # the body hardly moves (0.1 cm at the head), and it lasts until Wake. The dragon rises at 0.65 of the clip's speed (the user, 2026-12-22).
 TAKE = (8.3, [
     ('Asleep', 0.0, 3.6, 24.0, 0.0, [(0.0, (3100, -1000, 130), (100, 120, 150)), (3.6, (2700, -850, 105), (100, 120, 150))]),
-    ('ShutFace', 3.6, 6.2, 35.0, -1.0, [(3.6, (1320, -300, -15), (600, 130, 100)), (6.2, (1200, -230, -15), (600, 130, 100))]),
-    ('Eye', 6.2, 9.9, 100.0, -1.2, [(6.2, _ride(0.95, 0.35, 20, 540), EYE), (9.9, _ride(0.95, 0.35, 20, 500), EYE)]),
+    ('ShutFace', 3.6, 6.2, 35.0, 0.0, [(3.6, (1320, -300, -15), (600, 130, 100)), (6.2, (1200, -230, -15), (600, 130, 100))]),
+    ('Eye', 6.2, 9.9, 100.0, 0.0, [(6.2, _ride(0.95, 0.35, 20, 540), EYE), (9.9, _ride(0.95, 0.35, 20, 500), EYE)]),
     ('Uncoil', 9.9, 16.3, 24.0, 0.0, [(9.9, (2300, 900, 20), HEAD), (16.3, (2350, 750, 10), HEAD)]),
     ('Roar', 16.3, 19.5, 18.0, 0.0, [(16.3, (2420, -460, 0), 'Neck_03'), (19.5, (4010, -1040, 62), (0, -230, 900), ROAR_SPEEDS)], ROAR),
 ], {'eye_cut': 6.2, 'eyes_open': 6.9, 'sleep_left': 0.1, 'full_speed': 16.3, 'rate': 0.65, 'looks': EYE_LOOKS + [(9.9 - 6.9, 0.0, 0.0, 0.0)], 'cues': EYE_CUES + ROAR_CUES})

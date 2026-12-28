@@ -43,8 +43,10 @@ DUST_LAYERS = ('Dust', 'Streak')
 DUST_MATERIAL = {'Brightness': 0.85, 'Desaturate': 0.2, 'FadeDistance': 30.0}
 STREAK_MATERIAL = {**DUST_MATERIAL, 'FadeDistance': 10.0}
 
-# The ripple at its full Pulse. Push and Blur are parts of the screen, away from the mouth.
-RIPPLE_MATERIAL = {'Push': 0.035, 'Blur': 0.02, 'Contrast': 0.35}
+# The ripple at its full Pulse. Push and Blur are parts of the screen, away from the mouth. Contrast darkens what is below Middle and brightens what
+# is above it. Middle is near the mean of the roar's cut in the arena (0.25 of the display value), so the picture as a whole keeps its brightness.
+# Keep Contrast below 1 / (4 * (1 - Middle)), or the bright parts turn over at the peak.
+RIPPLE_MATERIAL = {'Push': 0.035, 'Blur': 0.02, 'Contrast': 0.35, 'Middle': 0.3}
 RIPPLE_TAPS = 6
 
 WAVE_CUE, DUST_CUE = 'GameplayCue.Dragon.IntroRoarWave', 'GameplayCue.Dragon.IntroRoarDust'
@@ -227,7 +229,9 @@ def ripple_material():
                      {'UV': uv, 'Away': away, 'Pulse': pulse, 'Push': v['Push'], 'Blur': v['Blur']})
         color = (g.node('SceneTexture', {'UVs': tap}, scene_texture_id=unreal.SceneTextureId.PPI_POST_PROCESS_INPUT0), 'Color')
         total = g.node('Add', {'A': total, 'B': color}) if total else color
-    result = g.code('return (Total.rgb / %d.0 - 0.5) * (1 + Contrast * Pulse) + 0.5;' % RIPPLE_TAPS, 3, {'Total': total, 'Contrast': v['Contrast'], 'Pulse': pulse})
+    # The change is zero at black and at white, so the dark wings are not cut to black (spec Q-134).
+    result = g.code('float3 Color = saturate(Total.rgb / %d.0);\nreturn Color + 4 * Color * (1 - Color) * (Color - Middle) * Contrast * Pulse;' % RIPPLE_TAPS, 3,
+                    {'Total': total, 'Contrast': v['Contrast'], 'Middle': v['Middle'], 'Pulse': pulse})
     return g.finish({'MP_EMISSIVE_COLOR': result}).get_name()
 
 
