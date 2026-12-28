@@ -68,6 +68,10 @@ namespace BFDamageApplication
 				if (bHurt && !bGuarded && Attack.Contact == EBFAttackContact::Slash)
 				{
 					ExecuteSlashCue(TargetASC, Attack, Attacker, Context, Hit);
+					if (ABFCharacterBase* Slasher = Cast<ABFCharacterBase>(Attacker))
+					{
+						Slasher->HandleSlashLanded();
+					}
 				}
 				if (bHurt && !bGuarded && Attack.DamageType == EBFDamageType::Fire)
 				{

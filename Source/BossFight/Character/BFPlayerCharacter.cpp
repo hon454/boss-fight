@@ -25,6 +25,7 @@
 #include "Combat/BFHitSweepComponent.h"
 #include "Combat/BFSwordTrailComponent.h"
 #include "Combat/BFLockOnComponent.h"
+#include "Combat/BFWeaponBloodComponent.h"
 #include "Combat/BFWeaponDefinition.h"
 #include "Components/CapsuleComponent.h"
 #include "Components/SkeletalMeshComponent.h"
@@ -68,6 +69,7 @@ ABFPlayerCharacter::ABFPlayerCharacter(const FObjectInitializer& ObjectInitializ
 	HitSweep = CreateDefaultSubobject<UBFHitSweepComponent>(TEXT("HitSweep"));
 	SwordTrail = CreateDefaultSubobject<UBFSwordTrailComponent>(TEXT("SwordTrail"));
 	SwordTrail->SetupAttachment(GetRootComponent());
+	WeaponBlood = CreateDefaultSubobject<UBFWeaponBloodComponent>(TEXT("WeaponBlood"));
 	WeaponMesh = CreateEquipmentMesh(*this, TEXT("WeaponMesh"), WeaponSocketName);
 	ShieldMesh = CreateEquipmentMesh(*this, TEXT("ShieldMesh"), ShieldSocketName);
 	// FlaskDefinition names the socket, so BeginPlay attaches the bottle to it. Hidden until State.FlaskVisible opens.
@@ -139,7 +141,13 @@ void ABFPlayerCharacter::ApplyWeaponDefinition()
 	{
 		HitSweep->SetWeapon(WeaponMesh, WeaponDefinition->SweepShape);
 		SwordTrail->SetWeapon(WeaponMesh, WeaponDefinition->SweepShape, WeaponDefinition->Trail);
+		WeaponBlood->SetWeapon(WeaponMesh, WeaponDefinition->Blood);
 	}
+}
+
+void ABFPlayerCharacter::HandleSlashLanded()
+{
+	WeaponBlood->Bloody();
 }
 
 void ABFPlayerCharacter::ApplyShieldDefinition()
@@ -445,6 +453,7 @@ void ABFPlayerCharacter::Respawn()
 	StaminaRegenDelayHandle.Invalidate();
 	HitSweep->StopHitWindow();
 	SwordTrail->ClearTrail();
+	WeaponBlood->Clean();
 	DodgeButton = FBFPressDurationClassifier();
 	GuardPressedSeconds.Reset();
 	ShieldMesh->SetRelativeTransform(FTransform::Identity);

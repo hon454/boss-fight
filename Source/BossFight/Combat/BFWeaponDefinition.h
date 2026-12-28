@@ -50,6 +50,21 @@ struct FBFWeaponTrail
 	float MaxStepDegrees = 4.f;
 };
 
+// The blood that stays on the blade after a cut (UBFWeaponBloodComponent).
+USTRUCT(BlueprintType)
+struct FBFWeaponBlood
+{
+	GENERATED_BODY()
+
+	// A scalar parameter of the weapon mesh's material in custom primitive data: 0 is clean, 1 is fresh. None leaves the blade clean.
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Blood")
+	FName AmountParameter;
+
+	// From fresh to clean. The next cut starts it anew.
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Blood", meta = (ClampMin = 0.0, Units = "s"))
+	float FadeSeconds = 0.f;
+};
+
 UCLASS(BlueprintType, Const)
 class BOSSFIGHT_API UBFWeaponDefinition : public UDataAsset
 {
@@ -69,4 +84,7 @@ public:
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Trail")
 	FBFWeaponTrail Trail;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Blood")
+	FBFWeaponBlood Blood;
 };

@@ -10,6 +10,7 @@ class UBFCameraRequestComponent;
 class USkeletalMeshComponent;
 class UBFHitSweepComponent;
 class UBFSwordTrailComponent;
+class UBFWeaponBloodComponent;
 class UBFLockOnComponent;
 class UBFCombatAttributeSet;
 class UBFPlayerAttributeSet;
@@ -37,6 +38,7 @@ public:
 	virtual void Tick(float DeltaSeconds) override;
 	virtual bool IsGuardingAgainst(const AActor* Attacker, bool bFromAnySide) const override;
 	virtual void HandleGuardedHit(const UBFAttackDefinition& Attack, AActor* Attacker) override;
+	virtual void HandleSlashLanded() override;
 
 	FVector2D GetMoveInput() const { return MoveInput; }
 	// Sets the move input as the Move action does. Automation tests use it to walk without Enhanced Input.
@@ -159,6 +161,9 @@ private:
 
 	UPROPERTY(VisibleAnywhere, Category = "Combat")
 	TObjectPtr<UBFSwordTrailComponent> SwordTrail;
+
+	UPROPERTY(VisibleAnywhere, Category = "Combat")
+	TObjectPtr<UBFWeaponBloodComponent> WeaponBlood;
 
 	UPROPERTY(VisibleAnywhere, Category = "Equipment")
 	TObjectPtr<USkeletalMeshComponent> ShieldMesh;

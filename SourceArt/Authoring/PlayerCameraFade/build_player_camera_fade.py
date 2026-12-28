@@ -8,6 +8,7 @@
 # MF_CameraFade takes and returns Material Attributes and also gives the dithered mask and the smooth fade on their own.
 # The death dissolve masters (Materials/DeathDissolve/*_Dissolve) get MF_CameraFade after MF_DeathDissolve.
 # build_player_death_dissolve.py recreates those masters, so run this script again after it.
+# Then run build_sword_blood.py: the sword wears a copy of the opaque master with both.
 # BP_PlayerCharacter wears the _Dissolve material instances at all times (body, weapon, shield), so the fade is always on.
 # GC_Player_DeathDissolve maps each _Dissolve instance to itself, so the cue still finds a dissolve material for every slot.
 # The flask masters are this project's own: the opaque glass and the liquid turn Masked and take the dithered mask, the
@@ -29,6 +30,7 @@ GATE_OFFSET = 0.6666
 DISSOLVE_FOLDER = '/Game/_BossFight/Player/Materials/DeathDissolve'
 DISSOLVE_MASTERS = ['M_Opaque_Master_Dissolve', 'M_Mask_Master_Dissolve']
 DISSOLVE_FUNCTION = 'MF_DeathDissolve'
+DISSOLVE_AMOUNT = 'Dissolve Amount'
 DISSOLVE_MASTER_LAST_FUNCTION = 'MaterialExpressionMaterialFunctionCall_11'
 PLAYER_BLUEPRINT = '/Game/_BossFight/Player/BP_PlayerCharacter'
 PLAYER_COMPONENTS = ['CharacterMesh0', 'WeaponMesh', 'ShieldMesh']
@@ -318,12 +320,12 @@ async def _fade_transmittance(call_tool, material, call):
 
 
 def _dissolve_instance(material):
-    base = material.get_name()
-    if base.endswith(SUFFIX):
+    # The copies, and the sword with its blood (build_sword_blood.py), which has the dissolve and the fade of its own.
+    if DISSOLVE_AMOUNT in [str(name) for name in MEL.get_scalar_parameter_names(material)]:
         return material
-    copy = unreal.load_asset('%s/%s%s' % (DISSOLVE_FOLDER, base, SUFFIX))
+    copy = unreal.load_asset('%s/%s%s' % (DISSOLVE_FOLDER, material.get_name(), SUFFIX))
     if not copy:
-        raise RuntimeError('no dissolve copy of ' + base)
+        raise RuntimeError('no dissolve copy of ' + material.get_name())
     return copy
 
 

@@ -49,6 +49,8 @@ private:
 	};
 
 	double GetWorldSeconds() const;
+	// A material that can dissolve on its own needs no row in DissolveMaterials.
+	UMaterialInterface* FindDissolveMaterial(UMaterialInterface* Material) const;
 	void SwapMaterials(AActor& Target);
 	void SetDissolveAmount(float Amount);
 	void FinishDissolve();

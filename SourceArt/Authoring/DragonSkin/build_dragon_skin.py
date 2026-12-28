@@ -3,6 +3,7 @@
 #   1. exec(open(unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_dir())+'SourceArt/Authoring/DragonSkin/build_dragon_skin.py', encoding='utf-8').read())
 #      result = export_dragon_skin()
 #   2. python SourceArt/Authoring/DragonSkin/make_dragon_skin_textures.py
+#      python SourceArt/Authoring/DragonSkin/make_dragon_wounds.py
 #   3. the exec line again, then: result = build_dragon_skin()
 # To change only the values of the material, run step 3 with build_dragon_skin(textures=False). A list of names imports only those textures.
 # The pictures between the steps stay in context/out/build_dragon_skin/. Content/Fab/UltimateDragonBoss stays as it is.
@@ -14,6 +15,9 @@
 # too, but its flat share is INSIDE_SKIN in that script.
 # The eyes: a clear iris that glows a little and a black pupil. Both eyes share one circle of the UVs of the body. The switch Eyes is on in
 # MI_Dragon_Body only, so the wings do not pay for it. The glow goes in before the camera fade, so it leaves with the head.
+# The wounds (Q-112): the dragon loses its scales in two stages. The switch Wounds is on in MI_Dragon_Body only. Two scalars are custom primitive
+# data that UBFBossWoundComponent sets on the mesh by their names: Wound Level, 0 whole, 0.5 half, 1 severe, and Eyes Out, 0 alive, 1 without
+# light. When they change is in DA_Dragon_Wounds, which this script makes and gives to BP_Dragon.
 import json
 import os
 import unreal
@@ -37,7 +41,7 @@ SKIN_VALUES = {
     'Detail Roughness': 0.55, 'Detail Color': 1.0,
     'Detail Fade Start': 600.0, 'Detail Fade End': 3200.0,
     # The user chose these from pictures (Q-113). Pupil Specular is the share of Eye Specular the pupil keeps: a bright floor or sky makes it gray.
-    'Eye Glow': 0.5, 'Eye Color': 1.1, 'Eye Roughness': 0.08, 'Eye Specular': 0.25, 'Eye Pupil Specular': 0.2,
+    'Eye Glow': 0.5, 'Eye Color': 1.1, 'Eye Color Dead': 0.15, 'Eye Roughness': 0.08, 'Eye Specular': 0.25, 'Eye Pupil Specular': 0.2,
 }
 EYE_SWITCH = 'Eyes'
 EYE_GLOW_TINT = (1.0, 0.60, 0.30)
@@ -87,13 +91,62 @@ EYE_MASK_CODE = '''float2 p = frac(UV);
 return float2(1 - smoothstep(.0398, .0404, length(p - float2(.0408, .0410))), 1 - smoothstep(.0225, .0305, length(p - float2(.0393, .0409))));'''
 # 0 in the pupil, 1 on the iris. Paint is the color before the skin nodes, which would lift the black of the pupil.
 EYE_IRIS_CODE = 'float iris = smoothstep(.015, .10, dot(Paint, float3(.2126, .7152, .0722)));\n'
-EYE_COLOR_CODE = EYE_IRIS_CODE + 'return lerp(Skin, Paint * EyeColor * lerp(.15, 1, iris), Mask.x);'
-EYE_GLOW_CODE = EYE_IRIS_CODE + 'return lerp(Skin, Paint * EyeGlowTint * iris * Mask.y * EyeGlow, Mask.x);'
+EYE_COLOR_CODE = EYE_IRIS_CODE + 'return lerp(Skin, Paint * lerp(EyeColor, EyeColorDead, EyesOut) * lerp(.15, 1, iris), Mask.x);'
+EYE_GLOW_CODE = EYE_IRIS_CODE + 'return lerp(Skin, Paint * EyeGlowTint * iris * Mask.y * EyeGlow * (1 - EyesOut), Mask.x);'
 # The specular is multiplied by the camera fade's own (SPECULAR) after this.
 EYE_SPECULAR_CODE = EYE_IRIS_CODE + 'return lerp(Skin, EyeSpecular / %s * lerp(EyePupilSpecular, 1, iris), Mask.x);' % SPECULAR
 EYE_ROUGHNESS_CODE = 'return lerp(Skin, EyeRoughness, Mask.x);'
 # The eye of the normal map is rough and breaks the reflection into dots.
 EYE_NORMAL_CODE = 'return normalize(lerp(Skin, float3(0, 0, 1), Mask.x));'
+
+WOUND_SWITCH, WOUND_TEXTURE, WOUND_LEVEL, WOUND_PRIMITIVE_DATA_INDEX = 'Wounds', 'Wound Mask', 'Wound Level', 1
+WOUND_PICTURE = 'T_Dragon_Wounds'
+EYES_OUT, EYES_OUT_PRIMITIVE_DATA_INDEX = 'Eyes Out', 2
+# Linear colors and strengths. The user chose torn scales from four drafts (2026-12-28). Wound Severe Tint is on the flesh at Wound Level 1
+# and not at 0.5: from afar the red of the draft was too much there.
+WOUND_VALUES = {
+    'Wound Rim': (0.030, 0.007, 0.006), 'Wound Flesh': (0.17, 0.030, 0.024), 'Wound Deep': (0.12, 0.014, 0.011), 'Wound Soak Color': (0.030, 0.0035, 0.003), 'Wound Severe Tint': (0.50, 0.80, 0.80),
+    'Wound Depth': 1.5, 'Wound Grain': 1.0, 'Wound Soak': 0.6, 'Wound Lift': 0.18, 'Wound Relief': 1.0, 'Wound Roughness': 0.30, 'Wound Soak Roughness': 0.42,
+}
+# The user approved these, and chose from three takes the way the wounds spread and its time, reveal_seconds (2026-12-28). A stage shows below its share of the max HP. Its value is 0.5 or 1, where WOUND_MASK_CODE ends a stage.
+WOUND_SETTINGS, DRAGON_BLUEPRINT = 'DA_Dragon_Wounds', '/Game/_BossFight/Dragon/BP_Dragon'
+WOUND_STAGES = ((0.65, 0.5), (0.30, 1.0))
+WOUND_TIMES = {'reveal_seconds': 2.0, 'eyes_out_seconds': 2.0}
+# Horns and spikes (Bone, Horn) take no wound. X: the wound, Y: the skin around it, above 0 where the level has opened them. Inside the wound Y - X is a noise, the grain of the flesh. ZW: tilt. The picture holds the body twice, because its left
+# and its right share the UVs: make_dragon_wounds.py. SPAN there is the 1.2 here. On the way from one stage to the next (time, 0 to 1), the skin
+# gets wet first and the scales come off after it, from the middle of the wound out and not everywhere at once. At 0, 0.5 and 1 only the mask counts.
+# Just above 0 nothing may show yet, or the scales of the first wounds would lift and get wet in one frame: whole keeps them below Wound Lift.
+# The derivatives come from the UVs before the jump between the halves.
+WOUND_MASK_CODE = '''if (Level <= 0) return float4(-2, -2, 0, 0);
+float2 share = float2(.5, 1);
+float2 at = float2(frac(UV.x) + (RefPosition.x > 0 ? 1 : 0), frac(UV.y)) * share;
+float2 fine = share * View.MaterialTextureDerivativeMultiply;
+float4 mask = Texture2DSampleGrad(WoundMask, WoundMaskSampler, at, ddx(UV) * fine, ddy(UV) * fine);
+float before = Level > .5 ? .5 : 0;
+float time = saturate((Level - before) * 2);
+float2 end = mask.rg * 1.2 - .7 + before;
+float start = .4 * (1 - saturate(end.x * 2)) + .15 * (.5 + .5 * sin(dot(RefPosition, float3(.017, .011, .013))));
+float soaked = smoothstep(start, start + .15, time);
+float peeled = smoothstep(start + .08, start + .45, time);
+float whole = before > 0 ? 0 : .2 * (1 - soaked);
+float grain = end.y - end.x;
+float wound = end.x - .5 * (1 - peeled) - .5 * peeled * (1 - peeled) * saturate(.5 - (grain - .1) * 1.6) - whole;
+float skin = lerp(end.y - .5 * (1 - soaked) - whole, wound + grain, smoothstep(0, .05, wound));
+return float4(float2(wound, skin) - 2 * max(Bone, Horn), mask.ba * 2 - 1);'''
+WOUND_OPEN_CODE = 'float open = smoothstep(0, .05, Mask.x);\n'
+WOUND_LIFT_CODE = 'float lifted = WoundLift > 0 ? smoothstep(-WoundLift, 0, Mask.x) * (1 - open) : 0;\n'
+WOUND_SOAK_CODE = 'float soak = smoothstep(0, .16, Mask.y) * WoundSoak;\n'
+WOUND_COLOR_CODE = WOUND_OPEN_CODE + WOUND_LIFT_CODE + WOUND_SOAK_CODE + '''float deep = saturate(Mask.x * WoundDepth / lerp(.45, 1, saturate(Level)));
+float3 around = lerp(Skin, Skin * .30 + WoundSoakColor, soak) * (1 + 1.1 * lifted);
+float3 flesh = lerp(lerp(WoundRim, WoundFlesh, smoothstep(.03, .20, deep)), WoundDeep, smoothstep(.40, .90, deep));
+float grain = saturate(.5 + (Mask.y - Mask.x - .1) * 1.6);
+flesh *= lerp(1, .3 + 1.6 * grain, WoundGrain) * lerp(1, WoundSevereTint, saturate(Level * 2 - 1));
+return lerp(around, flesh, open);'''
+WOUND_NORMAL_CODE = WOUND_OPEN_CODE + WOUND_LIFT_CODE + 'return normalize(float3(Skin.xy * (1 - .6 * open) + Mask.zw * WoundRelief * saturate(open + lifted), Skin.z));'
+WOUND_ROUGHNESS_CODE = WOUND_OPEN_CODE + WOUND_SOAK_CODE + 'return lerp(lerp(Skin, WoundSoakRoughness, soak), WoundRoughness, open);'
+WOUND_SPECULAR_CODE = WOUND_OPEN_CODE + 'return lerp(Skin, 1, open);'
+# The wound has no glow of its own, and the one of the skin is gone with the scales.
+WOUND_GLOW_CODE = WOUND_OPEN_CODE + 'return Skin * (1 - open);'
 
 
 def export_dragon_skin():
@@ -132,11 +185,11 @@ def _import_skin_textures(only=None):
     glow = tuple(original.get_editor_property(key) for key in ('srgb', 'compression_settings', 'lod_group'))
     kinds = {'_E': glow, '_C': (True, compression.TC_DEFAULT, group.TEXTUREGROUP_WORLD), '_N': (False, compression.TC_NORMALMAP, group.TEXTUREGROUP_WORLD_NORMAL_MAP),
              '_Surface': (False, compression.TC_MASKS, group.TEXTUREGROUP_WORLD)}
-    names = ['T_Dragon_%s' % part + kind for part in SKIN_PARTS for kind in ('_C', '_N', '_Surface', '_Parts', '_Stains')] + ['T_Dragon_Body_E'] + list(DETAIL_SAMPLES.values())
+    names = ['T_Dragon_%s' % part + kind for part in SKIN_PARTS for kind in ('_C', '_N', '_Surface', '_Parts', '_Stains')] + ['T_Dragon_Body_E'] + list(DETAIL_SAMPLES.values()) + [WOUND_PICTURE]
     names = [name for name in names if not only or name in only]
     missing = [name for name in names if not os.path.exists(SKIN_OUTPUT + name + '.png')]
     if missing:
-        raise RuntimeError('run make_dragon_skin_textures.py first, missing: ' + ', '.join(missing))
+        raise RuntimeError('run make_dragon_skin_textures.py and make_dragon_wounds.py first, missing: ' + ', '.join(missing))
     for name in names:
         task = unreal.AssetImportTask()
         for key, value in {'filename': SKIN_OUTPUT + name + '.png', 'destination_path': SKIN_TEXTURES, 'destination_name': name, 'replace_existing': True, 'automated': True, 'save': False}.items():
@@ -195,12 +248,31 @@ class _SkinGraph:
             _link(source, output, made, name)
         return made
 
-    def eyes(self, code, size, skin, inputs, parameters=()):
-        # The skin, or with the switch the skin and the eyes. The skin stays the second input: _build_skin looks for it there.
-        switch = self.node(unreal.MaterialExpressionStaticSwitchParameter, parameter_name=EYE_SWITCH, group='Eyes', default_value=False)
+    def layer(self, name, code, size, skin, inputs, parameters=()):
+        # The skin, or with the switch the skin and what lies on it. The skin stays the second input: _build_skin looks for it there.
+        switch = self.node(unreal.MaterialExpressionStaticSwitchParameter, parameter_name=name, group='Eyes' if name == EYE_SWITCH else 'Wounds', default_value=False)
         _link(self.code(code, size, {'Skin': skin, **inputs}, parameters), '', switch, 'True')
         _link(*skin, switch, 'False')
         return switch
+
+    def eyes(self, *arguments):
+        return self.layer(EYE_SWITCH, *arguments)
+
+    def wounds(self, code, size, skin, parameters=()):
+        return self.layer(WOUND_SWITCH, code, size, skin, {'Mask': (self.wound_mask, ''), 'Level': (self.wound_level, '')}, parameters)
+
+    def read_wounds(self, bone, horn):
+        # The parameters of the wounds and the node that reads the mask.
+        for name, value in WOUND_VALUES.items():
+            color = isinstance(value, tuple)
+            self.parameters[name] = self.node(unreal.MaterialExpressionVectorParameter if color else unreal.MaterialExpressionScalarParameter, parameter_name=name, group='Wounds',
+                                              default_value=unreal.LinearColor(*value, 1.0) if color else value)
+        level = self.wound_level = self.node(unreal.MaterialExpressionScalarParameter, parameter_name=WOUND_LEVEL, group='Wounds', default_value=0.0, use_custom_primitive_data=True, primitive_data_index=WOUND_PRIMITIVE_DATA_INDEX)
+        texture = self.node(unreal.MaterialExpressionTextureObjectParameter, parameter_name=WOUND_TEXTURE, group='Wounds',
+                            texture=unreal.load_asset('%s/%s' % (SKIN_TEXTURES, WOUND_PICTURE)), sampler_type=unreal.MaterialSamplerType.SAMPLERTYPE_LINEAR_COLOR)
+        position = self.node(unreal.MaterialExpressionVertexInterpolator)
+        _link(self.node(unreal.MaterialExpressionPreSkinnedPosition), '', position, '')
+        self.wound_mask = self.code(WOUND_MASK_CODE, 4, {'Level': (level, ''), 'UV': (self.node(unreal.MaterialExpressionTextureCoordinate), ''), 'RefPosition': (position, ''), 'WoundMask': (texture, ''), 'Bone': bone, 'Horn': horn})
 
 
 def _build_skin(material):
@@ -213,7 +285,7 @@ def _build_skin(material):
     glow_source = fade['own_outside'] if fade else None
     glow = MEL.get_inputs_for_material_expression(material, glow_source)[0] if fade else MEL.get_material_property_input_node(material, P.MP_EMISSIVE_COLOR)
     glow_output = MEL.get_input_node_output_name_for_material_expression(glow_source, glow) if fade else MEL.get_material_property_input_node_output_name(material, P.MP_EMISSIVE_COLOR)
-    if glow.get_editor_property('desc') == SKIN_NOTE:
+    while glow.get_editor_property('desc') == SKIN_NOTE:    # the eyes, then the wounds
         switch, glow = glow, MEL.get_inputs_for_material_expression(material, glow)[1]
         glow_output = MEL.get_input_node_output_name_for_material_expression(switch, glow)
     # Everything of an earlier run goes, and so do the textures this skin replaces.
@@ -240,16 +312,23 @@ def _build_skin(material):
     through = graph.code(SKIN_TRANSMISSION_CODE, 3, {'Color': (color, ''), 'WingTint': (tint, ''), 'Membrane': (parts, 'A'), 'Side': (graph.node(unreal.MaterialExpressionTwoSidedSign), '')}, ('Wing Transmission',))
     eye = {'Mask': (graph.code(EYE_MASK_CODE, 2, {'UV': (graph.node(unreal.MaterialExpressionTextureCoordinate), '')}), '')}
     painted = {'Paint': (texture['BaseColor'], 'RGB'), **eye}
+    graph.read_wounds((surface, 'A'), (parts, 'R'))
+    open_color = graph.wounds(WOUND_COLOR_CODE, 3, (color, ''), ('Wound Rim', 'Wound Flesh', 'Wound Deep', 'Wound Soak Color', 'Wound Severe Tint', 'Wound Depth', 'Wound Grain', 'Wound Soak', 'Wound Lift'))
+    glow, glow_output = graph.wounds(WOUND_GLOW_CODE, 3, (glow, glow_output)), ''
+    normal = graph.wounds(WOUND_NORMAL_CODE, 3, (normal, ''), ('Wound Relief', 'Wound Lift'))
+    rough = graph.wounds(WOUND_ROUGHNESS_CODE, 1, (rough, ''), ('Wound Roughness', 'Wound Soak', 'Wound Soak Roughness'))
     # The camera fade links its own specular to A of this node.
     shine = graph.node(unreal.MaterialExpressionMultiply, const_a=SPECULAR)
     if own:
         _link(own, own_output, shine, 'A')
     skin_specular = graph.code(SKIN_SPECULAR_CODE, 1, {'Scale': (surface, 'B')}, ('Skin Specular',))
+    skin_specular = graph.wounds(WOUND_SPECULAR_CODE, 1, (skin_specular, ''))
     _link(graph.eyes(EYE_SPECULAR_CODE, 1, (skin_specular, ''), painted, ('Eye Specular', 'Eye Pupil Specular')), '', shine, 'B')
 
     eye_tint = graph.node(unreal.MaterialExpressionVectorParameter, parameter_name='Eye Glow Tint', group='Eyes', default_value=unreal.LinearColor(*EYE_GLOW_TINT, 1.0))
-    seen = graph.eyes(EYE_COLOR_CODE, 3, (color, ''), painted, ('Eye Color',))
-    glow = graph.eyes(EYE_GLOW_CODE, 3, (glow, glow_output), {**painted, 'EyeGlowTint': (eye_tint, '')}, ('Eye Glow',))
+    out = {'EyesOut': (graph.node(unreal.MaterialExpressionScalarParameter, parameter_name=EYES_OUT, group='Eyes', default_value=0.0, use_custom_primitive_data=True, primitive_data_index=EYES_OUT_PRIMITIVE_DATA_INDEX), '')}
+    seen = graph.eyes(EYE_COLOR_CODE, 3, (open_color, ''), {**painted, **out}, ('Eye Color', 'Eye Color Dead'))
+    glow = graph.eyes(EYE_GLOW_CODE, 3, (glow, glow_output), {**painted, **out, 'EyeGlowTint': (eye_tint, '')}, ('Eye Glow',))
     normal = graph.eyes(EYE_NORMAL_CODE, 3, (normal, ''), eye)
     rough = graph.eyes(EYE_ROUGHNESS_CODE, 1, (rough, ''), eye, ('Eye Roughness',))
     if fade:
@@ -274,7 +353,8 @@ def _dress_instance(part):
     for name in TUNED_IN_INSTANCES[part]:
         MEL.set_material_instance_scalar_parameter_value(instance, name, SKIN_VALUES[name])
     if part == 'Body':
-        MEL.set_material_instance_static_switch_parameter_value(instance, EYE_SWITCH, True)
+        for switch in (EYE_SWITCH, WOUND_SWITCH):
+            MEL.set_material_instance_static_switch_parameter_value(instance, switch, True)
         MEL.set_material_instance_vector_parameter_value(instance, 'Eye Glow Tint', unreal.LinearColor(*EYE_GLOW_TINT, 1.0))
     if part == 'Wing':
         overrides = instance.get_editor_property('base_property_overrides')
@@ -285,10 +365,37 @@ def _dress_instance(part):
     used = {name: MEL.get_material_instance_texture_parameter_value(instance, name) for name in wanted}
     if used != wanted:
         raise RuntimeError('%s reads %s' % (instance.get_name(), used))
-    if MEL.get_material_instance_static_switch_parameter_value(instance, EYE_SWITCH) != (part == 'Body'):
-        raise RuntimeError('%s has the wrong switch %s' % (instance.get_name(), EYE_SWITCH))
+    for switch in (EYE_SWITCH, WOUND_SWITCH):
+        if MEL.get_material_instance_static_switch_parameter_value(instance, switch) != (part == 'Body'):
+            raise RuntimeError('%s has the wrong switch %s' % (instance.get_name(), switch))
     unreal.EditorAssetLibrary.save_loaded_asset(instance, False)
     return {name: texture.get_name() for name, texture in used.items()}
+
+
+def _build_wound_settings():
+    path = '%s/%s' % (DRAGON_FOLDER, WOUND_SETTINGS)
+    factory = unreal.DataAssetFactory()
+    factory.set_editor_property('data_asset_class', unreal.BFBossWoundSettings)
+    settings = unreal.load_asset(path) or unreal.AssetToolsHelpers.get_asset_tools().create_asset(WOUND_SETTINGS, DRAGON_FOLDER, unreal.BFBossWoundSettings, factory)
+
+    # The struct members are EditDefaultsOnly, which Python can only write as text.
+    def stage(fraction, wounds):
+        made = unreal.BFBossWoundStage()
+        made.import_text('(HPFraction=%g,Wounds=%g)' % (fraction, wounds))
+        return made
+    for key, value in {'stages': [stage(*values) for values in WOUND_STAGES], 'wound_parameter': WOUND_LEVEL, 'eyes_out_parameter': EYES_OUT, **WOUND_TIMES}.items():
+        settings.set_editor_property(key, value)
+    unreal.EditorAssetLibrary.save_loaded_asset(settings, False)
+
+    def component():
+        return unreal.get_default_object(unreal.load_asset(DRAGON_BLUEPRINT).generated_class()).get_component_by_class(unreal.BFBossWoundComponent)
+    if component().get_editor_property('settings') != settings:
+        component().set_editor_property('settings', settings)
+        unreal.BlueprintEditorLibrary.compile_blueprint(unreal.load_asset(DRAGON_BLUEPRINT))
+        unreal.EditorAssetLibrary.save_asset(DRAGON_BLUEPRINT, only_if_is_dirty=False)
+    if component().get_editor_property('settings') != settings:
+        raise RuntimeError('BP_Dragon did not take ' + path)
+    return [s.export_text() for s in settings.get_editor_property('stages')]
 
 
 def build_dragon_skin(textures=True):
@@ -298,6 +405,7 @@ def build_dragon_skin(textures=True):
         raise RuntimeError('missing %s/%s' % (DRAGON_FOLDER, DRAGON_MATERIAL))
     _build_skin(material)
     report.update({part: _dress_instance(part) for part in SKIN_PARTS})
+    report['wounds'] = _build_wound_settings()
     statistics = MEL.get_statistics(material)
     report['instructions'], report['samplers'] = statistics.num_pixel_shader_instructions, statistics.num_samplers
     return report

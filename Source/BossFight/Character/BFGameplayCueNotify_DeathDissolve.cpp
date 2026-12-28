@@ -103,6 +103,16 @@ double ABFGameplayCueNotify_DeathDissolve::GetWorldSeconds() const
 	return World ? World->GetTimeSeconds() : 0.0;
 }
 
+UMaterialInterface* ABFGameplayCueNotify_DeathDissolve::FindDissolveMaterial(UMaterialInterface* Material) const
+{
+	if (const TObjectPtr<UMaterialInterface>* Mapped = DissolveMaterials.Find(Material))
+	{
+		return *Mapped;
+	}
+	float Amount = 0.f;
+	return Material && Material->GetScalarParameterValue(FMaterialParameterInfo(DissolveAmountParameter), Amount) ? Material : nullptr;
+}
+
 void ABFGameplayCueNotify_DeathDissolve::SwapMaterials(AActor& Target)
 {
 	SwappedSlots.Reset();
@@ -113,8 +123,8 @@ void ABFGameplayCueNotify_DeathDissolve::SwapMaterials(AActor& Target)
 		for (int32 Index = 0; Index < Mesh->GetNumMaterials(); ++Index)
 		{
 			UMaterialInterface* Current = Mesh->GetMaterial(Index);
-			const TObjectPtr<UMaterialInterface>* Dissolve = Current ? DissolveMaterials.Find(Current) : nullptr;
-			if (!Dissolve || !*Dissolve)
+			UMaterialInterface* Dissolve = FindDissolveMaterial(Current);
+			if (!Dissolve)
 			{
 				++SkippedSlots;
 				UE_LOG(LogBossFight, Warning, TEXT("BFDeathDissolve slot has no dissolve material target=%s component=%s index=%d material=%s"), *Target.GetName(), *Mesh->GetName(), Index,
@@ -125,8 +135,8 @@ void ABFGameplayCueNotify_DeathDissolve::SwapMaterials(AActor& Target)
 			Slot.Component = Mesh;
 			Slot.Index = Index;
 			Slot.OriginalOverride = Mesh->OverrideMaterials.IsValidIndex(Index) ? Mesh->OverrideMaterials[Index].Get() : nullptr;
-			Slot.Dissolve = Mesh->CreateDynamicMaterialInstance(Index, *Dissolve);
-			UE_LOG(LogBossFight, Log, TEXT("BFDeathDissolve slot swapped component=%s index=%d original=%s dissolve=%s"), *Mesh->GetName(), Index, *GetNameSafe(Current), *GetNameSafe(*Dissolve));
+			Slot.Dissolve = Mesh->CreateDynamicMaterialInstance(Index, Dissolve);
+			UE_LOG(LogBossFight, Log, TEXT("BFDeathDissolve slot swapped component=%s index=%d original=%s dissolve=%s"), *Mesh->GetName(), Index, *GetNameSafe(Current), *GetNameSafe(Dissolve));
 		}
 	}
 }

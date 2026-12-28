@@ -16,11 +16,14 @@
 #include "Boss/BFBossLocomotionComponent.h"
 #include "Boss/BFBossProjectileComponent.h"
 #include "Boss/BFBossProjectileDefinition.h"
+#include "Boss/BFBossWoundComponent.h"
+#include "Boss/BFBossWoundSettings.h"
 #include "Camera/BFCameraRequestComponent.h"
 #include "Character/BFBossCharacter.h"
 #include "Character/BFPlayerCharacter.h"
 #include "Character/BFTrainingDummy.h"
 #include "Combat/BFHitSweepComponent.h"
+#include "Combat/BFWeaponDefinition.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Components/StateTreeAIComponent.h"
 #include "Engine/World.h"
@@ -31,6 +34,7 @@
 #include "Player/BFFightFlowSubsystem.h"
 #include "Player/BFGameMode.h"
 #include "Tests/BFTestBossAwakening.h"
+#include "Tests/BFTestPrimitiveData.h"
 #include "Tests/BFTestWorld.h"
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFRetryAfterPlayerDeathTest, "BossFight.Flow.RetryAfterPlayerDeath",
@@ -215,6 +219,22 @@ namespace BFFightFlowTestData
 	float HP(const UAbilitySystemComponent& ASC) { return ASC.GetNumericAttribute(UBFCombatAttributeSet::GetHPAttribute()); }
 	float MaxHP(const UAbilitySystemComponent& ASC) { return ASC.GetNumericAttribute(UBFCombatAttributeSet::GetMaxHPAttribute()); }
 
+	float ShownWounds(const FFlowScene& Scene)
+	{
+		return BFTestPrimitiveData::Read(*Scene.Dragon->GetMesh(), Scene.Dragon->FindComponentByClass<UBFBossWoundComponent>()->Settings->WoundParameter);
+	}
+
+	float ShownEyesOut(const FFlowScene& Scene)
+	{
+		return BFTestPrimitiveData::Read(*Scene.Dragon->GetMesh(), Scene.Dragon->FindComponentByClass<UBFBossWoundComponent>()->Settings->EyesOutParameter);
+	}
+
+	float ShownBlood(const FFlowScene& Scene)
+	{
+		const ABFPlayerCharacter& Player = *CastChecked<ABFPlayerCharacter>(Scene.Player);
+		return BFTestPrimitiveData::Read(*Player.GetWeaponMesh(), Player.WeaponDefinition->Blood.AmountParameter);
+	}
+
 	void DamageDragon(const FFlowScene& Scene)
 	{
 		SetHP(*Scene.DragonASC, HP(*Scene.DragonASC) * 0.5f);
@@ -281,6 +301,8 @@ namespace BFFightFlowTestData
 		Test.TestTrue(What(*FString::Printf(TEXT("The dragon is back at its start (at %s yaw %.2f)"), *Dragon.GetActorLocation().ToCompactString(), Dragon.GetActorRotation().Yaw)),
 			IsAtStart(Dragon));
 		Test.TestEqual(What(TEXT("HP is full")), HP(ASC), MaxHP(ASC));
+		Test.TestEqual(What(TEXT("The wounds are gone")), ShownWounds(Scene), 0.f);
+		Test.TestEqual(What(TEXT("The eyes have their light")), ShownEyesOut(Scene), 0.f);
 		Test.TestFalse(What(TEXT("State.Dead is off")), ASC.HasMatchingGameplayTag(BFGameplayTags::State_Dead));
 		Test.TestFalse(What(TEXT("No Cooldown tag is left")), ASC.HasMatchingGameplayTag(BFGameplayTags::Cooldown));
 		Test.TestEqual(What(TEXT("No ability is active")), CountActiveAbilities(ASC), 0);
@@ -369,6 +391,7 @@ bool FBFRetryAfterPlayerDeathTest::RunTest(const FString& Parameters)
 		TestEqual(Case + TEXT(": the player's HP is full"), HP(*Scene.PlayerASC()), MaxHP(*Scene.PlayerASC()));
 		TestTrue(Case + FString::Printf(TEXT(": the player stands where it stands up (at %s)"), *Scene.Player->GetActorLocation().ToCompactString()),
 			FVector::Dist(Scene.Player->GetActorLocation(), PlayerStart.GetLocation()) <= LocationTolerance);
+		TestEqual(Case + TEXT(": the blade is clean"), ShownBlood(Scene), 0.f);
 		ExpectDragonReset(*this, Scene, Case);
 	});
 
@@ -379,10 +402,15 @@ bool FBFRetryAfterPlayerDeathTest::RunTest(const FString& Parameters)
 		bool bDragonCooling = false;
 		bool bDragonDormant = true;
 		bool bPlayerDead = false;
+		bool bDragonWounded = false;
+		bool bBladeBloody = false;
 		FString States;
 	} Before;
 	const auto ReadBefore = [&Scene, &Before]()
 	{
+		CastChecked<ABFPlayerCharacter>(Scene.Player)->HandleSlashLanded();
+		Before.bBladeBloody = ShownBlood(Scene) > 0.f;
+		Before.bDragonWounded = ShownWounds(Scene) > 0.f;
 		Before.bDragonHurt = HP(*Scene.DragonASC) < MaxHP(*Scene.DragonASC);
 		Before.bDragonCooling = Scene.DragonASC->HasMatchingGameplayTag(BFGameplayTags::Cooldown);
 		Before.bDragonDormant = Scene.IsIn(TEXT("Dormant"));
@@ -392,6 +420,8 @@ bool FBFRetryAfterPlayerDeathTest::RunTest(const FString& Parameters)
 	const auto ExpectDirty = [this, &Before](const TCHAR* Case)
 	{
 		TestTrue(FString::Printf(TEXT("%s: in the frame before the retry the dragon is hurt"), Case), Before.bDragonHurt);
+		TestTrue(FString::Printf(TEXT("%s: in the frame before the retry the dragon shows wounds"), Case), Before.bDragonWounded);
+		TestTrue(FString::Printf(TEXT("%s: in the frame before the retry the blade is bloody"), Case), Before.bBladeBloody);
 		TestTrue(FString::Printf(TEXT("%s: in the frame before the retry the dragon has a cooldown"), Case), Before.bDragonCooling);
 		TestFalse(FString::Printf(TEXT("%s: in the frame before the retry the dragon is not Dormant (in %s)"), Case, *Before.States), Before.bDragonDormant);
 		TestTrue(FString::Printf(TEXT("%s: in the frame before the retry the player is dead"), Case), Before.bPlayerDead);
@@ -595,6 +625,11 @@ bool FBFRetryResetsDragonTest::RunTest(const FString& Parameters)
 		TestTrue(FString::Printf(TEXT("%s: the dragon has a cooldown before the retry"), Case.Name), Scene.DragonASC->HasMatchingGameplayTag(BFGameplayTags::Cooldown));
 		TestFalse(FString::Printf(TEXT("%s: the dragon is off its start before the retry"), Case.Name), IsAtStart(*Scene.Dragon));
 		TestTrue(FString::Printf(TEXT("%s: the dragon is engaged before the retry"), Case.Name), Scene.Dragon->GetCombat()->IsEngaged());
+		if (Case.Reach == EReach::Dead)
+		{
+			TestTrue(TEXT("The dead dragon shows wounds before the retry"), ShownWounds(Scene) > 0.f);
+			TestTrue(TEXT("The dead dragon's eyes lose their light before the retry"), ShownEyesOut(Scene) > 0.f);
+		}
 		if (Case.Reach == EReach::Fireball)
 		{
 			TestTrue(TEXT("A fireball flies before the retry"), Scene.Dragon->FindComponentByClass<UBFBossProjectileComponent>()->GetLiveProjectileCount() > 0);

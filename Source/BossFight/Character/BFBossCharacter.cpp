@@ -14,6 +14,7 @@
 #include "Boss/BFBossLocomotionComponent.h"
 #include "Boss/BFBossProjectileComponent.h"
 #include "Boss/BFBossVoiceComponent.h"
+#include "Boss/BFBossWoundComponent.h"
 #include "BossFight.h"
 #include "Combat/BFAttackDefinition.h"
 #include "Combat/BFCollisionChannels.h"
@@ -41,6 +42,7 @@ ABFBossCharacter::ABFBossCharacter(const FObjectInitializer& ObjectInitializer)
 	ClawTrail = CreateDefaultSubobject<UBFBossClawTrailComponent>(TEXT("ClawTrail"));
 	ClawTrail->SetupAttachment(GetMesh());
 	Voice = CreateDefaultSubobject<UBFBossVoiceComponent>(TEXT("Voice"));
+	Wounds = CreateDefaultSubobject<UBFBossWoundComponent>(TEXT("Wounds"));
 	MotionWarping = CreateDefaultSubobject<UMotionWarpingComponent>(TEXT("MotionWarping"));
 	AIControllerClass = ABFBossAIController::StaticClass();
 
@@ -143,6 +145,7 @@ void ABFBossCharacter::ResetForRetry()
 	Locomotion->ResetForRetry();
 	HitSweep->StopHitWindow();
 	ClawTrail->ClearTrail();
+	Wounds->ResetForRetry();
 	if (UBFBossProjectileComponent* Projectiles = FindComponentByClass<UBFBossProjectileComponent>())
 	{
 		Projectiles->ClearAll();
@@ -301,6 +304,7 @@ void ABFBossCharacter::HandleOutOfHP(const FGameplayEffectContextHandle& Context
 	{
 		AnimInstance->LetGoOfHitReaction();
 	}
+	Wounds->PutOutEyes();
 	// Cancel here so an attack in flight ends even without a StateTree (tests, cheats).
 	ASC->CancelAllAbilities();
 	// The tree goes to Dead on this event. A tree started later sees State.Dead and enters Dead too.

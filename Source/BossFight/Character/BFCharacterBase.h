@@ -32,6 +32,8 @@ public:
 	virtual USceneComponent* GetHitShakeComponent() const;
 	virtual bool IsGuardingAgainst(const AActor* Attacker, bool bFromAnySide) const;
 	virtual void HandleGuardedHit(const UBFAttackDefinition& Attack, AActor* Attacker);
+	// This character's blade has cut someone: the target lost HP to it and did not guard.
+	virtual void HandleSlashLanded() {}
 
 	void FillAllVitalsToMax();
 
