@@ -12,7 +12,7 @@
 # sprites grow, and their speed across the breath grows with them, so the flame opens wider and stays as dense. In the mouth it keeps the first
 # size, because the head and the jaw have room for no more. The scale does not change the number of particles. FlameSweep's fire on the
 # ground ('floor') and the fire that flies on to the end of its hits ('far') are emitters of their own on top of the flame.
-# Fire that meets the ground runs out sideways. All of it goes thin in front of the camera, so that a player in the fire is seen.
+# Fire that meets the ground runs out sideways. All of it goes thin in front of the camera, so that a player in the fire is seen (see MATERIALS).
 #
 # The Fab flame cannot start in a mouth. Three things in it hide or bend its first metres. Each was put back alone and filmed (2026-12-23):
 #   - The GPU particles die where the camera cannot see them. The cheek hides them at birth, and only scraps of the flame are left.
@@ -147,9 +147,10 @@ SHAPES = {
                                 # redder than the mouth's. A tenth of the red in green keeps it orange (Q-099).
                                 'green': {'Main_Flame': [(0.0, 0.0), (0.17, 0.049), (1.0, 0.5)], 'Main_Flame_Volume': [(0.0, 0.0), (0.17, 0.049), (1.0, 0.5)], 'Ground_fire': [(0.0, 15.0), (1.0, 0.0)]},
                                 # The fire comes down on the player from the front, and the dragon is 35 m away behind it. With the other flames'
-                                # fade the dragon was gone for about a second (Q-099).
-                                'fade': {'BreathFire': ('BackJumpFire', {'FadeFrom': 450.0, 'FadeTo': 1300.0, 'NearShare': 0.0}),
-                                         'BreathSmoke': ('BackJumpSmoke', {'FadeFrom': 800.0, 'FadeTo': 2000.0, 'NearShare': 0.0})}},
+                                # fade the dragon was gone for about a second (Q-099). The camera is down on the ground, 2.5 m from the knight, and few
+                                # flames fit between the two: the shares are larger and the cut is nearer (Q-129).
+                                'fade': {'BreathFire': ('BackJumpFire', {'FadeFrom': 450.0, 'FadeTo': 1300.0, 'NearShare': 0.5, 'EdgeShare': 0.9, 'CutFrom': 60.0, 'CutTo': 150.0}),
+                                         'BreathSmoke': ('BackJumpSmoke', {'FadeFrom': 800.0, 'FadeTo': 2000.0, 'NearShare': 0.25, 'EdgeShare': 0.45, 'CutFrom': 60.0, 'CutTo': 150.0})}},
     'NS_Dragon_RushFlame': {'cone': 14.0, 'mouth': 0.2, 'leaves': 0.13, 'size': [(0.0, 0.12), (0.2, 0.3), (0.6, 0.7)],
                             'flight': {'speed': (900.0, 1700.0), 'drag': (3.5, 5.5), 'life': 1.0}},
 }
@@ -158,12 +159,18 @@ SPREAD_TIME = 0.1
 # The fire where the breath meets the ground: cm, seconds, cm/s sideways, cm/s up, opacity. Size and speed grow with the scale.
 GROUND_FIRE = {'size': (90.0, 150.0), 'life': (0.35, 0.7), 'speed': 450.0, 'rise': (60.0, 220.0), 'alpha': 0.7}
 # name: (material that is copied, instance that is copied, emitters, numbers). NearShare is the share of the fire that is left up to FadeFrom cm
-# in front of the camera; from FadeTo it is whole. The fade of a flame replaces an instance by one of its own with other numbers.
+# in front of the camera, and EdgeShare the same toward the edges of the screen (see FADE); from FadeTo it is whole. Nothing is left up to CutFrom cm,
+# and from CutTo the cut is gone: a flame that passes right in front of the camera would cover the screen for a frame or two. The fade of a flame
+# replaces an instance by one of its own with other numbers.
+# The locked camera is 4.9 m from the knight, or 1.3 to 2.5 m when it is down on the ground and looks up. The shares are small because the flames lie
+# in many layers: with 0.2 in the middle the knight is gone in LineBreath, and with 0 he stands in front of the fire, not in it (PIE, Q-129).
 MATERIALS = {
     'BreathFire': ('/Game/Fab/DragonAndFlameFX/Materials/M_Master/M_ComplexMasterDefault', '/Game/Fab/DragonAndFlameFX/Materials/MI_Instance/MI_Fire_01', FLAMES,
-                   {'FadeFrom': 420.0, 'FadeTo': 700.0, 'NearShare': 0.0}),
-    'BreathGroundFire': ('/Game/Fab/DragonAndFlameFX/Materials/M_Master/M_Fire', None, ('Ground_fire',), {'FadeFrom': 420.0, 'FadeTo': 650.0, 'NearShare': 0.1}),
-    'BreathSmoke': ('/Game/Fab/DragonAndFlameFX/Materials/M_Master/M_Smoke', None, ('Smoke',), {'FadeFrom': 450.0, 'FadeTo': 900.0, 'NearShare': 0.0}),
+                   {'FadeFrom': 420.0, 'FadeTo': 700.0, 'NearShare': 0.1, 'EdgeShare': 0.5, 'CutFrom': 100.0, 'CutTo': 250.0}),
+    'BreathGroundFire': ('/Game/Fab/DragonAndFlameFX/Materials/M_Master/M_Fire', None, ('Ground_fire',),
+                         {'FadeFrom': 420.0, 'FadeTo': 650.0, 'NearShare': 0.1, 'EdgeShare': 0.5, 'CutFrom': 100.0, 'CutTo': 250.0}),
+    'BreathSmoke': ('/Game/Fab/DragonAndFlameFX/Materials/M_Master/M_Smoke', None, ('Smoke',),
+                    {'FadeFrom': 450.0, 'FadeTo': 900.0, 'NearShare': 0.05, 'EdgeShare': 0.25, 'CutFrom': 100.0, 'CutTo': 250.0}),
 }
 # The smoke and the haze show only outside the mouth.
 SMOKE_ALPHA = [(0.0, 0.0), (0.08, 0.0), (0.3, 1.0), (1.0, 0.0)]
@@ -363,32 +370,54 @@ def _hlsl(expression):
     return {'struct': {'refPath': '/Script/NiagaraEditor.NiagaraExt_StackInputData_HlslExpression'}, 'value': {'hlslExpression': expression}}
 
 
+# HLSL of what is left of the fire in front of the camera (see MATERIALS). The middle is an ellipse on the screen, which is 1 wide and 1
+# high: the knight and the locked dragon's head are in it, and a roll to the side still ends in it.
+FADE = """float edge = smoothstep(0.7, 1.3, length((Screen - float2(0.5, 0.5)) / float2(0.28, 0.36)));
+return lerp(lerp(NearShare, EdgeShare, edge), 1, smoothstep(FadeFrom, FadeTo, Depth)) * smoothstep(CutFrom, CutTo, Depth);"""
+FADE_NUMBERS = ('FadeFrom', 'FadeTo', 'NearShare', 'EdgeShare', 'CutFrom', 'CutTo')
+
+
 def _fading(source, name):
     """A copy of a fire or smoke material that goes thin in front of the camera."""
     mel, eal = unreal.MaterialEditingLibrary, unreal.EditorAssetLibrary
-    path = SYSTEM_DIR + '/' + name
-    if not eal.does_asset_exist(path):
+    path, opacity = SYSTEM_DIR + '/' + name, unreal.MaterialProperty.MP_OPACITY
+    made = not eal.does_asset_exist(path)
+    if made:
         eal.duplicate_asset(source, path)
-        material = unreal.load_asset(path)
-        opacity = mel.get_material_property_input_node(material, unreal.MaterialProperty.MP_OPACITY)
-        output = mel.get_material_property_input_node_output_name(material, unreal.MaterialProperty.MP_OPACITY)
-        node = lambda cls, x, y: mel.create_material_expression(material, cls, x, y)
-        near, share, one, blend, out = (node(unreal.MaterialExpressionSmoothStep, 300, 700), node(unreal.MaterialExpressionScalarParameter, 300, 900),
-                                        node(unreal.MaterialExpressionConstant, 300, 1000), node(unreal.MaterialExpressionLinearInterpolate, 500, 800),
-                                        node(unreal.MaterialExpressionMultiply, 700, 600))
-        start, end, depth = (node(unreal.MaterialExpressionScalarParameter, 0, 700), node(unreal.MaterialExpressionScalarParameter, 0, 800), node(unreal.MaterialExpressionPixelDepth, 0, 900))
-        start.set_editor_property('parameter_name', 'FadeFrom')
-        end.set_editor_property('parameter_name', 'FadeTo')
-        share.set_editor_property('parameter_name', 'NearShare')
-        one.set_editor_property('r', 1.0)
-        links = [mel.connect_material_expressions(start, '', near, 'Min'), mel.connect_material_expressions(end, '', near, 'Max'),
-                 mel.connect_material_expressions(depth, '', near, 'Value'), mel.connect_material_expressions(share, '', blend, 'A'),
-                 mel.connect_material_expressions(one, '', blend, 'B'), mel.connect_material_expressions(near, '', blend, 'Alpha'),
-                 mel.connect_material_expressions(opacity, output, out, 'A'), mel.connect_material_expressions(blend, '', out, 'B'),
-                 mel.connect_material_property(out, '', unreal.MaterialProperty.MP_OPACITY)]
-        if not all(links):
-            raise RuntimeError('%s: a pin does not connect %s' % (name, links))
-    return unreal.load_asset(path)
+    material = unreal.load_asset(path)
+    node = lambda cls, x, y: mel.create_material_expression(material, cls, x, y)
+    links, out = [], mel.get_material_property_input_node(material, opacity)
+    if made:
+        whole, output = out, mel.get_material_property_input_node_output_name(material, opacity)
+        out = node(unreal.MaterialExpressionMultiply, 700, 600)
+        links = [mel.connect_material_expressions(whole, output, out, 'A'), mel.connect_material_property(out, '', opacity)]
+    # Every run builds the fade again. It is all that hangs on the product's second pin.
+    old, fade = [mel.get_inputs_for_material_expression(material, out)[1]], []
+    while old:
+        n = old.pop()
+        if n and n not in fade:
+            fade.append(n)
+            old += mel.get_inputs_for_material_expression(material, n)
+    for n in fade:
+        mel.delete_material_expression(material, n)
+    share, inputs = node(unreal.MaterialExpressionCustom, 400, 800), []
+    for pin in ('Depth', 'Screen') + FADE_NUMBERS:
+        i = unreal.CustomInput()
+        i.set_editor_property('input_name', pin)
+        inputs.append(i)
+    share.set_editor_property('inputs', inputs)
+    share.set_editor_property('code', FADE)
+    share.set_editor_property('output_type', unreal.CustomMaterialOutputType.CMOT_FLOAT1)
+    links += [mel.connect_material_expressions(node(unreal.MaterialExpressionPixelDepth, 0, 700), '', share, 'Depth'),
+              mel.connect_material_expressions(node(unreal.MaterialExpressionScreenPosition, 0, 800), 'ViewportUV', share, 'Screen'),
+              mel.connect_material_expressions(share, '', out, 'B')]
+    for i, key in enumerate(FADE_NUMBERS):
+        number = node(unreal.MaterialExpressionScalarParameter, 0, 900 + 100 * i)
+        number.set_editor_property('parameter_name', key)
+        links.append(mel.connect_material_expressions(number, '', share, key))
+    if not all(links):
+        raise RuntimeError('%s: a pin does not connect %s' % (name, links))
+    return material
 
 
 def _materials(own):
