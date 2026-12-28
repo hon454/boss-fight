@@ -15,6 +15,9 @@ BLUEPRINT = 'BP_Dragon'
 SKELETON = '/Game/Fab/UltimateDragonBoss/Meshes/SK_Dragon_Skeleton'
 MESH = '/Game/Fab/UltimateDragonBoss/Meshes/SK_Dragon'
 IDLE_CLIP = '/Game/Fab/UltimateDragonBoss/Animations/AS_Dragon_BattleReady.AS_Dragon_BattleReady'
+# The function of UBFBossAnimInstance that starts the standing clip over. The slot holds the clip's time still under a montage, and the attack clips
+# end on its first pose (Q-137).
+STAND_BECOME_RELEVANT = 'OnStandBecomeRelevant'
 INIT_EFFECT = DRAGON_FOLDER + '/Data/GE_Dragon_InitAttributes.GE_Dragon_InitAttributes_C'
 # The Fab mesh faces +Y. The actor faces +X.
 MESH_YAW = -90.0
@@ -74,6 +77,8 @@ async def build_dragon_anim_blueprint(call_tool):
 
     idle = _create(graph, unreal.AnimGraphNode_SequencePlayer, -600, 0)
     await _set(call_tool, idle['refPath'], {'Node': {'Sequence': IDLE_CLIP, 'bLoopAnimation': True}})
+    if not unreal.BFAnimationAuthoringLibrary.bind_node_function(unreal.find_object(None, idle['refPath']), unreal.BFAnimNodeFunction.BECOME_RELEVANT, STAND_BECOME_RELEVANT):
+        raise RuntimeError('could not bind ' + STAND_BECOME_RELEVANT)
     slot = _create(graph, unreal.AnimGraphNode_Slot, -250, 0)
     await _connect(call_tool, idle, 0, slot, 0)
     await _connect(call_tool, slot, 0, root, 0)

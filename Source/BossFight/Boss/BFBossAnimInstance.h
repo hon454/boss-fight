@@ -1,6 +1,8 @@
 #pragma once
 
+#include "Animation/AnimExecutionContext.h"
 #include "Animation/AnimInstance.h"
+#include "Animation/AnimNodeReference.h"
 #include "Boss/BFBossCameraFadeRules.h"
 #include "Boss/BFBossHitReaction.h"
 #include "Boss/BFBossLookAtRules.h"
@@ -47,6 +49,10 @@ public:
 	FTransform GetFlinchRemoval(FName BoneOrSocket) const;
 	// For the anim nodes.
 	FBFBossHitReactionPose& GetHitReactionPose() { return HitReactionPose; }
+
+	// The attack clips end on the first pose of the standing clip, and the slot holds its time still while a montage covers it.
+	UFUNCTION(BlueprintCallable, Category = "Stand", meta = (BlueprintThreadSafe))
+	void OnStandBecomeRelevant(const FAnimUpdateContext& Context, const FAnimNodeReference& Node);
 
 	UPROPERTY(BlueprintReadOnly, Category = "Eyes")
 	float EyesOpenAlpha = 0.f;

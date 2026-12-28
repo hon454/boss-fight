@@ -12,6 +12,7 @@
 #include "Engine/SkeletalMesh.h"
 #include "Engine/World.h"
 #include "GameFramework/PlayerController.h"
+#include "SequencePlayerLibrary.h"
 
 void UBFBossAnimInstance::NativeUpdateAnimation(float DeltaSeconds)
 {
@@ -26,6 +27,16 @@ void UBFBossAnimInstance::NativePostEvaluateAnimation()
 	Super::NativePostEvaluateAnimation();
 	Swap(ShownMoves, HitReactionPose.Moves);
 	HitReactionPose.Moves.Reset();
+}
+
+void UBFBossAnimInstance::OnStandBecomeRelevant(const FAnimUpdateContext& Context, const FAnimNodeReference& Node)
+{
+	EAnimNodeReferenceConversionResult Result;
+	const FSequencePlayerReference Player = USequencePlayerLibrary::ConvertToSequencePlayer(Node, Result);
+	if (Result == EAnimNodeReferenceConversionResult::Succeeded)
+	{
+		USequencePlayerLibrary::SetAccumulatedTime(Player, 0.f);
+	}
 }
 
 bool UBFBossAnimInstance::ConfigureHitReaction(const UBFBossHitReactionSettings& Settings)
