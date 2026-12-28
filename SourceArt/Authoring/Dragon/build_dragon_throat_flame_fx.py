@@ -54,6 +54,26 @@ COLLISION_START = 0.1
 # The flame's lights take the particles' colour and opacity and cast no shadow. At full strength the opaque start paints the outside of
 # the head red through the skin.
 LIGHT_SCALE = 0.015
+# The light of the fire on the ground and on the knight (spec Q-109), lights of its own next to the ones above. They cast no shadow, so they
+# must not reach the head: a light that is lit is smaller than its way to the throat, less GLOW_CLEAR.
+# GLOW_RADIUS is the largest radius, cm. 800 is the variant with a small pool of light. Nothing else changes with it: a smaller light is
+# brighter by GLOW_EVENS, so the ground at the fire is as bright. GLOW_BRIGHT is the strength at GLOW_FULL.
+GLOW_RADIUS, GLOW_FULL, GLOW_EVENS = 2000.0, 2000.0, 1.25
+GLOW_BRIGHT, GLOW_EXPONENT, GLOW_SPECULAR = 4.5, 2.0, 0.3
+# Seconds a light takes to its full strength.
+GLOW_RISES, GLOW_CLEAR = 0.08, 150.0
+GLOW_COLOR = (1.0, 0.36, 0.07)
+# Per flame and emitter. every: one particle in so many carries a light, a power of 2, because the particle scripts have no integer division.
+# BackJumpFlame plays seven times at once. from: cm from the throat where the light begins and where it is at full strength. dies: seconds of
+# age where it begins to fade and where it is gone, well before the particle is: the ground goes dark with the fire, not after it. lift: cm the
+# light is above its particle. RushFlame starts high over the ground, so its light hangs below it. bright multiplies GLOW_BRIGHT.
+MAIN_GLOW = {'every': 8, 'from': (300.0, 900.0), 'dies': (0.45, 0.8), 'lift': 250.0, 'bright': 1.0}
+GLOW = {
+    'NS_Dragon_SweepFlame': {'Main_Flame': dict(MAIN_GLOW, bright=0.8), 'Far': dict(MAIN_GLOW, every=64, dies=(0.35, 0.6), bright=0.8)},
+    'NS_Dragon_LineFlame': {'Main_Flame': MAIN_GLOW},
+    'NS_Dragon_BackJumpFlame': {'Main_Flame': dict(MAIN_GLOW, every=64, dies=(0.7, 1.2), bright=1.8)},
+    'NS_Dragon_RushFlame': {'Main_Flame': dict(MAIN_GLOW, lift=-300.0, bright=2.0)},
+}
 # Keys are (share of the particle's life, value). A particle travels about 60 m in one life.
 FLAME_ALPHA = [(0.0, 1.0), (0.344, 1.0), (1.0, 0.0)]
 # Per flame: the cone the particles leave in, degrees, and the size of the fire sprites. The Fab flame has 15 and (0, 0.2), (0.6, 1).
@@ -314,6 +334,9 @@ async def _soot(call_tool, name, share):
             await _enable(call_tool, name, owner, update, changed, on)
 
 
+ZERO = {'/Script/Niagara.NiagaraFloat': {'value': 0}, '/Script/CoreUObject.LinearColor': {'r': 0, 'g': 0, 'b': 0, 'a': 0}}
+
+
 async def _attributes(call_tool, name, emitter, script, values, once=False):
     """Writes HLSL into particle attributes. values: {attribute: (type, HLSL)}. The module is made once. once: a module that is there stays as it
     is. Turning it off and on would leave an error in the modules that read its attributes."""
@@ -328,7 +351,7 @@ async def _attributes(call_tool, name, emitter, script, values, once=False):
     else:
         await call_tool(T + 'AddSetParametersModule', moduleLocationRef=location, parameters=[
             {'variable': {'name': 'Particles.' + n, 'type': {'classStructOrEnum': {'refPath': kind}, 'bIsStatic': False}},
-             'defaultValue': {'struct': {'refPath': kind}, 'value': {'x': 0, 'y': 0, 'z': 0}}} for n, (kind, _) in values.items()])
+             'defaultValue': {'struct': {'refPath': kind}, 'value': ZERO.get(kind, {'x': 0, 'y': 0, 'z': 0})}} for n, (kind, _) in values.items()])
     found = await module()
     for n, (_, expression) in values.items():
         await _set(call_tool, _ref(name, emitter, script, found, 'Particles.' + n), _hlsl(expression))
@@ -409,13 +432,18 @@ async def _spread(call_tool, name, emitter, leaves, factor, bend=None):
     await _attributes(call_tool, name, emitter, 'ParticleUpdateScript', {'Velocity': (vector, velocity)})
 
 
-async def _late(call_tool, name, late):
-    """Fire that leaves after late['from'] seconds of the breath goes out while it is still near the mouth. From late['sinks'] seconds on only the
-    fire near the ground is left: it goes from whole to nothing between the two heights below, cm under the mouth."""
+def _late_share(late):
+    """HLSL: what is left of a particle's opacity. Fire that leaves after late['from'] seconds of the breath goes out while it is still near the
+    mouth. From late['sinks'] seconds on only the fire near the ground is left: it goes from whole to nothing between the two heights below, cm
+    under the mouth."""
     out = 'Emitter.Age - Particles.Age > %.3f ? saturate((%.3f - Particles.Age) / %.3f) : 1' % (late['from'], late['out'], late['fade'])
     none, whole = late['below']
     low = 'saturate((Engine.Owner.Position.z - %.1f - Particles.Position.z) / %.1f)' % (none, whole - none)
-    alpha = '(%s) * lerp(1, %s, saturate((Emitter.Age - %.3f) / %.3f))' % (out, low, late['sinks'], late['over'])
+    return '(%s) * lerp(1, %s, saturate((Emitter.Age - %.3f) / %.3f))' % (out, low, late['sinks'], late['over'])
+
+
+async def _late(call_tool, name, late):
+    alpha = _late_share(late)
     for emitter in FLAMES + ('Smoke',):
         await _set(call_tool, _ref(name, emitter, 'ParticleUpdateScript', 'Color', 'Scale Alpha'), _hlsl(alpha))
         for on in (False, True):
@@ -513,6 +541,55 @@ async def _far(call_tool, path, far, material):
     await _ground_emitter(call_tool, path, 'Far', dict(far, grow=grow), rate, place, run, material)
 
 
+def _bound(binding, name):
+    """A renderer's binding turned to the particle attribute name."""
+    variable = dict(binding['paramMapVariable'], name='Particles.' + name)
+    return dict(binding, rootName=name, dataSetName=name, cachedDisplayName='Particles.' + name, paramMapVariable=variable)
+
+
+async def _glow(call_tool, path, emitter, glow, late=None):
+    """The light of an emitter's fire on the ground and on the knight (see GLOW). late: that of the fire (see SHAPES), the light goes with it."""
+    # The flame's own renderers come first: the sprites, and on Main_Flame its small lights.
+    where = {'system': _system(path), 'emitterName': emitter}
+    ref = dict(where, rendererIndex=2 if emitter == 'Main_Flame' else 1)
+    try:
+        data = _plain(await call_tool(T + 'GetRendererData', rendererRef=ref))
+    except Exception:
+        added = _plain(await call_tool(T + 'AddRenderer', newRendererLocation=where, rendererClass={'refPath': '/Script/Niagara.NiagaraLightRendererProperties'}))
+        index = added.get('returnValue', added)['rendererIndex']
+        if index != ref['rendererIndex']:
+            await call_tool(T + 'RemoveRenderer', rendererRef=dict(where, rendererIndex=index))
+            raise RuntimeError('%s: the renderers of %s are not the known ones' % (path, emitter))
+        data = _plain(await call_tool(T + 'GetRendererData', rendererRef=ref))
+    # The bindings name the attributes below. They come first: with the renderer added last, the saved Far had no such attributes in its compiled
+    # script, and every one of its particles was a light of the default radius (PIE: 600 lights more, +0.9 ms on the GPU).
+    data = json.loads(data['propertyValues'])
+    values = {'DefaultExponent': GLOW_EXPONENT, 'bAffectsTranslucency': False, 'bAlphaScalesBrightness': True, 'RadiusScale': 1.0,
+              'DiffuseScale': GLOW_BRIGHT * glow['bright'], 'SpecularScale': GLOW_BRIGHT * glow['bright'] * GLOW_SPECULAR}
+    for binding, name in (('RadiusBinding', 'GlowRadius'), ('PositionBinding', 'GlowPosition'), ('ColorBinding', 'GlowColor')):
+        values[binding] = _bound(data[binding], name)
+    # The exponent can be set only after the falloff.
+    for step in ({'bUseInverseSquaredFalloff': False}, values):
+        await call_tool(T + 'SetRendererData', rendererRef=ref, rendererData={'propertyValues': json.dumps(step)})
+    (start, whole), (dies, gone), place = glow['from'], glow['dies'], 'Particles.Position + float3(0, 0, %.1f)' % glow['lift']
+    away = 'max(length(%s - Engine.Owner.Position) - %.1f, 0)' % (place, GLOW_CLEAR)
+    share = 'saturate((%s - %.1f) / %.1f) * saturate(Particles.Age / %.3f) * saturate((%.3f - Particles.Age) / %.3f)' % (
+        away, start, whole - start, GLOW_RISES, gone, gone - dies)
+    if late:
+        share += ' * ' + _late_share(late)
+    radius = 'min(%s, %.1f)' % (away, GLOW_RADIUS)
+    await _attributes(call_tool, path, emitter, 'ParticleUpdateScript', {
+        'GlowRadius': ('/Script/Niagara.NiagaraFloat', '((Particles.UniqueID + Engine.Emitter.InstanceSeed) & %d) == 0 && %s > 0.001 ? %s : 0' % (glow['every'] - 1, share, radius)),
+        'GlowPosition': ('/Script/Niagara.NiagaraPosition', place),
+        'GlowColor': ('/Script/CoreUObject.LinearColor',
+                      'float4(%.3f, %.3f, %.3f, %s * pow(%.1f / max(%s, 1), %.2f))' % (*GLOW_COLOR, share, GLOW_FULL, radius, GLOW_EVENS))})
+    # bBindingExistsOnSource only reports whether the compiled script has the attribute.
+    data = json.loads(_plain(await call_tool(T + 'GetRendererData', rendererRef=ref))['propertyValues'])
+    missing = [b for b in ('RadiusBinding', 'PositionBinding', 'ColorBinding') if not data[b]['bBindingExistsOnSource']]
+    if missing:
+        raise RuntimeError('%s: the compiled %s has nothing for %s' % (path, emitter, missing))
+
+
 def _sizes(shape, scale):
     """The keys of the fire's size. In the mouth it is the first flame's, and right after it scale times that."""
     keys, mouth = shape['size'], shape['mouth']
@@ -563,6 +640,8 @@ async def build(call_tool, name, scale=None, path=None):
         await _floor(call_tool, path, shape['floor'], materials['Main_Flame'])
     if 'far' in shape:
         await _far(call_tool, path, shape['far'], materials['Main_Flame'])
+    for emitter, glow in GLOW[name].items():
+        await _glow(call_tool, path, emitter, glow, shape.get('late') if emitter == 'Main_Flame' else None)
     await _compiled(call_tool, path)
     unreal.EditorAssetLibrary.save_asset(path, only_if_is_dirty=False)
     return path
