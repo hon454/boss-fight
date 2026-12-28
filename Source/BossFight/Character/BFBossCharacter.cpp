@@ -10,6 +10,7 @@
 #include "Boss/BFBossBodyPushOutComponent.h"
 #include "Boss/BFBossClawTrailComponent.h"
 #include "Boss/BFBossCombatComponent.h"
+#include "Boss/BFBossDeathFallComponent.h"
 #include "Boss/BFBossHitReactionSettings.h"
 #include "Boss/BFBossLocomotionComponent.h"
 #include "Boss/BFBossProjectileComponent.h"
@@ -39,6 +40,7 @@ ABFBossCharacter::ABFBossCharacter(const FObjectInitializer& ObjectInitializer)
 	Locomotion = CreateDefaultSubobject<UBFBossLocomotionComponent>(TEXT("Locomotion"));
 	Combat = CreateDefaultSubobject<UBFBossCombatComponent>(TEXT("Combat"));
 	BodyPushOut = CreateDefaultSubobject<UBFBossBodyPushOutComponent>(TEXT("BodyPushOut"));
+	DeathFall = CreateDefaultSubobject<UBFBossDeathFallComponent>(TEXT("DeathFall"));
 	ClawTrail = CreateDefaultSubobject<UBFBossClawTrailComponent>(TEXT("ClawTrail"));
 	ClawTrail->SetupAttachment(GetMesh());
 	Voice = CreateDefaultSubobject<UBFBossVoiceComponent>(TEXT("Voice"));
@@ -143,6 +145,7 @@ void ABFBossCharacter::ResetForRetry()
 	FillAllVitalsToMax();
 
 	Locomotion->ResetForRetry();
+	DeathFall->ResetForRetry();
 	HitSweep->StopHitWindow();
 	ClawTrail->ClearTrail();
 	Wounds->ResetForRetry();
@@ -305,6 +308,8 @@ void ABFBossCharacter::HandleOutOfHP(const FGameplayEffectContextHandle& Context
 		AnimInstance->LetGoOfHitReaction();
 	}
 	Wounds->PutOutEyes();
+	// Before the attack is cancelled, which takes the speed of its jump away.
+	DeathFall->BeginFall();
 	// Cancel here so an attack in flight ends even without a StateTree (tests, cheats).
 	ASC->CancelAllAbilities();
 	// The tree goes to Dead on this event. A tree started later sees State.Dead and enters Dead too.

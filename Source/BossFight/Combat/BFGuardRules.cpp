@@ -1,5 +1,8 @@
 #include "Combat/BFGuardRules.h"
 
+#include "AbilitySystem/BFGameplayTags.h"
+#include "Input/BFInputBuffer.h"
+
 namespace BFGuardRules
 {
 	bool IsInGuardArc(float HitFromAngle, float GuardHalfAngle)
@@ -21,13 +24,14 @@ namespace BFGuardRules
 		return GuardCancelWindowTag.IsValid() && OwnedTags.HasTagExact(GuardCancelWindowTag);
 	}
 
-	bool ShouldRaiseHeldGuard(const TOptional<double>& GuardPressedSeconds, const FGameplayTagContainer& OwnedTags, const FGameplayTag& GuardStateTag, const TOptional<double>& FollowUpPressedSeconds)
+	bool ShouldRaiseHeldGuard(bool bGuardHeld, const FGameplayTagContainer& OwnedTags, const FGameplayTag& GuardStateTag, bool bFollowUpQueued)
 	{
-		if (!GuardPressedSeconds.IsSet() || OwnedTags.HasTagExact(GuardStateTag))
-		{
-			return false;
-		}
-		return !FollowUpPressedSeconds.IsSet() || FollowUpPressedSeconds.GetValue() < GuardPressedSeconds.GetValue();
+		return bGuardHeld && !bFollowUpQueued && !OwnedTags.HasTagExact(GuardStateTag);
+	}
+
+	bool DoesGuardReplaceInput(const TOptional<FBFBufferedInput>& Stored)
+	{
+		return Stored.IsSet() && (Stored->InputTag.MatchesTagExact(BFGameplayTags::InputTag_Attack_Light) || Stored->InputTag.MatchesTagExact(BFGameplayTags::InputTag_Flask));
 	}
 
 	float GetGuardStaminaFloor(float MaxStamina, float GuardStaminaFloorScale)

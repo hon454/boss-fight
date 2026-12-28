@@ -193,6 +193,6 @@ private:
 	bool bSprintExhausted = false;
 	bool bSprintInputHeld = false;
 	bool bWalkHeld = false;
-	TOptional<double> GuardPressedSeconds;
+	bool bGuardHeld = false;
 	bool bStaminaRegenHeld = false;
 };

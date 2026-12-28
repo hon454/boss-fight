@@ -34,7 +34,6 @@ bool ABFGameplayCueNotify_HitStop::OnExecute_Implementation(AActor* MyTarget, co
 		ShakeComponent = ShakeTarget;
 		if (ShakeTarget)
 		{
-			ShakeOriginalLocation = ShakeTarget->GetRelativeLocation();
 			ShakeDirection = (MyTarget->GetActorLocation() - CueInstigatorActor->GetActorLocation()).GetSafeNormal2D();
 		}
 	}
@@ -89,17 +88,25 @@ double ABFGameplayCueNotify_HitStop::GetRealTimeSeconds() const
 	return World ? World->GetRealTimeSeconds() : 0.0;
 }
 
-void ABFGameplayCueNotify_HitStop::ApplyShake(double Elapsed) const
+void ABFGameplayCueNotify_HitStop::ApplyShake(double Elapsed)
 {
-	USceneComponent* ShakeTarget = ShakeComponent.Get();
+	const USceneComponent* ShakeTarget = ShakeComponent.Get();
 	if (!ShakeTarget || !HitFeelSettings)
 	{
 		return;
 	}
 	const FVector WorldOffset = HitFeelSettings->GetHitShakeOffset(ShakeDirection, static_cast<float>(Elapsed), DurationSeconds);
 	const USceneComponent* Parent = ShakeTarget->GetAttachParent();
-	const FVector RelativeOffset = Parent ? Parent->GetComponentTransform().InverseTransformVectorNoScale(WorldOffset) : WorldOffset;
-	ShakeTarget->SetRelativeLocation(ShakeOriginalLocation + RelativeOffset);
+	SetShakeOffset(Parent ? Parent->GetComponentTransform().InverseTransformVectorNoScale(WorldOffset) : WorldOffset);
+}
+
+void ABFGameplayCueNotify_HitStop::SetShakeOffset(const FVector& RelativeOffset)
+{
+	if (USceneComponent* ShakeTarget = ShakeComponent.Get())
+	{
+		ShakeTarget->AddRelativeLocation(RelativeOffset - ShakeOffset);
+	}
+	ShakeOffset = RelativeOffset;
 }
 
 void ABFGameplayCueNotify_HitStop::FinishHitStop()
@@ -119,9 +126,9 @@ void ABFGameplayCueNotify_HitStop::RestoreStoppedActor()
 	{
 		Target->CustomTimeDilation = OriginalTimeDilation;
 	}
-	if (USceneComponent* ShakeTarget = ShakeComponent.Get())
+	SetShakeOffset(FVector::ZeroVector);
+	if (const USceneComponent* ShakeTarget = ShakeComponent.Get())
 	{
-		ShakeTarget->SetRelativeLocation(ShakeOriginalLocation);
 		const AActor* Target = StoppedActor.Get();
 		UE_LOG(LogBossFight, Log, TEXT("BFHitStop shake restored target=%s component=%s relative=%s"), *GetNameSafe(Target), *GetNameSafe(ShakeTarget),
 			*ShakeTarget->GetRelativeLocation().ToString());

@@ -36,6 +36,8 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFGuardDuringStaggerTest, "BossFight.Guard.Rai
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFGuardActionsAfterStaggerTest, "BossFight.Guard.ActionsAfterGuardEndsStagger",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFGuardBeatsEarlierPressTest, "BossFight.Guard.LaterGuardBeatsBufferedPress",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFGuardBlocksNextHitTest, "BossFight.Guard.BlocksNextHitAfterStagger",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFGuardWaitsForReactionsTest, "BossFight.Guard.WaitsForGuardBreakAndHitGrades",
@@ -594,6 +596,72 @@ bool FBFGuardActionsAfterStaggerTest::RunTest(const FString& Parameters)
 			TestEqual(FString::Printf(TEXT("%s: the guard is up while walking only when held"), Name), Fixture.Has(BFGameplayTags::State_Guard), bGuard);
 			Fixture.ReleaseGuardButton();
 		}
+	}
+	return true;
+}
+
+bool FBFGuardBeatsEarlierPressTest::RunTest(const FString& Parameters)
+{
+	using namespace BFGuardTestData;
+
+	struct FCase
+	{
+		const TCHAR* Name;
+		bool bDrinking;
+		FGameplayTag Pressed;
+	};
+	const FCase Cases[] = {
+		{ TEXT("Attack then guard in a stagger"), false, BFGameplayTags::InputTag_Attack_Light },
+		{ TEXT("Flask then guard in a stagger"), false, BFGameplayTags::InputTag_Flask },
+		{ TEXT("Attack then guard in a drink"), true, BFGameplayTags::InputTag_Attack_Light },
+	};
+	for (const FCase& Case : Cases)
+	{
+		const auto What = [&Case](const TCHAR* Text) { return FString::Printf(TEXT("%s: %s"), Case.Name, Text); };
+		FFixture Fixture;
+		if (!Fixture.Spawn(*this))
+		{
+			return false;
+		}
+		if (Case.bDrinking)
+		{
+			Fixture.Press(BFGameplayTags::InputTag_Flask);
+			Fixture.Tick();
+		}
+		else
+		{
+			Fixture.HitInFrame(FromFront);
+		}
+		const FGameplayTag ActionTag = Case.bDrinking ? BFGameplayTags::State_Recovering : BFGameplayTags::State_HitReact;
+		const UAnimMontage* Montage = Fixture.ActiveMontage();
+		if (!TestTrue(What(TEXT("the action runs")), Montage && Fixture.Has(ActionTag)))
+		{
+			return false;
+		}
+		const float GuardOpenSeconds = FindWindow(*Montage, BFGameplayTags::State_CancelWindow_Guard).Start;
+		Fixture.TickWhile([&]() { return Fixture.MontagePosition(Montage) < GuardOpenSeconds - PressBeforeGuardWindowSeconds; }, Montage, 3.0);
+		Fixture.Press(Case.Pressed);
+		TestTrue(What(TEXT("the first press waits in the buffer")), Fixture.ASC->GetBufferedInput().IsSet());
+		Fixture.Tick();
+		Fixture.HoldGuardButton();
+		const float RaisedAt = Fixture.TickWhile([&]() { return !Fixture.Has(BFGameplayTags::State_Guard) && Fixture.Has(ActionTag); }, Montage, 2.0);
+		TestTrue(What(TEXT("the guard comes up")), Fixture.Has(BFGameplayTags::State_Guard));
+		TestEqual(What(TEXT("where it comes up")), RaisedAt, GuardOpenSeconds, 2.f * FrameTolerance);
+
+		int32 FramesWithoutGuard = 0;
+		const double HoldUntil = Fixture.Now() + 1.0;
+		while (Fixture.Now() < HoldUntil)
+		{
+			Fixture.Tick();
+			FramesWithoutGuard += Fixture.Has(BFGameplayTags::State_Guard) ? 0 : 1;
+		}
+		TestEqual(What(TEXT("frames without the guard while the button is held")), FramesWithoutGuard, 0);
+		TestFalse(What(TEXT("the first press is gone")), Fixture.ASC->GetBufferedInput().IsSet() || Fixture.IsActive(LightAttackClassName) || Fixture.Has(BFGameplayTags::State_Recovering));
+
+		Fixture.ReleaseGuardButton();
+		Fixture.Press(BFGameplayTags::InputTag_Attack_Light);
+		Fixture.Tick();
+		TestTrue(What(TEXT("an attack pressed after the guard is let go starts")), Fixture.IsActive(LightAttackClassName));
 	}
 	return true;
 }

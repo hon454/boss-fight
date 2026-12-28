@@ -282,7 +282,12 @@ void ABFPlayerCharacter::InputTagPressed(FGameplayTag InputTag)
 {
 	if (InputTag.MatchesTagExact(BFGameplayTags::InputTag_Guard))
 	{
-		GuardPressedSeconds = GetWorld()->GetRealTimeSeconds();
+		bGuardHeld = true;
+		UBFAbilitySystemComponent* ASC = GetBFAbilitySystemComponent();
+		if (BFGuardRules::DoesGuardReplaceInput(ASC->GetBufferedInput()))
+		{
+			ASC->ClearInputBuffer();
+		}
 	}
 	if (InputTag.MatchesTagExact(BFGameplayTags::InputTag_Dodge))
 	{
@@ -296,7 +301,7 @@ void ABFPlayerCharacter::InputTagReleased(FGameplayTag InputTag)
 {
 	if (InputTag.MatchesTagExact(BFGameplayTags::InputTag_Guard))
 	{
-		GuardPressedSeconds.Reset();
+		bGuardHeld = false;
 	}
 	if (InputTag.MatchesTagExact(BFGameplayTags::InputTag_Dodge))
 	{
@@ -455,7 +460,7 @@ void ABFPlayerCharacter::Respawn()
 	SwordTrail->ClearTrail();
 	WeaponBlood->Clean();
 	DodgeButton = FBFPressDurationClassifier();
-	GuardPressedSeconds.Reset();
+	bGuardHeld = false;
 	ShieldMesh->SetRelativeTransform(FTransform::Identity);
 	WeaponMesh->SetVisibility(true);
 	FlaskMesh->SetVisibility(false);
@@ -558,8 +563,7 @@ void ABFPlayerCharacter::UpdateGuardRequest()
 	UBFAbilitySystemComponent* ASC = GetBFAbilitySystemComponent();
 	FGameplayTagContainer OwnedTags;
 	ASC->GetOwnedGameplayTags(OwnedTags);
-	const TOptional<double> FlaskPressedSeconds = IsFlaskPressQueued() ? TOptional<double>(ASC->GetBufferedInput()->PressedSeconds) : TOptional<double>();
-	if (!BFGuardRules::ShouldRaiseHeldGuard(GuardPressedSeconds, OwnedTags, BFGameplayTags::State_Guard, FlaskPressedSeconds))
+	if (!BFGuardRules::ShouldRaiseHeldGuard(bGuardHeld, OwnedTags, BFGameplayTags::State_Guard, IsFlaskPressQueued()))
 	{
 		return;
 	}

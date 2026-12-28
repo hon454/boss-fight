@@ -10,6 +10,7 @@ class UBFBossAttributeSet;
 class UBFBossBodyPushOutComponent;
 class UBFBossClawTrailComponent;
 class UBFBossCombatComponent;
+class UBFBossDeathFallComponent;
 class UBFBossHitReactionSettings;
 class UBFBossLocomotionComponent;
 class UBFBossVoiceComponent;
@@ -102,6 +103,9 @@ private:
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Boss", meta = (AllowPrivateAccess = true))
 	TObjectPtr<UBFBossBodyPushOutComponent> BodyPushOut;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Boss", meta = (AllowPrivateAccess = true))
+	TObjectPtr<UBFBossDeathFallComponent> DeathFall;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Boss", meta = (AllowPrivateAccess = true))
 	TObjectPtr<UBFBossClawTrailComponent> ClawTrail;

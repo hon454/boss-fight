@@ -39,6 +39,8 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFDragonDeathFromAnyStateTest, "BossFight.Drag
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFDragonDeathFallTest, "BossFight.Dragon.AI.DeathFallsBeforeVictoryBanner",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFDragonDeathInTheAirTest, "BossFight.Dragon.AI.DeathInTheAirFallsToTheFloor",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFDragonNoTargetTest, "BossFight.Dragon.AI.NoTargetWaits",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFDragonDeadPlayerTest, "BossFight.Dragon.AI.DeadPlayerIsNotAttacked",
@@ -1422,6 +1424,8 @@ bool FBFDragonDeathFallTest::RunTest(const FString& Parameters)
 			const double Floor = Scene.Dragon->GetActorLocation().Z - Scene.Dragon->GetSimpleCollisionHalfHeight();
 			return FVector2D(Mesh->GetBoneLocation(BodyBones[0]).Z - Floor, Mesh->GetBoneLocation(BodyBones[1]).Z - Floor);
 		};
+		const double MeshHeight = Mesh->GetRelativeLocation().Z;
+		double MaxLift = 0.;
 		KillDragon(Scene);
 		TArray<FVector2D> Heights;
 		const UAnimMontage* Death = LoadObject<UAnimMontage>(nullptr, DeathMontagePath);
@@ -1431,6 +1435,7 @@ bool FBFDragonDeathFallTest::RunTest(const FString& Parameters)
 		{
 			Tick(World);
 			Heights.Add(GetBodyHeights());
+			MaxLift = FMath::Max(MaxLift, FMath::Abs(Mesh->GetRelativeLocation().Z - MeshHeight));
 		}
 		const FVector2D Lying = Heights.Last();
 		const int32 LastUp = Heights.FindLastByPredicate([&Lying](const FVector2D& Height) { return Height.X > Lying.X + LyingTolerance || Height.Y > Lying.Y + LyingTolerance; });
@@ -1438,8 +1443,96 @@ bool FBFDragonDeathFallTest::RunTest(const FString& Parameters)
 		const float FallSeconds = (LastUp + 2) * TickSeconds;
 		AddInfo(FString::Printf(TEXT("Killed in %s: down after %.2f s, lying at pelvis %.0f chest %.0f cm, the victory banner starts after %.2f s"), *Name, FallSeconds, Lying.X, Lying.Y, BannerSeconds));
 		TestTrue(FString::Printf(TEXT("Killed in %s: the dragon stood and fell"), *Name), LastUp != INDEX_NONE);
+		TestTrue(FString::Printf(TEXT("Killed in %s: on the floor no fall starts (the mesh moved %.2f cm up or down)"), *Name, MaxLift), MaxLift < UE_KINDA_SMALL_NUMBER);
 		TestTrue(FString::Printf(TEXT("Killed in %s: the body is down (%.2f s) before the victory banner starts (%.2f s)"), *Name, FallSeconds, BannerSeconds), FallSeconds < BannerSeconds);
 		TestTrue(FString::Printf(TEXT("Killed in %s: the dragon lies on the floor (pelvis %.0f, chest %.0f)"), *Name, Lying.X, Lying.Y), Lying.X < MaxLyingHeight && Lying.Y < MaxLyingHeight);
+		Scene.Tree->StopLogic(TEXT("Test end"));
+	}
+	return true;
+}
+
+// Spec Q-141 AC3: the death clip starts on the floor, so a dragon that dies high up has to fall there and not blend there.
+bool FBFDragonDeathInTheAirTest::RunTest(const FString& Parameters)
+{
+	using namespace BFDragonAITestData;
+
+	struct FCase
+	{
+		FName State;
+		// Room for the jump. The dive needs more of it than the breath.
+		float Room;
+		TArray<FGameplayTag> BlockedPatterns;
+		float SecondsInState;
+		bool bRetryInTheAir;
+	};
+	constexpr float BreathRoom = 2600.f;
+	constexpr float DiveRoom = 3500.f;
+	const FCase Cases[] = {
+		{ BackJumpFront, BreathRoom, {}, 0.9f, false },
+		{ BackJumpFront, BreathRoom, {}, 1.8f, false },
+		{ BackJumpFront, BreathRoom, {}, 1.8f, true },
+		{ DiveSlamFront, DiveRoom, { BFGameplayTags::Cooldown_Dragon_BackJumpBreath }, 2.f, false }
+	};
+	const FVector PlayerLocation(600.f, 0.f, 0.f);
+	constexpr float MinAirHeight = 700.f;
+	constexpr float MaxLyingHeight = 200.f;
+	// Free fall from the height of the dive, with room for a heavier look.
+	constexpr float MaxGravity = 3.f * 980.f;
+	constexpr float PoseSpeed = 600.f;
+	constexpr float MaxFallSeconds = 2.5f;
+	for (const FCase& Case : Cases)
+	{
+		const FString Name = FString::Printf(TEXT("Killed %.1f s into %s"), Case.SecondsInState, *Case.State.ToString());
+		FBFTestWorld World;
+		FDragonAIScene Scene;
+		if (!SpawnBoundary(*this, World, FVector(CenterAheadForJump(Case.Room), 0.f, 0.f)) || !SpawnPlayer(*this, World, PlayerLocation, Scene) || !SpawnDragon(*this, World, Scene))
+		{
+			return false;
+		}
+		Block(Scene, Case.BlockedPatterns);
+		if (!StartAwake(*this, World, Scene))
+		{
+			return false;
+		}
+		TickWhileIn(World, Scene, Case.State, Case.SecondsInState);
+		TestTrue(FString::Printf(TEXT("%s: it is in the jump (in %s)"), *Name, *Scene.States()), Scene.IsIn(Case.State));
+
+		const USkeletalMeshComponent* Mesh = Scene.Dragon->GetMesh();
+		const double MeshHeight = Mesh->GetRelativeLocation().Z;
+		const auto GetPelvisHeight = [&Scene, Mesh]() { return Mesh->GetBoneLocation(TEXT("Pelvis")).Z - Scene.Dragon->GetActorLocation().Z + Scene.Dragon->GetSimpleCollisionHalfHeight(); };
+		const double DeathHeight = GetPelvisHeight();
+		TestTrue(FString::Printf(TEXT("%s: it is in the air (pelvis %.0f cm)"), *Name, DeathHeight), DeathHeight > MinAirHeight);
+		KillDragon(Scene);
+
+		double Last = DeathHeight;
+		double WorstExcess = 0.;
+		float LandSeconds = 0.f;
+		const float WatchSeconds = Case.bRetryInTheAir ? 0.3f : LoadObject<UAnimMontage>(nullptr, DeathMontagePath)->GetPlayLength();
+		for (float Seconds = TickSeconds; Seconds < WatchSeconds; Seconds += TickSeconds)
+		{
+			Tick(World);
+			const double Height = GetPelvisHeight();
+			WorstExcess = FMath::Max(WorstExcess, (Last - Height) / TickSeconds - MaxGravity * Seconds);
+			Last = Height;
+			if (Mesh->GetRelativeLocation().Z > MeshHeight + UE_KINDA_SMALL_NUMBER)
+			{
+				LandSeconds = Seconds;
+			}
+		}
+		TestTrue(FString::Printf(TEXT("%s: it falls and does not jump to the floor (%.0f cm/s faster than a fall)"), *Name, WorstExcess), WorstExcess < PoseSpeed);
+		if (Case.bRetryInTheAir)
+		{
+			TestTrue(FString::Printf(TEXT("%s: it still falls at the retry"), *Name), LandSeconds > WatchSeconds - 2.f * TickSeconds);
+			Scene.Dragon->ResetForRetry();
+			Tick(World);
+			TestEqual(FString::Printf(TEXT("%s: the retry puts it on the floor"), *Name), Mesh->GetRelativeLocation().Z, MeshHeight, static_cast<double>(UE_KINDA_SMALL_NUMBER));
+		}
+		else
+		{
+			AddInfo(FString::Printf(TEXT("%s: from %.0f cm, on the floor after %.2f s, lying at %.0f cm"), *Name, DeathHeight, LandSeconds, Last));
+			TestTrue(FString::Printf(TEXT("%s: it reaches the floor (%.2f s)"), *Name, LandSeconds), LandSeconds < MaxFallSeconds);
+			TestTrue(FString::Printf(TEXT("%s: it lies on the floor (pelvis %.0f cm)"), *Name, Last), Last < MaxLyingHeight);
+		}
 		Scene.Tree->StopLogic(TEXT("Test end"));
 	}
 	return true;

@@ -4,8 +4,11 @@
 
 #include "AbilitySystem/BFGameplayTags.h"
 #include "Combat/BFGuardRules.h"
+#include "Input/BFInputBuffer.h"
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFGuardArcTest, "BossFight.Guard.Rules.Arc",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFGuardReplacesInputTest, "BossFight.Guard.Rules.ReplacesAttackAndFlask",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFGuardStaminaTest, "BossFight.Guard.Rules.Stamina",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
@@ -51,12 +54,26 @@ bool FBFGuardArcTest::RunTest(const FString& Parameters)
 
 	const FGameplayTagContainer Drinking(BFGameplayTags::State_Recovering);
 	const FGameplayTag Guard = BFGameplayTags::State_Guard;
-	TestFalse(TEXT("Without the button held no guard is raised"), ShouldRaiseHeldGuard({}, Drinking, Guard, {}));
-	TestTrue(TEXT("A held guard is raised"), ShouldRaiseHeldGuard(1.0, Drinking, Guard, {}));
-	TestFalse(TEXT("A guard that is up is not raised again"), ShouldRaiseHeldGuard(1.0, Guarding, Guard, {}));
-	TestFalse(TEXT("A held guard waits for a follow-up pressed after it"), ShouldRaiseHeldGuard(1.0, Drinking, Guard, 2.0));
-	TestTrue(TEXT("A guard pressed after the follow-up does not wait for it"), ShouldRaiseHeldGuard(2.0, Drinking, Guard, 1.0));
-	TestFalse(TEXT("A guard pressed in the same frame as the follow-up waits for it"), ShouldRaiseHeldGuard(1.0, Drinking, Guard, 1.0));
+	TestFalse(TEXT("Without the button held no guard is raised"), ShouldRaiseHeldGuard(false, Drinking, Guard, false));
+	TestTrue(TEXT("A held guard is raised"), ShouldRaiseHeldGuard(true, Drinking, Guard, false));
+	TestFalse(TEXT("A guard that is up is not raised again"), ShouldRaiseHeldGuard(true, Guarding, Guard, false));
+	TestFalse(TEXT("A held guard waits for a queued follow-up"), ShouldRaiseHeldGuard(true, Drinking, Guard, true));
+	return true;
+}
+
+bool FBFGuardReplacesInputTest::RunTest(const FString& Parameters)
+{
+	const auto Replaces = [](const FGameplayTag& InputTag)
+	{
+		FBFInputBuffer Buffer;
+		Buffer.Store(InputTag, 0.0);
+		return BFGuardRules::DoesGuardReplaceInput(Buffer.GetStored());
+	};
+	TestTrue(TEXT("A guard replaces a light attack"), Replaces(BFGameplayTags::InputTag_Attack_Light));
+	TestTrue(TEXT("A guard replaces a Flask press"), Replaces(BFGameplayTags::InputTag_Flask));
+	TestFalse(TEXT("A roll stays"), Replaces(BFGameplayTags::InputTag_Dodge_DodgeRoll));
+	TestFalse(TEXT("A backstep stays"), Replaces(BFGameplayTags::InputTag_Dodge_Backstep));
+	TestFalse(TEXT("An empty buffer has nothing to replace"), BFGuardRules::DoesGuardReplaceInput({}));
 	return true;
 }
 
