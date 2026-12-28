@@ -2,8 +2,10 @@
 
 #include "BossFight.h"
 #include "Camera/BFCameraSettings.h"
+#include "Camera/PlayerCameraManager.h"
 #include "Components/SceneComponent.h"
 #include "Core/CameraEvaluationContext.h"
+#include "Core/CameraSystemEvaluator.h"
 #include "Engine/World.h"
 #include "GameFramework/GameplayCameraActor.h"
 #include "GameFramework/GameplayCameraComponent.h"
@@ -67,6 +69,26 @@ void UBFCameraRequestComponent::CutToPawn()
 		// The component cuts only for a teleport of its own. A real move of the camera actor would send none when the actor is there already.
 		CameraComponent->OnUpdateTransform(EUpdateTransformFlags::None, ETeleportType::TeleportPhysics);
 	}
+	const APlayerController* PlayerController = GetOwningPlayerController();
+	if (PlayerController && PlayerController->PlayerCameraManager)
+	{
+		PlayerController->PlayerCameraManager->StopAllCameraShakes(true);
+	}
+}
+
+FVector UBFCameraRequestComponent::CancelShake(const FVector& Point) const
+{
+	const APlayerController* PlayerController = GetOwningPlayerController();
+	const APlayerCameraManager* CameraManager = PlayerController ? PlayerController->PlayerCameraManager.Get() : nullptr;
+	UGameplayCameraComponent* CameraComponent = GetCameraComponent();
+	const TSharedPtr<const UE::Cameras::FCameraSystemEvaluator> Evaluator = CameraComponent ? CameraComponent->GetCameraSystemEvaluator() : nullptr;
+	if (!CameraManager || !Evaluator || CameraManager->ViewTarget.Target != CameraActor.Get() || CameraManager->PendingViewTarget.Target)
+	{
+		return Point;
+	}
+	const FCameraPose& Steady = Evaluator->GetEvaluatedResult().CameraPose;
+	const FTransform OnScreen(CameraManager->GetCameraRotation(), CameraManager->GetCameraLocation());
+	return OnScreen.TransformPositionNoScale(FTransform(Steady.GetRotation(), Steady.GetLocation()).InverseTransformPositionNoScale(Point));
 }
 
 bool UBFCameraRequestComponent::WasLastUpdateCut() const

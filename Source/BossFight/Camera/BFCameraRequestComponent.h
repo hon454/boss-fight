@@ -35,8 +35,10 @@ public:
 	void RequestFreeRig();
 	void RequestLockOn(AActor* Target, FName PointName);
 	void ClearLockOn();
-	// For a pawn that was just teleported: the camera goes with it in one frame instead of flying after it.
+	// For a pawn that was just teleported: the camera goes with it in one frame instead of flying after it, and leaves its shakes behind.
 	void CutToPawn();
+	// Where a point has to be for the camera on screen to show it where the camera without its shakes shows it.
+	FVector CancelShake(const FVector& Point) const;
 	// Whether the camera cut in its last tick, where it also evaluates.
 	bool WasLastUpdateCut() const;
 	void SetLockOnYawDeadZone(const FBFCameraYawDeadZone& DeadZone) { LockOnYawDeadZone = DeadZone; }

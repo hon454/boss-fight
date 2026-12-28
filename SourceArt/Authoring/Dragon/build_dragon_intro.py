@@ -189,7 +189,10 @@ def build_shake(folder, name, values):
     if not isinstance(pattern, unreal.PerlinNoiseCameraShakePattern):
         pattern = unreal.new_object(unreal.PerlinNoiseCameraShakePattern, outer=shake)
         shake.set_editor_property('root_shake_pattern', pattern)
-    for key in ('rotation_amplitude_multiplier', 'rotation_frequency_multiplier', 'location_amplitude_multiplier', 'location_frequency_multiplier'):
+    # single: a new start takes the place of the running shake of the class instead of adding to it.
+    shake.set_editor_property('single_instance', values.get('single', False))
+    pattern.set_editor_property('rotation_amplitude_multiplier', values.get('rotation', 1.0))
+    for key in ('rotation_frequency_multiplier', 'location_amplitude_multiplier', 'location_frequency_multiplier'):
         pattern.set_editor_property(key, 1.0)
     for key in ('duration', 'blend_in_time', 'blend_out_time'):
         pattern.set_editor_property(key, values[key])

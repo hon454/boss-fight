@@ -19,6 +19,8 @@
 #include "Boss/BFBossWoundComponent.h"
 #include "Boss/BFBossWoundSettings.h"
 #include "Camera/BFCameraRequestComponent.h"
+#include "Camera/CameraShakeBase.h"
+#include "Camera/PlayerCameraManager.h"
 #include "Character/BFBossCharacter.h"
 #include "Character/BFPlayerCharacter.h"
 #include "Character/BFTrainingDummy.h"
@@ -36,6 +38,7 @@
 #include "Tests/BFTestBossAwakening.h"
 #include "Tests/BFTestPrimitiveData.h"
 #include "Tests/BFTestWorld.h"
+#include "UObject/StrongObjectPtr.h"
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFRetryAfterPlayerDeathTest, "BossFight.Flow.RetryAfterPlayerDeath",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
@@ -50,6 +53,7 @@ namespace BFFightFlowTestData
 {
 	const TCHAR* const PlayerClassPath = TEXT("/Game/_BossFight/Player/BP_PlayerCharacter.BP_PlayerCharacter_C");
 	const TCHAR* const DragonClassPath = TEXT("/Game/_BossFight/Dragon/BP_Dragon.BP_Dragon_C");
+	const TCHAR* const ShakeClassPath = TEXT("/Game/_BossFight/Dragon/Cues/CS_Dragon_DiveSlam.CS_Dragon_DiveSlam_C");
 	const TCHAR* const CombatSettingsPath = TEXT("/Game/_BossFight/Dragon/Data/DA_Dragon_Combat.DA_Dragon_Combat");
 	const TCHAR* const FireballPath = TEXT("/Game/_BossFight/Dragon/Data/DA_Dragon_Projectile_Fireball.DA_Dragon_Projectile_Fireball");
 	// A definition with an emit interval, so an emitter left running sends more spheres.
@@ -506,14 +510,23 @@ bool FBFRetryRespawnsAtPlayerStartTest::RunTest(const FString& Parameters)
 
 	// The camera follows the player with a lag, so a respawn without a cut flies it across the arena. Twice, as the second retry respawns at the same spot.
 	const UBFCameraRequestComponent& Camera = *CastChecked<ABFPlayerCharacter>(Scene.Player)->GetCameraRequest();
+	APlayerCameraManager* CameraManager = CastChecked<APlayerController>(Scene.Player->GetController())->PlayerCameraManager;
+	UClass* ShakeClass = LoadClass<UCameraShakeBase>(nullptr, ShakeClassPath);
+	if (!TestNotNull(TEXT("The player has a camera manager"), CameraManager) || !TestNotNull(TEXT("The dive's shake loads"), ShakeClass))
+	{
+		return false;
+	}
 	// Uses up the cut of the retry above.
 	Scene.Tick();
 	for (int32 Retry = 1; Retry <= 2; ++Retry)
 	{
 		Scene.Player->SetActorLocation(SpawnSpot.GetLocation());
+		const TStrongObjectPtr<UCameraShakeBase> Shake(CameraManager->StartCameraShake(ShakeClass));
 		Scene.Tick();
 		TestFalse(FString::Printf(TEXT("The camera follows before retry %d"), Retry), Camera.WasLastUpdateCut());
+		TestTrue(FString::Printf(TEXT("The camera shakes before retry %d"), Retry), Shake && Shake->IsActive());
 		Scene.Flow->StartRetry();
+		TestFalse(FString::Printf(TEXT("The camera shakes after retry %d"), Retry), Shake && Shake->IsActive());
 		Scene.Tick();
 		TestTrue(FString::Printf(TEXT("The camera cuts in the first tick after retry %d"), Retry), Camera.WasLastUpdateCut());
 	}

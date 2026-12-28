@@ -4,7 +4,7 @@
 # Run in the editor with Tools\Editor.ps1 python after the editor target is built:
 #   g = {}; exec(open(PATH, encoding='utf-8').read(), g); await g['build'](call_tool)
 # A rerun fills the same assets again. The materials and the Niagara helpers are those of the roar's dust (build_dragon_roar_fx.py).
-# The cue also plays the sound of the claw slam (HitSounds/build_hit_sounds.py).
+# The cue also plays the sound of the claw slam (HitSounds/build_hit_sounds.py) and shakes the camera with the shake of build_dragon_impact_shake.py.
 import importlib
 import sys
 
@@ -31,6 +31,8 @@ LAYERS = {
     'Streak': {'Count': 280, 'RimFrom': 0.7, 'StartFraction': 0.4, 'Inset': 60.0, 'Drag': 20.0, 'Lift': 0.0, 'Size': 150.0, 'Grow': 1.6, 'Life': 0.9, 'Opacity': 0.6},
 }
 FLAT_LAYERS = ('Streak',)
+# From the dragon's root, which is 5.6 m behind the middle of the landing (spec Q-054).
+SHAKE_RADII = (1500.0, 3500.0)
 
 
 async def _layer(s, layer, values, tint=(1.0, 1.0, 1.0), dust=roar.MATERIALS + '/M_Dragon_RoarDust'):
@@ -107,7 +109,7 @@ def cue():
     patterns.looping(notify, patterns.particle(roar.FX + '/' + SYSTEM, 'Root', True), {}, rotation=unreal.Rotator(0, 0, 0))
     # The sound is the claw slam's, from the forepaw that comes down last.
     landing = unreal.GameplayCueNotify_BurstEffects()
-    landing.import_text('(BurstSounds=(%s))' % patterns.sound('Slam/SW_Dragon_ClawSlam', 'MetaCarpals_r'))
+    landing.import_text('(BurstSounds=(%s),%s)' % (patterns.sound('Slam/SW_Dragon_ClawSlam', 'MetaCarpals_r'), patterns.impact_shake(1.0, SHAKE_RADII)))
     notify.set_editor_property('application_effects', landing)
     unreal.BlueprintEditorLibrary.compile_blueprint(blueprint)
     return unreal.EditorAssetLibrary.save_loaded_asset(blueprint, False)

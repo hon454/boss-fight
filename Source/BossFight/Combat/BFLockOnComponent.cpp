@@ -243,7 +243,8 @@ void UBFLockOnComponent::TickComponent(float DeltaTime, ELevelTick TickType, FAc
 	DeadZone.LeadDegreesPerSecond = BFLockOnTargeting::GetOrbitYawRate(PlayerLocation, GetOwner()->GetVelocity(), PointLocation)
 		* BFLockOnTargeting::BlendTowardFar(0.f, Settings->YawLeadFractionFar, DeadZone.FarAlpha);
 	DeadZone.MaxAcceleration = Settings->YawMaxAcceleration;
-	if (UBFCameraRequestComponent* CameraRequest = GetOwner()->FindComponentByClass<UBFCameraRequestComponent>())
+	UBFCameraRequestComponent* CameraRequest = GetOwner()->FindComponentByClass<UBFCameraRequestComponent>();
+	if (CameraRequest)
 	{
 		CameraRequest->SetLockOnYawDeadZone(DeadZone);
 	}
@@ -254,7 +255,7 @@ void UBFLockOnComponent::TickComponent(float DeltaTime, ELevelTick TickType, FAc
 		FBFLockOnControlYawQuery Query;
 		Query.CurrentYaw = ControlRotation.Yaw;
 		Query.FacingYaw = BFLockOnTargeting::GetFacingYaw(PlayerLocation, PointLocation, Settings->MinFacingHorizontalDistance);
-		Query.PointScreenX = GetPointScreenX(*PlayerController, PointLocation);
+		Query.PointScreenX = GetPointScreenX(*PlayerController, CameraRequest ? CameraRequest->CancelShake(PointLocation) : PointLocation);
 		Query.DeadZoneCenterX = DeadZone.CenterX;
 		Query.DeadZoneHalfWidth = DeadZone.HalfWidth;
 		Query.DeadZoneSoftWidth = DeadZone.SoftWidth;

@@ -19,6 +19,9 @@
 #include "BossFight.h"
 #include "Boss/BFBossCombatComponent.h"
 #include "Boss/BFBossCombatSettings.h"
+#include "Camera/BFCameraRequestComponent.h"
+#include "Camera/CameraShakeBase.h"
+#include "Camera/PlayerCameraManager.h"
 #include "Character/BFBossCharacter.h"
 #include "Character/BFDamageReactionSettings.h"
 #include "Character/BFDeathRules.h"
@@ -2097,6 +2100,9 @@ namespace BFSmokeTestPadSwitch
 	constexpr uint64 RestFrames = 10;
 	// The frames an input takes to reach the look: the viewport adds the mouse moves to the player input once a frame.
 	constexpr uint64 SettleFrames = 5;
+	const TCHAR* const ShakeClassPath = TEXT("/Game/_BossFight/Dragon/Cues/CS_Dragon_DiveSlam.CS_Dragon_DiveSlam_C");
+	constexpr float ShakeScale = 20.f;
+	constexpr double MinShake = 3.0;
 
 	struct FState
 	{
@@ -2106,6 +2112,8 @@ namespace BFSmokeTestPadSwitch
 		uint64 SettleFrom = 0;
 		TWeakObjectPtr<AActor> LockOnTarget;
 		FName LockOnPoint;
+		TWeakObjectPtr<UCameraShakeBase> Shake;
+		double LargestShake = 0.0;
 	};
 
 	double TurnBetween(const FRotator& A, const FRotator& B)
@@ -2314,6 +2322,59 @@ namespace BFSmokeTestPadSwitch
 		const bool bTarget = Test.TestTrue(FString::Printf(TEXT("%s: the player stays locked on to the same target"), When),
 			LockOn && LockOn->IsLockedOn() && State.LockOnTarget.IsValid() && LockOn->GetTarget() == State.LockOnTarget.Get());
 		return Test.TestEqual(FString::Printf(TEXT("%s: the lock-on point stays"), When), Point, State.LockOnPoint) && bTarget;
+	}
+
+	// How far the shakes alone turn the view: the lock-on camera moves on its own too. The shakes turn the camera where it stands, so they turn the
+	// way to a far point as much.
+	double MeasureShake(const FRun& Run, const APlayerCameraManager& CameraManager)
+	{
+		const ABFPlayerCharacter* Player = Run.Player.Get();
+		const UBFCameraRequestComponent* Camera = Player ? Player->GetCameraRequest() : nullptr;
+		if (!Camera)
+		{
+			return 0.0;
+		}
+		constexpr double FarAway = 100000.0;
+		const FVector From = CameraManager.GetCameraLocation();
+		const FVector Way = CameraManager.GetCameraRotation().Vector();
+		return TurnBetween(Way.Rotation(), (Camera->CancelShake(From + Way * FarAway) - From).Rotation());
+	}
+
+	bool StartShake(FAutomationTestBase& Test, const FRun& Run, FState& State)
+	{
+		const APlayerController* Controller = FindController(Run);
+		UClass* ShakeClass = LoadClass<UCameraShakeBase>(nullptr, ShakeClassPath);
+		if (!Test.TestNotNull(TEXT("A camera manager is there to shake"), Controller ? Controller->PlayerCameraManager.Get() : nullptr) || !Test.TestNotNull(TEXT("The dive's shake loads"), ShakeClass))
+		{
+			return false;
+		}
+		Remember(Run, State);
+		State.LargestShake = 0.0;
+		State.Shake = Controller->PlayerCameraManager->StartCameraShake(ShakeClass, ShakeScale);
+		return Test.TestTrue(TEXT("The shake locked on starts"), State.Shake.IsValid());
+	}
+
+	// Whether a shake turned the view far enough and is over. Long frames can step over its peaks: a shake that ended below them starts again, and
+	// the look is still held against where it was before the first.
+	bool WatchShake(const FRun& Run, FState& State)
+	{
+		const APlayerController* Controller = FindController(Run);
+		if (!Controller)
+		{
+			return false;
+		}
+		State.LargestShake = FMath::Max(State.LargestShake, MeasureShake(Run, *Controller->PlayerCameraManager));
+		if (State.Shake.IsValid() && State.Shake->IsActive())
+		{
+			return false;
+		}
+		UE_LOG(LogBossFight, Log, TEXT("BFSmoke pad switch a shake ended largest=%.2f"), State.LargestShake);
+		if (State.LargestShake >= MinShake)
+		{
+			return true;
+		}
+		State.Shake = Controller->PlayerCameraManager->StartCameraShake(LoadClass<UCameraShakeBase>(nullptr, ShakeClassPath), ShakeScale);
+		return false;
 	}
 
 	// A keyboard key with no use in the game or the menus. Its press switches CommonInput to the mouse and the keyboard.
@@ -3824,6 +3885,10 @@ bool FBFSmokeOneRunTest::RunTest(const FString& Parameters)
 		}
 		return GFrameCounter >= PadSwitch->Frame + BFSmokeTestPadSwitch::RestFrames;
 	}));
+	// Spec Q-054 AC3: the lock-on turns the look by where the point is on screen. A shake moves it there, far out of the yaw dead zone.
+	AddStep(Run, [this, Run, PadSwitch]() { return BFSmokeTestPadSwitch::StartShake(*this, *Run, *PadSwitch); });
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitFor(*this, Run, TEXT("the shake locked on turns the view and ends"), StateTimeout, [Run, PadSwitch]() { return BFSmokeTestPadSwitch::WatchShake(*Run, *PadSwitch); }));
+	AddStep(Run, [this, Run, PadSwitch]() { return BFSmokeTestPadSwitch::CheckLookStays(*this, *Run, *PadSwitch, TEXT("The shake locked on")); });
 	AddStep(Run, [this, Run, PadSwitch]() { return BFSmokeTestPadSwitch::MoveMouse(*this, *Run, *PadSwitch, TEXT("locked on"), BFSmokeTestPadSwitch::LockedMouseStep); });
 	BFSmokeTestPadSwitch::AddSettle(*this, Run, PadSwitch, TEXT("the mouse move locked on"));
 	AddStep(Run, [this, Run, PadSwitch]()

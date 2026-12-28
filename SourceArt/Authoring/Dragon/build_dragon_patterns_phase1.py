@@ -1050,6 +1050,7 @@ EXPLOSION = '/Game/Fab/DarkSoulsFX/FX/Explosion/NS_Explosion_Fire_01'
 FIREBALL = '/Game/_BossFight/Dragon/FX/NS_Dragon_Fireball'
 FIREBALL_LAUNCH = '/Game/_BossFight/Dragon/FX/NS_Dragon_FireballLaunch'
 EXPLOSION_SCALE = 2.0
+EXPLOSION_SHAKE_RADII = (400.0, 1500.0)
 
 def particle(system, socket='None', attach=False, rule='SnapToTarget', scale=1.0):
     # The cue structs' fields are EditDefaultsOnly, so Python cannot set them on struct instances; text import can.
@@ -1070,6 +1071,14 @@ def sound(path, socket='None', fade=None):
     if fade is not None:
         text += ',LoopingFadeOutDuration=%f,LoopingFadeVolumeLevel=0.0' % fade
     return '(%s)' % text
+
+# The strikes that shake the camera (spec Q-054) share the shake CS_Dragon_Impact (build_dragon_impact_shake.py), which holds how strong it is.
+# scale: the strike's share of it. radii: from where the cue happens to the player, full within the first and gone at the second.
+def impact_shake(scale, radii):
+    path = CUES + '/CS_Dragon_Impact'
+    if not EAL.does_asset_exist(path):
+        raise RuntimeError('missing ' + path + ': run build_dragon_impact_shake.py first')
+    return 'BurstCameraShake=(CameraShake="%s.CS_Dragon_Impact_C",ShakeScale=%f,bPlayInWorld=True,WorldInnerRadius=%f,WorldOuterRadius=%f,WorldFalloffExponent=1.0)' % (path, scale, *radii)
 
 # Every flame from the mouth has the same sound. It goes on for as long as the flame pours and dies away after it (spec Q-091: within 0.4 s).
 FLAME_FADE = 0.35
@@ -1096,14 +1105,14 @@ def cues():
     cue_notify('GC_Dragon_Fireball', looping_cls, 'GameplayCue.Dragon.Fireball',
                lambda c: looping(c, particle(FIREBALL, 'None', True), {}, rotation=unreal.Rotator(0, 0, 0)))
 
-    def burst(info, sounds):
+    def burst(info, sounds, shake=''):
         def fill(c):
             effects = unreal.GameplayCueNotify_BurstEffects()
-            effects.import_text('(BurstParticles=(%s),BurstSounds=(%s))' % (info, sounds))
+            effects.import_text('(BurstParticles=(%s),BurstSounds=(%s)%s)' % (info, sounds, shake and ',' + shake))
             c.set_editor_property('burst_effects', effects)
         return fill
     cue_notify('GC_Dragon_FireballExplosion', unreal.GameplayCueNotify_Burst, 'GameplayCue.Dragon.FireballExplosion',
-               burst(particle(EXPLOSION, scale=EXPLOSION_SCALE), sound('Fire/MS_Dragon_FireballExplosion')))
+               burst(particle(EXPLOSION, scale=EXPLOSION_SCALE), sound('Fire/MS_Dragon_FireballExplosion'), impact_shake(1.0, EXPLOSION_SHAKE_RADII)))
     # The fire at the mouth starts where the ball leaves, facing its way, and then rides the bone it left from.
     cue_notify('GC_Dragon_FireballLaunch', unreal.GameplayCueNotify_Burst, 'GameplayCue.Dragon.FireballLaunch',
                burst(particle(FIREBALL_LAUNCH, FIRE_MOUTH['lower_jaw_bone'], True, rule='KeepWorld'), sound('Fire/MS_Dragon_FireballLaunch')))
