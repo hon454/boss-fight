@@ -39,6 +39,8 @@ namespace BossFight
 			AppConfig.DisableStdoutProcessing = true;
 
 			CommandLine.Add("ForceRes");
+			// The test measures frame times.
+			CommandLine.Add("novsync");
 			CommandLine.Add("BFSpeaker", 0);
 			CommandLine.Add("BFFightBot", Fights);
 			CommandLine.Add("BFBotCommit", Commit);

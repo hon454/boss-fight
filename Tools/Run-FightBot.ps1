@@ -11,10 +11,10 @@
   Exit codes
     0   All fights are done and recorded at the wanted settings.
     1   The game crashed, ended early or left no complete record.
-    2   The run did not start: no package, no commit, or another capture holds the lock.
+    2   The run did not start: no package, no commit, -VSync without -Window, or another capture holds the lock.
     3   The bot got stuck. The record says where ("stall").
     4   The bot never lost, so the death and the retry were not seen.
-    5   The fights are done, but not at the wanted resolution, quality or frame rate limit.
+    5   The fights are done, but not at the wanted resolution, quality, frame rate limit or vertical sync.
 
 .PARAMETER Package
   The folder with BossFight.exe. Default: Saved\Packages\Win64-Development of this workspace.
@@ -26,6 +26,9 @@
   The folder of the record, the log and the game's user folder. Default: context\out\fight-bot\<time>.
 .PARAMETER Window
   Shows the game in a window. Without it the game renders off screen.
+.PARAMETER VSync
+  Keeps the vertical sync of the game on, to watch the fight or to compare. Without it the bot measures with the sync off.
+  Needs -Window: the sync was only measured with a window.
 .PARAMETER Csv
   Also writes the engine's CSV of each fight.
 .PARAMETER GameArgs
@@ -46,12 +49,15 @@ param(
     [ValidateRange(1, 100)][int]$Fights = 5,
     [string]$Out,
     [switch]$Window,
+    [switch]$VSync,
     [switch]$Csv,
     [string[]]$GameArgs = @()
 )
 
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'lib\BossFightTools.ps1')
+
+if ($VSync -and -not $Window) { Exit-BF '-VSync needs -Window.' 2 }
 
 $ws = Get-BFWorkspace -Path (Join-Path $PSScriptRoot '..')
 if (-not $Package) { $Package = Join-Path $ws.Root 'Saved\Packages\Win64-Development' }
@@ -79,6 +85,7 @@ $argList = @('/Game/_BossFight/Maps/Arena', '-windowed', '-ResX=2560', '-ResY=14
     ('-userdir="{0}"' -f (Join-Path $Out 'user')), ('-abslog="{0}"' -f $log), "-BFFightBot=$Fights", ('-BFBotRecord="{0}"' -f $recordFile),
     ('-BFBotCommit="{0}"' -f $Commit), "-BFBotNote=$note")
 if (-not $Window) { $argList += '-RenderOffscreen' }
+if (-not $VSync) { $argList += '-novsync' }
 if ($Csv) { $argList += '-BFBotCsv' }
 $argList += $GameArgs
 
@@ -125,8 +132,9 @@ if ($code -ne 0 -or $record.result -ne 'finished' -or $index -ne $Fights) {
 }
 if ($record.unusedAttacks.Count -gt 0) { Write-Host ('Attacks that the boss never did: {0}' -f ($record.unusedAttacks -join ', ')) }
 $s = $record.settings
-if ($s.resolution -ne '2560x1440' -or $s.qualityLevel -ne '3' -or $s.frameRateLimit -ne '60') {
-    Exit-BF ('Wrong settings: resolution={0} quality={1} limit={2}' -f $s.resolution, $s.qualityLevel, $s.frameRateLimit) 5
+$wantedVSync = if ($VSync) { '1' } else { '0' }
+if ($s.resolution -ne '2560x1440' -or $s.qualityLevel -ne '3' -or $s.frameRateLimit -ne '60' -or $s.'r.VSync' -ne $wantedVSync) {
+    Exit-BF ('Wrong settings: resolution={0} quality={1} limit={2} vsync={3}' -f $s.resolution, $s.qualityLevel, $s.frameRateLimit, $s.'r.VSync') 5
 }
 Write-Host 'OK'
 exit 0

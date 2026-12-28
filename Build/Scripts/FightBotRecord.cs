@@ -57,9 +57,9 @@ namespace BossFight
 				return $"The game did not finish its fights: result={Result} fights={Fights.Count}/{Config.Fights}";
 			}
 			string Resolution = $"{Config.ResX}x{Config.ResY}";
-			if (Settings["resolution"] != Resolution || Settings["qualityLevel"] != "3" || Settings["frameRateLimit"] != "60")
+			if (Settings["resolution"] != Resolution || Settings["qualityLevel"] != "3" || Settings["frameRateLimit"] != "60" || Settings["r.VSync"] != "0")
 			{
-				return $"Wrong settings: resolution={Settings["resolution"]} quality={Settings["qualityLevel"]} limit={Settings["frameRateLimit"]}";
+				return $"Wrong settings: resolution={Settings["resolution"]} quality={Settings["qualityLevel"]} limit={Settings["frameRateLimit"]} vsync={Settings["r.VSync"]}";
 			}
 			return FindSlowFight(Config);
 		}
