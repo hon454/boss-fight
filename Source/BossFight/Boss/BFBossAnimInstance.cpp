@@ -179,6 +179,7 @@ void UBFBossAnimInstance::OpenLookAtWindow(const UBFBossLookAtSettings* Settings
 	WindowAim = Aim;
 	const AActor* Target = ResolveLookAtTarget();
 	KeptPoint = Target ? TOptional<FVector>(Target->GetActorLocation()) : TOptional<FVector>();
+	KeptPitch = LookAtMotion.Angles.Pitch;
 }
 
 void UBFBossAnimInstance::CloseLookAtWindow(const UBFBossLookAtSettings* Settings, EBFBossLookAtAim Aim)
@@ -225,6 +226,7 @@ FBFBossLookAtChoice UBFBossAnimInstance::ChooseLookAt(const AActor* Target) cons
 	Options.bWatching = WatchSettings && CanWatchTarget();
 	Options.WindowAim = WindowAim;
 	Options.KeptPoint = KeptPoint;
+	Options.KeptPitch = KeptPitch;
 	Options.TargetPoint = Target ? TOptional<FVector>(Target->GetActorLocation()) : TOptional<FVector>();
 	return BFBossLookAtRules::ChooseAim(Options);
 }
@@ -232,7 +234,8 @@ FBFBossLookAtChoice UBFBossAnimInstance::ChooseLookAt(const AActor* Target) cons
 FBFBossLookAtAngles UBFBossAnimInstance::FindDesiredLookAt(const UBFBossLookAtSettings& Settings, const FVector& Point, const FTransform& ActorTransform, const FVector& PivotWorld)
 {
 	const USkeletalMeshComponent& Mesh = *GetSkelMeshComponent();
-	FVector TargetWorld = Point + Settings.TargetOffset;
+	FVector Origin = PivotWorld;
+	FQuat MouthToHead = FQuat::Identity;
 	FVector Gap = FVector::ZeroVector;
 	FVector Upper = FVector::ZeroVector;
 	if (Settings.Mouth.IsSet() && BFBossMouth::DirectionsAtOpening(Mesh, Settings.Mouth, Settings.MouthOpening.Quaternion(), Gap, Upper))
@@ -242,10 +245,15 @@ FBFBossLookAtAngles UBFBossAnimInstance::FindDesiredLookAt(const UBFBossLookAtSe
 		const FTransform WithoutFlinch = GetFlinchRemoval(Settings.Mouth.UpperJawBone);
 		Gap = WithoutFlinch.TransformVectorNoScale(Gap);
 		Upper = WithoutFlinch.TransformVectorNoScale(Upper);
-		const FVector Origin = Mesh.DoesSocketExist(Settings.MouthOrigin)
-			? GetFlinchRemoval(Settings.MouthOrigin).TransformPosition(Mesh.GetSocketLocation(Settings.MouthOrigin)) : PivotWorld;
-		TargetWorld = PivotWorld + FQuat::FindBetweenNormals(Gap, Upper).RotateVector(TargetWorld - Origin);
+		if (Mesh.DoesSocketExist(Settings.MouthOrigin))
+		{
+			Origin = GetFlinchRemoval(Settings.MouthOrigin).TransformPosition(Mesh.GetSocketLocation(Settings.MouthOrigin));
+		}
+		MouthToHead = FQuat::FindBetweenNormals(Gap, Upper);
 	}
+	const FVector Direction = BFBossLookAtRules::AimDirection(ActorTransform.InverseTransformPosition(Origin),
+		ActorTransform.InverseTransformPosition(Point + Settings.TargetOffset), Settings.Nearest);
+	const FVector TargetWorld = PivotWorld + MouthToHead.RotateVector(ActorTransform.TransformVector(Direction));
 	const FVector PivotLocal = ActorTransform.InverseTransformPosition(PivotWorld);
 	const FVector TargetLocal = ActorTransform.InverseTransformPosition(TargetWorld);
 	const FBFBossLookAtAngles ToTarget = BFBossLookAtRules::AnglesToTarget(PivotLocal, TargetLocal);
@@ -306,6 +314,12 @@ void UBFBossAnimInstance::UpdateLookAt(float DeltaSeconds)
 	if (Choice.Point.IsSet())
 	{
 		Goal.Angles = FindDesiredLookAt(Settings, Choice.Point.GetValue(), ActorTransform, PivotWorld);
+		if (Choice.Pitch.IsSet())
+		{
+			// The way up to the last window's aim does not run on into this one.
+			Goal.Angles.Pitch = LookAtMotion.Angles.Pitch = Choice.Pitch.GetValue();
+			LookAtMotion.Speed.Pitch = 0.f;
+		}
 	}
 	else if (Choice.Source != EBFBossLookAtSource::None || LookAtMotion.Weight > 0.f)
 	{

@@ -4,6 +4,7 @@
 
 enum class EBFBossLookAtAim : uint8;
 struct FBFBossLookAtLimits;
+struct FBFBossLookAtNearest;
 
 struct FBFBossLookAtAngles
 {
@@ -31,6 +32,8 @@ struct FBFBossLookAtOptions
 	EBFBossLookAtAim WindowAim{};
 	// The place the target had when the window opened.
 	TOptional<FVector> KeptPoint;
+	// The pitch the head had then.
+	float KeptPitch = 0.f;
 	TOptional<FVector> TargetPoint;
 };
 
@@ -39,6 +42,8 @@ struct FBFBossLookAtChoice
 	EBFBossLookAtSource Source = EBFBossLookAtSource::None;
 	// Empty while the head keeps its angles.
 	TOptional<FVector> Point;
+	// Set while only the yaw follows Point.
+	TOptional<float> Pitch;
 };
 
 // How the chain brings the head to its aim. The last bone of the chain, the head, always aims at the target.
@@ -104,6 +109,8 @@ namespace BFBossLookAtRules
 {
 	BOSSFIGHT_API FBFBossLookAtChoice ChooseAim(const FBFBossLookAtOptions& Options);
 	BOSSFIGHT_API FBFBossLookAtAngles AnglesToTarget(const FVector& PivotLocal, const FVector& TargetLocal);
+	// The direction to aim in from Origin.
+	BOSSFIGHT_API FVector AimDirection(const FVector& OriginLocal, const FVector& TargetLocal, const FBFBossLookAtNearest& Nearest);
 	BOSSFIGHT_API bool IsBeyondYawLimit(const FBFBossLookAtAngles& ToTarget, const FBFBossLookAtLimits& Limits);
 	BOSSFIGHT_API FBFBossLookAtAngles DesiredAngles(const FBFBossLookAtAngles& ToTarget, const FBFBossLookAtLimits& Limits);
 	// DesiredAngles for the watch. The pivot is on the head, so the head's own turn and the clip's sway change the direction to a target that stands

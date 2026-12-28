@@ -27,6 +27,8 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFDragonBreathDodgeTest, "BossFight.Dragon.Bre
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFDragonBreathReachTest, "BossFight.Dragon.Breath.ReachesWhoStops",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFDragonBreathLevelTest, "BossFight.Dragon.Breath.KeepsItsPitch",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFDragonBreathFloorTest, "BossFight.Dragon.Breath.KeepsHeadOffFloor",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
 
@@ -52,9 +54,12 @@ namespace BFDragonBreathTestData
 		float Until = 60.f;
 		// Speed after Until.
 		float SpeedAfter = 0.f;
+		// Speed toward the dragon from From on. Such a path has no speed along the circle.
+		float Approach = 0.f;
 
+		float GetDistance(float Seconds) const { return FMath::Max(100.f, Distance - Approach * FMath::Max(0.f, Seconds - From)); }
 		float GetWay(float Seconds) const { return Speed * (FMath::Clamp(Seconds, From, Until) - From) + SpeedAfter * FMath::Max(0.f, Seconds - Until); }
-		FString Describe() const { return FString::Printf(TEXT("%.0f cm, %.0f degrees, %.0f cm/s"), Distance, Angle, Speed); }
+		FString Describe() const { return FString::Printf(TEXT("%.0f cm, %.0f degrees, %.0f cm/s, %.0f cm/s in"), Distance, Angle, Speed, Approach); }
 	};
 
 	struct FSample
@@ -121,9 +126,10 @@ namespace BFDragonBreathTestData
 
 	struct FBreathRun
 	{
-		// Measured only if it is set before the run: the lowest point of the head and the neck over the floor while the flame burns.
+		// Measured only if it is set before the run: the lowest point of the head and the neck over the floor while the flame burns and after it.
 		bool bMeasuresFloor = false;
 		float LowestHead = TNumericLimits<float>::Max();
+		float LowestAfter = TNumericLimits<float>::Max();
 		TArray<FSample> Samples;
 		int32 Hits = 0;
 		float LastHit = -1.f;
@@ -164,7 +170,7 @@ namespace BFDragonBreathTestData
 		const auto HasAim = [](const FAnimNotifyEvent* Notify, EBFBossLookAtAim Aim) { return Notify && CastChecked<UBFAnimNotifyState_BossLookAt>(Notify->NotifyStateClass)->Aim == Aim; };
 		if (!Test.TestTrue(TEXT("The head follows the player in the wind-up"), HasAim(Windup, EBFBossLookAtAim::FollowTarget))
 			|| !Test.TestTrue(TEXT("The head keeps the player's place right before the flame"), HasAim(Before, EBFBossLookAtAim::KeepPoint))
-			|| !Test.TestTrue(TEXT("The head follows the player while the flame burns"), HasAim(Burning, EBFBossLookAtAim::FollowTarget)))
+			|| !Test.TestTrue(TEXT("The head follows the player only sideways while the flame burns"), HasAim(Burning, EBFBossLookAtAim::FollowSideways)))
 		{
 			return false;
 		}
@@ -172,7 +178,8 @@ namespace BFDragonBreathTestData
 		OutAims.Follow = CastChecked<UBFAnimNotifyState_BossLookAt>(Burning->NotifyStateClass)->Settings;
 		return Test.TestNotNull(TEXT("The look-at of the flame has settings"), OutAims.Follow)
 			&& Test.TestTrue(TEXT("The head follows the player at a speed"), OutAims.Follow->FollowSpeedDegreesPerSecond > 0.f)
-			&& Test.TestTrue(TEXT("The head eases into the follow speed"), OutAims.Follow->FollowEaseSeconds > 0.f);
+			&& Test.TestTrue(TEXT("The head eases into the follow speed"), OutAims.Follow->FollowEaseSeconds > 0.f)
+			&& Test.TestTrue(TEXT("The head aims at a close player as if he stood farther away"), OutAims.Follow->Nearest.PitchDistance > 0.f);
 	}
 
 	// The settings change in one frame where two windows meet, so what turns the pose at once must be the same.
@@ -238,7 +245,7 @@ namespace BFDragonBreathTestData
 		const auto PlacePlayer = [Player, PlayerZ, &Path](float Seconds)
 		{
 			const float Angle = Path.Angle + FMath::RadiansToDegrees(Path.GetWay(Seconds) / Path.Distance);
-			const FVector Level = FRotator(0.f, Angle, 0.f).Vector() * Path.Distance;
+			const FVector Level = FRotator(0.f, Angle, 0.f).Vector() * Path.GetDistance(Seconds);
 			Player->SetActorLocation(FVector(Level.X, Level.Y, PlayerZ));
 		};
 		PlacePlayer(0.f);
@@ -292,6 +299,10 @@ namespace BFDragonBreathTestData
 			if (Head && Sample.Position > Flame.Min && Sample.Position <= Flame.Max)
 			{
 				OutRun.LowestHead = FMath::Min(OutRun.LowestHead, Head->FindLowest() - FloorZ);
+			}
+			if (Head && Sample.Position > Flame.Max)
+			{
+				OutRun.LowestAfter = FMath::Min(OutRun.LowestAfter, Head->FindLowest() - FloorZ);
 			}
 			if (Sample.Position >= LastPosition)
 			{
@@ -494,6 +505,99 @@ bool FBFDragonBreathReachTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+bool FBFDragonBreathLevelTest::RunTest(const FString& Parameters)
+{
+	using namespace BFDragonBreathTestData;
+
+	const UBFBossAttackDefinition* Breath = LoadObject<UBFBossAttackDefinition>(nullptr, BreathPath);
+	const UBFPlayerMovementSettings* Movement = BFLoadPlayerMovement(*this);
+	FAims Aims;
+	if (!Movement || !TestNotNull(TEXT("The breath loads"), Breath) || !FindAims(*this, *Breath->Montage, Aims))
+	{
+		return false;
+	}
+	const FFloatInterval Flame = FindFlame(*Breath->Montage);
+	const float Nearest = Aims.Follow->Nearest.PitchDistance;
+	const float FollowSpeed = Aims.Follow->FollowSpeedDegreesPerSecond;
+	constexpr float SpeedTolerance = 0.05f;
+	constexpr float PitchTolerance = 0.5f;
+	constexpr float KeptTolerance = 0.01f;
+	// Blended in, and past the pose the attack starts from.
+	constexpr float AimedFrom = 1.f;
+	// A smaller step cannot be seen.
+	constexpr float SmallestVisibleStepDegrees = 0.05f;
+	// The clip's sway and a player who changes his direction turn the head back a few times. A head that trembles turns back in every other frame.
+	constexpr int32 MaxTurnsBack = 20;
+	// Who stays this close is under the flame.
+	constexpr float Under = 1200.f;
+
+	struct FCase
+	{
+		FPlayerPath Path;
+		bool bStaysUnder = false;
+	};
+	const auto Approaching = [](float Distance, float Speed, float From)
+	{
+		FPlayerPath Path{ Distance };
+		Path.Approach = Speed;
+		Path.From = From;
+		return Path;
+	};
+	const FCase Cases[] = {
+		{ { Nearest } },
+		{ { 600.f }, true }, { { Under }, true }, { { Under, 45.f }, true },
+		{ { 1000.f, -20.f, Movement->WalkSpeed, Flame.Min - 1.5f } }, { { 1000.f, 20.f, -Movement->RunSpeed, Flame.Min - 1.5f } },
+		{ Approaching(Nearest, Movement->RunSpeed, 0.f) }, { Approaching(Nearest, Movement->RunSpeed, Aims.WindupEnd) }, { Approaching(Nearest, -Movement->RunSpeed, Aims.WindupEnd) },
+	};
+	TOptional<float> NearestPitch;
+	for (const FCase& Case : Cases)
+	{
+		FBreathRun Run;
+		if (!PlayBreath(*this, *Breath, Case.Path, Run))
+		{
+			continue;
+		}
+		const FString Name = Case.Path.Describe();
+		TOptional<float> FirstPitch;
+		FFloatInterval Look;
+		int32 TurnsBack = 0;
+		float LastStep = 0.f;
+		float Speed = 0.f;
+		for (int32 Index = 1; Index < Run.Samples.Num() && Run.Samples[Index].Position <= Flame.Max; ++Index)
+		{
+			const FSample& Sample = Run.Samples[Index];
+			const float Step = Sample.LookYaw - Run.Samples[Index - 1].LookYaw;
+			if (Sample.Position > AimedFrom && FMath::Abs(Step) >= SmallestVisibleStepDegrees)
+			{
+				TurnsBack += Step * LastStep < 0.f ? 1 : 0;
+				LastStep = Step;
+			}
+			if (Sample.Position > Flame.Min)
+			{
+				FirstPitch = FirstPitch.Get(static_cast<float>(Sample.FlameDirection.Rotation().Pitch));
+				Look.Include(Sample.LookPitch);
+				Speed = FMath::Max(Speed, FMath::Abs(Step) / TickSeconds);
+			}
+		}
+		if (!TestTrue(FString::Printf(TEXT("The flame burns (%s)"), *Name), FirstPitch.IsSet()))
+		{
+			continue;
+		}
+		NearestPitch = NearestPitch.Get(FirstPitch.GetValue());
+		AddInfo(FString::Printf(TEXT("%s: the flame starts %.2f degrees down, the look keeps %.4f degrees, %d turns back, %.3f degrees a second, %d hits"), *Name, -FirstPitch.GetValue(), Look.Size(), TurnsBack, Speed, Run.Hits));
+		// A player who leaves was at the nearest distance when the head took his place.
+		TestEqual(FString::Printf(TEXT("The flame starts as far down as for a player at the nearest distance (%s)"), *Name), FirstPitch.GetValue(), NearestPitch.GetValue(), PitchTolerance);
+		TestTrue(FString::Printf(TEXT("The head goes neither up nor down while the flame burns (%s, %.4f degrees)"), *Name, Look.Size()), Look.Size() <= KeptTolerance);
+		TestTrue(FString::Printf(TEXT("The head does not tremble (%s, %d turns back)"), *Name, TurnsBack), TurnsBack <= MaxTurnsBack);
+		TestTrue(FString::Printf(TEXT("The head turns no faster than %.1f degrees a second from the first flame on (%s, %.3f)"), FollowSpeed, *Name, Speed), Speed <= FollowSpeed + SpeedTolerance);
+		if (Case.bStaysUnder)
+		{
+			TestEqual(FString::Printf(TEXT("The flame passes over a player who stays close to the head (%s)"), *Name), Run.Hits, 0);
+		}
+	}
+	return true;
+}
+
 bool FBFDragonBreathFloorTest::RunTest(const FString& Parameters)
 {
 	using namespace BFDragonBreathTestData;
@@ -504,9 +608,10 @@ bool FBFDragonBreathFloorTest::RunTest(const FString& Parameters)
 	{
 		return false;
 	}
-	// The head looks down the most at a player this close.
+	// The head turns the farthest after a player this close.
 	constexpr float Close = 1000.f;
-	constexpr float MaxRise = 1.f;
+	// The fin of the chin goes this deep when the clip shuts the jaw close to the floor (Q-121).
+	constexpr float MaxDepth = 68.f;
 	for (const float Speed : {0.f, Movement->RunSpeed, -Movement->RunSpeed})
 	{
 		FBreathRun Run;
@@ -517,13 +622,7 @@ bool FBFDragonBreathFloorTest::RunTest(const FString& Parameters)
 			continue;
 		}
 		TestTrue(FString::Printf(TEXT("The head and the neck stay off the floor while the flame burns (%s, %.1f cm)"), *Path.Describe(), Run.LowestHead), Run.LowestHead > 0.f);
-		if (Speed == 0.f)
-		{
-			const FFloatInterval Flame = FindFlame(*Breath->Montage);
-			const FSample* First = Run.Samples.FindByPredicate([&Flame](const FSample& Sample) { return Sample.Position > Flame.Min; });
-			const FSample* Last = Run.Samples.FindByPredicate([&Flame](const FSample& Sample) { return Sample.Position > Flame.Max; });
-			TestTrue(FString::Printf(TEXT("The head does not turn up from a player under it (%.2f degrees)"), Last->LookPitch - First->LookPitch), Last->LookPitch - First->LookPitch <= MaxRise);
-		}
+		TestTrue(FString::Printf(TEXT("The chin goes no deeper into the floor after the flame than the clip takes it (%s, %.1f cm)"), *Path.Describe(), Run.LowestAfter), Run.LowestAfter >= -MaxDepth);
 	}
 	return true;
 }

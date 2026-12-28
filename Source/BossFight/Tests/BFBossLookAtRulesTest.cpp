@@ -55,6 +55,23 @@ bool FBFBossLookAtAnglesTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("Below is negative pitch"), AnglesToTarget(FVector::ZeroVector, FVector(100.f, 0.f, -100.f)).Pitch, -45.f, 0.01f);
 	TestEqual(TEXT("Behind left is yaw -150"), AnglesToTarget(FVector::ZeroVector, FVector(-FMath::Sqrt(3.f), -1.f, 0.f)).Yaw, -150.f, 0.01f);
 
+	// The mouth is 9 m ahead of the boss's origin and 3 m above the target.
+	const FVector Mouth(900.0, 0.0, 300.0);
+	const FBFBossLookAtNearest Nearest{ 1700.f, 400.f };
+	const auto Aim = [&Mouth, &Nearest](const FVector& Target) { return AnglesToTarget(FVector::ZeroVector, AimDirection(Mouth, Target, Nearest)); };
+	const FVector Far(1700.0, 500.0, 0.0);
+	TestTrue(TEXT("A target farther away is aimed at where it is"), AimDirection(Mouth, Far, Nearest) == Far - Mouth);
+	TestTrue(TEXT("Without nearest distances every target is aimed at where it is"), AimDirection(Mouth, FVector(950.0, 10.0, 0.0), {}) == FVector(50.0, 10.0, -300.0));
+	const float LowestPitch = Aim(FVector(1700.0, 0.0, 0.0)).Pitch;
+	for (const double Forward : { -500.0, 0.0, 600.0, 900.0, 1100.0, 1400.0 })
+	{
+		TestTrue(FString::Printf(TEXT("A target %.0f cm ahead is no lower than one at the nearest distance"), Forward), Aim(FVector(Forward, 0.0, 0.0)).Pitch >= LowestPitch - 0.01f);
+		TestEqual(FString::Printf(TEXT("A target %.0f cm ahead leaves the head straight"), Forward), Aim(FVector(Forward, 0.0, 0.0)).Yaw, 0.f, 0.01f);
+	}
+	TestEqual(TEXT("The nearest pitch distance does not change the yaw"), Aim(FVector(1400.0, 200.0, 0.0)).Yaw, AnglesToTarget(Mouth, FVector(1400.0, 200.0, 0.0)).Yaw, 0.01f);
+	TestTrue(TEXT("The head turns to the side of a target under it"), Aim(FVector(900.0, 100.0, 0.0)).Yaw > 1.f && Aim(FVector(900.0, -100.0, 0.0)).Yaw < -1.f);
+	TestTrue(TEXT("A small step under the head turns it a little"), FMath::Abs(Aim(FVector(890.0, 5.0, 0.0)).Yaw - Aim(FVector(910.0, -5.0, 0.0)).Yaw) < 2.f);
+
 	const FBFBossLookAtLimits Hold = MakeLimits(EBFBossLookAtBeyondLimit::HoldAtLimit);
 	const FBFBossLookAtLimits Return = MakeLimits(EBFBossLookAtBeyondLimit::ReturnForward);
 	const FBFBossLookAtAngles Inside{ 30.f, -10.f };
@@ -67,8 +84,8 @@ bool FBFBossLookAtAnglesTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("Yaw past the limit is beyond"), IsBeyondYawLimit({ 61.f, 0.f }, Hold));
 	TestFalse(TEXT("Yaw at the limit is not beyond"), IsBeyondYawLimit({ 60.f, 0.f }, Hold));
 
-	const FVector Aim = AimPoint(FVector(10.f, 0.f, 0.f), { 90.f, 0.f }, 500.f);
-	TestTrue(FString::Printf(TEXT("Aim point at yaw 90 lies on +Y (%s)"), *Aim.ToCompactString()), Aim.Equals(FVector(10.f, 500.f, 0.f), 0.01f));
+	const FVector Point = AimPoint(FVector(10.f, 0.f, 0.f), { 90.f, 0.f }, 500.f);
+	TestTrue(FString::Printf(TEXT("Aim point at yaw 90 lies on +Y (%s)"), *Point.ToCompactString()), Point.Equals(FVector(10.f, 500.f, 0.f), 0.01f));
 
 	TestEqual(TEXT("A step moves speed times time"), StepToward({ 0.f, 0.f }, { 60.f, 0.f }, 90.f, 0.1f).Yaw, 9.f, 0.001f);
 	TestEqual(TEXT("A step does not pass the target"), StepToward({ 55.f, 0.f }, { 60.f, 0.f }, 90.f, 0.1f).Yaw, 60.f);
@@ -140,6 +157,11 @@ bool FBFBossLookAtMotionTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("A window that keeps its point aims there"), ChooseAim(Options).Point == Options.KeptPoint);
 	Options.WindowAim = EBFBossLookAtAim::KeepAngles;
 	TestTrue(TEXT("A window that keeps its angles stays on without a point"), ChooseAim(Options).Source == EBFBossLookAtSource::Window && !ChooseAim(Options).Point);
+
+	TestFalse(TEXT("A window that keeps its angles sets no pitch of its own"), ChooseAim(Options).Pitch.IsSet());
+	Options.WindowAim = EBFBossLookAtAim::FollowSideways;
+	Options.KeptPitch = -12.f;
+	TestTrue(TEXT("A window that follows sideways aims at the target with the pitch it opened with"), ChooseAim(Options).Point == Options.TargetPoint && ChooseAim(Options).Pitch == Options.KeptPitch);
 
 	// The target walks around behind the boss, from its right to its left, and stays a while on the line behind it.
 	const FBFBossLookAtLimits Limits = MakeLimits(EBFBossLookAtBeyondLimit::HoldAtLimit);

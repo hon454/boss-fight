@@ -20,7 +20,9 @@ enum class EBFBossLookAtAim : uint8
 	// The place the target had when the window opened.
 	KeepPoint,
 	// The angles from the body the head had when the window opened.
-	KeepAngles
+	KeepAngles,
+	// The target from side to side. Up and down the head keeps the angle it had when the window opened.
+	FollowSideways
 };
 
 USTRUCT(BlueprintType)
@@ -39,6 +41,22 @@ struct FBFBossLookAtLimits
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Look At")
 	EBFBossLookAtBeyondLimit BeyondLimit = EBFBossLookAtBeyondLimit::HoldAtLimit;
+};
+
+// How a target close to the head is aimed at. Both distances leave a target alone that is farther away. 0 turns them off.
+USTRUCT(BlueprintType)
+struct FBFBossLookAtNearest
+{
+	GENERATED_BODY()
+
+	// Up and down, a target nearer to the boss's origin than this is aimed at as if it stood this far away.
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Look At", meta = (ClampMin = 0.0, Units = "cm"))
+	float PitchDistance = 0.f;
+
+	// From side to side, a target less far ahead of the mouth than this is aimed at as if it stood this far ahead, at the same distance to the side.
+	// The direction to a target under the head turns around with every small move of the head, so the head would tremble.
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Look At", meta = (ClampMin = 0.0, Units = "cm"))
+	float YawDistance = 0.f;
 };
 
 UCLASS(BlueprintType, Const)
@@ -70,6 +88,9 @@ public:
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Look At", meta = (Units = "cm"))
 	FVector TargetOffset = FVector::ZeroVector;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Look At")
+	FBFBossLookAtNearest Nearest;
 
 	// When set, the look-at turns the head so the line Mouth.Lean picks inside the mouth, leaving from MouthOrigin, points at the target, instead of
 	// the head's forward direction from the pivot. The rig still aims the head's forward direction; the aim point moves by the angle

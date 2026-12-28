@@ -129,6 +129,7 @@ private:
 	bool bWindowOpen = false;
 	EBFBossLookAtAim WindowAim = EBFBossLookAtAim::FollowTarget;
 	TOptional<FVector> KeptPoint;
+	float KeptPitch = 0.f;
 	FBFBossLookAtMotion LookAtMotion;
 	bool bLookAtEnabled = true;
 

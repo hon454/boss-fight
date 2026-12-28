@@ -80,6 +80,10 @@ namespace BFBossLookAtRules
 			return Choice;
 		}
 		Choice.Point = Aim == EBFBossLookAtAim::KeepPoint ? Options.KeptPoint : Options.TargetPoint;
+		if (Aim == EBFBossLookAtAim::FollowSideways)
+		{
+			Choice.Pitch = Options.KeptPitch;
+		}
 		return Choice.Point.IsSet() ? Choice : FBFBossLookAtChoice();
 	}
 
@@ -123,6 +127,21 @@ namespace BFBossLookAtRules
 		}
 		const FRotator Rotation = Direction.Rotation();
 		return { static_cast<float>(FRotator::NormalizeAxis(Rotation.Yaw)), static_cast<float>(FRotator::NormalizeAxis(Rotation.Pitch)) };
+	}
+
+	FVector AimDirection(const FVector& OriginLocal, const FVector& TargetLocal, const FBFBossLookAtNearest& Nearest)
+	{
+		const FVector Direction = TargetLocal - OriginLocal;
+		const bool bFarAhead = Nearest.YawDistance <= 0.f || Direction.X >= Nearest.YawDistance;
+		const bool bFarAway = TargetLocal.Size2D() >= Nearest.PitchDistance;
+		if (bFarAhead && bFarAway)
+		{
+			return Direction;
+		}
+		const FVector Pushed = bFarAway ? TargetLocal : TargetLocal.GetSafeNormal2D(UE_SMALL_NUMBER, FVector::ForwardVector) * Nearest.PitchDistance;
+		const FVector Sideways = bFarAhead ? Direction : FVector(Nearest.YawDistance, Direction.Y, 0.0);
+		const FVector Level = Sideways.GetSafeNormal2D(UE_SMALL_NUMBER, FVector::ForwardVector) * FVector::Dist2D(OriginLocal, Pushed);
+		return FVector(Level.X, Level.Y, Direction.Z);
 	}
 
 	bool IsBeyondYawLimit(const FBFBossLookAtAngles& ToTarget, const FBFBossLookAtLimits& Limits)

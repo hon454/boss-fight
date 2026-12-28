@@ -118,7 +118,7 @@ def projectile_shots(m, times, projectile):
         shot = unreal.AnimationLibrary.add_animation_notify_event(m, 'Projectile', time, unreal.BFAnimNotify_BossProjectile)
         shot.set_editor_property('projectile', projectile)
 
-FOLLOW, KEEP_POINT = unreal.BFBossLookAtAim.FOLLOW_TARGET, unreal.BFBossLookAtAim.KEEP_POINT
+FOLLOW, KEEP_POINT, FOLLOW_SIDEWAYS = unreal.BFBossLookAtAim.FOLLOW_TARGET, unreal.BFBossLookAtAim.KEEP_POINT, unreal.BFBossLookAtAim.FOLLOW_SIDEWAYS
 
 def look_at_windows(m, windows, alpha):
     # windows: [(start, end, aim, settings)]
@@ -484,6 +484,10 @@ def look_at_settings(name, v, mouth_origin, mouth_opening):
     limits.set_editor_property('pitch_down_limit_degrees', v['pitch_down_limit'])
     limits.set_editor_property('beyond_limit', unreal.BFBossLookAtBeyondLimit.HOLD_AT_LIMIT)
     s.set_editor_property('limits', limits)
+    nearest = s.get_editor_property('nearest')
+    nearest.set_editor_property('pitch_distance', v.get('nearest_pitch', 0.0))
+    nearest.set_editor_property('yaw_distance', v.get('nearest_yaw', 0.0))
+    s.set_editor_property('nearest', nearest)
     s.set_editor_property('follow_speed_degrees_per_second', v['follow_speed'])
     s.set_editor_property('follow_ease_seconds', v.get('follow_ease', 0.0))
     s.set_editor_property('alpha_blend_seconds', v['alpha_blend'])
@@ -546,7 +550,9 @@ def fireballs():
 # player's head when the head bobbed down, once per loop (impl-1/pie/level_breath).
 # Aim (spec Q-033): the neck aims the flame's axis at the target through the wind-up. The body stops turning 0.2 s before
 # the flame, the neck stops following BREATH_AIM_LEAD before it. From the first flame to the last the body stands still and the head goes after
-# the target at the speed of BREATH_FOLLOW_LOOK_AT: who keeps running sideways gets out of the fire, who walks (Q-099) or stops does not (Q-121).
+# the target from side to side at the speed of BREATH_FOLLOW_LOOK_AT: who keeps running sideways gets out of the fire, who walks (Q-099) or stops
+# does not (Q-121). Up and down the head stays where it aimed before the flame, and it never aims lower than at BREATH_NEAREST_PITCH, so the fire
+# always goes far and passes over whoever is under the head (Q-126).
 BREATH_SPEED = 4000.0
 BREATH_FOLLOW_THROUGH_END = 0.40
 BREATH_HIT = ('DA_Dragon_LineBreathHit', 0.07, unreal.BFHitGrade.STAGGER, 20.0)
@@ -559,10 +565,16 @@ BREATH_LOOK_AT_ALPHA = 1.0
 # The neck stops following this long before the flame and keeps the place the target had. It was set so that walking sideways (150 cm/s) got
 # out of the flame of BREATH_SCALE 1 (q033b, 2026-12-23). From the wider flame only running (430 cm/s) does.
 BREATH_AIM_LEAD = 0.7
+# The breath is for players at 17 m or more. A nearer one is aimed at up and down as if he stood at 17 m.
+BREATH_NEAREST_PITCH = 1700.0
+# While a player stood 14 m away or nearer, the mouth of the wind-up came over him, and the head turned from side to side in every frame. With
+# 200 and 300 cm the head still turned at up to 15 and 10 degrees a second at the first flame, with 400 it stays at the follow speed. A player at
+# 17 m is farther ahead of the mouth than this, so his aim does not change (Q-126).
+BREATH_NEAREST_YAW = 400.0
 # The clip's pose is so low that the barbs of its chin already go 47 cm into the floor before the flame. Aiming down at the player
 # with much of the neck pushes them deeper: 65 cm with 30 % of the turn in the neck and the aim 40 cm above the player's middle,
 # 41 cm with 15 % and 80 cm. While the flame burns the throat's fin goes 45 cm deep, 21 cm in the clip (q033b, 2026-12-23).
-BREATH_LOOK_AT = {'yaw_limit': 45.0, 'pitch_up_limit': 20.0, 'pitch_down_limit': 30.0, 'follow_speed': 120.0, 'alpha_blend': 0.5, 'alpha_blend_out': 0.8,
+BREATH_LOOK_AT = {'nearest_pitch': BREATH_NEAREST_PITCH, 'nearest_yaw': BREATH_NEAREST_YAW, 'yaw_limit': 45.0, 'pitch_up_limit': 20.0, 'pitch_down_limit': 30.0, 'follow_speed': 120.0, 'alpha_blend': 0.5, 'alpha_blend_out': 0.8,
                   'pivot': 'Head', 'target_offset': (0.0, 0.0, 80.0), 'aim_distance': 3000.0, 'shares': [0.03, 0.05, 0.07, 0.85]}
 
 def opening_to(axis):
@@ -604,10 +616,10 @@ LINE_BREATH_START_RADIUS = 60.0
 # at the first flame when the body had turned after a running player. The yaw limit is wider than the wind-up's: on a head turned far to
 # the left, the flame needs 52 degrees where the shut mouth needed 37.
 BREATH_FIRE_LOOK_AT = dict(BREATH_LOOK_AT, yaw_limit=55.0, pitch_up_limit=45.0, follow_speed=60.0)
-# While the flame burns the head goes after the player this slowly (spec Q-121). The jaw comes lower when the head turns to the front, and the
-# clip's bob takes it down again 1.3 s after the first flame. The neck therefore goes up by neck_lift within alpha_blend, which with the weight
-# already full blends only the neck: the lowest point of the head stays 6 cm or more above the floor, where it went 11 cm into it without the
-# lift. The look-at lets go in 0.6 s, because the clip shuts the jaw close to the floor: with 0.8 s the fin went up to 92 cm into the floor,
+# While the flame burns the head goes after the player this slowly (spec Q-121). The clip's bob takes the head down 1.3 s and 2.9 s after the first
+# flame. The neck therefore goes up by neck_lift within alpha_blend, which with the weight already full blends only the neck. Then the flame passes
+# over a player who stands up to 12.5 m away: without the lift up to 11.75 m, with 1 degree up to 12.25 m. The lowest point of the head stays 41 cm
+# or more above the floor, 19 cm without the lift (Q-126). The look-at lets go in 0.6 s, because the clip shuts the jaw close to the floor: with 0.8 s the fin went up to 92 cm into the floor,
 # with 0.6 s it goes 68 (players from 1,000 to 3,500 cm who stand, run in, out and to the side, 2026-12-28).
 BREATH_FOLLOW_LOOK_AT = dict(BREATH_FIRE_LOOK_AT, follow_speed=8.0, follow_ease=0.3, neck_lift=2.0, alpha_blend=1.0, alpha_blend_out=0.6)
 
@@ -677,7 +689,7 @@ def breath():
     windup_aim = look_at_settings('DA_Dragon_LookAt_Breath', BREATH_LOOK_AT, MUZZLE, opening_to(muzzle_axis()))
     fire_aim, follow_aim = (look_at_settings('DA_Dragon_LookAt_' + name, dict(v, target_offset=(x, y, z - gap)), MUZZLE_BONE, opening_to(direction))
                             for name, v in (('BreathFire', BREATH_FIRE_LOOK_AT), ('BreathFollow', BREATH_FOLLOW_LOOK_AT)))
-    look_at_windows(m, [(0.0, kept, FOLLOW, windup_aim), (kept, emit[0], KEEP_POINT, fire_aim), (emit[0], emit[1], FOLLOW, follow_aim)], BREATH_LOOK_AT_ALPHA)
+    look_at_windows(m, [(0.0, kept, FOLLOW, windup_aim), (kept, emit[0], KEEP_POINT, fire_aim), (emit[0], emit[1], FOLLOW_SIDEWAYS, follow_aim)], BREATH_LOOK_AT_ALPHA)
     cue_track(m, actives=[(emit[0], emit[1], 'GameplayCue.Dragon.Breath')])
     flame_cue('Breath')
     a = attack('DA_Dragon_Attack_LineBreath', m, h, [], tracking=(30.0, 0.2), gathers_turn=True, follow_through=starts[3] + BREATH_FOLLOW_THROUGH_END)
