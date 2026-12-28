@@ -108,10 +108,10 @@ WOUND_VALUES = {
     'Wound Rim': (0.030, 0.007, 0.006), 'Wound Flesh': (0.17, 0.030, 0.024), 'Wound Deep': (0.12, 0.014, 0.011), 'Wound Soak Color': (0.030, 0.0035, 0.003), 'Wound Severe Tint': (0.50, 0.80, 0.80),
     'Wound Depth': 1.5, 'Wound Grain': 1.0, 'Wound Soak': 0.6, 'Wound Lift': 0.18, 'Wound Relief': 1.0, 'Wound Roughness': 0.30, 'Wound Soak Roughness': 0.42,
 }
-# The user approved these, and chose from three takes the way the wounds spread and its time, reveal_seconds (2026-12-28). A stage shows below its share of the max HP. Its value is 0.5 or 1, where WOUND_MASK_CODE ends a stage.
+# The user approved these, and chose from three takes the way the wounds spread (2026-12-28). Its time, reveal_seconds, was too short at 0.3 and too long at 2: The user chose 1.0 (2026-12-28, Q-133). A stage shows below its share of the max HP. Its value is 0.5 or 1, where WOUND_MASK_CODE ends a stage.
 WOUND_SETTINGS, DRAGON_BLUEPRINT = 'DA_Dragon_Wounds', '/Game/_BossFight/Dragon/BP_Dragon'
 WOUND_STAGES = ((0.65, 0.5), (0.30, 1.0))
-WOUND_TIMES = {'reveal_seconds': 2.0, 'eyes_out_seconds': 2.0}
+WOUND_TIMES = {'reveal_seconds': 1.0, 'eyes_out_seconds': 2.0}
 # Horns and spikes (Bone, Horn) take no wound. X: the wound, Y: the skin around it, above 0 where the level has opened them. Inside the wound Y - X is a noise, the grain of the flesh. ZW: tilt. The picture holds the body twice, because its left
 # and its right share the UVs: make_dragon_wounds.py. SPAN there is the 1.2 here. On the way from one stage to the next (time, 0 to 1), the skin
 # gets wet first and the scales come off after it, from the middle of the wound out and not everywhere at once. At 0, 0.5 and 1 only the mask counts.
