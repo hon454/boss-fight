@@ -1,4 +1,4 @@
-# Builds the dragon's skin and eyes (Q-107, Q-108, Q-113, Q-118, Q-130): its textures, the skin nodes of M_Dragon and the values of its two instances.
+# Builds the dragon's skin and eyes (Q-107, Q-108, Q-113, Q-118, Q-130, Q-139): its textures, the skin nodes of M_Dragon and the values of its two instances.
 # Three steps. The first and the last run in the editor with Tools\Editor.ps1 python, the second with system Python:
 #   1. exec(open(unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_dir())+'SourceArt/Authoring/DragonSkin/build_dragon_skin.py', encoding='utf-8').read())
 #      result = export_dragon_skin()

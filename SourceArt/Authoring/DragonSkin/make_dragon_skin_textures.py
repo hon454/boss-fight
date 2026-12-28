@@ -4,7 +4,8 @@
 # bytes: every random number has a fixed seed.
 #   T_Dragon_<part>_C        color. The painted scales do not lie on the sculpted ones, so they are blurred away and the grooves of the
 #                            normal map are drawn in their place. Then the parts are told apart: the hue of the paint comes back stronger,
-#                            the horns turn to bright bone and the blotches of the wings return (Q-118). The mean brightness stays.
+#                            the horns turn to bright bone and the blotches of the wings return (Q-118). The mean brightness stays. Last, the
+#                            colors of pieces of the UVs that meet on the same skin come together (Q-139).
 #   T_Dragon_<part>_N        normal map. X comes from the alpha of the original (Q-107). Flat areas are raised a little.
 #   T_Dragon_<part>_Surface  R occlusion of the grooves, G roughness, B specular scale (0.5 leaves it as it is), A bone: the horns and spikes
 #                            that Horn Brightness changes. R of _Parts also has the teeth and the claws, and misses half of the horns.
@@ -17,11 +18,13 @@
 # them, the sides of the neck get more of the same kind, the snout gets wrinkles, and the rest stays smooth. They are in _C, _N and _Surface.
 import json
 import pathlib
-import sys
 
 import numpy as np
 from PIL import Image
 from scipy import ndimage
+from scipy.sparse import coo_matrix, diags
+from scipy.sparse.csgraph import dijkstra
+from scipy.sparse.linalg import splu
 from scipy.spatial import cKDTree
 
 FOLDER = pathlib.Path(__file__).resolve().parents[3] / 'context/out/build_dragon_skin'
@@ -44,6 +47,29 @@ MOUTH_SHELL = 436           # triangles in the lining of the mouth
 SCALE_LOOKS = {'soft': {'relief': 2.8, 'groove': 0.50, 'line': 0.36, 'tone': 0.38, 'wrinkle': 3.5, 'fold': 0.40},
                'clear': {'relief': 4.0, 'groove': 0.65, 'line': 0.60, 'tone': 0.55, 'wrinkle': 7.0, 'fold': 0.75}}
 SCALE_LOOK = 'clear'
+# The original paints every piece of the UVs on its own, so the color breaks in a straight line where two pieces of the same skin meet (Q-139).
+# Each way follows the breaks of the UVs from point to point, on the left of the reference pose in cm. The right shares its texels.
+SEAMS = {
+    'neck and shoulder': [((171, 707, 711), (167, 687, 702), (171, 641, 705), (197, 656, 646), (224, 620, 602), (252, 570, 558)),
+                          ((171, 641, 705), (150, 622, 734), (116, 622, 743)), ((150, 622, 734), (220, 601, 721))],
+    'shoulder and wing': [((119, 585, 763), (205, 545, 774), (260, 478, 816), (305, 463, 802), (319, 464, 777), (317, 468, 760), (327, 443, 729))],
+    'chest and shoulder spikes': [((245, 573, 536), (231, 577, 505), (241, 579, 490), (221, 581, 474), (202, 582, 463))],
+    'elbow and forearm': [((371, 262, 318), (384, 253, 376), (376, 229, 424), (395, 190, 419)), ((376, 229, 424), (362, 242, 431), (344, 251, 453), (335, 222, 461), (340, 187, 468), (341, 176, 460), (328, 169, 454))],
+    'inside of the foreleg': [((335, 194, 307), (311, 184, 326), (319, 176, 341), (336, 150, 388))],
+    'sole of the forefoot': [((330, 295, 94), (359, 335, 42), (400, 387, 29), (428, 404, 26))],
+    'front of the wing arm': [((319, 464, 777), (371, 396, 799), (401, 355, 827), (438, 312, 855), (480, 273, 882), (511, 267, 908))],
+    'spikes of the thigh': [((193, -328, 430), (167, -344, 500), (154, -340, 528)), ((167, -344, 500), (180, -351, 515)), ((131, -283, 601), (166, -272, 598), (194, -266, 565), (212, -276, 537), (223, -265, 506))],
+    'belly and pelvis': [((0, -241, 330), (49, -247, 359), (69, -246, 391), (82, -253, 386)), ((69, -246, 391), (67, -202, 389), (77, -160, 399), (85, -123, 409))],
+    'back of the wing and hip': [((122, -133, 646), (134, -131, 633), (150, -89, 616), (149, -46, 603), (138, -40, 569))],
+    'under the root of the tail': [((69, -246, 391), (78, -285, 402), (115, -350, 458), (124, -370, 488))],
+    'side of the tail': [((67, -1097, 268), (87, -1175, 268))],
+}
+SEAM_SIDE = 15.0            # cm. The color of a side is the mean this near to the break.
+SEAM_REACH = 55.0           # cm over which the change of the color fades out
+SEAM_BLEND = 11.0           # cm on each side in which the patterns of the two sides mix
+# Here only the wing changes, over more cm. The thin wing takes more light than the dark scales it lies on, so half and half still leaves a pale rim.
+SEAM_WING_FADES = {'back of the wing and hip': 28.0}
+SEAM_FOLD = (70.0, 100.0)   # degrees. Along a sharper edge the patterns do not mix: there is no line on a flat surface to hide.
 SCALE_RADIUS = {'head': (5.5, 9.0), 'neck': (6.5, 17.0)}     # cm, the space around the middle of a scale. It changes slowly over the body.
 
 
@@ -337,6 +363,233 @@ def recolor(mesh, triangle, painted, paint, position, up, horn, scale, membrane,
     return mix(tone * luminance_of(painted)[..., None] * ratio, painted, full(kept)), bone * (1 - kept)
 
 
+class Seams:
+    # Pulls the colors of the two sides of SEAMS together. Works on the left half of the mesh, because the right has the same texels.
+    # looks: for each part its color, and the other pictures whose patterns also mix.
+    def __init__(self, mesh, looks):
+        self.colors, self.others = [look['C'] for look in looks], [[look[name] for name in ('Surface', 'Stains', 'Parts')] for look in looks]
+        left = np.nonzero((mesh.positions[mesh.triangles].mean(1)[:, 0] > -0.5) & (mesh.slots < len(PARTS)))[0]
+        self.points, self.corners, self.slots = mesh.positions.astype(np.float64), mesh.triangles[left], mesh.slots[left]
+        self.uvs = mesh.uvs[left] - np.floor(mesh.uvs[left].mean(1, keepdims=True))
+        place = self.points[self.corners]
+        self.middles = place.mean(1)
+        cross = np.cross(place[:, 2] - place[:, 0], place[:, 1] - place[:, 0])
+        size = np.linalg.norm(cross, axis=1)
+        self.areas, self.normals = size / 2 + 1e-6, cross / np.maximum(size, 1e-9)[:, None]
+        # Every edge has the two triangles beside it. It is a break when they do not meet in the UVs, or have two materials.
+        beside = {}
+        for i, corners in enumerate(self.corners):
+            for k in range(3):
+                a, b = sorted((corners[k], corners[(k + 1) % 3]))
+                if a != b:
+                    beside.setdefault((a, b), []).append(i)
+        self.breaks, self.next_to = {}, [[] for _ in self.corners]
+        for edge, pair in beside.items():
+            if len(pair) != 2:
+                continue
+            i, j = pair
+            if self.slots[i] != self.slots[j] or any(np.abs(self.uv(i, v) - self.uv(j, v)).max() > 1e-4 for v in edge):
+                self.breaks[edge] = pair
+            else:
+                self.next_to[i].append(j)
+                self.next_to[j].append(i)
+        self.blends, self.shares = {}, {}
+        for name, edge in ((name, edge) for name, ways in SEAMS.items() for way in ways for edge in self.along(way)):
+            slots = self.slots[self.breaks[edge]]
+            wing_only = name in SEAM_WING_FADES and slots[0] != slots[1]
+            self.blends[edge] = SEAM_WING_FADES[name] if wing_only else SEAM_BLEND
+            # How much of the way to the other side each side goes.
+            self.shares[edge] = slots.astype(float) if wing_only else [0.5, 0.5]
+        self.edges = sorted(self.blends)
+
+    def corner(self, triangle, vertex):
+        return list(self.corners[triangle]).index(vertex)
+
+    def uv(self, triangle, vertex):
+        return self.uvs[triangle][self.corner(triangle, vertex)]
+
+    def along(self, way):
+        # The shortest way over the breaks from each point to the next one.
+        ends = np.array(list(self.breaks))
+        count, length = len(self.points), np.linalg.norm(self.points[ends[:, 0]] - self.points[ends[:, 1]], axis=1)
+        used = np.unique(ends)
+        apart, stops = cKDTree(self.points[used]).query(np.array(way, float))
+        if apart.max() > 2:
+            raise RuntimeError('no break of the UVs at %s' % (way[int(apart.argmax())],))
+        distance, before = dijkstra(coo_matrix((length, ends.T), (count, count)).tocsr(), directed=False, indices=used[stops], return_predecessors=True)
+        for k, (start, stop) in enumerate(zip(used[stops], used[stops][1:])):
+            if distance[k, stop] > 2 * np.linalg.norm(self.points[start] - self.points[stop]) + 20:
+                raise RuntimeError('the breaks do not lead from %s to %s' % (way[k], way[k + 1]))
+            while stop != start:
+                yield tuple(sorted((int(before[k, stop]), int(stop))))
+                stop = before[k, stop]
+
+    def side(self, start, middle, reach):
+        # The triangles around the start, without a step over a break.
+        seen, todo = {start}, [start]
+        while todo:
+            for n in self.next_to[todo.pop()]:
+                if n not in seen and np.linalg.norm(self.middles[n] - middle) < reach:
+                    seen.add(n)
+                    todo.append(n)
+        return seen
+
+    def two_sides(self, edge, reach):
+        i, j = self.breaks[edge]
+        middle = self.points[list(edge)].mean(0)
+        a, b = self.side(i, middle, reach), self.side(j, middle, reach)
+        return sorted(a - b) or [i], sorted(b - a) or [j]
+
+    def texels(self, triangles):
+        # Triangle, weights of its corners, row and column of every texel in these triangles.
+        for i in triangles:
+            x, y = self.uvs[i].T * COLOR_SIZE - 0.5
+            x0, y0 = max(int(x.min()), 0), max(int(y.min()), 0)
+            tx, ty = np.meshgrid(np.arange(x0, min(int(x.max()) + 2, COLOR_SIZE)), np.arange(y0, min(int(y.max()) + 2, COLOR_SIZE)))
+            area = (y[1] - y[2]) * (x[0] - x[2]) + (x[2] - x[1]) * (y[0] - y[2])
+            if not tx.size or abs(area) < 1e-6:
+                continue
+            a = ((y[1] - y[2]) * (tx - x[2]) + (x[2] - x[1]) * (ty - y[2])) / area
+            b = ((y[2] - y[0]) * (tx - x[2]) + (x[0] - x[2]) * (ty - y[2])) / area
+            weights = np.stack([a, b, 1 - a - b], -1)
+            inside = weights.min(-1) > -0.02
+            if inside.any():
+                yield i, weights[inside], ty[inside], tx[inside]
+
+    def level(self):
+        # Its share of the difference to each side of a break. From there it fades over the mesh, and it does not cross another break unchanged.
+        inner = np.array([[1, 1, 1], [4, 1, 1], [1, 4, 1], [1, 1, 4], [2, 2, 0.5], [0.5, 2, 2], [2, 0.5, 2]])
+        at = (np.einsum('kc,tcu->tku', inner / inner.sum(1, keepdims=True), self.uvs) * COLOR_SIZE).astype(int) % COLOR_SIZE
+        tone = np.zeros((len(self.corners), 3))
+        for slot, color in enumerate(self.colors):
+            own = self.slots == slot
+            tone[own] = np.log(color[at[own, :, 1], at[own, :, 0]] + 0.004).mean(1)
+        # A node is a corner of the UVs. The two sides of a break are two nodes at one point.
+        corner = np.c_[self.corners.ravel(), np.repeat(self.slots, 3), (self.uvs.reshape(-1, 2) * COLOR_SIZE).round()].astype(int)
+        _, first, node = np.unique(corner, axis=0, return_index=True, return_inverse=True)
+        node, vertex, count = node.ravel().reshape(-1, 3), self.corners.ravel()[first], len(first)
+        wanted, weight = np.zeros((count, 3)), np.zeros(count)
+        for edge in self.edges:
+            a, b = self.two_sides(edge, SEAM_SIDE)
+            apart = np.average(tone[b], 0, self.areas[b]) - np.average(tone[a], 0, self.areas[a])
+            length = np.linalg.norm(self.points[edge[0]] - self.points[edge[1]])
+            for triangle, sign in zip(self.breaks[edge], (self.shares[edge][0], -self.shares[edge][1])):
+                for v in edge:
+                    k = node[triangle][self.corner(triangle, v)]
+                    wanted[k] += sign * apart * length
+                    weight[k] += length
+        fixed = weight > 0
+        wanted[fixed] /= weight[fixed][:, None]
+        a, b = node[:, [0, 1, 2]].ravel(), node[:, [1, 2, 0]].ravel()
+        near = 1 / np.maximum(((self.points[vertex[a]] - self.points[vertex[b]]) ** 2).sum(1), 4)
+        order = np.argsort(vertex, kind='stable')
+        same = vertex[order][1:] == vertex[order][:-1]
+        p, q = order[1:][same], order[:-1][same]
+        free_pair = ~(fixed[p] | fixed[q])
+        a, b, near = np.r_[a, p[free_pair]], np.r_[b, q[free_pair]], np.r_[near, np.ones(free_pair.sum())]
+        links = coo_matrix((np.r_[near, near], (np.r_[a, b], np.r_[b, a])), (count, count)).tocsr()
+        system = (diags(np.asarray(links.sum(1)).ravel() + 3 / SEAM_REACH ** 2) - links).tocsr()
+        free = ~fixed
+        solve = splu(system[free][:, free].tocsc()).solve
+        wanted[free] = np.stack([solve(links[free][:, fixed] @ wanted[fixed][:, c]) for c in range(3)], 1)
+        change = wanted[node]
+        total = [np.zeros((COLOR_SIZE, COLOR_SIZE, 4), np.float32) for _ in PARTS]
+        for i, weights, row, column in self.texels(np.nonzero(np.abs(change).max((1, 2)) > 0.004)[0]):
+            total[self.slots[i]][row, column] += np.c_[weights @ change[i], np.ones(len(row))]
+        for color, sums in zip(self.colors, total):
+            color *= np.exp(sums[..., :3] / np.maximum(sums[..., 3:], 1))
+
+    def mix_patterns(self):
+        # Close to a break a texel takes a part of the texel that lies as far on the other side. At the break the shares add up to one, so both sides are the same there.
+        owners = [np.full((COLOR_SIZE, COLOR_SIZE), -1, np.int32) for _ in PARTS]
+        beside = [self.two_sides(edge, self.blends[edge] + 30) for edge in self.edges]
+        place, slot, rows, columns, triangle = [], [], [], [], []
+        for i, weights, row, column in self.texels(sorted({t for pair in beside for side in pair for t in side})):
+            new = owners[self.slots[i]][row, column] < 0
+            owners[self.slots[i]][row[new], column[new]] = i
+            place.append(weights[new] @ self.points[self.corners[i]])
+            for values, value in ((rows, row[new]), (columns, column[new]), (slot, np.full(new.sum(), self.slots[i])), (triangle, np.full(new.sum(), i))):
+                values.append(value)
+        place, slot, rows, columns, triangle = (np.concatenate(x) for x in (place, slot, rows, columns, triangle))
+        # One row for every texel: the color, then the channels of the smaller pictures there.
+        pictures = [[self.colors[k], *self.others[k]] for k in range(len(PARTS))]
+        paint = np.zeros((len(place), sum(picture.shape[2] for picture in pictures[0])), np.float32)
+        for k, those in enumerate(pictures):
+            here = slot == k
+            paint[here] = np.concatenate([picture[rows[here] * len(picture) // COLOR_SIZE, columns[here] * len(picture) // COLOR_SIZE] for picture in those], 1)
+
+        # Away from the break, in the plane of the triangle on each side.
+        away, flat = {}, {}
+        for edge in self.edges:
+            a, b = self.points[list(edge)]
+            along = (b - a) / np.linalg.norm(b - a)
+            pair = self.breaks[edge]
+            for side, i in enumerate(pair):
+                out = self.points[self.corners[i]].sum(0) - a - b - a
+                out = out - along * (out @ along)
+                away[edge, side] = out / max(np.linalg.norm(out), 1e-6)
+            flat[edge] = 1 - smooth(*SEAM_FOLD, np.degrees(np.arccos(np.clip(self.normals[pair[0]] @ self.normals[pair[1]], -1, 1))))
+        best = np.full(len(place), np.inf)
+        target, own, share = np.zeros_like(place), np.full(len(place), -1), np.zeros(len(place))
+        tree = cKDTree(place)
+        for n, edge in enumerate(self.edges):
+            a, b = self.points[list(edge)]
+            length = np.linalg.norm(b - a)
+            near = np.array(tree.query_ball_point((a + b) / 2, length / 2 + self.blends[edge]))
+            for side in (0, 1):
+                mine = near[np.isin(triangle[near], beside[n][side])]
+                t = np.clip((place[mine] - a) @ (b - a) / length ** 2, 0, 1)
+                foot = a + t[:, None] * (b - a)
+                distance = np.linalg.norm(place[mine] - foot, axis=1)
+                closer = distance < np.minimum(best[mine], self.blends[edge])
+                mine, foot, distance = mine[closer], foot[closer], distance[closer]
+                best[mine], own[mine], share[mine] = distance, 2 * n + side, flat[edge]
+                target[mine] = foot + distance[:, None] * away[edge, 1 - side]
+        result = paint.copy()
+        for n, edge in enumerate(self.edges):
+            for side in (0, 1):
+                mine = np.nonzero(own == 2 * n + side)[0]
+                other = np.nonzero(np.isin(triangle, beside[n][1 - side]))[0]
+                if not len(mine) or not len(other):
+                    continue
+                distance, near = cKDTree(place[other]).query(target[mine], k=4)
+                weights = 1 / (distance + 0.05)
+                there = (paint[other[near]] * weights[..., None]).sum(1) / weights.sum(1, keepdims=True)
+                # An uneven width, so that the end of the mix is no second line.
+                width = self.blends[edge] * (0.45 + 0.55 * Noise(51)(place[mine], 9, 2))
+                part = self.shares[edge][side] * share[mine] * (1 - smooth(0, 1, best[mine] / width)) * smooth(6, 2, distance[:, 0])
+                result[mine] = mix(paint[mine], there, part[:, None])
+        for k, those in enumerate(pictures):
+            here, channel = slot == k, 0
+            for picture in those:
+                size, last = len(picture), channel + picture.shape[2]
+                texel = (rows[here] * size // COLOR_SIZE) * size + columns[here] * size // COLOR_SIZE
+                count = np.bincount(texel, minlength=size * size)
+                for c in range(channel, last):
+                    change = np.bincount(texel, (result - paint)[here, c], size * size) / np.maximum(count, 1)
+                    picture[..., c - channel] += change.reshape(size, size).astype(np.float32)
+                channel = last
+
+    def fill_borders(self, before):
+        # Around the pieces of the UVs the texels follow the nearest one inside, or the smaller mips would bring the old color back.
+        for slot, color in enumerate(self.colors):
+            covered = np.zeros((COLOR_SIZE, COLOR_SIZE), bool)
+            for _, _, row, column in self.texels(np.nonzero(self.slots == slot)[0]):
+                covered[row, column] = True
+            distance, (row, column) = ndimage.distance_transform_edt(~covered, return_indices=True)
+            changed = np.abs(color - before[slot]).max(2) > 1e-6
+            near = ~covered & (distance < 24) & changed[row, column]
+            color[near] = color[row[near], column[near]]
+
+
+def match_seams(mesh, looks):
+    before = [look['C'].copy() for look in looks]
+    seams = Seams(mesh, looks)
+    seams.level()
+    seams.mix_patterns()
+    seams.fill_borders(before)
+
+
 def make_part(mesh, slot, part):
     field, triangle, covered = mesh.draw(slot, np.c_[mesh.positions, mesh.normals, mesh.thickness])
     # Mirrored: the user chose the stains from pictures made with the left and the right this way around.
@@ -396,7 +649,8 @@ def make_part(mesh, slot, part):
     rough = np.clip(np.where(eye, 0.12, np.where(tongue, 0.34, rough)), 0.12, 0.95)
     occlusion = np.where(eye, 1, np.clip(1 - 0.62 * gap - 0.25 * smooth(0.3, -2.0, large), 0.18, 1))
     specular = np.where(eye, 0.7, np.clip(0.50 + 0.30 * horn + (0.36 * scale + 0.06 * flesh) * peak + 0.28 * worn - 0.34 * gap, 0, 1))
-    save('T_Dragon_%s_Parts' % part, *(resize(m, MASK_SIZE, Image.BOX) for m in (horn, scale, flesh, membrane)))
+    # The horn goes on its own, and the bone below, because the wounds read them.
+    pictures = {'Horn': resize(horn, MASK_SIZE, Image.BOX), 'Parts': np.dstack([resize(m, MASK_SIZE, Image.BOX) for m in (scale, flesh, membrane)])}
 
     gain = 1.1 + 0.6 * flat + 0.25 * head
     if slot == 0:
@@ -438,7 +692,7 @@ def make_part(mesh, slot, part):
     ash = smooth(0.44, 0.57, wide * 0.55 + medium * 0.45 + 0.10 * top - 0.02) * top * bare * (0.45 + 0.55 * peak)
     wet = smooth(0.42, 0.54, wide * 0.35 + medium * 0.65 + 0.08 * down) * smooth(0.2, -0.3, up) * bare * (1 - membrane * 0.7)
     rust = smooth(0.50, 0.60, medium * 0.5 + narrow * 0.5) * gap * soft
-    save('T_Dragon_%s_Stains' % part, *(resize(m, MASK_SIZE, Image.BOX) for m in (ash, wet, rust)))
+    pictures['Stains'] = np.dstack([resize(m, MASK_SIZE, Image.BOX) for m in (ash, wet, rust)])
 
     # Color. On the head the paint is a net of scales that is not there, so more of it goes, and the pale smears around the eye with it.
     def full(image):
@@ -464,9 +718,8 @@ def make_part(mesh, slot, part):
     for _ in range(3):
         painted = painted * (wanted / (stain(painted, *stains) * LUMINANCE).sum(2)[inside].mean())
     painted = np.where(full(eye)[..., None] > 0.5, color, painted)
-    painted, bone = recolor(mesh, triangle, painted, small, position, up, horn, scale, membrane, (ash, wet, rust), covered, slot)
-    save('T_Dragon_%s_Surface' % part, occlusion, rough, specular, bone)
-    save('T_Dragon_%s_C' % part, *(to_srgb(painted[..., i]) for i in range(3)))
+    pictures['C'], bone = recolor(mesh, triangle, painted, small, position, up, horn, scale, membrane, (ash, wet, rust), covered, slot)
+    pictures['Surface'], pictures['Bone'] = np.dstack([occlusion, rough, specular]).astype(np.float32), bone
 
     if slot == 0:
         glow = np.asarray(Image.open(FOLDER / 'T_Dragon_Body_EM.tga').convert('RGB').resize((MASK_SIZE, MASK_SIZE))).astype(np.float32) / 255
@@ -476,7 +729,7 @@ def make_part(mesh, slot, part):
 
     regions = {'horn': (horn > 0.6) & (claw < 0.5), 'claw': claw > 0.6, 'scale': scale > 0.7, 'flesh': flesh > 0.6, 'membrane': membrane > 0.6, 'all': covered}
     regions = {name: m & covered for name, m in regions.items() if (m & covered).sum() > 50}
-    return {name: {'share, %': round(100 * float(m.sum() / covered.sum()), 1), 'roughness mean': round(float(rough[m].mean()), 2),
+    return pictures, {name: {'share, %': round(100 * float(m.sum() / covered.sum()), 1), 'roughness mean': round(float(rough[m].mean()), 2),
                    'roughness deviation of 255': round(float(255 * rough[m].std()))} for name, m in regions.items()}
 
 
@@ -521,13 +774,23 @@ def make_tiles():
     finish('Horn', 0.35 * grain(9, 10, 1.1, 5) + 0.10 * grain(10, 20, 1.0) - 0.5 * np.clip(1 - np.abs(grain(12, 4, 1.6, 3)) * 5, 0, 1), 1.1, 4)
 
 
-def main(parts):
+def main():
     make_tiles()
     mesh = Mesh()
-    report = {part: make_part(mesh, PARTS.index(part), part) for part in parts}
+    looks, report = [], {}
+    for slot, part in enumerate(PARTS):
+        look, report[part] = make_part(mesh, slot, part)
+        looks.append(look)
+    # Last, because pieces of the body meet pieces of the wings.
+    match_seams(mesh, looks)
+    for part, look in zip(PARTS, looks):
+        save('T_Dragon_%s_C' % part, *to_srgb(look['C']).transpose(2, 0, 1))
+        save('T_Dragon_%s_Surface' % part, *look['Surface'].transpose(2, 0, 1), look['Bone'])
+        save('T_Dragon_%s_Parts' % part, look['Horn'], *look['Parts'].transpose(2, 0, 1))
+        save('T_Dragon_%s_Stains' % part, *look['Stains'].transpose(2, 0, 1))
     (FOLDER / 'measurements.json').write_text(json.dumps(report, indent=1))
     print(json.dumps(report, indent=1))
 
 
 if __name__ == '__main__':
-    main(sys.argv[1:] or PARTS)
+    main()
