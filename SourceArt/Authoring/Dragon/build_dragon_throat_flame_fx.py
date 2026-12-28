@@ -172,6 +172,27 @@ MATERIALS = {
     'BreathSmoke': ('/Game/Fab/DragonAndFlameFX/Materials/M_Master/M_Smoke', None, ('Smoke',),
                     {'FadeFrom': 450.0, 'FadeTo': 900.0, 'NearShare': 0.05, 'EdgeShare': 0.25, 'CutFrom': 100.0, 'CutTo': 250.0}),
 }
+# The inside of the fire (spec Q-116). The Fab flame's own colours went to red and yellow without a dark place in between. The core picks a colour
+# from dark red over orange to yellow by the fire's own light and dark, leaves yellow only near the mouth and in the middle, and puts dark gaps
+# between the flames. It leaves the opacity alone: with thinner gaps the fire covered less of the screen. The user chose it on
+# 2026-12-29 from three drafts (all three are in commit 306fa880).
+CORED = ('BreathFire', 'BreathGroundFire')
+CORE_NOISE = '/Game/Fab/DragonAndFlameFX/Texture/T_Noise_5'
+# Numbers of the core, scalar parameters of the materials. Local is the place of the pixel seen from the throat, cm, x along the breath.
+#   HotReach: how far from the throat the heat of the mouth is gone. HotWide: the middle that stays hot, cm across per cm along. Cold: the heat of all
+#   the rest, a share. Full: the red of the Fab flame that counts as whole.
+CORE_NUMBERS = {'HotReach': 600.0, 'HotWide': 0.06, 'Cold': 0.61, 'Full': 14.0}
+# The fire of BackJumpFlame comes down on the player with its old end first, and there the Fab flame's red has gone down.
+CORE_OWN = {'BackJumpFire': {'Full': 6.0}}
+# HLSL. dark is 1 in a gap.
+CORE = """float dark = smoothstep(0.36, 0.16, sqrt(Noise) * 0.75 + sqrt(Fine) * 0.25);
+float near = saturate(1 - Local.x / HotReach);
+float middle = 1 - smoothstep(0.4, 1, length(Local.yz) / (60 + max(Local.x, 0) * HotWide));
+float heat = pow(saturate(Before.r / Full), 0.35) * lerp(Cold, 1, max(near, middle)) * (1 - 0.9 * dark);
+float3 color = lerp(float3(0.008, 0.003, 0.002), float3(0.2, 0.014, 0.002), saturate(heat / 0.3));
+color = lerp(color, float3(1.6, 0.24, 0.008), saturate((heat - 0.3) / 0.35));
+color = lerp(color, float3(6, 2.6, 0.2), saturate((heat - 0.65) / 0.35));
+return color;"""
 # The smoke and the haze show only outside the mouth.
 SMOKE_ALPHA = [(0.0, 0.0), (0.08, 0.0), (0.3, 1.0), (1.0, 0.0)]
 HAZE_SIZE = [(0.0, 0.0), (0.05, 0.0), (0.8, 1.0)]
@@ -377,6 +398,72 @@ return lerp(lerp(NearShare, EdgeShare, edge), 1, smoothstep(FadeFrom, FadeTo, De
 FADE_NUMBERS = ('FadeFrom', 'FadeTo', 'NearShare', 'EdgeShare', 'CutFrom', 'CutTo')
 
 
+# The nodes of the core carry this description. Everything else in a material is the Fab flame's or the fade's.
+CORE_MARK = 'BreathCore'
+
+
+def _uncored(material):
+    """Takes the core out of a material: what it read goes back to the pin."""
+    mel, pin = unreal.MaterialEditingLibrary, unreal.MaterialProperty.MP_EMISSIVE_COLOR
+    marked = lambda n: n is not None and n.get_editor_property('desc') == CORE_MARK
+    top = mel.get_material_property_input_node(material, pin)
+    if not marked(top):
+        return
+    before, old = mel.get_inputs_for_material_expression(material, top)[0], [top]
+    if not mel.connect_material_property(before, mel.get_input_node_output_name_for_material_expression(top, before), pin):
+        raise RuntimeError('%s: the core does not come out' % material.get_name())
+    while old:
+        n = old.pop()
+        old += [i for i in mel.get_inputs_for_material_expression(material, n) if marked(i) and i not in old]
+        mel.delete_material_expression(material, n)
+
+
+def _cored(material):
+    """Puts the core between the emissive pin and what fed it, which is the core's first input, Before."""
+    mel, pin, x, y = unreal.MaterialEditingLibrary, unreal.MaterialProperty.MP_EMISSIVE_COLOR, 1000, 1600
+
+    def node(cls, x, y, **values):
+        made = mel.create_material_expression(material, cls, x, y)
+        for key, value in dict(values, desc=CORE_MARK).items():
+            made.set_editor_property(key, value)
+        return made
+
+    def custom(x, y, code, output, pins):
+        inputs = [unreal.CustomInput() for _ in pins]
+        for i, name in zip(inputs, pins):
+            i.set_editor_property('input_name', name)
+        return node(unreal.MaterialExpressionCustom, x, y, inputs=inputs, code=code, output_type=output)
+    before, output = mel.get_material_property_input_node(material, pin), mel.get_material_property_input_node_output_name(material, pin)
+    out = custom(x + 500, y, CORE, unreal.CustomMaterialOutputType.CMOT_FLOAT3, ('Before', 'Local', 'Noise', 'Fine') + tuple(CORE_NUMBERS))
+    local = node(unreal.MaterialExpressionTransformPosition, x, y + 100, transform_source_type=unreal.MaterialPositionTransformSource.TRANSFORMPOSSOURCE_WORLD,
+                 transform_type=unreal.MaterialPositionTransformSource.TRANSFORMPOSSOURCE_LOCAL)
+    world = node(unreal.MaterialExpressionWorldPosition, x - 300, y + 100)
+    links = [mel.connect_material_expressions(before, output, out, 'Before'), mel.connect_material_expressions(world, '', local, ''),
+             mel.connect_material_expressions(local, '', out, 'Local')]
+    # Each flame has the noise somewhere else on its picture.
+    uv, chance = node(unreal.MaterialExpressionTextureCoordinate, x - 900, y + 250), node(unreal.MaterialExpressionParticleRandom, x - 900, y + 400)
+    for step, (name, tile) in enumerate((('Noise', 0.55), ('Fine', 1.9))):
+        at = custom(x - 600, y + 250 + 200 * step, 'return UV * %.2f + Chance * float2(7.31, 3.17);' % tile, unreal.CustomMaterialOutputType.CMOT_FLOAT2, ('UV', 'Chance'))
+        sample = node(unreal.MaterialExpressionTextureSample, x - 300, y + 250 + 200 * step, texture=unreal.load_asset(CORE_NOISE),
+                      sampler_type=unreal.MaterialSamplerType.SAMPLERTYPE_COLOR)
+        links += [mel.connect_material_expressions(uv, '', at, 'UV'), mel.connect_material_expressions(chance, '', at, 'Chance'),
+                  mel.connect_material_expressions(at, '', sample, 'UVs'), mel.connect_material_expressions(sample, 'R', out, name)]
+    for i, key in enumerate(CORE_NUMBERS):
+        links.append(mel.connect_material_expressions(node(unreal.MaterialExpressionScalarParameter, x, y + 200 + 60 * i, parameter_name=key), '', out, key))
+    links.append(mel.connect_material_property(out, '', pin))
+    if not all(links):
+        raise RuntimeError('%s: a pin of the core does not connect %s' % (material.get_name(), links))
+
+
+def _is_fade(n):
+    """Whether a node is one that _fading made."""
+    if isinstance(n, unreal.MaterialExpressionCustom):
+        return set(FADE_NUMBERS) <= {str(i.get_editor_property('input_name')) for i in n.get_editor_property('inputs')}
+    if isinstance(n, unreal.MaterialExpressionScalarParameter):
+        return str(n.get_editor_property('parameter_name')) in FADE_NUMBERS
+    return isinstance(n, (unreal.MaterialExpressionPixelDepth, unreal.MaterialExpressionScreenPosition))
+
+
 def _fading(source, name):
     """A copy of a fire or smoke material that goes thin in front of the camera."""
     mel, eal = unreal.MaterialEditingLibrary, unreal.EditorAssetLibrary
@@ -385,12 +472,15 @@ def _fading(source, name):
     if made:
         eal.duplicate_asset(source, path)
     material = unreal.load_asset(path)
+    _uncored(material)
     node = lambda cls, x, y: mel.create_material_expression(material, cls, x, y)
     links, out = [], mel.get_material_property_input_node(material, opacity)
     if made:
         whole, output = out, mel.get_material_property_input_node_output_name(material, opacity)
         out = node(unreal.MaterialExpressionMultiply, 700, 600)
         links = [mel.connect_material_expressions(whole, output, out, 'A'), mel.connect_material_property(out, '', opacity)]
+    elif not isinstance(out, unreal.MaterialExpressionMultiply):
+        raise RuntimeError('%s: the opacity is not the product with the fade' % name)
     # Every run builds the fade again. It is all that hangs on the product's second pin.
     old, fade = [mel.get_inputs_for_material_expression(material, out)[1]], []
     while old:
@@ -398,6 +488,9 @@ def _fading(source, name):
         if n and n not in fade:
             fade.append(n)
             old += mel.get_inputs_for_material_expression(material, n)
+    strange = [n.get_name() for n in fade if not _is_fade(n)]
+    if strange:
+        raise RuntimeError('%s: these nodes hang where the fade belongs, and the fade did not make them: %s' % (name, strange))
     for n in fade:
         mel.delete_material_expression(material, n)
     share, inputs = node(unreal.MaterialExpressionCustom, 400, 800), []
@@ -434,8 +527,13 @@ def _materials(own):
             else:
                 unreal.AssetToolsHelpers.get_asset_tools().create_asset('MI_Dragon_' + used, SYSTEM_DIR, unreal.MaterialInstanceConstant, unreal.MaterialInstanceConstantFactoryNew())
         mi = unreal.load_asset(path)
+        if name in CORED:
+            _cored(master)
         mel.set_material_instance_parent(mi, master)
-        for key, value in fade.items():
+        if set(fade) != set(FADE_NUMBERS):
+            raise RuntimeError('%s: the fade needs %s and has %s' % (used, sorted(FADE_NUMBERS), sorted(fade)))
+        numbers = dict(fade, **(dict(CORE_NUMBERS, **CORE_OWN.get(used, {})) if name in CORED else {}))
+        for key, value in numbers.items():
             mel.set_material_instance_scalar_parameter_value(mi, key, value)
         mel.recompile_material(master)
         mel.update_material_instance(mi)
