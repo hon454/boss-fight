@@ -200,9 +200,9 @@ class Graph:
             outputs.append(pin)
         return self.node('Custom', inputs, code=code, inputs=pins, output_type=output_type(size), additional_outputs=outputs)
 
-    def metres(self, center):
-        """The world position in m from the center, without the shader's own offsets."""
-        world = self.node('WorldPosition', world_position_shader_offset=unreal.WorldPositionIncludedOffsets.WPT_EXCLUDE_ALL_SHADER_OFFSETS)
+    def metres(self, center, offsets=unreal.WorldPositionIncludedOffsets.WPT_EXCLUDE_ALL_SHADER_OFFSETS):
+        """The world position in m from the center, without the shader's own offsets unless asked for."""
+        world = self.node('WorldPosition', world_position_shader_offset=offsets)
         offset = self.node('Subtract', {'A': world, 'B': self.constant(*center)})
         # The world position is in large-world precision, which a custom expression cannot do arithmetic with.
         return self.node('Multiply', {'A': self.node('TruncateLWC', {'': offset}), 'B': self.constant(0.01)})
@@ -250,7 +250,12 @@ def floor_material(name, displaced):
     textures = {pin: graph.texture_object('T_' + exported) for pin, exported in
                 {'Macro': 'FloorMacro', 'Height': 'FloorHeight', 'Slope': 'FloorSlope', 'Noise': 'Noise', 'Face': 'RockFace', 'FaceSlope': 'RockFaceSlope',
                  'Gravel': 'Gravel', 'GravelSlope': 'GravelSlope'}.items()}
-    surface = graph.code(shader('floor.hlsl'), {'P': place, 'PX': along_x, 'PY': along_y, **textures}, 3, (('N', 3), ('R', 1)))
+    inputs = {'P': place, 'PX': along_x, 'PY': along_y, **textures}
+    if displaced:
+        # The height with the displacement in it. The place has none, and the walls of the cracks are nothing but displacement.
+        height = graph.node('ComponentMask', {'': graph.metres(CENTER, unreal.WorldPositionIncludedOffsets.WPT_DEFAULT)}, r=False, g=False, b=True, a=False)
+        inputs.update({'Z': height, 'Facet': graph.texture_object('T_RockFacet')})
+    surface = graph.code('#define WALLS %d\n' % displaced + shader('floor.hlsl'), inputs, 3, (('N', 3), ('R', 1)))
     graph.output((surface, 'return'), MP.MP_BASE_COLOR)
     graph.output((surface, 'N'), MP.MP_NORMAL)
     graph.output((surface, 'R'), MP.MP_ROUGHNESS)
@@ -297,7 +302,7 @@ def tuft_material():
     graph = Graph('M_Arena_Tuft', two_sided=True)
     local = graph.node('TransformPosition', {'': graph.node('WorldPosition')}, transform_source_type=unreal.MaterialPositionTransformSource.TRANSFORMPOSSOURCE_WORLD,
                        transform_type=unreal.MaterialPositionTransformSource.TRANSFORMPOSSOURCE_INSTANCE)
-    color = graph.code('return lerp(float3(.070,.046,.026),float3(.30,.205,.105),smoothstep(0,70,L.z))*lerp(float3(.66,.64,.62),float3(1.2,1.18,1.1),R);',
+    color = graph.code('return lerp(float3(.30,.215,.125),float3(.30,.205,.105),smoothstep(0,70,L.z))*lerp(float3(.66,.64,.62),float3(1.2,1.18,1.1),R);',
                        {'L': local, 'R': graph.node('PerInstanceRandom')}, 3)
     graph.output(color, MP.MP_BASE_COLOR)
     graph.output(graph.constant(0.85), MP.MP_ROUGHNESS)
