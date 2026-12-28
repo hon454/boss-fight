@@ -65,8 +65,23 @@ double GetVisibleFraction(const FVector& CameraLocation, const FRotator& Rotatio
 	return InFront * Visible / Span;
 }
 
-double SolvePitch(const FBFLockOnPitchQuery& Query)
+double GetPlayerCheckYaw(const FVector& CameraLocation, double ViewYaw, double HorizontalHalfTan, const FVector& Player)
 {
+	const FVector2D ToPlayer(Player - CameraLocation);
+	if (HorizontalHalfTan <= 0.0 || ToPlayer.IsNearlyZero())
+	{
+		return ViewYaw;
+	}
+	const double PlayerYaw = FMath::RadiansToDegrees(FMath::Atan2(ToPlayer.Y, ToPlayer.X));
+	const double HalfView = FMath::RadiansToDegrees(FMath::Atan(HorizontalHalfTan));
+	const double Off = FMath::FindDeltaAngleDegrees(ViewYaw, PlayerYaw);
+	return FRotator::NormalizeAxis(PlayerYaw - FMath::Clamp(Off, -HalfView, HalfView));
+}
+
+double SolvePitch(const FBFLockOnPitchQuery& View)
+{
+	FBFLockOnPitchQuery Query = View;
+	Query.Yaw = GetPlayerCheckYaw(View.CameraLocation, View.Yaw, View.HorizontalHalfTan, 0.5 * (View.CapsuleBottom + View.CapsuleTop));
 	const double Followed = Query.ControlPitch + Query.FollowFraction * (Query.FramedPitch - Query.ControlPitch);
 	const double Limited = FMath::Clamp(Followed, Query.MinPitch, Query.MaxPitch);
 	if (Query.MinPlayerVisibleFraction <= 0.0 || FractionAt(Query, Limited) >= Query.MinPlayerVisibleFraction)
@@ -106,6 +121,11 @@ double SolvePitch(const FBFLockOnPitchQuery& Query)
 		Failing = Candidate;
 	}
 	return BestPitch;
+}
+
+FRotator GetRotationWithoutPoint(const TOptional<FRotator>& Held, const FBFLockOnPitchQuery& Framed)
+{
+	return Held.IsSet() ? Held.GetValue() : FRotator(SolvePitch(Framed), Framed.Yaw, 0.0);
 }
 
 FVector LowerCamera(const FVector& PlayerCentre, const FVector& CameraLocation, double MaxElevationDegrees, double Alpha)

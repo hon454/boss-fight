@@ -38,6 +38,7 @@ private:
 	TWeakObjectPtr<AActor> HeldTarget;
 	FName HeldPointName;
 	double HeldYaw = 0.0;
+	double HeldPitch = 0.0;
 	double SecondsOutside = 0.0;
 	double HeldYawRate = 0.0;
 	double HeldRaisedAlpha = 0.0;
@@ -92,6 +93,7 @@ void FBFLockOnLimitCameraNodeEvaluator::OnRun(const UE::Cameras::FCameraNodeEval
 	PitchQuery.MinPlayerVisibleFraction = Node->MinPlayerVisibleFraction;
 	PitchQuery.CameraLocation = Pose.GetLocation();
 	PitchQuery.VerticalHalfTan = Tangents.Vertical;
+	PitchQuery.HorizontalHalfTan = Tangents.Horizontal;
 	if (Capsule)
 	{
 		const FVector Centre = Capsule->GetComponentLocation();
@@ -118,8 +120,11 @@ void FBFLockOnLimitCameraNodeEvaluator::OnRun(const UE::Cameras::FCameraNodeEval
 	}
 	if (!Target)
 	{
-		bHasHeldYaw = false;
-		OutResult.CameraPose.SetRotation(FRotator3d(BFLockOnCameraRules::SolvePitch(PitchQuery), Framed.Yaw, 0.0));
+		const TOptional<FRotator> Held = bHasHeldYaw ? FRotator(HeldPitch, HeldYaw, 0.0) : TOptional<FRotator>();
+		OutResult.CameraPose.SetRotation(BFLockOnCameraRules::GetRotationWithoutPoint(Held, PitchQuery));
+		// A new lock-on during the blend turns this view on from where it stands. Starting over at the framed yaw would snap it.
+		SecondsOutside = 0.0;
+		HeldYawRate = 0.0;
 		return;
 	}
 
@@ -163,6 +168,7 @@ void FBFLockOnLimitCameraNodeEvaluator::OnRun(const UE::Cameras::FCameraNodeEval
 	{
 		HeldYawRate = 0.0;
 	}
+	HeldPitch = Pitch;
 	OutResult.CameraPose.SetRotation(FRotator3d(Pitch, HeldYaw, 0.0));
 }
 

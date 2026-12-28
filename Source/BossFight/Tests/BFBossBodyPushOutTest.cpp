@@ -24,6 +24,8 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFBossBodyPushOutRulesTest, "BossFight.Dragon.
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFBossBodyPushAroundRulesTest, "BossFight.Dragon.BodyPushOut.AroundMotionRules",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFBossBodyPushKeepsDirectionTest, "BossFight.Dragon.BodyPushOut.PushDoesNotTurnBack",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFBossBodyPushAroundTest, "BossFight.Dragon.BodyPushOut.AroundMotion",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFBossBodyShapesTest, "BossFight.Dragon.BodyPushOut.Shapes",
@@ -198,6 +200,115 @@ bool FBFBossBodyPushAroundRulesTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("A passing leg never turns the player round"), Turns, 0);
 	TestTrue(TEXT("A passing leg carries the player no distance ahead"), Walker.X <= 80.f + Tolerance);
 	TestTrue(TEXT("A passing leg moves the player less than its own width"), FMath::Abs(Walker.Y - 3.f) < 2.f * Leg.Radius);
+	return true;
+}
+
+bool FBFBossBodyPushKeepsDirectionTest::RunTest(const FString& Parameters)
+{
+	using namespace BFBossBodyPushOutRules;
+	using namespace BFBossBodyPushOutTestData;
+
+	// Two legs that turn with the dragon overlap the player at once, and each frame the other one is the faster.
+	const FBFPushAroundParams Params{ Separation, MaxIterations, 5.f, 400.f };
+	constexpr float MaxStep = 30.f;
+	constexpr int32 Frames = 12;
+	const auto CountTurns = [&Params](bool bKeep, float& OutDepth)
+	{
+		FVector Walker(0.f, 10.f, 88.f);
+		FVector Held = FVector::ZeroVector;
+		FVector Previous = FVector::ZeroVector;
+		EBFPushExit Exit = EBFPushExit::None;
+		int32 Turns = 0;
+		TArray<FBFPushBody> Legs;
+		for (int32 Frame = 0; Frame < Frames; ++Frame)
+		{
+			const float Faster = Frame % 2 == 0 ? 8.f : 6.f;
+			Legs = { Moving(FVector(-30.f, 0.f, 0.f), FVector(-30.f, 0.f, 300.f), 60.f, FVector(Faster, 0.f, 0.f)),
+				Moving(FVector(30.f, 0.f, 0.f), FVector(30.f, 0.f, 300.f), 60.f, FVector(Faster - 14.f, 0.f, 0.f)) };
+			FVector Push = ResolvePushAroundMotion(Legs, Player(Walker), Params, Exit);
+			if (bKeep)
+			{
+				Push = KeepPushFromTurningBack(Legs, Player(Walker), Params, Push, Held);
+			}
+			Push = Push.GetClampedToMaxSize(MaxStep);
+			Turns += FVector::DotProduct(Push, Previous) < 0.f;
+			Previous = Push.IsNearlyZero() ? Previous : Push;
+			Walker += Push;
+		}
+		OutDepth = FMath::Max(PenetrationDepth(Legs[0], Player(Walker)), PenetrationDepth(Legs[1], Player(Walker)));
+		return Turns;
+	};
+	float Depth = 0.f;
+	TestTrue(TEXT("Seen along the faster leg alone, the push turns back in this setup"), CountTurns(false, Depth) > 1);
+	TestEqual(TEXT("The kept push does not turn back"), CountTurns(true, Depth), 0);
+	TestEqual(TEXT("The kept push leaves both legs"), Depth, 0.f);
+
+	const FBFPushBody Leg = Moving(FVector(0.f, 0.f, 0.f), FVector(0.f, 0.f, 300.f), 40.f, FVector(40.f, 0.f, 0.f));
+	const FBFPushCapsule Before = Player(FVector(50.f, 0.f, 88.f));
+	const FVector Behind(-125.f, 0.f, 0.f);
+	FVector Ahead = FVector::ForwardVector;
+	const FVector Beside = KeepPushFromTurningBack({ Leg }, Before, Params, Behind, Ahead);
+	TestEqual(TEXT("The push does not go on ahead of a moving leg"), Beside.X, 0.0, double(Tolerance));
+	TestEqual(TEXT("The push beside the leg leaves it"), PenetrationDepth(Leg, Player(Before.Center + Beside)), 0.f);
+	FVector HalfAhead = FVector(0.3f, 1.f, 0.f).GetSafeNormal();
+	const FVector Cleared = KeepPushFromTurningBack({ Leg }, Before, Params, FVector(-10.f, -60.f, 0.f), HalfAhead);
+	TestTrue(TEXT("The part of the kept push that is ahead of the leg is dropped"), FMath::IsNearlyZero(Cleared.X, double(Tolerance)) && Cleared.Y > 0.f);
+	const FBFPushBody SlowLeg = Moving(Leg.Start, Leg.End, Leg.Radius, FVector(0.f, 4.f, 0.f));
+	const FBFPushBody StillLeg = Moving(Leg.Start, Leg.End, Leg.Radius, FVector::ZeroVector);
+	for (const FBFPushBody& Body : { SlowLeg, StillLeg })
+	{
+		FVector HeldAcross = FVector::ForwardVector;
+		const FVector Kept = KeepPushFromTurningBack({ Body }, Before, Params, Behind, HeldAcross);
+		const FString What = Body.StartMotion.IsZero() ? TEXT("still") : TEXT("slow");
+		TestTrue(*FString::Printf(TEXT("A %s body goes on pushing the way that was held"), *What), !Kept.ContainsNaN() && Kept.X > 0.f && FMath::IsNearlyZero(Kept.Y, double(Tolerance)));
+		TestEqual(*FString::Printf(TEXT("The kept push leaves a %s body"), *What), PenetrationDepth(Body, Player(Before.Center + Kept)), 0.f);
+		TestTrue(*FString::Printf(TEXT("A %s body keeps the direction held"), *What), HeldAcross.Equals(FVector::ForwardVector, Tolerance));
+	}
+	const FBFPushAroundParams Short{ Separation, MaxIterations, 5.f, 10.f };
+	FVector Side = FVector::RightVector;
+	const FVector OtherSide(0.f, -56.f, 0.f);
+	TestTrue(TEXT("The push does not go on beyond the longest detour"), KeepPushFromTurningBack({ Leg }, Before, Short, OtherSide, Side).Equals(OtherSide, Tolerance));
+	TestTrue(TEXT("The new direction is held from then on"), Side.Equals(-FVector::RightVector, Tolerance));
+
+	// A dragon that rocks back and forth turns the motion of its foreleg round every frame.
+	FBFTestWorld World;
+	ABFBossCharacter* Dragon = SpawnBlueprint<ABFBossCharacter>(World.Get(), DragonClassPath);
+	ABFPlayerCharacter* Pushed = SpawnBlueprint<ABFPlayerCharacter>(World.Get(), PlayerClassPath, FTransform(FVector(5000.f, 0.f, 0.f)));
+	if (!TestNotNull(TEXT("Dragon spawns"), Dragon) || !TestNotNull(TEXT("Player spawns"), Pushed))
+	{
+		return false;
+	}
+	constexpr float Seconds = 1.f / 60.f;
+	UBFBossBodyPushOutComponent* PushOut = Dragon->GetBodyPushOut();
+	UBFBossBodyPushOutSettings* Settings = DuplicateObject<UBFBossBodyPushOutSettings>(PushOut->Settings, GetTransientPackage());
+	Settings->MaxPushSpeed = 600.f;
+	PushOut->Settings = Settings;
+	++GFrameCounter;
+	World.Get()->Tick(LEVELTICK_All, Seconds);
+	TArray<FBFPushBody> Bodies;
+	PushOut->GetBlockingBodies(Bodies);
+	const FBFPushBody* Foreleg = Bodies.FindByPredicate([](const FBFPushBody& Body) { return Body.BoneName == ForelegBone; });
+	if (!TestNotNull(TEXT("The foreleg blocks"), Foreleg))
+	{
+		return false;
+	}
+	Pushed->SetActorLocation((Foreleg->Start + Foreleg->End) * 0.5f + FVector(5.f, 5.f, 0.f));
+	PushOut->PushOut(*Pushed, Seconds);
+	FVector Last = FVector::ZeroVector;
+	int32 Pushes = 0;
+	int32 Reversals = 0;
+	for (int32 Index = 0; Index < 6; ++Index)
+	{
+		Dragon->SetActorLocation(Dragon->GetActorLocation() + FVector(Index % 2 == 0 ? 8.f : -8.f, 0.f, 0.f));
+		const FVector From = Pushed->GetActorLocation();
+		PushOut->PushOut(*Pushed, Seconds);
+		const FVector Move = Pushed->GetActorLocation() - From;
+		Pushes += !Move.IsNearlyZero();
+		Reversals += FVector::DotProduct(Move, Last) < 0.f;
+		Last = Move.IsNearlyZero() ? Last : Move;
+	}
+	TestTrue(TEXT("The rocking dragon keeps pushing the player"), Pushes >= 3);
+	TestEqual(TEXT("The component keeps the push from turning back"), Reversals, 0);
 	return true;
 }
 

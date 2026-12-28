@@ -59,6 +59,10 @@ namespace BFBossBodyPushOutRules
 	// HeldExit is the way chosen earlier in the same contact. It changes only from a side to behind, so the player does not shake.
 	BOSSFIGHT_API FVector ResolvePushAroundMotion(TConstArrayView<FBFPushBody> Bodies, const FBFPushCapsule& Capsule, const FBFPushAroundParams& Params, EBFPushExit& HeldExit);
 
+	// Which body is the fastest, and whether it is past MinMotion, changes from frame to frame. Without this the push would turn
+	// back each time and shake the player (ADR 0038). HeldDirection is the direction of the contact so far.
+	BOSSFIGHT_API FVector KeepPushFromTurningBack(TConstArrayView<FBFPushBody> Bodies, const FBFPushCapsule& Capsule, const FBFPushAroundParams& Params, const FVector& Push, FVector& HeldDirection);
+
 	// MaxSpeed of zero or less means no limit.
 	BOSSFIGHT_API FVector LimitPush(const FVector& Push, float MaxSpeed, float DeltaSeconds);
 }

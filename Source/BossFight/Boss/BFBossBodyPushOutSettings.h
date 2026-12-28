@@ -29,7 +29,7 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Push Out")
 	EBFBodyPushDirection PushDirection = EBFBodyPushDirection::AwayFromBody;
 
-	// A body slower than this pushes away from itself.
+	// A body slower than this pushes away from itself, unless the contact already pushes another way.
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Push Out|Around Motion", meta = (ClampMin = 0.0, Units = "cm/s", EditCondition = "PushDirection == EBFBodyPushDirection::AroundMotion"))
 	float MinMotionSpeed = 300.f;
 

@@ -51,6 +51,7 @@ private:
 	TWeakObjectPtr<ACharacter> Followed;
 	TArray<FBFPushBody> PreviousBodies;
 	EBFPushExit HeldExit = EBFPushExit::None;
+	FVector HeldDirection = FVector::ZeroVector;
 	float SecondsSinceContact = 0.f;
 	bool bMovesThroughBoss = false;
 };

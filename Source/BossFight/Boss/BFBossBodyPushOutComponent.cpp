@@ -180,10 +180,12 @@ FVector UBFBossBodyPushOutComponent::ChoosePush(TArray<FBFPushBody>& Bodies, con
 	if (SecondsSinceContact > Settings->ContactMemory)
 	{
 		HeldExit = EBFPushExit::None;
+		HeldDirection = FVector::ZeroVector;
 	}
 
 	const FBFPushAroundParams Params{ Settings->Separation, Settings->MaxIterations, Settings->MinMotionSpeed * DeltaSeconds, Settings->MaxDetour };
-	const FVector Push = BFBossBodyPushOutRules::ResolvePushAroundMotion(Bodies, Capsule, Params, HeldExit);
+	const FVector Around = BFBossBodyPushOutRules::ResolvePushAroundMotion(Bodies, Capsule, Params, HeldExit);
+	const FVector Push = BFBossBodyPushOutRules::KeepPushFromTurningBack(Bodies, Capsule, Params, Around, HeldDirection);
 	if (!Push.IsNearlyZero())
 	{
 		SecondsSinceContact = 0.f;
@@ -195,6 +197,7 @@ void UBFBossBodyPushOutComponent::ForgetMotion()
 {
 	PreviousBodies.Reset();
 	HeldExit = EBFPushExit::None;
+	HeldDirection = FVector::ZeroVector;
 	SecondsSinceContact = 0.f;
 }
 

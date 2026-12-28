@@ -71,6 +71,9 @@ namespace BFFightBotRules
 
 	BOSSFIGHTTUNING_API FBFFightBotAction Decide(const FBFFightBotView& View, FBFFightBotPlan& Plan, FRandomStream& Random);
 
+	// How far the look stick is tipped, -1 to 1. Like a thumb, it is tipped by how far off the bot looks and takes time to get there.
+	BOSSFIGHTTUNING_API float StepLookStick(float Tilt, float YawOff, float DeltaSeconds);
+
 	BOSSFIGHTTUNING_API EBFFightBotStall FindStall(double SecondsSinceBossHPFell, double FightSeconds);
 
 	// The fights count from 0. One fight in the middle is for the death and the retry; if the bot wins it, the next one is.

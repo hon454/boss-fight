@@ -99,8 +99,10 @@ private:
 	void ReadSettings();
 	void FindUnusedAttacks();
 
-	void Act(const FScene& Scene);
-	void LookToward(const FScene& Scene, float YawOff, bool bLockOn);
+	void WriteCsv(const FScene& Scene) const;
+
+	void Act(const FScene& Scene, float DeltaSeconds);
+	void LookToward(const FScene& Scene, float YawOff, bool bLockOn, float DeltaSeconds);
 	void LetGo(const FScene& Scene);
 	void HoldButton(const FScene& Scene, const FGameplayTag& InputTag, bool bHold);
 	void HoldStick(const FScene& Scene, const FGameplayTag& InputTag, const FVector2D& Value);
@@ -119,6 +121,7 @@ private:
 	double RoundStart = 0.0;
 	double BossHPFellAt = 0.0;
 	double NextLockOn = 0.0;
+	float LookTilt = 0.f;
 	double LastFrameStart = 0.0;
 	TSet<FGameplayTag> HeldButtons;
 

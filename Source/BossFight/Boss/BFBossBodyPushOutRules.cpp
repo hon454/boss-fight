@@ -100,6 +100,25 @@ namespace BFBossBodyPushOutRules
 		return FVector(Motion.X, Motion.Y, 0.f);
 	}
 
+	static const FBFPushBody* FindFastestOverlapping(TConstArrayView<FBFPushBody> Bodies, const FBFPushCapsule& Capsule, FVector& OutMotion)
+	{
+		const FBFPushBody* Fastest = nullptr;
+		OutMotion = FVector::ZeroVector;
+		for (const FBFPushBody& Body : Bodies)
+		{
+			if (PenetrationDepth(Body, Capsule) > 0.f)
+			{
+				const FVector BodyMotion = HorizontalMotionAtContact(Body, Capsule);
+				if (BodyMotion.SizeSquared() > OutMotion.SizeSquared())
+				{
+					OutMotion = BodyMotion;
+					Fastest = &Body;
+				}
+			}
+		}
+		return Fastest;
+	}
+
 	float PenetrationDepth(const FBFPushBody& Body, const FBFPushCapsule& Capsule)
 	{
 		return FMath::Max(Body.Radius + Capsule.Radius - AxisDistance(Body, Capsule), 0.f);
@@ -143,20 +162,8 @@ namespace BFBossBodyPushOutRules
 
 	FVector ResolvePushAroundMotion(TConstArrayView<FBFPushBody> Bodies, const FBFPushCapsule& Capsule, const FBFPushAroundParams& Params, EBFPushExit& HeldExit)
 	{
-		const FBFPushBody* Striking = nullptr;
-		FVector Motion = FVector::ZeroVector;
-		for (const FBFPushBody& Body : Bodies)
-		{
-			if (PenetrationDepth(Body, Capsule) > 0.f)
-			{
-				const FVector BodyMotion = HorizontalMotionAtContact(Body, Capsule);
-				if (BodyMotion.SizeSquared() > Motion.SizeSquared())
-				{
-					Motion = BodyMotion;
-					Striking = &Body;
-				}
-			}
-		}
+		FVector Motion;
+		const FBFPushBody* Striking = FindFastestOverlapping(Bodies, Capsule, Motion);
 		if (!Striking || Motion.Size() < FMath::Max(Params.MinMotion, UE_KINDA_SMALL_NUMBER))
 		{
 			return ResolvePush(Bodies, Capsule, Params.Separation, Params.MaxIterations);
@@ -192,6 +199,36 @@ namespace BFBossBodyPushOutRules
 		}
 		HeldExit = Chosen->Exit;
 		return Chosen->Direction * Chosen->Distance;
+	}
+
+	FVector KeepPushFromTurningBack(TConstArrayView<FBFPushBody> Bodies, const FBFPushCapsule& Capsule, const FBFPushAroundParams& Params, const FVector& Push, FVector& HeldDirection)
+	{
+		if (Push.IsNearlyZero())
+		{
+			return Push;
+		}
+		FVector Kept = Push;
+		if (FVector::DotProduct(Push, HeldDirection) < 0.f)
+		{
+			FVector Motion;
+			FindFastestOverlapping(Bodies, Capsule, Motion);
+			const FVector Ahead = Motion.GetSafeNormal();
+			const FVector Side(-Ahead.Y, Ahead.X, 0.f);
+			const FVector Clear = (HeldDirection - Ahead * FMath::Max(FVector::DotProduct(HeldDirection, Ahead), 0.f)).GetSafeNormal();
+			const TArray<FVector, TInlineAllocator<2>> Directions = Clear.IsZero() ? TArray<FVector, TInlineAllocator<2>>{ Side, -Side } : TArray<FVector, TInlineAllocator<2>>{ Clear };
+			float Shortest = Params.MaxDetour;
+			for (const FVector& Direction : Directions)
+			{
+				const float Distance = DistanceToLeaveAll(Bodies, Capsule, Direction, Params.Separation, Params.MaxIterations);
+				if (Distance <= Shortest)
+				{
+					Shortest = Distance;
+					Kept = Direction * Distance;
+				}
+			}
+		}
+		HeldDirection = Kept.GetSafeNormal();
+		return Kept;
 	}
 
 	FVector LimitPush(const FVector& Push, float MaxSpeed, float DeltaSeconds)

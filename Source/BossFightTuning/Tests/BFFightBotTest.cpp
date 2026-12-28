@@ -12,6 +12,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFFightBotNumbersTest, "BossFight.Tuning.Fight
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFFightBotCountsTest, "BossFight.Tuning.FightBot.Counts", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFFightBotEndsTest, "BossFight.Tuning.FightBot.StallAndLoss", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFFightBotActionsTest, "BossFight.Tuning.FightBot.Actions", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFFightBotLookTest, "BossFight.Tuning.FightBot.TurnsSmoothly", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
 
 namespace BFFightBotTestData
 {
@@ -148,6 +149,28 @@ bool FBFFightBotActionsTest::RunTest(const FString& Parameters)
 	const FBFFightBotAction LockedOff = BFFightBotRules::Decide(Behind, Plan, Random);
 	TestTrue(TEXT("At the body it ends the lock-on first, then strikes the part behind it"), !LockedOn.bLockOn && !LockedOn.bAttack && LockedOff.bAttack && LockedOff.Move.X < 0.0);
 	TestEqual(TEXT("A bot that holds its attacks never attacks"), Fight(false, true).Attacks, 0);
+	return true;
+}
+
+bool FBFFightBotLookTest::RunTest(const FString& Parameters)
+{
+	// The stick at full tilt turns the camera by this much. The boss goes around the bot, stops and goes back.
+	constexpr float DegreesPerSecond = 180.f;
+	constexpr float DeltaSeconds = 1.f / 60.f;
+	float Tilt = 0.f;
+	float Yaw = 0.f;
+	float BossYaw = 90.f;
+	float LargestJump = 0.f;
+	for (int32 Frame = 0; Frame < 360; ++Frame)
+	{
+		BossYaw += (Frame < 120 ? 60.f : Frame < 240 ? 0.f : -60.f) * DeltaSeconds;
+		const float Held = Tilt;
+		Tilt = BFFightBotRules::StepLookStick(Tilt, FMath::FindDeltaAngleDegrees(Yaw, BossYaw), DeltaSeconds);
+		LargestJump = FMath::Max(LargestJump, FMath::Abs(Tilt - Held) * DegreesPerSecond * DeltaSeconds);
+		Yaw += Tilt * DegreesPerSecond * DeltaSeconds;
+	}
+	TestTrue(FString::Printf(TEXT("The turn of one frame is close to that of the frame before (%.2f degrees)"), LargestJump), LargestJump < 0.5f);
+	TestTrue(TEXT("The bot keeps up with the boss"), FMath::Abs(FMath::FindDeltaAngleDegrees(Yaw, BossYaw)) < 20.f);
 	return true;
 }
 

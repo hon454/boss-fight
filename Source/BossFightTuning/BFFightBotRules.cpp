@@ -9,6 +9,8 @@ namespace
 	constexpr float LockOffDistance = 400.f;
 	constexpr float LockOnDistance = 800.f;
 	constexpr float PlaceTolerance = 40.f;
+	constexpr float FullTiltDegrees = 45.f;
+	constexpr float TiltPerSecond = 6.f;
 	constexpr float SprintDistance = 700.f;
 	constexpr float DodgeDistance = 600.f;
 
@@ -110,6 +112,11 @@ FBFFightBotAction BFFightBotRules::Decide(const FBFFightBotView& View, FBFFightB
 		Plan.NextAttack = View.Seconds + AttackPressSeconds;
 	}
 	return Action;
+}
+
+float BFFightBotRules::StepLookStick(float Tilt, float YawOff, float DeltaSeconds)
+{
+	return FMath::FInterpConstantTo(Tilt, FMath::Clamp(YawOff / FullTiltDegrees, -1.f, 1.f), DeltaSeconds, TiltPerSecond);
 }
 
 EBFFightBotStall BFFightBotRules::FindStall(double SecondsSinceBossHPFell, double FightSeconds)

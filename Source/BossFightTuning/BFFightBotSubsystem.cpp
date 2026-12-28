@@ -38,6 +38,8 @@
 #include "UI/BFHUD.h"
 #include "UI/BFResultMenuViewModel.h"
 
+CSV_DEFINE_CATEGORY(BFFightBot, true);
+
 namespace
 {
 	constexpr double LockOnPressSeconds = 0.5;
@@ -209,6 +211,7 @@ void UBFFightBotSubsystem::Tick(float DeltaTime)
 			StartRound(Scene);
 		}
 		LookAtFight(Scene);
+		WriteCsv(Scene);
 		if (Phase == EBFFightBotPhase::Meeting && Scene.Flow->HasFightBegun(*Scene.Boss))
 		{
 			StartFight(Scene);
@@ -229,7 +232,7 @@ void UBFFightBotSubsystem::Tick(float DeltaTime)
 		}
 		else
 		{
-			Act(Scene);
+			Act(Scene, DeltaTime);
 		}
 	}
 	if (Phase != EBFFightBotPhase::Done)
@@ -253,6 +256,7 @@ void UBFFightBotSubsystem::StartRound(const FScene& Scene)
 	// A longer array in the middle of the fight would be a hitch of the bot's own.
 	Fight.FrameMs.Reserve(FMath::CeilToInt32(BFFightBotRules::LongestFightSeconds * 60.0));
 	Fight.Hitches.Reserve(1024);
+	LookTilt = 0.f;
 	Scene.Cheats->SetInvulnerability(Fight.bMortal ? EBFInvulnerability::Off : EBFInvulnerability::NoDamage);
 	UE_LOG(LogBFTuning, Display, TEXT("BFFightBot round=%d mortal=%d"), Record.Fights.Num(), Fight.bMortal ? 1 : 0);
 }
@@ -300,6 +304,35 @@ void UBFFightBotSubsystem::LookAtFight(const FScene& Scene)
 	}
 	Record.Fights.Last().Count(Look, Now);
 	Look = Now;
+}
+
+// The engine's CSV has the camera of each frame. These are the places that the camera follows.
+void UBFFightBotSubsystem::WriteCsv(const FScene& Scene) const
+{
+#if CSV_PROFILER
+	if (!FCsvProfiler::Get()->IsCapturing())
+	{
+		return;
+	}
+	const auto Write = [](const TCHAR* Name, double Value) { FCsvProfiler::RecordCustomStat(Name, CSV_CATEGORY_INDEX(BFFightBot), static_cast<float>(Value), ECsvCustomStatOp::Set); };
+	const FVector Player = Scene.Player->GetActorLocation();
+	const FVector Velocity = Scene.Player->GetVelocity();
+	const FVector Boss = Scene.Boss->GetActorLocation();
+	const FVector Point = Scene.Player->GetLockOn()->GetPointLocation().Get(FVector::ZeroVector);
+	Write(TEXT("PlayerX"), Player.X);
+	Write(TEXT("PlayerY"), Player.Y);
+	Write(TEXT("PlayerZ"), Player.Z);
+	Write(TEXT("PlayerVelocityX"), Velocity.X);
+	Write(TEXT("PlayerVelocityY"), Velocity.Y);
+	Write(TEXT("BossX"), Boss.X);
+	Write(TEXT("BossY"), Boss.Y);
+	Write(TEXT("BossYaw"), Scene.Boss->GetActorRotation().Yaw);
+	Write(TEXT("LockedOn"), Scene.Player->GetLockOn()->IsLockedOn() ? 1.0 : 0.0);
+	Write(TEXT("PointX"), Point.X);
+	Write(TEXT("PointY"), Point.Y);
+	Write(TEXT("PointZ"), Point.Z);
+	Write(TEXT("ControlYaw"), Scene.Controller->GetControlRotation().Yaw);
+#endif
 }
 
 void UBFFightBotSubsystem::EndFight(const TCHAR* Result)
@@ -484,7 +517,7 @@ FBFFightBotView UBFFightBotSubsystem::MakeView(const FScene& Scene) const
 	return View;
 }
 
-void UBFFightBotSubsystem::Act(const FScene& Scene)
+void UBFFightBotSubsystem::Act(const FScene& Scene, float DeltaSeconds)
 {
 	// The intro holds the pawn's input. The tags would reach the abilities all the same.
 	if (!Scene.Player->InputEnabled())
@@ -495,7 +528,7 @@ void UBFFightBotSubsystem::Act(const FScene& Scene)
 	const FVector ToBoss = GetWayToBoss(*Scene.Player, *Scene.Boss);
 	const float ControlYaw = Scene.Controller->GetControlRotation().Yaw;
 	const FBFFightBotAction Action = BFFightBotRules::Decide(MakeView(Scene), Plan, Random);
-	LookToward(Scene, FMath::FindDeltaAngleDegrees(ControlYaw, ToBoss.Rotation().Yaw), Action.bLockOn);
+	LookToward(Scene, FMath::FindDeltaAngleDegrees(ControlYaw, ToBoss.Rotation().Yaw), Action.bLockOn, DeltaSeconds);
 	const FVector Right = FVector::CrossProduct(FVector::UpVector, ToBoss);
 	const FVector Wanted = (ToBoss * Action.Move.X + Right * Action.Move.Y).RotateAngleAxis(-ControlYaw, FVector::UpVector);
 	HoldStick(Scene, BFGameplayTags::InputTag_Move, FVector2D(Wanted.Y, Wanted.X));
@@ -505,12 +538,13 @@ void UBFFightBotSubsystem::Act(const FScene& Scene)
 	HoldButton(Scene, BFGameplayTags::InputTag_Flask, Action.bFlask);
 }
 
-void UBFFightBotSubsystem::LookToward(const FScene& Scene, float YawOff, bool bLockOn)
+void UBFFightBotSubsystem::LookToward(const FScene& Scene, float YawOff, bool bLockOn, float DeltaSeconds)
 {
 	const UInputAction* LockOnAction = FindAction(Scene, BFGameplayTags::InputTag_LockOn);
 	const bool bLockedOn = Scene.Player->GetLockOn()->IsLockedOn();
 	const bool bLooksAway = !bLockedOn && FMath::Abs(YawOff) > LookDegrees;
-	HoldStick(Scene, BFGameplayTags::InputTag_Look_Stick, bLooksAway ? FVector2D(FMath::Sign(YawOff), 0.0) : FVector2D::ZeroVector);
+	LookTilt = bLockedOn ? 0.f : BFFightBotRules::StepLookStick(LookTilt, YawOff, DeltaSeconds);
+	HoldStick(Scene, BFGameplayTags::InputTag_Look_Stick, FVector2D(LookTilt, 0.0));
 	if (LockOnAction && bLockedOn != bLockOn && !bLooksAway && GetNow() >= NextLockOn)
 	{
 		NextLockOn = GetNow() + LockOnPressSeconds;
@@ -520,6 +554,7 @@ void UBFFightBotSubsystem::LookToward(const FScene& Scene, float YawOff, bool bL
 
 void UBFFightBotSubsystem::LetGo(const FScene& Scene)
 {
+	LookTilt = 0.f;
 	HoldStick(Scene, BFGameplayTags::InputTag_Move, FVector2D::ZeroVector);
 	HoldStick(Scene, BFGameplayTags::InputTag_Look_Stick, FVector2D::ZeroVector);
 	for (const FGameplayTag& Button : HeldButtons.Array())

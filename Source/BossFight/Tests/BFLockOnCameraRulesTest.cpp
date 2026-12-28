@@ -84,6 +84,50 @@ bool FBFLockOnPitchLimitTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFLockOnPitchWhilePlayerIsOffViewTest, "BossFight.MovementAndCamera.LockOnPitchStaysSmoothWithPlayerOffView",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+
+bool FBFLockOnPitchWhilePlayerIsOffViewTest::RunTest(const FString& Parameters)
+{
+	using namespace BFLockOnCameraRules;
+	using namespace BFLockOnCameraRulesTestData;
+
+	FBFLockOnPitchQuery Query = MakeFloorQuery();
+	Query.HorizontalHalfTan = 0.6;
+	const double YawStep = 3.0;
+	double Previous = SolvePitch(Query);
+	double LargestStep = 0.0;
+	for (double Yaw = YawStep; Yaw <= 360.0; Yaw += YawStep)
+	{
+		Query.Yaw = Yaw;
+		const double Pitch = SolvePitch(Query);
+		LargestStep = FMath::Max(LargestStep, FMath::Abs(Pitch - Previous));
+		Previous = Pitch;
+	}
+	TestTrue(FString::Printf(TEXT("A full turn of the view past the player never pitches faster than it turns (largest step %.2f)"), LargestStep), LargestStep < YawStep);
+
+	const double InView = 0.9 * FMath::RadiansToDegrees(FMath::Atan(Query.HorizontalHalfTan));
+	const FVector Player = 0.5 * (Query.CapsuleBottom + Query.CapsuleTop);
+	TestTrue(TEXT("With the player in view the check uses the view's own yaw"), FMath::IsNearlyEqual(GetPlayerCheckYaw(Query.CameraLocation, InView, Query.HorizontalHalfTan, Player), InView, 1e-6));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFLockOnReleaseKeepsViewTest, "BossFight.MovementAndCamera.LockOnReleaseKeepsView",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+
+bool FBFLockOnReleaseKeepsViewTest::RunTest(const FString& Parameters)
+{
+	using namespace BFLockOnCameraRules;
+	using namespace BFLockOnCameraRulesTestData;
+
+	FBFLockOnPitchQuery Framed = MakeFloorQuery();
+	Framed.Yaw = 95.0;
+	const FRotator Held(-7.0, 5.0, 0.0);
+	TestTrue(TEXT("A release leaves the view where it was held"), GetRotationWithoutPoint(Held, Framed).Equals(Held, 1e-6));
+	TestTrue(TEXT("A rig that never held a view uses the framing"), GetRotationWithoutPoint({}, Framed).Equals(FRotator(SolvePitch(Framed), Framed.Yaw, 0.0), 1e-6));
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFLockOnRaisedPointTest, "BossFight.MovementAndCamera.LockOnRaisedPoint",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
 
