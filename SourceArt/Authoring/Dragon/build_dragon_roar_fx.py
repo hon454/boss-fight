@@ -40,6 +40,7 @@ DUST_USER = {
     'StreakStretchMax': 3.0, 'StreakLife': 0.8, 'StreakOpacity': 0.5, 'StreakDrag': 3.0,
 }
 DUST_LAYERS = ('Dust', 'Streak')
+# build_dragon_dive_fx.py copies these two into the materials of the dive slam. Run its dust_materials() too after a change here.
 DUST_MATERIAL = {'Brightness': 0.85, 'Desaturate': 0.2, 'FadeDistance': 30.0}
 STREAK_MATERIAL = {**DUST_MATERIAL, 'FadeDistance': 10.0}
 
@@ -107,13 +108,13 @@ def sphere():
 # --- Materials
 
 class _Graph:
-    def __init__(self, name, settings):
-        path = MATERIALS + '/' + name
+    def __init__(self, name, settings, folder=MATERIALS):
+        path = folder + '/' + name
         if EAL.does_asset_exist(path):
             self.material = EAL.load_asset(path)
             MEL.delete_all_material_expressions(self.material)
         else:
-            self.material = AT.create_asset(name, MATERIALS, unreal.Material, unreal.MaterialFactoryNew())
+            self.material = AT.create_asset(name, folder, unreal.Material, unreal.MaterialFactoryNew())
         for key, value in settings.items():
             self.material.set_editor_property(key, value)
 
@@ -185,15 +186,20 @@ return ViewNormal.xy * Screen / EngineScale * (Ring * Size * Strength * Intensit
     return g.finish({'MP_FRONT_MATERIAL': clear, 'MP_REFRACTION': offset}).get_name()
 
 
-def _dust_material(name, texture, values):
-    g = _Graph(name, {'blend_mode': unreal.BlendMode.BLEND_TRANSLUCENT, 'shading_model': unreal.MaterialShadingModel.MSM_UNLIT, 'used_with_niagara_sprites': True})
+def _dust_material(name, texture, values, folder=MATERIALS):
+    # With CameraFadeFrom and CameraFadeLength in values, the dust is gone up to CameraFadeFrom cm in front of the camera and whole
+    # CameraFadeLength cm behind that.
+    g = _Graph(name, {'blend_mode': unreal.BlendMode.BLEND_TRANSLUCENT, 'shading_model': unreal.MaterialShadingModel.MSM_UNLIT, 'used_with_niagara_sprites': True}, folder)
     v = g.values(values)
     cell = g.node('ParticleSubUV', texture=EAL.load_asset(TEXTURES + '/' + texture), blend=True)
     particle = g.node('ParticleColor')
     grey = g.node('Desaturation', {'': g.node('Multiply', {'A': (cell, 'RGB'), 'B': (particle, 'RGB')}), 'Fraction': v['Desaturate']})
     alpha = g.node('Multiply', {'A': (cell, 'A'), 'B': (particle, 'A')})
-    return g.finish({'MP_EMISSIVE_COLOR': g.node('Multiply', {'A': grey, 'B': v['Brightness']}),
-                     'MP_OPACITY': g.node('Multiply', {'A': alpha, 'B': g.node('DepthFade', {'FadeDistance': v['FadeDistance']})})})
+    opacity = g.node('Multiply', {'A': alpha, 'B': g.node('DepthFade', {'FadeDistance': v['FadeDistance']})})
+    if 'CameraFadeFrom' in v:
+        near = g.code('return saturate((PixelZ - From) / Length);', 1, {'PixelZ': g.node('PixelDepth'), 'From': v['CameraFadeFrom'], 'Length': v['CameraFadeLength']})
+        opacity = g.node('Multiply', {'A': opacity, 'B': near})
+    return g.finish({'MP_EMISSIVE_COLOR': g.node('Multiply', {'A': grey, 'B': v['Brightness']}), 'MP_OPACITY': opacity})
 
 
 def dust_materials():

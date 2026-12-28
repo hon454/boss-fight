@@ -4,7 +4,8 @@
 # Run in the editor with Tools\Editor.ps1 python after the editor target is built:
 #   g = {}; exec(open(PATH, encoding='utf-8').read(), g); await g['build'](call_tool)
 # The cue also plays the sound of the impact (build_dragon_sounds.py).
-# A rerun fills the same assets again. The ring of the impact is the landing's (build_dragon_landing_fx.py), and so are the materials.
+# A rerun fills the same assets again. The ring of the impact is the landing's (build_dragon_landing_fx.py). The materials are copies of the
+# roar's dust that go thin in front of the camera (spec Q-135): FX/M_Dragon_DiveSlamDust and FX/M_Dragon_DiveSlamDustStreak.
 import importlib
 import sys
 
@@ -21,6 +22,7 @@ importlib.reload(intro)
 patterns, roar = landing.patterns, landing.roar
 
 SYSTEM, SHAKE, CUE = 'NS_Dragon_DiveSlamDust', 'CS_Dragon_DiveSlam', 'GC_Dragon_DiveSlam'
+DUST = roar.FX + '/M_Dragon_DiveSlamDust'
 # A player who stands still is hit from 8.5 m on the dragon's left to 6.75 m on its right of the line of the dive, measured in PIE every
 # 25 cm (2026-12-24): the pose is not the same on both sides. The dust of the slide covers the same ground.
 HIT_LEFT, HIT_RIGHT = 850.0, 675.0
@@ -32,6 +34,8 @@ LAYERS = {
     'Streak': {'Count': 320, 'RimFrom': 0.6, 'StartFraction': 0.6, 'Inset': 90.0, 'Drag': 20.0, 'Lift': 0.0, 'Size': 240.0, 'Grow': 1.25, 'Life': 1.1, 'Opacity': 0.6},
 }
 SLIDE = {'HalfWidth': (HIT_LEFT + HIT_RIGHT) / 2.0, 'Side': (HIT_LEFT - HIT_RIGHT) / 2.0, 'Rate': 600.0, 'From': 100.0, 'To': 900.0, 'StartFraction': 0.75, 'Inset': 120.0, 'Drag': 6.0, 'Lift': 160.0, 'Size': 170.0, 'Grow': 1.5, 'Life': 1.0, 'Opacity': 0.5}
+# The player's camera stands inside the ring. Dust closer to it than From cm is gone, and dust more than From + Length away is whole.
+CAMERA_FADE = {'CameraFadeFrom': 300.0, 'CameraFadeLength': 700.0}
 # The dive's shake is stronger than the intro roar's for a player next to the impact and fades out with the distance to the dragon's root.
 SHAKE_VALUES = {'duration': 0.9, 'blend_in_time': 0.02, 'blend_out_time': 0.8, 'pitch': (1.6, 11.0), 'yaw': (0.8, 9.0), 'roll': (0.7, 7.0), 'z': (18.0, 12.0)}
 SHAKE_RADII = (2000.0, 6000.0)
@@ -71,9 +75,14 @@ async def _slide(s):
     fade = '%s * %s * (1.0 - %s)' % (user('Opacity'), roar._smooth(0.0, 0.08, age), roar._smooth(0.4, 1.0, age))
     await s.write('Slide', 'ParticleUpdateScript', [('Particles.Color', roar.COLOR, 'float4(1.0, 1.0, 1.0, %s)' % fade), ('Particles.SubImageIndex', roar.FLOAT, age + ' * 63.0'),
                                                     ('Particles.SpriteSize', roar.VECTOR2, 'Particles.SpriteSize * ' + grow)])
-    await s.render('Slide', {'Material': {'refPath': roar.MATERIALS + '/M_Dragon_RoarDust.M_Dragon_RoarDust'}, 'SubImageSize': {'x': 8.0, 'y': 8.0}, 'bSubImageBlend': True,
+    await s.render('Slide', {'Material': {'refPath': '%s.%s' % (DUST, DUST.split('/')[-1])}, 'SubImageSize': {'x': 8.0, 'y': 8.0}, 'bSubImageBlend': True,
                              'SortMode': 'ViewDistance', 'Alignment': 'Unaligned', 'FacingMode': 'FaceCamera', 'PivotInUVSpace': {'x': 0.5, 'y': 0.92}},
                    ('ColorBinding', 'SubImageIndexBinding', 'SpriteSizeBinding', 'VelocityBinding'))
+
+
+def dust_materials():
+    return [roar._dust_material(DUST.split('/')[-1] + end, 'T_Dragon_RoarDust' + end, {**values, **CAMERA_FADE}, roar.FX).get_name()
+            for end, values in (('', roar.DUST_MATERIAL), ('Streak', roar.STREAK_MATERIAL))]
 
 
 async def dust_system(call_tool):
@@ -84,7 +93,7 @@ async def dust_system(call_tool):
     user.update({'Slide' + key: value for key, value in SLIDE.items()})
     await s.reset(user)
     for layer, values in LAYERS.items():
-        await landing._layer(s, layer, values)
+        await landing._layer(s, layer, values, dust=DUST)
     await _slide(s)
     return await s.finish(user['Radius'])
 
@@ -104,4 +113,4 @@ def cue():
 
 
 async def build(call_tool):
-    return {'dust': await dust_system(call_tool), 'shake': intro.build_shake(patterns.CUES, SHAKE, SHAKE_VALUES), 'cue': cue()}
+    return {'materials': dust_materials(), 'dust': await dust_system(call_tool), 'shake': intro.build_shake(patterns.CUES, SHAKE, SHAKE_VALUES), 'cue': cue()}

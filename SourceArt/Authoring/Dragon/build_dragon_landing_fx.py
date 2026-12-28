@@ -33,8 +33,8 @@ LAYERS = {
 FLAT_LAYERS = ('Streak',)
 
 
-async def _layer(s, layer, values, tint=(1.0, 1.0, 1.0)):
-    # tint multiplies the color of the dust's texture.
+async def _layer(s, layer, values, tint=(1.0, 1.0, 1.0), dust=roar.MATERIALS + '/M_Dragon_RoarDust'):
+    # tint multiplies the color of the dust's texture. dust is the path of the puffs' material; that of a flat layer has the same path + 'Streak'.
     def user(name):
         return 'User.' + layer + name
 
@@ -75,10 +75,10 @@ async def _layer(s, layer, values, tint=(1.0, 1.0, 1.0)):
     fade = '%s * %s * (1.0 - %s)' % (user('Opacity'), roar._smooth(0.0, 0.05, age), roar._smooth(0.4, 1.0, age))
     await s.write(layer, 'ParticleUpdateScript', [('Particles.Color', roar.COLOR, 'float4(%s, %s, %s, %s)' % (*tint, fade)), ('Particles.SubImageIndex', roar.FLOAT, age + ' * 63.0'),
                                                   ('Particles.SpriteSize', roar.VECTOR2, 'Particles.SpriteSize * ' + grow)])
-    material = 'M_Dragon_RoarDustStreak' if flat else 'M_Dragon_RoarDust'
+    material = dust + ('Streak' if flat else '')
     look = {'Alignment': 'CustomAlignment', 'FacingMode': 'CustomFacingVector', 'PivotInUVSpace': {'x': 0.5, 'y': 0.5}} if flat else \
         {'Alignment': 'Unaligned', 'FacingMode': 'FaceCamera', 'PivotInUVSpace': {'x': 0.5, 'y': 0.92}}
-    await s.render(layer, {'Material': {'refPath': roar.MATERIALS + '/%s.%s' % (material, material)}, 'SubImageSize': {'x': 8.0, 'y': 8.0}, 'bSubImageBlend': True,
+    await s.render(layer, {'Material': {'refPath': '%s.%s' % (material, material.split('/')[-1])}, 'SubImageSize': {'x': 8.0, 'y': 8.0}, 'bSubImageBlend': True,
                            'SortMode': 'ViewDistance', **look}, ('ColorBinding', 'SubImageIndexBinding', 'SpriteSizeBinding', 'VelocityBinding'))
 
 
