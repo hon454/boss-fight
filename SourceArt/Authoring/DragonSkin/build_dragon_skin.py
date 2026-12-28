@@ -1,4 +1,4 @@
-# Builds the dragon's skin and eyes (Q-107, Q-108, Q-113, Q-118): its textures, the skin nodes of M_Dragon and the values of its two instances.
+# Builds the dragon's skin and eyes (Q-107, Q-108, Q-113, Q-118, Q-130): its textures, the skin nodes of M_Dragon and the values of its two instances.
 # Three steps. The first and the last run in the editor with Tools\Editor.ps1 python, the second with system Python:
 #   1. exec(open(unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_dir())+'SourceArt/Authoring/DragonSkin/build_dragon_skin.py', encoding='utf-8').read())
 #      result = export_dragon_skin()
@@ -7,8 +7,9 @@
 #   3. the exec line again, then: result = build_dragon_skin()
 # To change only the values of the material, run step 3 with build_dragon_skin(textures=False). A list of names imports only those textures.
 # The pictures between the steps stay in context/out/build_dragon_skin/. Content/Fab/UltimateDragonBoss stays as it is.
-# The skin of M_Dragon: stains on the color, then brightness, then tiled detail for close range by the part of the body. A second, larger
-# layer of scales lies where the sculpted skin is flat, and it stays at a distance. The wings are Two Sided Foliage, so light shines through.
+# The skin of M_Dragon: stains on the color, then brightness, then tiled detail for close range by the part of the body. The tiles have no
+# scales, because a tile repeats. The scales are in the textures: SCALE_LOOK in make_dragon_skin_textures.py sets how strong they are, then
+# steps 2 and 3. The wings are Two Sided Foliage, so light shines through.
 # build_dragon_camera_fade.py links the color, the emissive and the specular of the same material. The skin color goes between the texture
 # and the nodes of the camera fade, and the camera fade links its specular to the skin's node when there is one. So the two scripts
 # can run in any order, and again. Every run removes the skin's own nodes and makes them anew. The inside of the body reads the skin color
@@ -36,8 +37,8 @@ SKIN_VALUES = {
     'Horn Brightness': 1.0, 'Color Strength': 1.0,
     'Stain Strength': 1.0, 'Wing Transmission': 1.0,
     # Tiles across the whole UV range. About 23 m of body fit in it.
-    'Detail Scale Tiles': 30.0, 'Detail Leather Tiles': 30.0, 'Detail Horn Tiles': 20.0, 'Large Scale Tiles': 7.0,
-    'Detail Scale Strength': 1.0, 'Detail Leather Strength': 1.1, 'Detail Horn Strength': 0.8, 'Large Scale Strength': 1.3,
+    'Detail Skin Tiles': 23.0, 'Detail Leather Tiles': 30.0, 'Detail Horn Tiles': 20.0,
+    'Detail Skin Strength': 1.0, 'Detail Leather Strength': 1.1, 'Detail Horn Strength': 0.8,
     'Detail Roughness': 0.55, 'Detail Color': 1.0,
     'Detail Fade Start': 600.0, 'Detail Fade End': 3200.0,
     # The user chose these from pictures (Q-113). Pupil Specular is the share of Eye Specular the pupil keeps: a bright floor or sky makes it gray.
@@ -57,19 +58,17 @@ SKIN_SAMPLES = {
 }
 # The wings keep the glow of the original.
 GLOW_TEXTURES = {'Body': SKIN_TEXTURES + '/T_Dragon_Body_E', 'Wing': SKIN_SOURCE + 'T_Dragon_Wing_EM'}
-DETAIL_SAMPLES = {'Detail Scale': 'T_Dragon_Detail_Scale', 'Detail Leather': 'T_Dragon_Detail_Leather', 'Detail Horn': 'T_Dragon_Detail_Horn'}
+DETAIL_SAMPLES = {'Detail Skin': 'T_Dragon_Detail_Skin', 'Detail Leather': 'T_Dragon_Detail_Leather', 'Detail Horn': 'T_Dragon_Detail_Horn'}
 
-# Mean height of the tiles. The roughness and the color move around it, so the detail keeps the brightness.
+# Mean height of the tiles, DETAIL_MEAN in make_dragon_skin_textures.py. The roughness and the color move around it, so the detail keeps the brightness.
 DETAIL_MEAN = '.55'
 # XY: tilt of the normal. Z: height.
 DETAIL_CODE = '''float near = saturate((DetailFadeEnd - Depth) / (DetailFadeEnd - DetailFadeStart));
 near *= near;
-float scale = Parts.g, leather = saturate(Parts.b + Membrane), horn = Parts.r;
-float2 tilt = near * ((Scale.xy * 2 - 1) * scale * DetailScaleStrength + (Leather.xy * 2 - 1) * leather * DetailLeatherStrength + (Horn.xy * 2 - 1) * horn * DetailHornStrength);
-float sum = scale + leather + horn;
-float height = near * saturate(sum) * ((Scale.z * scale + Leather.z * leather + Horn.z * horn) / max(sum, .01) - MEAN);
-float large = Flat * LargeScaleStrength;
-return float3(tilt + (LargeScale.xy * 2 - 1) * large, height + (LargeScale.z - MEAN) * large * .5);'''.replace('MEAN', DETAIL_MEAN)
+float skin = Parts.g, leather = saturate(Parts.b + Membrane), horn = Parts.r;
+float2 tilt = near * ((Skin.xy * 2 - 1) * skin * DetailSkinStrength + (Leather.xy * 2 - 1) * leather * DetailLeatherStrength + (Horn.xy * 2 - 1) * horn * DetailHornStrength);
+float sum = skin + leather + horn;
+return float3(tilt, near * saturate(sum) * ((Skin.z * skin + Leather.z * leather + Horn.z * horn) / max(sum, .01) - MEAN));'''.replace('MEAN', DETAIL_MEAN)
 # The stains must be the same as stain() in make_dragon_skin_textures.py, which keeps the mean brightness.
 SKIN_COLOR_CODE = '''const float3 weights = float3(.2126, .7152, .0722);
 Color = max(0, lerp(dot(Color, weights), Color, ColorStrength)) * lerp(1, HornBrightness, Bone);
@@ -298,12 +297,11 @@ def _build_skin(material):
     graph = _SkinGraph(material)
     texture = {name: graph.sample(name, asset % 'Body', sampler) for name, (asset, sampler) in SKIN_SAMPLES.items()}
     tile = {name: graph.sample(name, asset, 'LINEAR_COLOR', name + ' Tiles') for name, asset in DETAIL_SAMPLES.items()}
-    large = graph.sample('Large Scale', DETAIL_SAMPLES['Detail Scale'], 'LINEAR_COLOR', 'Large Scale Tiles')
     parts, stains, surface = texture['Skin Parts'], texture['Skin Stains'], texture['Skin Surface']
     detail = graph.code(DETAIL_CODE, 3, {
-        'Parts': (parts, 'RGB'), 'Membrane': (parts, 'A'), 'Flat': (stains, 'A'), 'Depth': (graph.node(unreal.MaterialExpressionPixelDepth), ''),
-        'Scale': (tile['Detail Scale'], 'RGB'), 'Leather': (tile['Detail Leather'], 'RGB'), 'Horn': (tile['Detail Horn'], 'RGB'), 'LargeScale': (large, 'RGB'),
-    }, ('Detail Scale Strength', 'Detail Leather Strength', 'Detail Horn Strength', 'Large Scale Strength', 'Detail Fade Start', 'Detail Fade End'))
+        'Parts': (parts, 'RGB'), 'Membrane': (parts, 'A'), 'Depth': (graph.node(unreal.MaterialExpressionPixelDepth), ''),
+        'Skin': (tile['Detail Skin'], 'RGB'), 'Leather': (tile['Detail Leather'], 'RGB'), 'Horn': (tile['Detail Horn'], 'RGB'),
+    }, ('Detail Skin Strength', 'Detail Leather Strength', 'Detail Horn Strength', 'Detail Fade Start', 'Detail Fade End'))
     color = graph.code(SKIN_COLOR_CODE, 3, {'Color': (texture['BaseColor'], 'RGB'), 'Bone': (surface, 'A'), 'Stains': (stains, 'RGB'), 'Detail': (detail, '')},
                        ('Horn Brightness', 'Color Strength', 'Stain Strength', 'Skin Brightness', 'Skin Dark Curve', 'Detail Color'))
     normal = graph.code(SKIN_NORMAL_CODE, 3, {'Normal': (texture['Normal'], 'RGB'), 'Detail': (detail, '')})

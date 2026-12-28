@@ -9,10 +9,12 @@
 #   T_Dragon_<part>_Surface  R occlusion of the grooves, G roughness, B specular scale (0.5 leaves it as it is), A bone: the horns and spikes
 #                            that Horn Brightness changes. R of _Parts also has the teeth and the claws, and misses half of the horns.
 #   T_Dragon_<part>_Parts    R horn and claws, G thick scales, B flesh and belly, A thin membrane.
-#   T_Dragon_<part>_Stains   R ash, G wet, B rust, A flat skin that gets large scales.
+#   T_Dragon_<part>_Stains   R ash, G wet, B rust.
 #   T_Dragon_Body_E          the glow of the original, without the gray haze over the head and fainter in the grooves. None on the eyes: the
 #                            gray there lay over the pupil and the iris, and the material makes their glow from the color (Q-113).
-#   T_Dragon_Detail_*        tiles for close range. R and G normal, B height.
+#   T_Dragon_Detail_*        tiles for close range. R and G normal, B height. None of them has scales: a tile of scales repeats (Q-130).
+# The skin differs by the part of the body (Q-130). The cheeks and the back of the jaw get large scales where the original paints
+# them, the sides of the neck get more of the same kind, the snout gets wrinkles, and the rest stays smooth. They are in _C, _N and _Surface.
 import json
 import pathlib
 import sys
@@ -27,6 +29,7 @@ PARTS = ('Body', 'Wing')    # material slots 0 and 1
 SIZE, COLOR_SIZE, MASK_SIZE, TILE_SIZE = 2048, 4096, 1024, 1024
 LUMINANCE = np.array([0.2126, 0.7152, 0.0722], np.float32)
 MAX_THICKNESS = 200.0       # cm
+DETAIL_MEAN = 0.55          # mean height of the tiles. The same number is in build_dragon_skin.py.
 # The stains are mixed in the material. SKIN_COLOR_CODE in build_dragon_skin.py must say the same. Here they only keep the mean brightness.
 ASH, WET, RUST = ((1.05, 1.0, 0.93), 1.5, 0.034, 0.85), ((0.55, 0.50, 0.48), 0.85), ((1.5, 0.85, 0.55), 0.8)
 # The material lifts what is darker than the first value with the second one, Skin Dark Curve.
@@ -35,6 +38,13 @@ DARK, DARK_CURVE = 0.2, 0.75
 HUE_STRENGTH, HORN_GAIN, SHOULDER_GAIN, BLOTCHES = 1.2, 2.1, 1.275, 0.4
 BRIGHTEST_BONE = 0.42       # linear. Brighter horns burn out in the sun of the arena.
 MOUTH_SHELL = 436           # triangles in the lining of the mouth
+# How strong the large scales and the wrinkles are (Q-130). relief: depth of the grooves in texels of the normal map. groove: how dark they are.
+# line: the pale lines in the grooves, as the original paints them on the head. tone: how much a scale differs from the next one.
+# wrinkle, fold: depth and darkness of the wrinkles of the snout.
+SCALE_LOOKS = {'soft': {'relief': 2.8, 'groove': 0.50, 'line': 0.36, 'tone': 0.38, 'wrinkle': 3.5, 'fold': 0.40},
+               'clear': {'relief': 4.0, 'groove': 0.65, 'line': 0.60, 'tone': 0.55, 'wrinkle': 7.0, 'fold': 0.75}}
+SCALE_LOOK = 'clear'
+SCALE_RADIUS = {'head': (5.5, 9.0), 'neck': (6.5, 17.0)}     # cm, the space around the middle of a scale. It changes slowly over the body.
 
 
 def smooth(edge0, edge1, x):
@@ -167,6 +177,72 @@ def integrate(slope_x, slope_y, covered):
     square[0, 0] = 1
     spectrum = (-1j * fx * np.fft.fft2(slope_x * edge) - 1j * fy * np.fft.fft2(slope_y * edge)) / square
     return np.real(np.fft.ifft2(spectrum)).astype(np.float32)
+
+
+def painted_scales(luminance):
+    # The net of pale lines that the original paints on the head. Returns the lines and the middle of every scale between them.
+    light = blur(luminance, 1.2)
+    around = blur(light, 14)
+    line = smooth(0.05, 0.50, (light - around) / (around + 0.002)) > 0.35
+    pieces, _ = ndimage.label(line, np.ones((3, 3)))
+    sizes = np.bincount(pieces.ravel())
+    sizes[0] = 0
+    net = sizes[pieces] > 240       # the net hangs together, the speckles of the paint do not
+    inside = blur(ndimage.distance_transform_edt(~net), 1.5)
+    return net, (inside > 4) & (inside < 24) & (inside == ndimage.maximum_filter(inside, 17))
+
+
+def grow_scales(position, region, radius, middles, seed):
+    # Scales of uneven size: every texel belongs to the nearest of a set of points. The middles come first. The rest fill the region, as far from
+    # each other as radius says. Returns the distance to the edge of the scale in cm and a random number for the scale.
+    random = np.random.RandomState(seed)
+    inside = np.argwhere(region > 0.02)
+    first = np.argwhere(middles & (region > 0.02))
+    picked = tuple(np.concatenate([first, inside[random.choice(len(inside), 60000)]]).T)
+    points = np.zeros((0, 3), np.float32)
+    for i, (at, space) in enumerate(zip(position[picked], radius[picked])):
+        space = 4.0 if i < len(first) else space
+        if not len(points) or ((points - at) ** 2).sum(1).min() > space * space:
+            points = np.concatenate([points, at[None]])
+    where = region > 0
+    bend = np.stack([Noise(seed + 2 + i)(position[where], 9, 2) for i in range(3)], -1) - 0.5
+    distance, near = cKDTree(points).query(position[where] + bend * 3, k=5)
+    apart = np.linalg.norm(points[near[:, 1:]] - points[near[:, :1]], axis=2)
+    border, own = np.full_like(region, 99), np.full_like(region, 0.5)
+    border[where] = ((distance[:, 1:] ** 2 - distance[:, :1] ** 2) / (2 * np.maximum(apart, 0.1))).min(1)
+    own[where] = random.rand(len(points))[near[:, 0]]
+    return border, own
+
+
+def cheek_spikes(mesh, across, ahead, high):
+    # 1 on the spikes of the cheeks and the jaw. Their tips are the vertices whose edges all run the same way, forward into the head.
+    edges = np.unique(np.sort(np.concatenate([mesh.triangles[:, [i, (i + 1) % 3]] for i in range(3)]), 1), axis=0)
+    edges = edges[edges[:, 0] != edges[:, 1]]
+    run = mesh.positions[edges[:, 1]] - mesh.positions[edges[:, 0]]
+    length = np.linalg.norm(run, axis=1)
+    total, reach, count = np.zeros_like(mesh.positions), np.zeros(len(mesh.positions)), np.zeros(len(mesh.positions))
+    for end, sign in ((0, 1), (1, -1)):
+        np.add.at(total, edges[:, end], sign * run / length[:, None])
+        np.add.at(reach, edges[:, end], length)
+        np.add.at(count, edges[:, end], 1)
+    mean = total / np.maximum(count, 1)[:, None]
+    sharp = np.linalg.norm(mean, axis=1)
+    x, y, z = mesh.positions.T
+    spikes = np.zeros_like(high)
+    for i in np.nonzero((sharp > 0.86) & (mean[:, 1] > 0.6 * sharp) & (x > 0) & (y > 1080) & (y < 1400) & (z > 230) & (z < 400))[0]:
+        axis, size = mean[i] / sharp[i], 3 * reach[i] / count[i]
+        offset = np.dstack([across, ahead, high]) - mesh.positions[i]
+        along = offset @ axis
+        beside = np.linalg.norm(offset - along[..., None] * axis, axis=2) / np.maximum(along + 6, 0.1)
+        spikes = np.maximum(spikes, smooth(size, size * 0.6, along) * smooth(0.75, 0.5, beside) * (along > -6))
+    return spikes
+
+
+def wrinkles(position, seed):
+    # Folds that run along the snout. 0 in a fold, 1 between them.
+    bend = (Noise(seed)(position, 26, 2) - 0.5)[..., None] * np.array([9, 0, 9], np.float32)
+    at = (position + bend) / np.array([1, 5, 1], np.float32)
+    return smooth(0, 0.20, np.abs(Noise(seed + 1)(at, 7.5, 2) - 0.5) * 2) * 0.65 + smooth(0, 0.24, np.abs(Noise(seed + 2)(at, 3.6, 2) - 0.5) * 2) * 0.35
 
 
 def stain(color, ash, wet, rust):
@@ -323,6 +399,34 @@ def make_part(mesh, slot, part):
     save('T_Dragon_%s_Parts' % part, *(resize(m, MASK_SIZE, Image.BOX) for m in (horn, scale, flesh, membrane)))
 
     gain = 1.1 + 0.6 * flat + 0.25 * head
+    if slot == 0:
+        look = SCALE_LOOKS[SCALE_LOOK]
+        # From the nose back: the snout, the cheeks and the jaw behind the mouth, the neck. The brow above the eyes and the spikes stay smooth.
+        ahead, high = -position[..., 1], position[..., 2]
+        bare = (1 - horn) * (1 - membrane) * soft
+        on_head = blur(on(mesh.of_bones('Head', 'Jaw')) & soft, 3)
+        cheek = on_head * bare * smooth(1398, 1360, ahead) * smooth(405, 372, high + (ahead - 1300) * 0.12)
+        cheek = cheek * (1 - cheek_spikes(mesh, np.abs(position[..., 0]), ahead, high))
+        snout = on_head * bare * smooth(1385, 1425, ahead)
+        neck = blur(on(mesh.of_bones('Neck')), 12) * bare * smooth(0.75, 0.35, up) * smooth(-0.85, -0.5, up) * smooth(640, 740, ahead)
+        neck = neck * smooth(2.2, 1.2, energy) * smooth(40, 85, blur(thickness, 4))     # not on the frill
+        # At the size of the color, so that the edges stay sharp at close range.
+        net, middles = painted_scales((color * LUMINANCE).sum(2))
+        there = np.dstack([resize(np.abs(position)[..., i], COLOR_SIZE, Image.BILINEAR) for i in range(3)])
+        scaly = resize(np.maximum(cheek, neck), COLOR_SIZE, Image.BILINEAR)
+        radius = mix(*SCALE_RADIUS['neck'], smooth(0.25, 0.75, Noise(32)(there, 45, 2)))
+        radius = mix(radius, mix(*SCALE_RADIUS['head'], smooth(0.25, 0.75, Noise(33)(there, 25, 2))), resize(on_head, COLOR_SIZE, Image.BILINEAR))
+        border, own = grow_scales(there, scaly, radius, middles, 31)
+        groove = smooth(1.3, 0.2, border) * scaly
+        dome = (1 - np.clip(1 - border / 3.5, 0, 1) ** 3) * scaly
+        on_net = net & (scaly > 0.5)
+        if not on_net.any():
+            raise RuntimeError('No painted net in the scaly parts; its color would turn the whole body black')
+        net_color = np.median(color[on_net], 0)
+        folds = (1 - wrinkles(np.abs(position), 41)) * snout
+        plates = resize(dome, SIZE, Image.BOX) * look['relief'] - folds * look['wrinkle']
+        slope_x, slope_y = slope_x + np.gradient(plates, axis=1), slope_y + np.gradient(plates, axis=0)
+        rough = np.clip(rough + (0.20 * resize(groove, SIZE, Image.BOX) + 0.15 * folds) * look['groove'], 0.12, 0.95)
     nx, ny = -slope_x * gain, -slope_y * gain
     nz = 1 / np.sqrt(1 + nx * nx + ny * ny)
     save('T_Dragon_%s_N' % part, nx * nz * 0.5 + 0.5, ny * nz * 0.5 + 0.5, nz * 0.5 + 0.5)
@@ -334,7 +438,7 @@ def make_part(mesh, slot, part):
     ash = smooth(0.44, 0.57, wide * 0.55 + medium * 0.45 + 0.10 * top - 0.02) * top * bare * (0.45 + 0.55 * peak)
     wet = smooth(0.42, 0.54, wide * 0.35 + medium * 0.65 + 0.08 * down) * smooth(0.2, -0.3, up) * bare * (1 - membrane * 0.7)
     rust = smooth(0.50, 0.60, medium * 0.5 + narrow * 0.5) * gap * soft
-    save('T_Dragon_%s_Stains' % part, *(resize(m, MASK_SIZE, Image.BOX) for m in (ash, wet, rust, flat)))
+    save('T_Dragon_%s_Stains' % part, *(resize(m, MASK_SIZE, Image.BOX) for m in (ash, wet, rust)))
 
     # Color. On the head the paint is a net of scales that is not there, so more of it goes, and the pale smears around the eye with it.
     def full(image):
@@ -344,6 +448,11 @@ def make_part(mesh, slot, part):
     tone = np.median(small[(head > 0.5) & (horn < 0.2) & covered], 0) if slot == 0 else np.zeros(3, np.float32)
     calm = mix(calm, tone * full(1.1 + 0.8 * patches)[..., None], 0.55 * full(head)[..., None])
     painted = mix(color, calm, np.clip(full(skin * (0.62 + 0.33 * head)), 0, 1)[..., None])
+    if slot == 0:
+        shades = 1 + 2 * (own - 0.5) * scaly * look['tone']
+        painted = painted * (shades * (1 - look['groove'] * groove) * full(1 + look['fold'] * (0.4 * snout - 1.2 * folds)))[..., None]
+        # The pale line lies in the middle of its groove and has the color of the painted one.
+        painted = mix(painted, net_color, (smooth(0.6, 0.2, border) * scaly * look['line'])[..., None])
     shade = 1 - 0.62 * gap + 0.55 * peak * (1 - 0.5 * flesh) + 0.85 * worn + (patches - 0.5) * 0.35 * skin
     painted = painted * full(np.where(soft, shade, 1))[..., None]
     grey = (painted * LUMINANCE).sum(2, keepdims=True)
@@ -374,17 +483,15 @@ def make_part(mesh, slot, part):
 def make_tiles():
     x, y = np.meshgrid(np.arange(TILE_SIZE) / TILE_SIZE, np.arange(TILE_SIZE) / TILE_SIZE)
 
-    def cells(seed, count, jitter, stretch=1.0):
-        # Distances to the nearest two points of a jittered honeycomb, in cells, and a random number for the nearest.
+    def cells(seed, count, jitter, stretch):
+        # Distances to the nearest two points of a jittered honeycomb, in cells.
         random = np.random.RandomState(seed)
         grid = np.stack(np.meshgrid(np.arange(count), np.arange(count)), -1).reshape(-1, 2).astype(float)
         grid[:, 0] += 0.5 * (grid[:, 1] % 2)
         points = ((grid + 0.5 + (random.rand(*grid.shape) - 0.5) * jitter) / count) % 1
         around = np.concatenate([points + (i, j) for i in (-1, 0, 1) for j in (-1, 0, 1)])
-        distance, index = cKDTree(around * (1, stretch)).query(np.stack([x, y], -1).reshape(-1, 2) * (1, stretch), k=2)
-        shape = (TILE_SIZE, TILE_SIZE)
-        own = random.rand(len(points))[np.tile(np.arange(len(points)), 9)[index[:, 0]]]
-        return distance[:, 0].reshape(shape) * count, distance[:, 1].reshape(shape) * count, own.reshape(shape)
+        distance, _ = cKDTree(around * (1, stretch)).query(np.stack([x, y], -1).reshape(-1, 2) * (1, stretch), k=2)
+        return (distance.reshape(TILE_SIZE, TILE_SIZE, 2) * count).transpose(2, 0, 1)
 
     def grain(seed, lowest, falloff, stretch=1.0):
         spectrum = np.fft.fft2(np.random.RandomState(seed).randn(TILE_SIZE, TILE_SIZE))
@@ -393,19 +500,23 @@ def make_tiles():
         image = np.real(np.fft.ifft2(spectrum * np.where(k >= lowest, 1 / np.maximum(k, 1) ** falloff, 0)))
         return image / image.std()
 
-    def finish(name, height, sigma, strength):
+    def finish(name, height, sigma, strength, contrast=None):
         height = blur(height, sigma, mode='wrap')
         dx = (np.roll(height, -1, 1) - np.roll(height, 1, 1)) / 2 * strength * TILE_SIZE / 256
         dy = (np.roll(height, -1, 0) - np.roll(height, 1, 0)) / 2 * strength * TILE_SIZE / 256
         z = 1 / np.sqrt(1 + dx * dx + dy * dy)
         low, high = np.percentile(height, [1, 99])
-        save('T_Dragon_Detail_' + name, -dx * z * 0.5 + 0.5, -dy * z * 0.5 + 0.5, np.clip((height - low) / (high - low), 0, 1))
+        height = np.clip((height - low) / (high - low), 0, 1)
+        if contrast:
+            height = (height - height.mean()) * contrast + DETAIL_MEAN
+        save('T_Dragon_Detail_' + name, -dx * z * 0.5 + 0.5, -dy * z * 0.5 + 0.5, height)
 
-    near, second, own = cells(1, 14, 0.55)
-    plate = np.clip((second - near) / 0.42, 0, 1)
-    near2, second2, _ = cells(2, 42, 0.8)
-    finish('Scale', plate ** 0.5 * (0.75 + 0.5 * own) - 0.25 * near ** 2 + 0.10 * np.clip((second2 - near2) / 0.5, 0, 1) * plate + 0.035 * grain(4, 24, 1.2), 1.2, 9)
-    near, second, _ = cells(6, 30, 1.0, 1.6)
+    # Thick skin: pores and fine creases, without cells. It only keeps the smooth parts from a blur at close range.
+    near, second = cells(1, 34, 1.0, 1.3)
+    cracks = np.clip(1 - (second - near) / 0.22, 0, 1) * smooth(-0.6, 0.9, grain(3, 5, 1.8))
+    creases = np.clip(1 - np.abs(grain(2, 16, 1.7)) * 5, 0, 1)
+    finish('Skin', 0.06 * grain(4, 50, 0.9) - 0.40 * cracks - 0.35 * creases, 0.9, 7, 0.75)
+    near, second = cells(6, 30, 1.0, 1.6)
     finish('Leather', 0.8 * np.clip((second - near) / 0.3, 0, 1) ** 0.7 - 0.25 * np.clip(1 - np.abs(grain(7, 6, 1.7, 1.4)) * 2.2, 0, 1) + 0.10 * grain(8, 20, 1.0), 1.3, 5)
     finish('Horn', 0.35 * grain(9, 10, 1.1, 5) + 0.10 * grain(10, 20, 1.0) - 0.5 * np.clip(1 - np.abs(grain(12, 4, 1.6, 3)) * 5, 0, 1), 1.1, 4)
 
