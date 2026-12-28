@@ -9,6 +9,7 @@
 # The death dissolve masters (Materials/DeathDissolve/*_Dissolve) get MF_CameraFade after MF_DeathDissolve.
 # build_player_death_dissolve.py recreates those masters, so run this script again after it.
 # Then run build_sword_blood.py: the sword wears a copy of the opaque master with both.
+# Then run build_cape_embroidery.py: this script links the masked master past the embroidery of the cape.
 # BP_PlayerCharacter wears the _Dissolve material instances at all times (body, weapon, shield), so the fade is always on.
 # GC_Player_DeathDissolve maps each _Dissolve instance to itself, so the cue still finds a dissolve material for every slot.
 # The flask masters are this project's own: the opaque glass and the liquid turn Masked and take the dithered mask, the

@@ -9,7 +9,7 @@
 # Each knight master gets a copy that is Masked and puts MF_DeathDissolve between its last function and the output.
 # Running the script again rebuilds MF_DeathDissolve in place and recreates the masters, instances and cue.
 # build_player_camera_fade.py then has to run again (it adds the camera fade to the masters), and build_sword_blood.py after that (the sword
-# wears a copy of the opaque master).
+# wears a copy of the opaque master) and build_cape_embroidery.py (the embroidery of the cape, in the masked master).
 # Each knight material instance gets a copy whose parent is the copied master or the copied parent instance, so every
 # texture value of the original chain carries over. The original materials are not changed. The copies are brighter than the
 # originals: the knight always wears them, and Maps/Arena is dark. The steel is smoother, so its edges catch the light (spec
