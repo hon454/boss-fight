@@ -27,7 +27,8 @@ VALUES = {
     'claw_sheet_width': 70.0,
     'sheet_margin': 10.0,
     'lifetime': 0.2,
-    'color': unreal.LinearColor(0.7, 0.66, 0.58, 0.4),
+    # At 0.4 the first claw of the rush was only 35 to 59 of 255 levels brighter than the sunlit rock behind it, at 0.65 it is 50 to 75 (spec Q-120).
+    'color': unreal.LinearColor(0.7, 0.66, 0.58, 0.65),
 }
 # The trail is gone where the claws went straight toward or away from the camera and whole where they went across. There the sheet folds
 # into a sharp corner on the screen, though the claws' way is round. The values are the sines of the angles between the two.

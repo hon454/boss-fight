@@ -36,6 +36,9 @@ DUST = {
         'Rim': {'Count': 34, 'RimFrom': 0.15, 'StartFraction': 0.6, 'Inset': 30.0, 'Drag': 6.0, 'Lift': 60.0, 'Size': 58.0, 'Grow': 1.5, 'Life': 0.72, 'Opacity': 0.36},
         'Streak': {'Count': 20, 'RimFrom': 0.1, 'StartFraction': 0.55, 'Inset': 40.0, 'Drag': 7.0, 'Lift': 0.0, 'Size': 100.0, 'Grow': 1.5, 'Life': 0.68, 'Opacity': 0.32}}},
 }
+# The color of the arena's floor, as a factor on the texture's sand (spec Q-120). The dust is unlit, so it is as bright in the shade as in the
+# sun: this is a brightness that both the sunlit and the shaded floor have. The knight's dust has the same (build_player_footstep.py).
+TINT = (0.187, 0.17, 0.122)
 
 # The build measures the size of each system this long after the start, while all of its dust is there, and stops when it is smaller than CHECK_SHARE of
 # the size here. Without its speed or its place the dust still has 87 to 91 % of the size. Measure the sizes again when DUST changes.
@@ -217,7 +220,7 @@ async def dust_system(call_tool, strength):
         user.update({layer + key: value for key, value in layer_values.items() if key != 'Count'})
     await s.reset(user)
     for layer, layer_values in values['Layers'].items():
-        await landing._layer(s, layer, layer_values)
+        await landing._layer(s, layer, layer_values, TINT)
     # After a second the light dust is gone.
     return await s.finish(CHECK_SHARE * CHECK_SIZE[strength], CHECK_AT)
 

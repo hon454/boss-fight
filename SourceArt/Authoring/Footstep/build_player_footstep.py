@@ -36,7 +36,9 @@ DUST_SCALE = {
     ('Default', 'Heavy'): 1.0, ('Default', 'Medium'): 0.6, ('Default', 'Light'): 0.45,
 }
 NO_DEBRIS = {('Dirt', 'Light'), ('Stone', 'Light'), ('Default', 'Heavy'), ('Default', 'Medium'), ('Default', 'Light')}
-DUST_COLOR = {'Stone': (0.35, 0.35, 0.35, 0.5), 'Dirt': (0.36, 0.26, 0.16, 0.5), 'Default': (0.5, 0.5, 0.5, 0.5)}
+# The dust is unlit, so it is as bright in the shade as in the sun. The color of Default is the arena's floor: its hue, and a brightness that
+# both the sunlit and the shaded floor have (spec Q-120). It is half of TINT in build_dragon_ground_fx.py, because the dust doubles it.
+DUST_COLOR = {'Stone': (0.35, 0.35, 0.35, 0.5), 'Dirt': (0.36, 0.26, 0.16, 0.5), 'Default': (0.0935, 0.085, 0.061, 0.5)}
 
 TRACE_LENGTH_CM = 30.0
 MIN_FOOT_INTERVAL_SECONDS = 0.15

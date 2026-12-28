@@ -33,7 +33,8 @@ LAYERS = {
 FLAT_LAYERS = ('Streak',)
 
 
-async def _layer(s, layer, values):
+async def _layer(s, layer, values, tint=(1.0, 1.0, 1.0)):
+    # tint multiplies the color of the dust's texture.
     def user(name):
         return 'User.' + layer + name
 
@@ -61,7 +62,7 @@ async def _layer(s, layer, values):
         'Position Offset': roar._hlsl('%s * User.Ahead + %s * %s + float3(0, 0, %s)' % (ahead, place, user('StartFraction'), height))})
     spawn = [('Particles.Velocity', roar.VECTOR3, '%s * ((1.0 - %s) * %s) + float3(0, 0, %s)' % (place, user('StartFraction'), user('Drag'), lift)),
              ('Particles.Lifetime', roar.FLOAT, '%s * (0.7 + 0.6 * %s)' % (user('Life'), roar._random(6))),
-             ('Particles.Color', roar.COLOR, 'float4(1.0, 1.0, 1.0, 0.0)'), ('Particles.SubImageIndex', roar.FLOAT, '0.0')]
+             ('Particles.Color', roar.COLOR, 'float4(%s, %s, %s, 0.0)' % tint), ('Particles.SubImageIndex', roar.FLOAT, '0.0')]
     if flat:
         spawn += [('Particles.SpriteSize', roar.VECTOR2, 'float2(%s, 2.0 * %s)' % (width, width)), ('Particles.SpriteAlignment', roar.VECTOR3, out),
                   ('Particles.SpriteFacing', roar.VECTOR3, 'float3(0.0, 0.0, 1.0)')]
@@ -72,7 +73,7 @@ async def _layer(s, layer, values):
     age = 'Particles.NormalizedAge'
     grow = '(1.0 + (%s - 1.0) * Engine.DeltaTime / max(Particles.Lifetime, 0.01))' % user('Grow')
     fade = '%s * %s * (1.0 - %s)' % (user('Opacity'), roar._smooth(0.0, 0.05, age), roar._smooth(0.4, 1.0, age))
-    await s.write(layer, 'ParticleUpdateScript', [('Particles.Color', roar.COLOR, 'float4(1.0, 1.0, 1.0, %s)' % fade), ('Particles.SubImageIndex', roar.FLOAT, age + ' * 63.0'),
+    await s.write(layer, 'ParticleUpdateScript', [('Particles.Color', roar.COLOR, 'float4(%s, %s, %s, %s)' % (*tint, fade)), ('Particles.SubImageIndex', roar.FLOAT, age + ' * 63.0'),
                                                   ('Particles.SpriteSize', roar.VECTOR2, 'Particles.SpriteSize * ' + grow)])
     material = 'M_Dragon_RoarDustStreak' if flat else 'M_Dragon_RoarDust'
     look = {'Alignment': 'CustomAlignment', 'FacingMode': 'CustomFacingVector', 'PivotInUVSpace': {'x': 0.5, 'y': 0.5}} if flat else \
