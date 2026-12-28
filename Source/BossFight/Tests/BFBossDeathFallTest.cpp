@@ -3,8 +3,10 @@
 #if WITH_EDITOR && WITH_DEV_AUTOMATION_TESTS
 
 #include "AbilitySystem/BFAbilitySystemComponent.h"
+#include "AbilitySystem/BFBossAttackAbility.h"
 #include "AbilitySystem/BFCombatAttributeSet.h"
 #include "AbilitySystem/BFGameplayTags.h"
+#include "Animation/AnimMontage.h"
 #include "Boss/BFBossAttackDefinition.h"
 #include "Boss/BFBossCombatComponent.h"
 #include "Boss/BFBossDeathFallRules.h"
@@ -47,10 +49,8 @@ bool FBFBossDeathFallRulesTest::RunTest(const FString& Parameters)
 namespace BFBossDeathFallTestData
 {
 	constexpr float TickSeconds = 1.f / 60.f;
-	// The sword then meets the head, which hangs down while the body is 12 m up.
-	constexpr int32 SwingFrame = 80;
-	constexpr int32 SwingHitFrames = 24;
 	constexpr float SwordReach = 110.f;
+	constexpr float MinAirHeight = 700.f;
 
 	enum class ECut : uint8
 	{
@@ -63,6 +63,16 @@ namespace BFBossDeathFallTestData
 	{
 		++GFrameCounter;
 		World.Get()->Tick(LEVELTICK_All, Seconds);
+	}
+
+	float GetHeight(const USkeletalMeshComponent& Mesh, FName Bone)
+	{
+		return Mesh.GetBoneLocation(Bone).Z - Mesh.GetComponentLocation().Z;
+	}
+
+	int32 ToFrames(float Seconds)
+	{
+		return FMath::RoundToInt32(Seconds / TickSeconds);
 	}
 
 	struct FDeathScene
@@ -119,7 +129,14 @@ bool FBFBossDeathFallHitStopTest::RunTest(const FString& Parameters)
 {
 	using namespace BFBossDeathFallTestData;
 
+	const UBFAttackDefinition* Slash = LoadObject<UBFAttackDefinition>(nullptr, TEXT("/Game/_BossFight/Player/Data/DA_Player_AttackLight_1.DA_Player_AttackLight_1"));
+	if (!TestTrue(TEXT("The slash loads with its montage"), Slash && Slash->Montage))
+	{
+		return false;
+	}
+	// The sword reaches the head only where it hangs low while the body is in the air. A jump without an attack shows where it is lowest.
 	FVector HeadAtHit = FVector::ZeroVector;
+	int32 HitFrame = INDEX_NONE;
 	{
 		FBFTestWorld World;
 		FDeathScene Scene;
@@ -127,11 +144,23 @@ bool FBFBossDeathFallHitStopTest::RunTest(const FString& Parameters)
 		{
 			return false;
 		}
-		for (int32 Frame = 0; Frame <= SwingFrame + SwingHitFrames; ++Frame)
+		const USkeletalMeshComponent& Mesh = *Scene.Dragon->GetMesh();
+		const int32 JumpFrames = ToFrames(Scene.Jump->Montage->GetPlayLength());
+		for (int32 Frame = 0; Frame < JumpFrames; ++Frame)
 		{
 			Tick(World);
+			const FVector Head = Mesh.GetBoneLocation(TEXT("Head"));
+			if (GetHeight(Mesh, TEXT("Pelvis")) > MinAirHeight && (HitFrame == INDEX_NONE || Head.Z < HeadAtHit.Z))
+			{
+				HitFrame = Frame;
+				HeadAtHit = Head;
+			}
 		}
-		HeadAtHit = Scene.Dragon->GetMesh()->GetBoneLocation(TEXT("Head"));
+	}
+	const int32 SwingFrame = HitFrame - ToFrames((UBFBossAttackAbility::FindFirstHitWindowStart(*Slash->Montage) - Slash->MontageStartSeconds) / Slash->PlayRate);
+	if (!TestTrue(FString::Printf(TEXT("The jump leaves time to swing before the head hangs lowest in the air (frame %d)"), HitFrame), SwingFrame >= 0))
+	{
+		return false;
 	}
 
 	for (const ECut Cut : { ECut::None, ECut::IntoTheLanding, ECut::BeforeARetry })
@@ -149,8 +178,10 @@ bool FBFBossDeathFallHitStopTest::RunTest(const FString& Parameters)
 		const auto GetLift = [Mesh, &MeshPlace]() { return Mesh->GetRelativeLocation().Z - MeshPlace.Z; };
 		const auto IsDead = [DragonASC]() { return DragonASC->HasMatchingGameplayTag(BFGameplayTags::State_Dead); };
 		DragonASC->SetNumericAttributeBase(UBFCombatAttributeSet::GetHPAttribute(), 1.f);
-		constexpr int32 LastSwingFrame = SwingFrame + 60;
-		for (int32 Frame = 0; Frame < LastSwingFrame && !IsDead(); ++Frame)
+		// The fire of the breath would break the slash. Before the fire only two frames bring the sword to the head, too few to rely on.
+		Scene.Player->GetAbilitySystemComponent()->AddLooseGameplayTag(BFGameplayTags::State_IFrames);
+		const int32 JumpFrames = ToFrames(Scene.Jump->Montage->GetPlayLength());
+		for (int32 Frame = 0; Frame < JumpFrames && !IsDead(); ++Frame)
 		{
 			if (Frame == SwingFrame)
 			{
@@ -160,8 +191,7 @@ bool FBFBossDeathFallHitStopTest::RunTest(const FString& Parameters)
 			}
 			Tick(World);
 		}
-		constexpr float MinAirHeight = 700.f;
-		const float DeathHeight = Mesh->GetBoneLocation(TEXT("Pelvis")).Z - Mesh->GetComponentLocation().Z;
+		const float DeathHeight = GetHeight(*Mesh, TEXT("Pelvis"));
 		if (!TestTrue(FString::Printf(TEXT("%s: the sword kills it in the air (pelvis %.0f cm)"), Name, DeathHeight), IsDead() && DeathHeight > MinAirHeight))
 		{
 			return false;
@@ -170,10 +200,10 @@ bool FBFBossDeathFallHitStopTest::RunTest(const FString& Parameters)
 		// The tree of a dead dragon goes to Dead, which plays the death.
 		Scene.Dragon->GetStateTreeAI()->StartLogic();
 
-		const auto HitStop = [&Scene, DragonASC]()
+		const auto HitStop = [&Scene, DragonASC, Slash]()
 		{
 			FGameplayCueParameters Cue;
-			Cue.SourceObject = LoadObject<UBFAttackDefinition>(nullptr, TEXT("/Game/_BossFight/Player/Data/DA_Player_AttackLight_1.DA_Player_AttackLight_1"));
+			Cue.SourceObject = Slash;
 			Cue.Instigator = Scene.Player;
 			Cue.EffectCauser = Scene.Player;
 			DragonASC->ExecuteGameplayCue(BFGameplayTags::GameplayCue_HitStop, Cue);
@@ -206,9 +236,12 @@ bool FBFBossDeathFallHitStopTest::RunTest(const FString& Parameters)
 			}
 			TestTrue(FString::Printf(TEXT("%s: it is still in the air at the cut (%.2f cm up)"), Name, GetLift()), GetLift() > 0.);
 			HitStop();
-			Tick(World);
-			Tick(World);
-			TestTrue(FString::Printf(TEXT("%s: it lands in the hit stop (%.2f cm up)"), Name, GetLift()), Scene.Dragon->CustomTimeDilation < 1.f && FMath::Abs(GetLift()) < UE_KINDA_SMALL_NUMBER);
+			const auto IsStopped = [&Scene]() { return Scene.Dragon->CustomTimeDilation < 1.f; };
+			for (Seconds = 0.f; Seconds < MaxFallSeconds && IsStopped() && !FMath::IsNearlyZero(GetLift(), UE_KINDA_SMALL_NUMBER); Seconds += TickSeconds)
+			{
+				Tick(World);
+			}
+			TestTrue(FString::Printf(TEXT("%s: it lands in the hit stop (%.2f cm up)"), Name, GetLift()), IsStopped() && FMath::IsNearlyZero(GetLift(), UE_KINDA_SMALL_NUMBER));
 		}
 		for (Seconds = 0.f; Seconds < MaxFallSeconds; Seconds += TickSeconds)
 		{

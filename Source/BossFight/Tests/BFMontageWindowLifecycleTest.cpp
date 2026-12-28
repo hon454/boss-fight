@@ -564,11 +564,10 @@ namespace BFMontageWindowLifecycleTestData
 	}
 }
 
-using namespace BFMontageWindowLifecycleTestData;
-
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFHitGradeDataTest, "BossFight.HitGrades.Data", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
 bool FBFHitGradeDataTest::RunTest(const FString& Parameters)
 {
+	using namespace BFMontageWindowLifecycleTestData;
 	using BFTestMontageWindows::FBFTestMontageWindow;
 	const UClass* HitReactionClass = LoadClass<UBFHitReactionAbility>(nullptr, HitReactionAbilityClassPath);
 	if (!TestNotNull(TEXT("GA_Player_HitReaction loads"), HitReactionClass))
@@ -614,6 +613,7 @@ bool FBFHitGradeDataTest::RunTest(const FString& Parameters)
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFHitGradeMontageTest, "BossFight.HitGrades.GradeMontage", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
 bool FBFHitGradeMontageTest::RunTest(const FString& Parameters)
 {
+	using namespace BFMontageWindowLifecycleTestData;
 	for (const FGradeCase& Case : GetGradeCases())
 	{
 		const FString Path = FString::Printf(TEXT("grade_montage_%s"), *GradeCaseName(Case));
@@ -670,6 +670,7 @@ bool FBFHitGradeMontageTest::RunTest(const FString& Parameters)
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFHitGradeIFramesSpanTest, "BossFight.HitGrades.IFramesSpan", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
 bool FBFHitGradeIFramesSpanTest::RunTest(const FString& Parameters)
 {
+	using namespace BFMontageWindowLifecycleTestData;
 	for (const FGradeCase& Case : GetGradeShapeCases())
 	{
 		const FString Path = FString::Printf(TEXT("iframes_span_%s"), *GradeCaseName(Case));
@@ -733,6 +734,7 @@ bool FBFHitGradeIFramesSpanTest::RunTest(const FString& Parameters)
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFHitGradeHitWhileDownTest, "BossFight.HitGrades.HitWhileDown", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
 bool FBFHitGradeHitWhileDownTest::RunTest(const FString& Parameters)
 {
+	using namespace BFMontageWindowLifecycleTestData;
 	const FGradeCase& Case = GetGradeCases()[0];
 	const FString Path = FString::Printf(TEXT("hit_while_down_%s"), *GradeCaseName(Case));
 	FFixture Fixture;
@@ -790,6 +792,7 @@ bool FBFHitGradeHitWhileDownTest::RunTest(const FString& Parameters)
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFHitGradeRollOpensTest, "BossFight.HitGrades.RollOpens", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
 bool FBFHitGradeRollOpensTest::RunTest(const FString& Parameters)
 {
+	using namespace BFMontageWindowLifecycleTestData;
 	const FGradeCase& Case = GetGradeCases()[0];
 	for (const FGameplayTag& DodgeInput : { FGameplayTag(BFGameplayTags::InputTag_Dodge_DodgeRoll), FGameplayTag(BFGameplayTags::InputTag_Dodge_Backstep) })
 	{
@@ -1352,6 +1355,7 @@ namespace BFMontageWindowLifecycleTestData
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFMontageWindowIFramesTest, "BossFight.MontageWindows.IFrames", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
 bool FBFMontageWindowIFramesTest::RunTest(const FString& Parameters)
 {
+	using namespace BFMontageWindowLifecycleTestData;
 	for (const FIFramesCase& Case : GetIFramesCases())
 	{
 		RunIFramesExit(*this, Case);
@@ -1362,6 +1366,7 @@ bool FBFMontageWindowIFramesTest::RunTest(const FString& Parameters)
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFFollowUpTest, "BossFight.MontageWindows.FollowUp", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
 bool FBFFollowUpTest::RunTest(const FString& Parameters)
 {
+	using namespace BFMontageWindowLifecycleTestData;
 	for (const FFollowUpCase& Case : GetFollowUpCases())
 	{
 		RunFollowUp(*this, Case);

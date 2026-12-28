@@ -190,7 +190,12 @@ namespace BFDragonHitReactionTestData
 						// The floor shadow copies the pose of the mesh.
 						Other->SetComponentTickEnabled(Other == Dragon->GetMesh());
 					});
-					Dragon->FindComponentByClass<UBFBossProjectileComponent>()->SetComponentTickEnabled(false);
+					UBFBossProjectileComponent* Projectiles = Dragon->FindComponentByClass<UBFBossProjectileComponent>();
+					if (!Test.TestNotNull(TEXT("The dragon has a projectile component"), Projectiles))
+					{
+						return false;
+					}
+					Projectiles->SetComponentTickEnabled(false);
 					// The shade on the floor: eight decals that follow the bones.
 					for (UDecalComponent* Decal : TInlineComponentArray<UDecalComponent*>(Dragon))
 					{

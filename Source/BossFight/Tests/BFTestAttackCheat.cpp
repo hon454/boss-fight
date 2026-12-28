@@ -15,12 +15,12 @@
 
 namespace
 {
-	const TCHAR* DamageEffectClassPath = TEXT("/Game/_BossFight/Shared/GE_Damage.GE_Damage_C");
-	const TCHAR* Usage = TEXT("bf.Cheat.TestAttack [interval_s] [attack_power] [front|back|left|right|rotate] [guard_stamina_cost] [small|large] [stagger|smallblow|largeblow|faceplant]. Defaults 2 100 front 30 small stagger. No argument or off stops it.");
+	const TCHAR* TestAttackEffectClassPath = TEXT("/Game/_BossFight/Shared/GE_Damage.GE_Damage_C");
+	const TCHAR* TestAttackUsage = TEXT("bf.Cheat.TestAttack [interval_s] [attack_power] [front|back|left|right|rotate] [guard_stamina_cost] [small|large] [stagger|smallblow|largeblow|faceplant]. Defaults 2 100 front 30 small stagger. No argument or off stops it.");
 
 	TMap<TObjectKey<UWorld>, TWeakObjectPtr<ABFTestHitSweepActor>> Attackers;
 
-	UWorld* FindGameWorld(UWorld* World)
+	UWorld* FindTestAttackWorld(UWorld* World)
 	{
 		if (World && World->IsGameWorld())
 		{
@@ -50,7 +50,7 @@ namespace
 	{
 		APlayerController* Controller = World.GetFirstPlayerController();
 		APawn* Player = Controller ? Controller->GetPawn() : nullptr;
-		UClass* DamageEffectClass = LoadClass<UGameplayEffect>(nullptr, DamageEffectClassPath);
+		UClass* DamageEffectClass = LoadClass<UGameplayEffect>(nullptr, TestAttackEffectClassPath);
 		if (!Player || !DamageEffectClass)
 		{
 			UE_LOG(LogBossFight, Warning, TEXT("BFTestAttack not started player=%s effect=%s"), *GetNameSafe(Player), *GetNameSafe(DamageEffectClass));
@@ -81,19 +81,19 @@ namespace
 
 	FAutoConsoleCommandWithWorldAndArgs TestAttackCommand(
 		TEXT("bf.Cheat.TestAttack"),
-		Usage,
+		TestAttackUsage,
 		FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
 		{
-			UWorld* GameWorld = FindGameWorld(World);
+			UWorld* GameWorld = FindTestAttackWorld(World);
 			if (!GameWorld)
 			{
-				UE_LOG(LogBossFight, Warning, TEXT("BFTestAttack needs a running game world. %s"), Usage);
+				UE_LOG(LogBossFight, Warning, TEXT("BFTestAttack needs a running game world. %s"), TestAttackUsage);
 				return;
 			}
 			const TOptional<BFTestAttackRules::FBFTestAttackCommand> Command = BFTestAttackRules::ParseCommand(Args);
 			if (!Command)
 			{
-				UE_LOG(LogBossFight, Warning, TEXT("BFTestAttack bad arguments. %s"), Usage);
+				UE_LOG(LogBossFight, Warning, TEXT("BFTestAttack bad arguments. %s"), TestAttackUsage);
 				return;
 			}
 			if (Command->bOff)

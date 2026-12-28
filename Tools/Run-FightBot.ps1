@@ -11,7 +11,7 @@
   Exit codes
     0   All fights are done and recorded at the wanted settings.
     1   The game crashed, ended early or left no complete record.
-    2   The run did not start: no package, no commit, -VSync without -Window, or another capture holds the lock.
+    2   The run did not start: no package, no commit, -VSync without -Window, or another capture holds or takes the lock.
     3   The bot got stuck. The record says where ("stall").
     4   The bot never lost, so the death and the retry were not seen.
     5   The fights are done, but not at the wanted resolution, quality, frame rate limit or vertical sync.
@@ -93,20 +93,35 @@ $locks = @(Get-BFRecordingLocks)
 if ($locks.Count -gt 0) { Exit-BF ('Another capture is running: {0}' -f "$(Get-Content -Raw $locks[0].FullName)".Trim()) 2 }
 $lock = Join-Path (Get-BFSharedRoot) 'Notes\RECORDING.lock'
 
-Write-Host "Game: $exe"
-Write-Host "Out: $Out"
-$start = Get-Date
-$game = Start-Process $exe -ArgumentList $argList -PassThru
-# Without the handle, Windows PowerShell 5.1 loses the exit code.
-$null = $game.Handle
+# CreateNew fails when the file is there, so a lock that someone took since the check above stays theirs.
+try { $stream = [System.IO.File]::Open($lock, 'CreateNew', 'Write', 'Read') } catch { Exit-BF ('The capture lock was not taken: {0}' -f $_.Exception.GetBaseException().Message) 2 }
+$game = $null
 $ended = $false
+# False while this script writes the lock. A write that fails can leave the file empty, and it is still this script's.
+$written = $false
 try {
-    [System.IO.File]::WriteAllText($lock, (Get-BFRecordingLockLine -Session 'fight bot' -Workspace $ws.Root -ProcessId $game.Id), $script:BFUtf8NoBom)
+    # The game has no PID yet, so the lock names this script until it does.
+    try {
+        $line = $script:BFUtf8NoBom.GetBytes((Get-BFRecordingLockLine -Session 'fight bot' -Workspace $ws.Root -ProcessId $PID))
+        $stream.Write($line, 0, $line.Length)
+    } finally { $stream.Dispose() }
+    $written = $true
+    Write-Host "Game: $exe"
+    Write-Host "Out: $Out"
+    $start = Get-Date
+    $game = Start-Process $exe -ArgumentList $argList -PassThru
+    # Without the handle, Windows PowerShell 5.1 loses the exit code.
+    $null = $game.Handle
+    $line = Get-BFRecordingLockLine -Session 'fight bot' -Workspace $ws.Root -ProcessId $game.Id
+    $written = $false
+    [System.IO.File]::WriteAllText($lock, $line, $script:BFUtf8NoBom)
+    $written = $true
     # The bot ends a fight after 15 minutes at the latest.
     $ended = $game.WaitForExit((5 + 17 * $Fights) * 60 * 1000)
 } finally {
-    if (-not $game.HasExited) { Stop-Process -Id $game.Id -Force -ErrorAction SilentlyContinue }
-    if ((Test-Path $lock) -and (Get-Content -Raw $lock) -match ('pid {0}\s*$' -f $game.Id)) { Remove-Item $lock }
+    if ($game -and -not $game.HasExited) { Stop-Process -Id $game.Id -Force -ErrorAction SilentlyContinue }
+    $mine = if ($game) { "$PID|$($game.Id)" } else { "$PID" }
+    if ((Test-Path $lock) -and (-not $written -or (Get-Content -Raw $lock) -match ('pid ({0})\s*$' -f $mine))) { Remove-Item $lock }
 }
 $code = if ($ended) { $game.ExitCode } else { $null }
 Write-Host ('Game exit code {0} after {1:N0} s' -f $(if ($ended) { $code } else { '(killed: timeout)' }), ((Get-Date) - $start).TotalSeconds)

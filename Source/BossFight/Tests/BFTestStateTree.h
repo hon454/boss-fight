@@ -51,6 +51,14 @@ namespace BFTestStateTree
 		return Conditions;
 	}
 
+	// The engine marks the field as deprecated because its type changed. This is the new type.
+	inline UE::StateTree::EComparisonOperator GetOperator(const FStateTreeCompareFloatCondition& Compare)
+	{
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		return Compare.Operator;
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	}
+
 	// Where the target stands when the tree picks an attack.
 	struct FBFTestPickRange
 	{
@@ -78,18 +86,19 @@ namespace BFTestStateTree
 			const FBFTestEnterCondition Condition = GetEnterCondition(Tree, State, Index);
 			if (const FStateTreeCompareFloatCondition* Compare = Condition.Node.GetPtr<const FStateTreeCompareFloatCondition>())
 			{
+				const EComparisonOperator Operator = GetOperator(*Compare);
 				const float Limit = static_cast<float>(Condition.Values.Get<const FStateTreeCompareFloatConditionInstanceData>().Right);
 				// Only the signed angle is compared with 0.
-				if (Limit == 0.f && Side == 0.f && !Compare->bInvert && (Compare->Operator == EComparisonOperator::Greater || Compare->Operator == EComparisonOperator::Less))
+				if (Limit == 0.f && Side == 0.f && !Compare->bInvert && (Operator == EComparisonOperator::Greater || Operator == EComparisonOperator::Less))
 				{
-					Side = Compare->Operator == EComparisonOperator::Greater ? 1.f : -1.f;
+					Side = Operator == EComparisonOperator::Greater ? 1.f : -1.f;
 					continue;
 				}
-				if (Compare->bInvert || (Compare->Operator != EComparisonOperator::GreaterOrEqual && Compare->Operator != EComparisonOperator::LessOrEqual))
+				if (Compare->bInvert || (Operator != EComparisonOperator::GreaterOrEqual && Operator != EComparisonOperator::LessOrEqual))
 				{
 					return {};
 				}
-				(Compare->Operator == EComparisonOperator::GreaterOrEqual ? Nearest : Farthest).Add(Limit);
+				(Operator == EComparisonOperator::GreaterOrEqual ? Nearest : Farthest).Add(Limit);
 			}
 			else if (const FBFStateTreeCondition_AbsoluteAngleCompare* Angle = Condition.Node.GetPtr<const FBFStateTreeCondition_AbsoluteAngleCompare>())
 			{

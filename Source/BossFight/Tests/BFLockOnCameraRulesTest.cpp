@@ -22,7 +22,7 @@ namespace BFLockOnCameraRulesTestData
 		return Query;
 	}
 
-	double FractionAt(const FBFLockOnPitchQuery& Query, double Pitch)
+	double VisibleShareAt(const FBFLockOnPitchQuery& Query, double Pitch)
 	{
 		return BFLockOnCameraRules::GetVisibleFraction(Query.CameraLocation, FRotator(Pitch, Query.Yaw, 0.0), Query.VerticalHalfTan, Query.CapsuleBottom, Query.CapsuleTop);
 	}
@@ -66,11 +66,11 @@ bool FBFLockOnPitchLimitTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("The pitch stops at the lower limit"), FMath::IsNearlyEqual(SolvePitch(Free), -60.0, 1e-6));
 
 	const FBFLockOnPitchQuery Floor = MakeFloorQuery();
-	TestTrue(TEXT("The followed pitch shows too little of the player in this setup"), FractionAt(Floor, 24.0) < Floor.MinPlayerVisibleFraction);
+	TestTrue(TEXT("The followed pitch shows too little of the player in this setup"), VisibleShareAt(Floor, 24.0) < Floor.MinPlayerVisibleFraction);
 	const double Solved = SolvePitch(Floor);
 	TestTrue(TEXT("The chosen pitch is below the followed pitch"), Solved < 24.0);
-	TestTrue(TEXT("The chosen pitch keeps the visible share at the floor"), FractionAt(Floor, Solved) >= Floor.MinPlayerVisibleFraction);
-	TestTrue(TEXT("The chosen pitch is the largest that keeps the floor"), FractionAt(Floor, Solved + 0.01) < Floor.MinPlayerVisibleFraction);
+	TestTrue(TEXT("The chosen pitch keeps the visible share at the floor"), VisibleShareAt(Floor, Solved) >= Floor.MinPlayerVisibleFraction);
+	TestTrue(TEXT("The chosen pitch is the largest that keeps the floor"), VisibleShareAt(Floor, Solved + 0.01) < Floor.MinPlayerVisibleFraction);
 
 	FBFLockOnPitchQuery Enough = MakeFloorQuery();
 	Enough.FramedPitch = -20.0;

@@ -121,7 +121,7 @@ namespace BFGameplayTags
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(GameplayCue_Player_GuardBreak, "GameplayCue.Player.GuardBreak", "Hit that breaks the player's guard, physical or fire, executed once when the shield is knocked aside. Holds the guard break SFX.");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(GameplayCue_Player_Flask_Drink, "GameplayCue.Player.Flask.Drink", "One gulp from the Flask. Active from the time the bottle is at the mouth; it holds the drinking SFX, which fades out when the drink is cut off.");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(GameplayCue_Player_Flask_Heal, "GameplayCue.Player.Flask.Heal", "Heal of a Flask, executed once on the frame the HP is restored. Holds the healing VFX and SFX.");
-	UE_DEFINE_GAMEPLAY_TAG_COMMENT(GameplayCue_Dragon_Roar, "GameplayCue.Dragon.Roar", "The dragon's Roar, executed once when the shock wave goes out. Holds the Roar VFX and SFX.");
+	UE_DEFINE_GAMEPLAY_TAG_COMMENT(GameplayCue_Dragon_Roar, "GameplayCue.Dragon.Roar", "The dragon's Roar, executed once when the shock wave goes out. Holds the Roar VFX and the camera shake. The sound is in GameplayCue.Dragon.Voice.Roar.Battle.");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(GameplayCue_Dragon_Breath, "GameplayCue.Dragon.Breath", "The dragon's line fire breath, active while the flame pours from the mouth.");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(GameplayCue_Dragon_FlameSweep, "GameplayCue.Dragon.FlameSweep", "The flame of the dragon's FlameSweep, active while it pours from between the open jaws.");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(GameplayCue_Dragon_BackJumpBreath, "GameplayCue.Dragon.BackJumpBreath", "The fan of flames of the dragon's BackJumpBreath, active while it pours from the mouth above the ground.");

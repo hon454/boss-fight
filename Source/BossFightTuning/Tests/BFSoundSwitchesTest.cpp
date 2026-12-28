@@ -241,6 +241,9 @@ bool FBFSoundSwitchHeardTest::RunTest(const FString& Parameters)
 	{
 		return false;
 	}
+	// The sounds of earlier tests wait in this device, because no game runs. More of them than the device has voices push out the quietest
+	// sound, which is the music that is turned off.
+	World->GetAudioDeviceRaw()->StopAllSounds(true);
 	BFSoundSwitches::Set(EBFSoundSwitch::BGM, true);
 	BFSoundSwitches::Set(EBFSoundSwitch::SFX, true);
 	Run->Music.Reset(UGameplayStatics::CreateSound2D(World, Settings->Sound, 1.f, 1.f, 0.f, nullptr, true, false));

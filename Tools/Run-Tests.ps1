@@ -12,8 +12,8 @@
   4. Runs: UnrealEditor-Cmd.exe <uproject> -ExecCmds="Automation RunTests <Filter>;Quit" -unattended -nullrhi -nosplash
      -nopause -BFSpeaker=0 -abslog=<log> (docs/developing/code-standards/testing.md, the section on running automation tests from the command line).
      The default filter runs in two processes at the same time: BossFight.Dragon and every other group. The groups come
-     from the test names in Source/. Each process also lists every test of the editor, and the run fails when a test ran
-     in no process or in two. -OneProcess runs all in one. The second process has its own Saved folder.
+     from the test names in Source/. Each process also lists every test of the editor, and the run fails when a test with
+     BossFight anywhere in its name ran in no process or in two. -OneProcess runs all in one. The second process has its own Saved folder.
   5. Reads each log: "Found N automation tests" and one "Test Completed. Result={...}" line per test.
   6. Writes <worktree>\context\test-results\<HEAD hash>.json for a full run: the default filter, with the build, on a
      clean worktree. Any other run writes <HEAD hash>-<time>-partial.json, so the full record of the commit stays.
@@ -186,7 +186,8 @@ foreach ($r in $running) {
         $ran += $t.Groups[2].Value
         if ($t.Groups[1].Value -eq 'Success') { $passed++ } else { $failed++; $failedTests += ("{0} ({1})" -f $t.Groups[2].Value, $t.Groups[1].Value) }
     }
-    $listed += @([regex]::Matches($logText, "LogAutomationCommandLine: Display: \t'(BossFight\.[^']*)'") | ForEach-Object { $_.Groups[1].Value })
+    # The filter of one process matches BossFight anywhere in a name, so the list has to be read the same way.
+    $listed += @([regex]::Matches($logText, "(?i)LogAutomationCommandLine: Display: \t'([^\r\n]*BossFight[^\r\n]*)'") | ForEach-Object { $_.Groups[1].Value })
 
     $partReason = $null
     if ($timedOut) { $partReason = "timed out after $TimeoutMinutes min" }
