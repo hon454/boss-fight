@@ -17,6 +17,7 @@
 #include "Boss/BFBossBodyPushOutRules.h"
 #include "Boss/BFBossCombatComponent.h"
 #include "Boss/BFBossHitReactionSettings.h"
+#include "Boss/BFBossProjectileComponent.h"
 #include "Boss/BFBossProjectileDefinition.h"
 #include "Character/BFBossCharacter.h"
 #include "Character/BFPlayerCharacter.h"
@@ -27,11 +28,13 @@
 #include "Combat/BFHitSweepComponent.h"
 #include "Combat/BFLockOnTargeting.h"
 #include "Components/CapsuleComponent.h"
+#include "Components/DecalComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Components/StateTreeAIComponent.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/PlayerController.h"
 #include "GameplayEffect.h"
+#include "HAL/IConsoleManager.h"
 #include "Misc/DataValidation.h"
 #include "PhysicsEngine/BodyInstance.h"
 #include "StateTreeExecutionTypes.h"
@@ -111,11 +114,31 @@ namespace BFDragonHitReactionTestData
 		TSubclassOf<UGameplayEffect> DamageEffect;
 		const UBFAttackDefinition* PlayerAttacks[3] = {};
 		float FrameSeconds = TickSeconds;
-		// Off, the physics bodies take the pose only when a hit reads them. That saves a third of the time of a long run.
-		bool bBodiesFollowPose = true;
+		// For a long run that reads nothing but the pose. The physics bodies take the pose only when a hit reads them, and what is only
+		// seen, heard or shot does not run. The measured numbers stay the same to the last digit (Q-140).
+		bool bPoseOnly = false;
+
+		~FHerd()
+		{
+			if (CuesOff)
+			{
+				CuesOff->Set(CuesOffBefore, ECVF_SetByCode);
+			}
+		}
 
 		bool Spawn(FAutomationTestBase& Test, int32 Count, bool bStartAI = false)
 		{
+			if (bPoseOnly)
+			{
+				// Every hit and every breath of fire would leave decals, sounds and particles that tick.
+				CuesOff = IConsoleManager::Get().FindConsoleVariable(TEXT("AbilitySystem.DisableGameplayCues"));
+				if (!Test.TestNotNull(TEXT("The engine has the switch of the gameplay cues"), CuesOff))
+				{
+					return false;
+				}
+				CuesOffBefore = CuesOff->GetInt();
+				CuesOff->Set(1, ECVF_SetByCode);
+			}
 			UClass* DragonClass = LoadClass<ABFBossCharacter>(nullptr, DragonClassPath);
 			DamageEffect = LoadClass<UGameplayEffect>(nullptr, DamageEffectPath);
 			for (int32 Index = 0; Index < UE_ARRAY_COUNT(PlayerAttacks); ++Index)
@@ -157,7 +180,23 @@ namespace BFDragonHitReactionTestData
 				}
 				Player->GetAbilitySystemComponent()->SetNumericAttributeBase(UBFCombatAttributeSet::GetAttackPowerAttribute(), 100.f);
 				Dragon->GetCharacterMovement()->GravityScale = 0.f;
-				Dragon->GetMesh()->KinematicBonesUpdateType = bBodiesFollowPose ? EKinematicBonesUpdateToPhysics::SkipSimulatingBones : EKinematicBonesUpdateToPhysics::SkipAllBones;
+				if (bPoseOnly)
+				{
+					Dragon->GetMesh()->KinematicBonesUpdateType = EKinematicBonesUpdateToPhysics::SkipAllBones;
+					// The bounds follow every body of the physics asset otherwise, and only drawing reads them.
+					Dragon->GetMesh()->bComponentUseFixedSkelBounds = true;
+					Dragon->ForEachComponent<USkeletalMeshComponent>(false, [Dragon](USkeletalMeshComponent* Other)
+					{
+						// The floor shadow copies the pose of the mesh.
+						Other->SetComponentTickEnabled(Other == Dragon->GetMesh());
+					});
+					Dragon->FindComponentByClass<UBFBossProjectileComponent>()->SetComponentTickEnabled(false);
+					// The shade on the floor: eight decals that follow the bones.
+					for (UDecalComponent* Decal : TInlineComponentArray<UDecalComponent*>(Dragon))
+					{
+						Decal->DestroyComponent();
+					}
+				}
 				SetHP(*Dragon, ManyHP);
 				Anim(Dragon)->SetLookAtTarget(Player);
 				Dragons.Add(Dragon);
@@ -220,7 +259,7 @@ namespace BFDragonHitReactionTestData
 		{
 			ABFBossCharacter* Dragon = Dragons[Index];
 			USkeletalMeshComponent* Mesh = Dragon->GetMesh();
-			if (!bBodiesFollowPose)
+			if (bPoseOnly)
 			{
 				TGuardValue<TEnumAsByte<EKinematicBonesUpdateToPhysics::Type>> Follow(Mesh->KinematicBonesUpdateType, EKinematicBonesUpdateToPhysics::SkipSimulatingBones);
 				Mesh->UpdateKinematicBonesToAnim(Mesh->GetComponentSpaceTransforms(), ETeleportType::TeleportPhysics, false);
@@ -259,6 +298,10 @@ namespace BFDragonHitReactionTestData
 		}
 		// What the flinch moved the bone by: its place on the dragon that was hit from its place on the one that was not.
 		FVector Shift(int32 Index, FName Name) const { return Bone(Index, Name).GetLocation() - Bone(0, Name).GetLocation(); }
+
+	private:
+		IConsoleVariable* CuesOff = nullptr;
+		int32 CuesOffBefore = 0;
 	};
 
 	bool Touches(const ABFBossCharacter& Dragon, const ACharacter& Player, const FVector& Place)
@@ -595,7 +638,7 @@ bool FBFDragonHitReactionAttackTest::RunTest(const FString& Parameters)
 		for (const float Lead : { 0.35f, 0.12f, -0.1f })
 		{
 			FHerd Herd;
-			Herd.bBodiesFollowPose = false;
+			Herd.bPoseOnly = true;
 			if (!Herd.Spawn(*this, PartCount + 1) || !Herd.StartAttack(*this, *Attack, Run.bTakeLink))
 			{
 				return false;
@@ -788,7 +831,7 @@ bool FBFDragonHitReactionKneesTest::RunTest(const FString& Parameters)
 			LeastStruckSide[Leg] = UE_BIG_NUMBER;
 		}
 		FHerd Herd;
-		Herd.bBodiesFollowPose = false;
+		Herd.bPoseOnly = true;
 		if (!Herd.Spawn(*this, StruckCount * PhaseCount + 1) || !Start(Herd))
 		{
 			return false;

@@ -11,13 +11,17 @@
      count), compiles the game target for Shipping. No packaging. A failure ends the run (exit 1) before the tests.
   4. Runs: UnrealEditor-Cmd.exe <uproject> -ExecCmds="Automation RunTests <Filter>;Quit" -unattended -nullrhi -nosplash
      -nopause -BFSpeaker=0 -abslog=<log> (docs/developing/code-standards/testing.md, the section on running automation tests from the command line).
-  5. Reads the log: "Found N automation tests" and one "Test Completed. Result={...}" line per test.
+     The default filter runs in two processes at the same time: BossFight.Dragon and every other group. The groups come
+     from the test names in Source/. Each process also lists every test of the editor, and the run fails when a test ran
+     in no process or in two. -OneProcess runs all in one. The second process has its own Saved folder.
+  5. Reads each log: "Found N automation tests" and one "Test Completed. Result={...}" line per test.
   6. Writes <worktree>\context\test-results\<HEAD hash>.json for a full run: the default filter, with the build, on a
      clean worktree. Any other run writes <HEAD hash>-<time>-partial.json, so the full record of the commit stays.
      The record: worktree, branch, head, clean (no tracked changes and no
      untracked files under Source, Content, Config, Plugins), filter, found, passed, failed, failedTests, exitCode,
-     build, shipping (required, ran, exitCode, seconds), log, started, finished, success.
-  success is true only when found > 0, every found test passed, none failed, the editor exited with 0 and did not
+     build, shipping (required, ran, exitCode, seconds), log, started, finished, success. parts has one entry for each
+     process: name, filter, found, passed, failed, exitCode, timedOut, seconds, log. The numbers above them are the sums.
+  success is true only when found > 0, every found test passed, none failed, every process exited with 0 and did not
   time out. Exit 0 on success, 1 otherwise (Found 0, a failure, a missing line, a timeout). Merge-Item.ps1 reads
   only the record of a full run.
 
@@ -34,7 +38,8 @@ param(
     [string]$MainWorkspace,
     [string]$TargetBranch = 'main',
     [string]$EngineRoot,
-    [int]$TimeoutMinutes = 60
+    [int]$TimeoutMinutes = 60,
+    [switch]$OneProcess
 )
 
 $ErrorActionPreference = 'Stop'
@@ -81,7 +86,7 @@ $rec = [ordered]@{
     found = $null; passed = 0; failed = 0; failedTests = @(); exitCode = $null; timedOut = $false
     build = [ordered]@{ ran = (-not $SkipBuild); exitCode = $null }
     shipping = [ordered]@{ required = ($shippingChanges.Count -gt 0); ran = $false; exitCode = $null; seconds = $null }
-    log = $log; started = $started.ToString('s'); finished = $null; success = $false; reason = $null
+    parts = @(); log = $log; started = $started.ToString('s'); finished = $null; success = $false; reason = $null
 }
 function Save-Record([string]$Reason) {
     $rec.finished = (Get-Date).ToString('s')
@@ -123,39 +128,94 @@ if ($rec.shipping.required) {
 $engine = Get-BFEngineRoot -Project $project -Override $EngineRoot
 $exe = Join-Path $engine 'Engine\Binaries\Win64\UnrealEditor-Cmd.exe'
 if (-not (Test-Path -LiteralPath $exe)) { throw "UnrealEditor-Cmd.exe not found: $exe" }
-$argLine = ('"{0}" -ExecCmds="Automation RunTests {1};Quit" -unattended -nullrhi -nosplash -nopause {3} -abslog="{2}"' -f $project, $Filter, $log, ((Get-BFSoundArgs) -join ' '))
-Write-Host ("Run: {0} {1}" -f $exe, $argLine)
-$proc = Start-Process -FilePath $exe -ArgumentList $argLine -NoNewWindow -PassThru -RedirectStandardOutput $stdout
-$null = $proc.Handle  # Windows PowerShell 5.1 loses ExitCode unless the handle is opened while the process runs.
-if (-not $proc.WaitForExit($TimeoutMinutes * 60 * 1000)) {
-    $rec.timedOut = $true
-    Write-Warning ("No exit after {0} min. Stopping PID {1} (started by this script)." -f $TimeoutMinutes, $proc.Id)
-    try { Stop-Process -Id $proc.Id -Force -ErrorAction Stop } catch { Write-Warning $_.Exception.Message }
+function Get-TestGroups {
+    # The second part of every test name in Source/: Dragon, Smoke, Flow and so on.
+    $names = @(Get-ChildItem -LiteralPath (Join-Path $wt.Path 'Source') -Recurse -Filter '*.cpp' | ForEach-Object {
+        [regex]::Matches([System.IO.File]::ReadAllText($_.FullName), 'IMPLEMENT_\w*AUTOMATION_TEST\w*\([^"]*"BossFight\.(\w+)') | ForEach-Object { $_.Groups[1].Value } })
+    return @($names | Sort-Object -Unique)
 }
-$proc.WaitForExit(30000) | Out-Null
-try { $rec.exitCode = $proc.ExitCode } catch { $rec.exitCode = $null }
 
-# Read the log.
-$logText = ''
-if (Test-Path -LiteralPath $log) { $logText = [System.IO.File]::ReadAllText($log) }
-elseif (Test-Path -LiteralPath $stdout) { $logText = [System.IO.File]::ReadAllText($stdout); $rec.log = $stdout }
-$m = [regex]::Matches($logText, 'Found (\d+) automation tests? based on')
-if ($m.Count -gt 0) { $rec.found = [int]$m[$m.Count - 1].Groups[1].Value }
-elseif ($logText -match 'No automation tests matched') { $rec.found = 0 }
-$results = [regex]::Matches($logText, 'Test Completed\. Result=\{([^}]*)\} Name=\{[^}]*\} Path=\{([^}]*)\}')
-$failedTests = @()
-foreach ($r in $results) {
-    if ($r.Groups[1].Value -eq 'Success') { $rec.passed++ } else { $rec.failed++; $failedTests += ("{0} ({1})" -f $r.Groups[2].Value, $r.Groups[1].Value) }
+$parts = @([ordered]@{ name = 'all'; filter = $Filter })
+if ($Filter -ceq 'BossFight' -and -not $OneProcess) {
+    $rest = @(Get-TestGroups | Where-Object { $_ -cne 'Dragon' })
+    if ($rest.Count -gt 0) {
+        $parts = @([ordered]@{ name = 'dragon'; filter = 'StartsWith:BossFight.Dragon' },
+            [ordered]@{ name = 'rest'; filter = (($rest | ForEach-Object { "StartsWith:BossFight.$_" }) -join '+') })
+    }
 }
+$split = ($parts.Count -gt 1)
+$running = @()
+Test-EditorOpen
+foreach ($part in $parts) {
+    $partLog = if ($split) { $log -replace '\.log$', ('-{0}.log' -f $part.name) } else { $log }
+    $partOut = if ($split) { $stdout -replace '\.stdout\.txt$', ('-{0}.stdout.txt' -f $part.name) } else { $stdout }
+    $list = if ($split) { 'List;' } else { '' }
+    $argLine = ('"{0}" -ExecCmds="Automation {4}RunTests {1};Quit" -unattended -nullrhi -nosplash -nopause {3} -abslog="{2}"' -f $project, $part.filter, $partLog, ((Get-BFSoundArgs) -join ' '), $list)
+    # Two editors of one project write the same settings and temporary files. The part with the smoke test keeps the usual folder.
+    if ($part.name -eq 'dragon') { $argLine += (' -userdir="{0}"' -f (Join-Path $wt.Path 'context\out\tests-user')) }
+    Write-Host ("Run: {0} {1}" -f $exe, $argLine)
+    $proc = Start-Process -FilePath $exe -ArgumentList $argLine -NoNewWindow -PassThru -RedirectStandardOutput $partOut
+    $null = $proc.Handle  # Windows PowerShell 5.1 loses ExitCode unless the handle is opened while the process runs.
+    $running += [pscustomobject]@{ Part = $part; Process = $proc; Log = $partLog; Out = $partOut; Started = (Get-Date); TimedOut = $false }
+}
+$deadline = (Get-Date).AddMinutes($TimeoutMinutes)
+foreach ($r in $running) {
+    if (-not $r.Process.WaitForExit([int][Math]::Max(0, ($deadline - (Get-Date)).TotalMilliseconds))) {
+        $r.TimedOut = $true
+        Write-Warning ("No exit after {0} min. Stopping PID {1} (started by this script)." -f $TimeoutMinutes, $r.Process.Id)
+        try { Stop-Process -Id $r.Process.Id -Force -ErrorAction Stop } catch { Write-Warning $_.Exception.Message }
+    }
+    $r.Process.WaitForExit(30000) | Out-Null
+}
+
+$listed = @(); $ran = @(); $failedTests = @(); $reasons = @(); $found = $null
+foreach ($r in $running) {
+    $timedOut = $r.TimedOut
+    $exitCode = $null; $seconds = $null
+    try { $exitCode = $r.Process.ExitCode; $seconds = [int]($r.Process.ExitTime - $r.Started).TotalSeconds } catch { }
+
+    # Read the log.
+    $logText = ''; $partLog = $r.Log
+    if (Test-Path -LiteralPath $r.Log) { $logText = [System.IO.File]::ReadAllText($r.Log) }
+    elseif (Test-Path -LiteralPath $r.Out) { $logText = [System.IO.File]::ReadAllText($r.Out); $partLog = $r.Out }
+    $partFound = $null; $passed = 0; $failed = 0
+    $m = [regex]::Matches($logText, 'Found (\d+) automation tests? based on')
+    if ($m.Count -gt 0) { $partFound = [int]$m[$m.Count - 1].Groups[1].Value }
+    elseif ($logText -match 'No automation tests matched') { $partFound = 0 }
+    foreach ($t in [regex]::Matches($logText, 'Test Completed\. Result=\{([^}]*)\} Name=\{[^}]*\} Path=\{([^}]*)\}')) {
+        $ran += $t.Groups[2].Value
+        if ($t.Groups[1].Value -eq 'Success') { $passed++ } else { $failed++; $failedTests += ("{0} ({1})" -f $t.Groups[2].Value, $t.Groups[1].Value) }
+    }
+    $listed += @([regex]::Matches($logText, "LogAutomationCommandLine: Display: \t'(BossFight\.[^']*)'") | ForEach-Object { $_.Groups[1].Value })
+
+    $partReason = $null
+    if ($timedOut) { $partReason = "timed out after $TimeoutMinutes min" }
+    elseif ($null -eq $partFound) { $partReason = "no 'Found N automation tests' line in the log" }
+    elseif ($partFound -eq 0) { $partReason = "Found 0: the filter '$($r.Part.filter)' matched no test" }
+    elseif ($failed -gt 0) { $partReason = ("{0} test(s) failed" -f $failed) }
+    elseif ($passed -ne $partFound) { $partReason = ("{0} of {1} found test(s) reported a result" -f $passed, $partFound) }
+    elseif ($exitCode -ne 0) { $partReason = ("the editor exited with {0}" -f $exitCode) }
+    if ($partReason) { $reasons += $(if ($split) { "{0}: {1}" -f $r.Part.name, $partReason } else { $partReason }) }
+
+    if ($null -ne $partFound) { $found = [int]$found + $partFound }
+    $rec.passed += $passed; $rec.failed += $failed
+    if ($timedOut) { $rec.timedOut = $true }
+    # The first exit code that is not 0 stands for the run.
+    if ($null -eq $rec.exitCode -and $rec.parts.Count -eq 0 -or $rec.exitCode -eq 0) { $rec.exitCode = $exitCode }
+    $rec.parts += [ordered]@{ name = $r.Part.name; filter = $r.Part.filter; found = $partFound; passed = $passed; failed = $failed; exitCode = $exitCode; timedOut = $timedOut; seconds = $seconds; log = $partLog }
+}
+$rec.found = $found
 $rec.failedTests = $failedTests
-
-$reason = $null
-if ($rec.timedOut) { $reason = "timed out after $TimeoutMinutes min" }
-elseif ($null -eq $rec.found) { $reason = "no 'Found N automation tests' line in the log" }
-elseif ($rec.found -eq 0) { $reason = "Found 0: the filter '$Filter' matched no test" }
-elseif ($rec.failed -gt 0) { $reason = ("{0} test(s) failed" -f $rec.failed) }
-elseif ($rec.passed -ne $rec.found) { $reason = ("{0} of {1} found test(s) reported a result" -f $rec.passed, $rec.found) }
-elseif ($rec.exitCode -ne 0) { $reason = ("the editor exited with {0}" -f $rec.exitCode) }
+$rec.log = $rec.parts[0].log
+if ($split -and $reasons.Count -eq 0) {
+    $all = @($listed | Sort-Object -Unique)
+    $missed = @($all | Where-Object { $ran -cnotcontains $_ })
+    $twice = @($ran | Group-Object -CaseSensitive | Where-Object { $_.Count -gt 1 } | ForEach-Object { $_.Name })
+    if ($all.Count -eq 0) { $reasons += 'the editor listed no test, so nothing shows that the two processes ran them all' }
+    if ($missed.Count -gt 0) { $reasons += ("{0} test(s) ran in no process: {1}" -f $missed.Count, ($missed -join ', ')) }
+    if ($twice.Count -gt 0) { $reasons += ("{0} test(s) ran in both processes: {1}" -f $twice.Count, ($twice -join ', ')) }
+}
+$reason = if ($reasons.Count -gt 0) { $reasons -join '; ' } else { $null }
 $rec.success = ($null -eq $reason)
 Save-Record $reason
 
