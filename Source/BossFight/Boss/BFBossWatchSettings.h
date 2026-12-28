@@ -4,8 +4,8 @@
 #include "Boss/BFBossLookAtSettings.h"
 #include "BFBossWatchSettings.generated.h"
 
-// How the head follows the target while the boss stands, walks and turns between attacks. It lets go in AlphaBlendOutSeconds when an attack
-// starts.
+// How the head follows the target while the boss stands, walks and turns between attacks, and in an attack after its follow-through
+// (UBFBossAttackDefinition::bWatchAfterFollowThrough). It lets go in AlphaBlendOutSeconds when an attack starts.
 UCLASS(BlueprintType, Const)
 class BOSSFIGHT_API UBFBossWatchSettings : public UBFBossLookAtSettings
 {

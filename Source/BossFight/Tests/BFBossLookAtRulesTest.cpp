@@ -40,6 +40,9 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFBossLookAtMotionTest, "BossFight.Dragon.Look
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFBossLookAtEasedFollowTest, "BossFight.Dragon.LookAt.EasedFollow",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFBossLookAtInAttackTest, "BossFight.Dragon.LookAt.InAttack",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFBossLookAtAnglesTest, "BossFight.Dragon.LookAt.Angles",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
 
@@ -379,6 +382,19 @@ bool FBFBossLookAtMotionTest::RunTest(const FString& Parameters)
 	FBFBossLookAtMotion Nothing = Advance(Released, LetGo, TickSeconds);
 	const float FreshSpeed = FastestInWindow(Nothing, 300);
 	TestTrue(FString::Printf(TEXT("A window that starts from the clip has its own speed (%.2f degrees a second)"), FreshSpeed), FreshSpeed > 1.5f * MaxTurn);
+	return true;
+}
+
+bool FBFBossLookAtInAttackTest::RunTest(const FString& Parameters)
+{
+	using namespace BFBossLookAtRules;
+
+	constexpr float FollowThroughEnd = 2.f;
+	TestFalse(TEXT("An attack that keeps the head on the clip does not watch"), WatchesInAttack(false, FollowThroughEnd + 1.f, FollowThroughEnd));
+	TestFalse(TEXT("Nor does it once its montage is gone"), WatchesInAttack(false, {}, FollowThroughEnd));
+	TestFalse(TEXT("The boss does not watch before the follow-through has ended"), WatchesInAttack(true, FollowThroughEnd - 0.01f, FollowThroughEnd));
+	TestTrue(TEXT("The boss watches from the end of the follow-through"), WatchesInAttack(true, FollowThroughEnd, FollowThroughEnd));
+	TestTrue(TEXT("The boss still watches once the montage is gone"), WatchesInAttack(true, {}, FollowThroughEnd));
 	return true;
 }
 

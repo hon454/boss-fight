@@ -28,13 +28,16 @@ public:
 	// True while the boss stands, walks or turns between attacks and the target lives. False in everything that plays a montage of its own,
 	// such as an attack, the roar, a stagger or the awakening, and off the ground.
 	bool CanWatchTarget() const;
+	// True while only the attack that runs keeps the boss from watching the target. The attack's data says from when on the head watches anyway.
+	// CanWatchTarget stays false through the whole attack: the idle voice goes by it.
+	bool CanWatchTargetInAttack() const;
+
+	// Null between attacks.
+	const UBFBossAttackDefinition* GetCurrentAttack() const;
 
 #if !UE_BUILD_SHIPPING
 	// For the cheats that stop the tree in the middle of the fight.
 	void SetEngagedWithoutTree(bool bEngaged) { bEngagedWithoutTree = bEngaged; }
-
-	// For the fight bot. Null between attacks.
-	const UBFBossAttackDefinition* GetCurrentAttack() const;
 #endif
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat")
@@ -44,5 +47,8 @@ protected:
 	virtual void BeginPlay() override;
 
 private:
+	// What the watch needs in an attack and between attacks.
+	bool IsTargetWatchable() const;
+
 	bool bEngagedWithoutTree = false;
 };

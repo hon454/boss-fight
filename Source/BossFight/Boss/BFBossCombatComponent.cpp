@@ -58,7 +58,6 @@ bool UBFBossCombatComponent::IsAttacking() const
 	return ASC && ASC->HasMatchingGameplayTag(BFGameplayTags::State_Attack);
 }
 
-#if !UE_BUILD_SHIPPING
 const UBFBossAttackDefinition* UBFBossCombatComponent::GetCurrentAttack() const
 {
 	UAbilitySystemComponent* ASC = IsAttacking() ? UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(GetOwner()) : nullptr;
@@ -66,7 +65,6 @@ const UBFBossAttackDefinition* UBFBossCombatComponent::GetCurrentAttack() const
 	const UBFBossAttackAbility* Ability = Spec ? Cast<UBFBossAttackAbility>(Spec->GetPrimaryInstance()) : nullptr;
 	return Ability ? Ability->GetCurrentAttack() : nullptr;
 }
-#endif
 
 bool UBFBossCombatComponent::IsDead() const
 {
@@ -74,13 +72,22 @@ bool UBFBossCombatComponent::IsDead() const
 	return ASC && ASC->HasMatchingGameplayTag(BFGameplayTags::State_Dead);
 }
 
-bool UBFBossCombatComponent::CanWatchTarget() const
+bool UBFBossCombatComponent::IsTargetWatchable() const
 {
 	const ABFBossCharacter* Boss = Cast<ABFBossCharacter>(GetOwner());
 	const UAbilitySystemComponent* TargetASC = UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(GetTarget());
 	return Boss && TargetASC && !TargetASC->HasMatchingGameplayTag(BFGameplayTags::State_Dead)
-		&& IsEngaged() && !Boss->IsInState(BFGameplayTags::State_Awaken) && !IsAttacking() && !IsDead()
-		&& !Boss->GetLocomotion()->IsOtherMontageActive() && Boss->GetCharacterMovement()->IsMovingOnGround();
+		&& IsEngaged() && !Boss->IsInState(BFGameplayTags::State_Awaken) && !IsDead() && Boss->GetCharacterMovement()->IsMovingOnGround();
+}
+
+bool UBFBossCombatComponent::CanWatchTarget() const
+{
+	return IsTargetWatchable() && !IsAttacking() && !CastChecked<ABFBossCharacter>(GetOwner())->GetLocomotion()->IsOtherMontageActive();
+}
+
+bool UBFBossCombatComponent::CanWatchTargetInAttack() const
+{
+	return IsTargetWatchable() && IsAttacking();
 }
 
 bool UBFBossCombatComponent::IsEngaged() const

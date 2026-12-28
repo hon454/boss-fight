@@ -87,6 +87,11 @@ namespace BFBossLookAtRules
 		return Choice.Point.IsSet() ? Choice : FBFBossLookAtChoice();
 	}
 
+	bool WatchesInAttack(bool bWatchAfterFollowThrough, TOptional<float> MontagePosition, float FollowThroughEnd)
+	{
+		return bWatchAfterFollowThrough && (!MontagePosition || *MontagePosition >= FollowThroughEnd);
+	}
+
 	FBFBossLookAtAngles ShownTurn(const FBFBossLookAtMotion& Motion)
 	{
 		return { Motion.Angles.Yaw * Motion.Weight, Motion.Angles.Pitch * Motion.Weight };

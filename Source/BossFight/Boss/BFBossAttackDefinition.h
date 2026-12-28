@@ -75,6 +75,11 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Phases", meta = (ClampMin = 0.0, Units = "s"))
 	float FollowThroughEnd = 0.f;
 
+	// Whether the head watches the target again from FollowThroughEnd on, as it does between attacks. When off, the head stays on the clip until
+	// the attack ends. A look-at window of the montage wins over the watch.
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Phases")
+	bool bWatchAfterFollowThrough = true;
+
 	// How long before the first hit window the facing locks, in montage seconds.
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Tracking", meta = (ClampMin = 0.0, Units = "s"))
 	float FacingLockLead = 0.f;

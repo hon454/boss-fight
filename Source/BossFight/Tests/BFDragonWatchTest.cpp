@@ -21,6 +21,8 @@
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFDragonWatchAttackTest, "BossFight.Dragon.Watch.AttacksAreTheSame",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFDragonWatchRecoveryTest, "BossFight.Dragon.Watch.ComesBackAfterTheFollowThrough",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFDragonWatchStateTest, "BossFight.Dragon.Watch.OnlyBetweenAttacks",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
 
@@ -28,6 +30,7 @@ namespace BFDragonWatchTestData
 {
 	const TCHAR* const DragonClassPath = TEXT("/Game/_BossFight/Dragon/BP_Dragon.BP_Dragon_C");
 	const TCHAR* const WatchPath = TEXT("/Game/_BossFight/Dragon/Data/DA_Dragon_LookAt_Watch.DA_Dragon_LookAt_Watch");
+	const TCHAR* const SwipePath = TEXT("/Game/_BossFight/Dragon/Data/DA_Dragon_Attack_RightClawSwipe.DA_Dragon_Attack_RightClawSwipe");
 	constexpr float TickSeconds = 1.f / 60.f;
 	// Farther apart than a floor of FBFTestWorld::StandOnFloor is wide.
 	constexpr double DragonSpacing = 70000.0;
@@ -155,6 +158,25 @@ namespace BFDragonWatchTestData
 		}
 		return First;
 	}
+
+	float FindLastDanger(const UAnimMontage& Montage)
+	{
+		TArray<FFloatInterval> Intervals;
+		UBFBossAttackAbility::FindAttackIntervals(Montage, Intervals);
+		float Last = -1.f;
+		for (const FFloatInterval& Interval : Intervals)
+		{
+			Last = FMath::Max(Last, Interval.Max);
+		}
+		for (const FAnimNotifyEvent& Notify : Montage.Notifies)
+		{
+			if (Notify.Notify && Notify.Notify->IsA<UBFAnimNotify_BossProjectile>())
+			{
+				Last = FMath::Max(Last, Notify.GetTriggerTime());
+			}
+		}
+		return Last;
+	}
 }
 
 bool FBFDragonWatchAttackTest::RunTest(const FString& Parameters)
@@ -276,6 +298,102 @@ bool FBFDragonWatchAttackTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+bool FBFDragonWatchRecoveryTest::RunTest(const FString& Parameters)
+{
+	using namespace BFDragonWatchTestData;
+
+	// The user picked these two (spec Q-136, 2026-12-28): the head comes down from the sky, or looks down in the middle of the roar.
+	const TSet<FString> StaysOnTheClip = { TEXT("DA_Dragon_Attack_LineBreath"), TEXT("DA_Dragon_Attack_Roar") };
+	constexpr double SamePlace = 0.1;
+	constexpr int32 FramesAfterAttack = 30;
+
+	TSet<FString> Off;
+	for (const UBFBossAttackDefinition* Attack : BFTestBossAttacks::LoadDragonAttacks(*this))
+	{
+		const FString Name = Attack->GetName();
+		if (!Attack->bWatchAfterFollowThrough)
+		{
+			Off.Add(Name);
+		}
+		TestTrue(FString::Printf(TEXT("%s: the follow-through ends after the last strike and the last shot"), *Name), Attack->FollowThroughEnd > FindLastDanger(*Attack->Montage));
+
+		FWatchScene Scene;
+		if (!Scene.Spawn(*this, FVector(1500.0, 800.0, 0.0)))
+		{
+			continue;
+		}
+		Scene.Tick(3);
+		for (int32 Index = 0; Index < Scene.Dragons.Num(); ++Index)
+		{
+			// The same roll for an attack with an optional link.
+			FMath::RandInit(1);
+			TestTrue(FString::Printf(TEXT("%s starts"), *Name), Scene.Dragons[Index]->GetCombat()->StartAttack(Scene.Players[Index], Attack));
+		}
+		const UBFBossAnimInstance* Watching = Scene.Anim(FWatchScene::Watching);
+		const UBFBossAnimInstance* WindowsOnly = Scene.Anim(FWatchScene::WindowsOnly);
+		const UBFBossCombatComponent* Combat = Scene.Dragons[FWatchScene::Watching]->GetCombat();
+		const float FirstDanger = FindFirstDanger(*Attack->Montage);
+		bool bInDanger = false;
+		bool bOver = false;
+		bool bCalmInAttack = false;
+		double Apart = 0.0;
+		float WeightApart = 0.f;
+		float WeightAtOver = -1.f;
+		float WeightAtEnd = -1.f;
+		float LargestDrop = 0.f;
+		float Weight = Watching->LookAtAlpha;
+		for (int32 Frame = 0, After = 0; Frame < 1200 && After < FramesAfterAttack; ++Frame)
+		{
+			Scene.Tick();
+			const bool bAttacking = Combat->IsAttacking();
+			const float Position = Watching->Montage_GetPosition(Attack->Montage);
+			bInDanger |= Position >= FirstDanger;
+			if (!bOver && Position >= Attack->FollowThroughEnd)
+			{
+				bOver = true;
+				WeightAtOver = Weight;
+			}
+			// An attack that keeps the head on the clip keeps it there until it ends.
+			if (bInDanger && bAttacking && (!bOver || !Attack->bWatchAfterFollowThrough))
+			{
+				WeightApart = FMath::Max(WeightApart, FMath::Abs(Watching->LookAtAlpha - WindowsOnly->LookAtAlpha));
+				Apart = FMath::Max(Apart, FVector::Dist(Scene.Bone(FWatchScene::Watching, HeadBone).GetLocation(), Scene.Bone(FWatchScene::WindowsOnly, HeadBone).GetLocation()));
+				for (const FName Bone : BodyBones)
+				{
+					Apart = FMath::Max(Apart, FVector::Dist(Scene.Bone(FWatchScene::Watching, Bone).GetLocation(), Scene.Bone(FWatchScene::WindowsOnly, Bone).GetLocation()));
+				}
+			}
+			if (bOver && Attack->bWatchAfterFollowThrough)
+			{
+				LargestDrop = FMath::Max(LargestDrop, Weight - Watching->LookAtAlpha);
+			}
+			Weight = Watching->LookAtAlpha;
+			if (bAttacking)
+			{
+				bCalmInAttack |= Combat->CanWatchTarget();
+				WeightAtEnd = Weight;
+			}
+			else
+			{
+				++After;
+			}
+		}
+		AddInfo(FString::Printf(TEXT("TABLE recovery|%s|watches=%d|apart_cm=%.4f|weight_at_over=%.2f|weight_at_end=%.2f|largest_drop=%.4f"), *Name, Attack->bWatchAfterFollowThrough ? 1 : 0, Apart,
+			WeightAtOver, WeightAtEnd, LargestDrop));
+		TestTrue(FString::Printf(TEXT("%s reaches the end of its follow-through and ends"), *Name), bOver && !Combat->IsAttacking());
+		TestTrue(FString::Printf(TEXT("%s: the bones are where they are without the watch (%.4f cm)"), *Name, Apart), Apart <= SamePlace);
+		TestEqual(FString::Printf(TEXT("%s: the head turns only for the attack's windows"), *Name), WeightApart, 0.f);
+		TestFalse(FString::Printf(TEXT("%s: the calm that the idle voice waits for does not come before the attack ends"), *Name), bCalmInAttack);
+		if (Attack->bWatchAfterFollowThrough)
+		{
+			TestTrue(FString::Printf(TEXT("%s: the head comes back to the player before the attack ends (weight %.2f)"), *Name, WeightAtEnd), WeightAtEnd > WeightAtOver);
+			TestTrue(FString::Printf(TEXT("%s: the head does not let go again, also as the attack ends (%.4f)"), *Name, LargestDrop), LargestDrop <= UE_KINDA_SMALL_NUMBER);
+		}
+	}
+	TestTrue(FString::Printf(TEXT("The attacks that keep the head on the clip: %s"), *FString::Join(Off, TEXT(", "))), Off.Num() == StaysOnTheClip.Num() && Off.Includes(StaysOnTheClip));
+	return true;
+}
+
 bool FBFDragonWatchStateTest::RunTest(const FString& Parameters)
 {
 	using namespace BFDragonWatchTestData;
@@ -315,6 +433,32 @@ bool FBFDragonWatchStateTest::RunTest(const FString& Parameters)
 	}
 	Scene.Tick();
 	TestTrue(TEXT("The dragon watches again"), Combat->CanWatchTarget());
+
+	// The same states let go in the part of an attack in which the dragon watches again.
+	const UBFBossAttackDefinition* Attack = LoadObject<UBFBossAttackDefinition>(nullptr, SwipePath);
+	if (!TestNotNull(TEXT("The swipe loads"), Attack) || !TestTrue(TEXT("The swipe starts"), Dragon->GetCombat()->StartAttack(Scene.Players[FWatchScene::Watching], Attack)))
+	{
+		return false;
+	}
+	const UBFBossAnimInstance* Anim = Scene.Anim(FWatchScene::Watching);
+	for (int32 Frame = 0; Frame < 600 && Anim->Montage_GetPosition(Attack->Montage) < Attack->FollowThroughEnd; ++Frame)
+	{
+		Scene.Tick();
+	}
+	TestTrue(TEXT("The dragon can watch after the follow-through"), Combat->CanWatchTargetInAttack());
+
+	PlayerASC->AddLooseGameplayTag(BFGameplayTags::State_Dead);
+	TestFalse(TEXT("The dragon lets go of a player that dies in the attack"), Combat->CanWatchTargetInAttack());
+	PlayerASC->RemoveLooseGameplayTag(BFGameplayTags::State_Dead);
+
+	DragonASC->AddLooseGameplayTag(BFGameplayTags::State_Dead);
+	TestFalse(TEXT("A dragon that dies in the attack does not watch"), Combat->CanWatchTargetInAttack());
+	DragonASC->RemoveLooseGameplayTag(BFGameplayTags::State_Dead);
+
+	Dragon->GetCharacterMovement()->SetMovementMode(MOVE_Flying);
+	TestFalse(TEXT("A dragon in the air does not watch in the attack"), Combat->CanWatchTargetInAttack());
+	Dragon->GetCharacterMovement()->SetMovementMode(MOVE_Walking);
+	TestTrue(TEXT("The attack has run on all the while"), Combat->CanWatchTargetInAttack());
 	return true;
 }
 

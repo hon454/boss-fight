@@ -168,7 +168,7 @@ def shapes_list(shapes):
     lst.import_text('(Shapes=(%s))' % ','.join(s.export_text() for s in shapes))
     return lst
 
-def attack(name, montage, hit_attack, shapes, aim=0.0, tracking=(0.0, 0.2), hit_tracking=0.0, follow_through=0.0, window_hits=(), window_shapes=(), link=None, tracking_start=0.0, dive='', aims=(), shockwave='', gathers_turn=False, hit_tracking_end=0.0):
+def attack(name, montage, hit_attack, shapes, aim=0.0, tracking=(0.0, 0.2), hit_tracking=0.0, follow_through=0.0, window_hits=(), window_shapes=(), link=None, tracking_start=0.0, dive='', aims=(), shockwave='', gathers_turn=False, hit_tracking_end=0.0, watch=True):
     a = base.data_asset(unreal.BFBossAttackDefinition, D + '/Data', name)
     a.set_editor_property('montage', montage)
     a.set_editor_property('hit_attack', hit_attack)
@@ -197,6 +197,7 @@ def attack(name, montage, hit_attack, shapes, aim=0.0, tracking=(0.0, 0.2), hit_
     wave.import_text('(%s)' % shockwave)
     a.set_editor_property('shockwave', wave)
     a.set_editor_property('follow_through_end', follow_through)
+    a.set_editor_property('watch_after_follow_through', watch)
     a.set_editor_property('damage_effect', ge_class())
     frm, to, chance = link if link else ('None', 'None', 0.0)
     a.set_editor_property('optional_link_from', frm)
@@ -319,7 +320,7 @@ def cue_notify(name, parent, tag, setup=None):
 ROAR_RATE = 1.25
 ROAR_WINDOW = (0.96, 1.20)
 ROAR_CUE_TIME = 0.96
-ROAR_FOLLOW_THROUGH = 1.60
+ROAR_FOLLOW_THROUGH = 1.60  # The clip is still roaring here, so the head does not watch the player (spec Q-136).
 ROAR_RADIUS = 1500.0  # Q9, a sphere on Root at ground height
 ROAR_HIT = ('DA_Dragon_RoarHit', 0.10, unreal.BFHitGrade.LARGE_BLOW, 80.0)
 
@@ -332,7 +333,7 @@ def roar():
     cue_track(m, executes=[(ROAR_CUE_TIME, 'GameplayCue.Dragon.Roar')])
     n, f, g, c = ROAR_HIT
     h = hit(n, f, g, c)
-    a = attack('DA_Dragon_Attack_Roar', m, h, [shape('Root', ROAR_RADIUS)], follow_through=ROAR_FOLLOW_THROUGH)
+    a = attack('DA_Dragon_Attack_Roar', m, h, [shape('Root', ROAR_RADIUS)], follow_through=ROAR_FOLLOW_THROUGH, watch=False)
     # Its effects: build_dragon_roar_blast_fx.py.
     cue_notify('GC_Dragon_Roar', unreal.GameplayCueNotify_Burst, 'GameplayCue.Dragon.Roar')
     return {'montage': m.get_path_name(), 'length': length, 'attack': a.get_path_name()}
@@ -554,7 +555,7 @@ def fireballs():
 # does not (Q-121). Up and down the head stays where it aimed before the flame, and it never aims lower than at BREATH_NEAREST_PITCH, so the fire
 # always goes far and passes over whoever is under the head (Q-126).
 BREATH_SPEED = 4000.0
-BREATH_FOLLOW_THROUGH_END = 0.40
+BREATH_FOLLOW_THROUGH_END = 0.40  # The dragon roars at the sky after this, so the head does not watch the player (spec Q-136).
 BREATH_HIT = ('DA_Dragon_LineBreathHit', 0.07, unreal.BFHitGrade.STAGGER, 20.0)
 # User.Lifetime sets where the dense flame ends. The spheres stop 2,680 cm from where the flame leaves (BREATH_RANGE + BREATH_SETBACK);
 # at 1.1 the dense flame ends at about 2,670 cm. Seen from above, level flight (2026-12-23): 2,470 cm (1.0), 2,620 cm (1.05),
@@ -692,7 +693,7 @@ def breath():
     look_at_windows(m, [(0.0, kept, FOLLOW, windup_aim), (kept, emit[0], KEEP_POINT, fire_aim), (emit[0], emit[1], FOLLOW_SIDEWAYS, follow_aim)], BREATH_LOOK_AT_ALPHA)
     cue_track(m, actives=[(emit[0], emit[1], 'GameplayCue.Dragon.Breath')])
     flame_cue('Breath')
-    a = attack('DA_Dragon_Attack_LineBreath', m, h, [], tracking=(30.0, 0.2), gathers_turn=True, follow_through=starts[3] + BREATH_FOLLOW_THROUGH_END)
+    a = attack('DA_Dragon_Attack_LineBreath', m, h, [], tracking=(30.0, 0.2), gathers_turn=True, follow_through=starts[3] + BREATH_FOLLOW_THROUGH_END, watch=False)
     return {'montage': m.get_path_name(), 'starts': starts, 'length': length, 'attack': a.get_path_name(), 'projectile': proj.get_path_name()}
 
 # --- FlameSweep (specs Q-037, Q-099). The whole of Skill9 in one montage, split only where its speed changes: the wind-up at 1.2, the

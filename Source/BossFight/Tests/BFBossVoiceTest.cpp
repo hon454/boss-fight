@@ -467,6 +467,19 @@ bool FBFDragonVoiceIdleTest::RunTest(const FString& Parameters)
 	Scene.Tick(0.1f);
 	TestFalse(TEXT("The snarl ends with the attack"), Scene.Voice->GetVoice().IsSet());
 
+	// The head watches the player after the follow-through, but the attack still runs.
+	bool bGrowls = false;
+	for (float Time = 0.f; Time < LongEnough + Attack->Montage->GetPlayLength(); Time += TickSeconds)
+	{
+		if (!Scene.Dragon->GetCombat()->IsAttacking() && !TestTrue(TEXT("The next attack starts"), Scene.Dragon->GetCombat()->StartAttack(Scene.Player, Attack)))
+		{
+			break;
+		}
+		bGrowls |= Scene.WaitForIdleVoice(TickSeconds);
+	}
+	TestFalse(TEXT("Attacks that follow each other leave no growl"), bGrowls);
+	Scene.Dragon->GetAbilitySystemComponent()->CancelAllAbilities();
+
 	TestTrue(TEXT("The dragon growls again"), Scene.WaitForIdleVoice(LongEnough));
 	UAbilitySystemComponent* PlayerASC = Scene.Player->GetAbilitySystemComponent();
 	PlayerASC->AddLooseGameplayTag(BFGameplayTags::State_Dead);

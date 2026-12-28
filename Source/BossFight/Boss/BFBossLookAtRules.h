@@ -20,7 +20,7 @@ enum class EBFBossLookAtSource : uint8
 	Forced,
 	// An attack's look-at window.
 	Window,
-	// The boss is between attacks and watches the target.
+	// The boss watches the target: between attacks, and in an attack after its follow-through.
 	Watch
 };
 
@@ -108,6 +108,9 @@ struct FBFBossLookAtGoal
 namespace BFBossLookAtRules
 {
 	BOSSFIGHT_API FBFBossLookAtChoice ChooseAim(const FBFBossLookAtOptions& Options);
+	// Whether an attack that runs has come to the part where the boss watches again. MontagePosition is unset once the attack's montage is gone, which
+	// is after its end.
+	BOSSFIGHT_API bool WatchesInAttack(bool bWatchAfterFollowThrough, TOptional<float> MontagePosition, float FollowThroughEnd);
 	BOSSFIGHT_API FBFBossLookAtAngles AnglesToTarget(const FVector& PivotLocal, const FVector& TargetLocal);
 	// The direction to aim in from Origin.
 	BOSSFIGHT_API FVector AimDirection(const FVector& OriginLocal, const FVector& TargetLocal, const FBFBossLookAtNearest& Nearest);

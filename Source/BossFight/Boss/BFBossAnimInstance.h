@@ -105,6 +105,7 @@ public:
 private:
 	AActor* ResolveLookAtTarget() const;
 	bool CanWatchTarget() const;
+	TOptional<float> FindMontagePosition(const UAnimMontage* Montage) const;
 	FBFBossLookAtChoice ChooseLookAt(const AActor* Target) const;
 	FBFBossLookAtAngles FindDesiredLookAt(const UBFBossLookAtSettings& Settings, const FVector& Point, const FTransform& ActorTransform, const FVector& PivotWorld);
 	void UpdateLookAt(float DeltaSeconds);
@@ -115,7 +116,7 @@ private:
 	UPROPERTY(EditDefaultsOnly, Category = "Look At")
 	TObjectPtr<const UBFBossLookAtSettings> LookAtSettings;
 
-	// Empty keeps the head on the clip between attacks.
+	// Empty keeps the head on the clip between attacks and after their follow-through.
 	UPROPERTY(EditDefaultsOnly, Category = "Look At")
 	TObjectPtr<const UBFBossWatchSettings> WatchSettings;
 

@@ -28,10 +28,7 @@ public:
 	// True when a roll between 0 and 1 takes a link of the chance.
 	static bool TakesOptionalLink(float Chance, float Roll) { return Roll < Chance; }
 
-#if !UE_BUILD_SHIPPING
-	// For the fight bot.
 	const UBFBossAttackDefinition* GetCurrentAttack() const { return CurrentAttack; }
-#endif
 
 protected:
 	virtual void ActivateAbility(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo, const FGameplayAbilityActivationInfo ActivationInfo, const FGameplayEventData* TriggerEventData) override;

@@ -1,6 +1,7 @@
 #include "Boss/BFBossAnimInstance.h"
 
 #include "Animation/AnimMontage.h"
+#include "Boss/BFBossAttackDefinition.h"
 #include "Boss/BFBossCameraFadeSettings.h"
 #include "Boss/BFBossCombatComponent.h"
 #include "Boss/BFBossMouth.h"
@@ -221,7 +222,26 @@ AActor* UBFBossAnimInstance::ResolveLookAtTarget() const
 bool UBFBossAnimInstance::CanWatchTarget() const
 {
 	const ABFBossCharacter* Boss = Cast<ABFBossCharacter>(GetOwningActor());
-	return Boss && Boss->GetCombat()->CanWatchTarget();
+	if (!Boss)
+	{
+		return false;
+	}
+	const UBFBossCombatComponent& Combat = *Boss->GetCombat();
+	const UBFBossAttackDefinition* Attack = Combat.GetCurrentAttack();
+	if (!Attack)
+	{
+		return Combat.CanWatchTarget();
+	}
+	return Combat.CanWatchTargetInAttack()
+		&& BFBossLookAtRules::WatchesInAttack(Attack->bWatchAfterFollowThrough, FindMontagePosition(Attack->Montage), Attack->FollowThroughEnd);
+}
+
+TOptional<float> UBFBossAnimInstance::FindMontagePosition(const UAnimMontage* Montage) const
+{
+	// Montage_GetPosition does not see a montage that blends out, and the attack ends only after that blend. In the frame the blend is over the
+	// montage is gone and the attack still runs.
+	const int32 Newest = MontageInstances.FindLastByPredicate([Montage](const FAnimMontageInstance* Instance) { return Instance && Instance->Montage == Montage; });
+	return Newest == INDEX_NONE ? TOptional<float>() : MontageInstances[Newest]->GetPosition();
 }
 
 FBFBossLookAtChoice UBFBossAnimInstance::ChooseLookAt(const AActor* Target) const
