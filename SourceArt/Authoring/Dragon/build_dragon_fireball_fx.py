@@ -28,8 +28,12 @@ EMITTER, SPAWN, UPDATE = 'EmitterUpdateScript', 'ParticleSpawnScript', 'Particle
 
 # The hit sphere has radius 100 (build_dragon_patterns_phase1.FIRE_RADIUS). The ball is about 200 cm across and its loose flames reach 260 cm.
 # The user chose a fire that is larger than the hit (2026-12-25).
-# The light renderer reads the particle's color plus ColorAdd, and Particles.LightRadius (unset: 100 cm) times RadiusScale.
+# The light renderer reads the particle's color plus ColorAdd, and Particles.LightRadius (unset: LIGHT_RADIUS cm) times RadiusScale.
 LIGHT = {'RadiusScale': 9.0, 'ColorAdd': {'x': 7.0, 'y': 2.5, 'z': 0.2}}
+LIGHT_RADIUS = 100.0
+# Seconds in which the middle of the ball and its light go out once the ball bursts or reaches the end of its range. An execution state of 0
+# is Active. ColorAdd does not fade with the particle, so the light goes out by its radius.
+GLOW_OUT = 0.06
 
 
 def _plain(o):
@@ -217,7 +221,11 @@ async def _ball(s):
     await _fire_sprites(s, 'Ball', 'saturate(AGE * 8) * saturate((1 - AGE) * 3)', HEAT % 6, '0.7 + 0.5 * AGE', 2)
     # A hot middle behind the flames. It closes the holes between them. It comes up with them, or the ball starts as a bare disc.
     await _single(s, 'Glow', 110.0 * k)
-    await s.write('Glow', UPDATE, {'Color': (COLOR, 'float4(1.8, 0.24, 0.006, 0.9) * saturate(Engine.System.Age * 10)')})
+    # Its particle lives for 1 s, so it outlasts the ball by up to that long. It fades from when the cue stops the system (spec Q-132).
+    await s.write('Glow', SPAWN, {'Out': (FLOAT, '0.0')})
+    await s.write('Glow', UPDATE, {'Out': (FLOAT, 'saturate(Particles.Out + (Engine.Owner.ExecutionState == 0 ? 0.0 : Engine.DeltaTime / %.3f))' % GLOW_OUT)})
+    await s.write('Glow', UPDATE, {'Color': (COLOR, 'float4(1.8, 0.24, 0.006, 0.9) * saturate(Engine.System.Age * 10) * (1 - Particles.Out)'),
+                                   'LightRadius': (FLOAT, '%.1f * (1 - Particles.Out)' % LIGHT_RADIUS)})
     await s.renderer('Glow', {'Material': _path(SPARK), 'SortOrderHint': 1})
     await s.add_renderer('Glow', 'Light', LIGHT)
     await _sparks(s, 150.0, span(0.25, 0.7), span(3.0, 7.0), 70.0 * k, (-1500.0, 300.0), cone=35.0)
