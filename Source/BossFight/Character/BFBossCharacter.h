@@ -14,6 +14,7 @@ class UBFBossDeathFallComponent;
 class UBFBossHitReactionSettings;
 class UBFBossLocomotionComponent;
 class UBFBossVoiceComponent;
+class UBFBossWindComponent;
 class UBFBossWoundComponent;
 class UBFCombatAttributeSet;
 class UBFHitSweepComponent;
@@ -115,6 +116,9 @@ private:
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Boss", meta = (AllowPrivateAccess = true))
 	TObjectPtr<UBFBossWoundComponent> Wounds;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Boss", meta = (AllowPrivateAccess = true))
+	TObjectPtr<UBFBossWindComponent> Wind;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Boss", meta = (AllowPrivateAccess = true))
 	TObjectPtr<UMotionWarpingComponent> MotionWarping;

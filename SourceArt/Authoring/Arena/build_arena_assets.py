@@ -4,9 +4,11 @@
 #   g = {}; exec(open(PATH, encoding='utf-8').read(), g); g['build']()
 #   g['build'](what=('materials',))   -> only the materials: 'textures', 'meshes' and 'materials' are the parts
 # Every material is emptied and filled again in place, so the map keeps its references.
+import importlib
 import json
 import math
 import os
+import sys
 
 import unreal
 
@@ -14,12 +16,19 @@ ROOT = '/Game/_BossFight/Arena'
 PROJECT = unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_dir())
 HERE = PROJECT + 'SourceArt/Authoring/Arena/'
 EXPORT = PROJECT + 'context/out/arena/export/'
+# The dragon's wind moves the sand on the floor and the grass (spec Q-117). Its collection is made by Dragon/build_dragon_wind.py, before this script.
+if PROJECT + 'SourceArt/Authoring/Dragon' not in sys.path:
+    sys.path.insert(0, PROJECT + 'SourceArt/Authoring/Dragon')
+import wind_field
+
+importlib.reload(wind_field)
 # The centre of the arena in the world. The scene's centre is the boundary's (build_dragon_arena.py).
 CENTER = (-1000.0, 0.0, 0.0)
 SMALL_TINTS = {'Stones': (0.78, 0.64, 0.50), 'Rocks': (0.78, 0.64, 0.50), 'Twigs': (0.55, 0.42, 0.32)}
 MIST_ALPHAS = (0.55, 0.45, 0.5, 0.5, 0.3, 0.3, 0.3, 0.3)
 # The mesh that a boss projectile hits is the coarse one that stands in where Nanite does not draw.
 ROCK_FALLBACK_TRIANGLES = 0.02
+TUFT_LEAN, TUFT_TALLEST = 1.1, 75.0
 NODE_COLUMN, NODE_ROW = 400, 250
 
 EAL = unreal.EditorAssetLibrary
@@ -207,6 +216,13 @@ class Graph:
         # The world position is in large-world precision, which a custom expression cannot do arithmetic with.
         return self.node('Multiply', {'A': self.node('TruncateLWC', {'': offset}), 'B': self.constant(0.01)})
 
+    def wind(self):
+        """The parameters of the dragon's wind and what a sum with them needs: the place in the world in cm and the time."""
+        collection = unreal.load_asset(wind_field.COLLECTION)
+        pins = {name: self.node('CollectionParameter', collection=collection, parameter_name=name) for name in wind_field.PARAMETERS}
+        place = self.node('WorldPosition', world_position_shader_offset=unreal.WorldPositionIncludedOffsets.WPT_EXCLUDE_ALL_SHADER_OFFSETS)
+        return {**pins, 'Wp': self.node('TruncateLWC', {'': place}), 'Time': self.node('Time')}
+
     def lay_out(self):
         depth = {}
 
@@ -250,7 +266,7 @@ def floor_material(name, displaced):
     textures = {pin: graph.texture_object('T_' + exported) for pin, exported in
                 {'Macro': 'FloorMacro', 'Height': 'FloorHeight', 'Slope': 'FloorSlope', 'Noise': 'Noise', 'Face': 'RockFace', 'FaceSlope': 'RockFaceSlope',
                  'Gravel': 'Gravel', 'GravelSlope': 'GravelSlope'}.items()}
-    inputs = {'P': place, 'PX': along_x, 'PY': along_y, **textures}
+    inputs = {'P': place, 'PX': along_x, 'PY': along_y, **textures, **graph.wind()}
     if displaced:
         # The height with the displacement in it. The place has none, and the walls of the cracks are nothing but displacement.
         height = graph.node('ComponentMask', {'': graph.metres(CENTER, unreal.WorldPositionIncludedOffsets.WPT_DEFAULT)}, r=False, g=False, b=True, a=False)
@@ -306,6 +322,12 @@ def tuft_material():
                        {'L': local, 'R': graph.node('PerInstanceRandom')}, 3)
     graph.output(color, MP.MP_BASE_COLOR)
     graph.output(graph.constant(0.85), MP.MP_ROUGHNESS)
+    # The dragon's wind bends the tuft from its foot, up to TUFT_LEAN radians. The floor is at 0. The blades shake while it blows.
+    code = '''float2 wind = %s; float speed = length(wind), height = max(Wp.z+5, 0), lean = 1-exp(-speed/450);
+float angle = lean*%.2f*saturate(height/35)*(1+.25*sin(Time*(16+7*R)+R*40+Wp.x*.06+Wp.y*.04));
+return float3(wind/max(speed, 1)*height*sin(angle), -height*(1-cos(angle)));''' % (wind_field.wind('Wp'), TUFT_LEAN)
+    graph.output(graph.code(code, {**graph.wind(), 'R': graph.node('PerInstanceRandom')}, 3), MP.MP_WORLD_POSITION_OFFSET)
+    graph.material.set_editor_property('max_world_position_offset_displacement', TUFT_TALLEST)
     graph.save(USAGE.MATUSAGE_NANITE, USAGE.MATUSAGE_INSTANCED_STATIC_MESHES)
 
 

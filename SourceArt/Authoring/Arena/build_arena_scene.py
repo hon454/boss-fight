@@ -261,8 +261,9 @@ def stop_projectiles(component):
     component.set_collision_response_to_all_channels(unreal.CollisionResponseType.ECR_IGNORE)
 
 
-def add_instances(actor, name, mesh, material, transforms, values=None, cull=0, solid=False):
+def add_instances(actor, name, mesh, material, transforms, values=None, cull=0, solid=False, **properties):
     component = add_component(actor, unreal.InstancedStaticMeshComponent, name)
+    component.set_editor_properties(properties)
     component.set_editor_property('mobility', unreal.ComponentMobility.STATIC)
     component.set_static_mesh(unreal.load_asset(ASSETS['mesh_path'](mesh)))
     component.set_material(0, unreal.load_asset(ASSETS['material_path'](material)))
@@ -373,8 +374,10 @@ def place_scatter(scene):
             rows = json.load(file)
         kind = name[1:-2]
         material = {'Stone': 'MI_Arena_Stones' if int(name[-1]) < 5 else 'MI_Arena_Rocks', 'Tuft': 'M_Arena_Tuft', 'Twig': 'MI_Arena_Twigs'}[kind]
+        # The wind bends the grass (spec Q-117). Its shadow stays still: a moving one would draw the cached shadows of all the lights again.
+        still = {'shadow_cache_invalidation_behavior': unreal.ShadowCacheInvalidationBehavior.STATIC} if kind == 'Tuft' else {}
         counts[name] = add_instances(actor, name[1:], 'SM_' + name, material,
-                                     [transform((row[0], row[1], row[2] + SCATTER_LIFT), row[3:7], [row[7]] * 3) for row in rows], cull=SCATTER_CULL[kind])
+                                     [transform((row[0], row[1], row[2] + SCATTER_LIFT), row[3:7], [row[7]] * 3) for row in rows], cull=SCATTER_CULL[kind], **still)
     return counts
 
 

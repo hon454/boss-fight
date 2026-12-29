@@ -15,6 +15,7 @@
 #include "Boss/BFBossLocomotionComponent.h"
 #include "Boss/BFBossProjectileComponent.h"
 #include "Boss/BFBossVoiceComponent.h"
+#include "Boss/BFBossWindComponent.h"
 #include "Boss/BFBossWoundComponent.h"
 #include "BossFight.h"
 #include "Combat/BFAttackDefinition.h"
@@ -45,6 +46,7 @@ ABFBossCharacter::ABFBossCharacter(const FObjectInitializer& ObjectInitializer)
 	ClawTrail->SetupAttachment(GetMesh());
 	Voice = CreateDefaultSubobject<UBFBossVoiceComponent>(TEXT("Voice"));
 	Wounds = CreateDefaultSubobject<UBFBossWoundComponent>(TEXT("Wounds"));
+	Wind = CreateDefaultSubobject<UBFBossWindComponent>(TEXT("Wind"));
 	MotionWarping = CreateDefaultSubobject<UMotionWarpingComponent>(TEXT("MotionWarping"));
 	AIControllerClass = ABFBossAIController::StaticClass();
 
@@ -149,6 +151,7 @@ void ABFBossCharacter::ResetForRetry()
 	HitSweep->StopHitWindow();
 	ClawTrail->ClearTrail();
 	Wounds->ResetForRetry();
+	Wind->ResetForRetry();
 	if (UBFBossProjectileComponent* Projectiles = FindComponentByClass<UBFBossProjectileComponent>())
 	{
 		Projectiles->ClearAll();

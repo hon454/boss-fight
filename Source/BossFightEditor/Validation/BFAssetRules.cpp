@@ -73,6 +73,7 @@ const TArray<FBFAssetPrefix>& BFAssetRules::GetAssetPrefixes()
 		{ { TEXT("/Script/PhysicsCore"), TEXT("PhysicalMaterial") }, TEXT("PM_") },
 		{ { TEXT("/Script/Niagara"), TEXT("NiagaraSystem") }, TEXT("NS_") },
 		{ { TEXT("/Script/Niagara"), TEXT("NiagaraDataChannelAsset") }, TEXT("NDC_") },
+		{ { TEXT("/Script/Niagara"), TEXT("NiagaraParameterCollection") }, TEXT("NPC_") },
 		{ { TEXT("/Script/LevelSequence"), TEXT("LevelSequence") }, TEXT("LS_") },
 		{ { TEXT("/Script/Engine"), TEXT("SoundWave") }, TEXT("SW_") },
 		{ { TEXT("/Script/MetasoundEngine"), TEXT("MetaSoundSource") }, TEXT("MS_") },
