@@ -1,6 +1,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Player/BFIntroRules.h"
 
 struct FRandomStream;
 
@@ -68,6 +69,10 @@ namespace BFFightBotRules
 	constexpr float HitchMs = 33.3f;
 	constexpr double BossHPStandsSeconds = 90.0;
 	constexpr double LongestFightSeconds = 15.0 * 60.0;
+	constexpr double ActAfterClearSeconds = 0.75;
+
+	// Like a player, the bot first sees the whole screen: it acts this long after the opening and the intro are clear. Ask in every frame.
+	BOSSFIGHTTUNING_API bool CanAct(float OpeningDarkness, EBFIntroPhase IntroPhase, double Now, TOptional<double>& ClearSince);
 
 	BOSSFIGHTTUNING_API FBFFightBotAction Decide(const FBFFightBotView& View, FBFFightBotPlan& Plan, FRandomStream& Random);
 

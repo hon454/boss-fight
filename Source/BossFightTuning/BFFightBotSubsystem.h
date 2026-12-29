@@ -122,6 +122,9 @@ private:
 	double BossHPFellAt = 0.0;
 	double NextLockOn = 0.0;
 	float LookTilt = 0.f;
+	// Unset while the opening or the intro covers the screen.
+	TOptional<double> ScreenClearSince;
+	bool bHasMoved = false;
 	double LastFrameStart = 0.0;
 	TSet<FGameplayTag> HeldButtons;
 

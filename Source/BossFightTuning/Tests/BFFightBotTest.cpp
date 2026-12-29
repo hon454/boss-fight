@@ -12,6 +12,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFFightBotNumbersTest, "BossFight.Tuning.Fight
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFFightBotCountsTest, "BossFight.Tuning.FightBot.Counts", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFFightBotEndsTest, "BossFight.Tuning.FightBot.StallAndLoss", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFFightBotActionsTest, "BossFight.Tuning.FightBot.Actions", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFFightBotWaitTest, "BossFight.Tuning.FightBot.WaitsForTheFade", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFFightBotLookTest, "BossFight.Tuning.FightBot.TurnsSmoothly", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
 
 namespace BFFightBotTestData
@@ -149,6 +150,26 @@ bool FBFFightBotActionsTest::RunTest(const FString& Parameters)
 	const FBFFightBotAction LockedOff = BFFightBotRules::Decide(Behind, Plan, Random);
 	TestTrue(TEXT("At the body it ends the lock-on first, then strikes the part behind it"), !LockedOn.bLockOn && !LockedOn.bAttack && LockedOff.bAttack && LockedOff.Move.X < 0.0);
 	TestEqual(TEXT("A bot that holds its attacks never attacks"), Fight(false, true).Attacks, 0);
+	return true;
+}
+
+bool FBFFightBotWaitTest::RunTest(const FString& Parameters)
+{
+	using namespace BFFightBotRules;
+	TOptional<double> ClearSince;
+	TestFalse(TEXT("It waits while the opening is black"), CanAct(1.f, EBFIntroPhase::Waiting, 10.0, ClearSince));
+	TestFalse(TEXT("A long opening does not count"), CanAct(0.01f, EBFIntroPhase::Waiting, 20.0, ClearSince));
+	TestFalse(TEXT("The wait begins in the first clear frame"), CanAct(0.f, EBFIntroPhase::Waiting, 30.0, ClearSince));
+	TestFalse(TEXT("It still waits just before the end"), CanAct(0.f, EBFIntroPhase::Waiting, 30.0 + ActAfterClearSeconds - 0.01, ClearSince));
+	TestTrue(TEXT("Then it acts, with the intro still to come"), CanAct(0.f, EBFIntroPhase::Waiting, 30.0 + ActAfterClearSeconds, ClearSince));
+
+	for (const EBFIntroPhase Phase : { EBFIntroPhase::FadingOut, EBFIntroPhase::Playing, EBFIntroPhase::Ending, EBFIntroPhase::Black, EBFIntroPhase::FadingIn })
+	{
+		TestFalse(FString::Printf(TEXT("It waits in the intro phase %d"), static_cast<int32>(Phase)), CanAct(0.f, Phase, 40.0 + static_cast<int32>(Phase), ClearSince));
+	}
+	TestFalse(TEXT("The end of the intro begins the wait anew"), CanAct(0.f, EBFIntroPhase::Done, 50.0, ClearSince));
+	TestTrue(TEXT("Then it acts in the fight"), CanAct(0.f, EBFIntroPhase::Done, 50.0 + ActAfterClearSeconds, ClearSince));
+	TestFalse(TEXT("The opening of a retry stops it"), CanAct(1.f, EBFIntroPhase::Done, 60.0, ClearSince));
 	return true;
 }
 

@@ -41,6 +41,20 @@ namespace
 	}
 }
 
+bool BFFightBotRules::CanAct(float OpeningDarkness, EBFIntroPhase IntroPhase, double Now, TOptional<double>& ClearSince)
+{
+	if (OpeningDarkness > 0.f || BFIntroRules::IsRunning(IntroPhase))
+	{
+		ClearSince.Reset();
+		return false;
+	}
+	if (!ClearSince)
+	{
+		ClearSince = Now;
+	}
+	return Now - *ClearSince >= ActAfterClearSeconds;
+}
+
 FBFFightBotAction BFFightBotRules::Decide(const FBFFightBotView& View, FBFFightBotPlan& Plan, FRandomStream& Random)
 {
 	const bool bSprinted = Plan.bSprints;

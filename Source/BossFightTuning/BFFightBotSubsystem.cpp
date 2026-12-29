@@ -32,9 +32,11 @@
 #include "PhysicsEngine/PhysicsAsset.h"
 #include "PhysicsEngine/SkeletalBodySetup.h"
 #include "Player/BFFightFlowSubsystem.h"
+#include "Player/BFIntroSubsystem.h"
 #include "Player/BFPlayerController.h"
 #include "ProfilingDebugging/CsvProfiler.h"
 #include "Scalability.h"
+#include "UI/BFBlackCoverWidget.h"
 #include "UI/BFHUD.h"
 #include "UI/BFResultMenuViewModel.h"
 
@@ -250,6 +252,7 @@ void UBFFightBotSubsystem::StartRound(const FScene& Scene)
 	BossHPFellAt = RoundStart;
 	Look.BossHP = Scene.Boss->GetAbilitySystemComponent()->GetNumericAttribute(UBFCombatAttributeSet::GetHPAttribute());
 	NextLockOn = 0.0;
+	ScreenClearSince.Reset();
 	FBFFightBotFight& Fight = Record.Fights.AddDefaulted_GetRef();
 	Fight.bMortal = BFFightBotRules::IsMortalFight(Record.Fights.Num() - 1, Options.NumFights, bHasLost);
 	Fight.LowestPlayerHP = Scene.Player->GetAbilitySystemComponent()->GetNumericAttribute(UBFCombatAttributeSet::GetHPAttribute());
@@ -519,9 +522,13 @@ FBFFightBotView UBFFightBotSubsystem::MakeView(const FScene& Scene) const
 
 void UBFFightBotSubsystem::Act(const FScene& Scene, float DeltaSeconds)
 {
+	const UBFBlackCoverWidget* Opening = Scene.HUD->GetOpeningCover();
+	const UBFIntroSubsystem* Intro = GetWorld()->GetSubsystem<UBFIntroSubsystem>();
+	const bool bCanAct = BFFightBotRules::CanAct(Opening ? Opening->GetDarkness() : 0.f, Intro ? Intro->GetPhase() : EBFIntroPhase::Done, GetNow(), ScreenClearSince);
 	// The intro holds the pawn's input. The tags would reach the abilities all the same.
-	if (!Scene.Player->InputEnabled())
+	if (!bCanAct || !Scene.Player->InputEnabled())
 	{
+		bHasMoved = false;
 		LetGo(Scene);
 		return;
 	}
@@ -532,6 +539,11 @@ void UBFFightBotSubsystem::Act(const FScene& Scene, float DeltaSeconds)
 	const FVector Right = FVector::CrossProduct(FVector::UpVector, ToBoss);
 	const FVector Wanted = (ToBoss * Action.Move.X + Right * Action.Move.Y).RotateAngleAxis(-ControlYaw, FVector::UpVector);
 	HoldStick(Scene, BFGameplayTags::InputTag_Move, FVector2D(Wanted.Y, Wanted.X));
+	if (!bHasMoved && !Wanted.IsNearlyZero())
+	{
+		bHasMoved = true;
+		UE_LOG(LogBFTuning, Display, TEXT("BFFightBot first move round=%d since_clear=%.3f frame=%llu"), Record.Fights.Num(), GetNow() - *ScreenClearSince, GFrameCounter);
+	}
 	HoldButton(Scene, BFGameplayTags::InputTag_Attack_Light, Action.bAttack);
 	HoldButton(Scene, BFGameplayTags::InputTag_Dodge, Action.bDodge || Action.bSprint);
 	HoldButton(Scene, BFGameplayTags::InputTag_Guard, Action.bGuard);
