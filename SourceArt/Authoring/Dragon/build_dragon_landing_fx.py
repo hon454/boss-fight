@@ -4,7 +4,7 @@
 # Run in the editor with Tools\Editor.ps1 python after the editor target is built:
 #   g = {}; exec(open(PATH, encoding='utf-8').read(), g); await g['build'](call_tool)
 # A rerun fills the same assets again. The materials and the Niagara helpers are those of the roar's dust (build_dragon_roar_fx.py).
-# The cue also plays the sound of the claw slam (HitSounds/build_hit_sounds.py) and shakes the camera with the shake of build_dragon_impact_shake.py.
+# The cue also throws the stone debris of build_dragon_debris_fx.py (run that script first), plays the sound of the claw slam (HitSounds/build_hit_sounds.py) and shakes the camera with the shake of build_dragon_impact_shake.py.
 import importlib
 import sys
 
@@ -95,6 +95,12 @@ async def dust_system(call_tool):
     return await s.finish(user['Radius'])
 
 
+# The debris of a claw slam without its column of dust (user, 2026-12-30), smaller and shared by the two forepaws. Side and Ahead: where the claws stand from the root at the landing, in cm to the
+# dragon's left and ahead of it (measured in AS_Dragon_RearingFireballs_End at 2.35 s, 40 cm in front of the MetaCarpals bones).
+DEBRIS = roar.FX + '/Debris/NS_Dragon_DebrisMedium'
+DEBRIS_VALUES = {'Size': 0.75, 'Side0': 515.0, 'Ahead0': 345.0, 'Side1': -400.0, 'Ahead1': 860.0, 'Dust': 0.0}
+
+
 def cue():
     # Attached to Root, so that the dust turns with the dragon's facing.
     path = roar.CUES + '/' + CUE
@@ -106,7 +112,8 @@ def cue():
         blueprint = roar.AT.create_asset(CUE, roar.CUES, unreal.Blueprint, factory)
     notify = unreal.get_default_object(blueprint.generated_class())
     notify.set_editor_property('gameplay_cue_tag', patterns.tag_of(patterns.LAND_WAVE_CUE))
-    patterns.looping(notify, patterns.particle(roar.FX + '/' + SYSTEM, 'Root', True), {}, rotation=unreal.Rotator(0, 0, 0))
+    # The debris is one of the looping effects because only those get numbers from the cue. It lives on after the cue.
+    patterns.looping(notify, ','.join(patterns.particle(path, 'Root', True) for path in (roar.FX + '/' + SYSTEM, DEBRIS)), DEBRIS_VALUES, rotation=unreal.Rotator(0, 0, 0))
     # The sound is the claw slam's, from the forepaw that comes down last.
     landing = unreal.GameplayCueNotify_BurstEffects()
     landing.import_text('(BurstSounds=(%s),%s)' % (patterns.sound('Slam/SW_Dragon_ClawSlam', 'MetaCarpals_r'), patterns.impact_shake(1.0, SHAKE_RADII)))

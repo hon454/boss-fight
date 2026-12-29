@@ -329,7 +329,7 @@ class _System:
         if errors or state['bIsCompiling'] or state['bIsStale']:
             raise RuntimeError('%s does not compile: %s' % (self.name, errors[:3]))
 
-    async def finish(self, radius, seconds=1.0):
+    async def finish(self, radius, seconds=1.0, height=5000.0):
         # A compile that starts between two edits leaves the later ones out and still says that it is up to date. Turning the modules off and
         # on brings a new one. The size of the system after some seconds shows whether the expressions run.
         for module in self.written:
@@ -348,7 +348,7 @@ class _System:
             if missing:
                 raise RuntimeError('%s %s draws without %s' % (self.name, emitter, missing))
         world = unreal.get_editor_subsystem(unreal.UnrealEditorSubsystem).get_editor_world()
-        component = unreal.NiagaraFunctionLibrary.spawn_system_at_location(world, EAL.load_asset(self.path), unreal.Vector(0.0, 0.0, 5000.0), auto_destroy=False)
+        component = unreal.NiagaraFunctionLibrary.spawn_system_at_location(world, EAL.load_asset(self.path), unreal.Vector(0.0, 0.0, height), auto_destroy=False)
         component.advance_simulation(round(60 * seconds), 1.0 / 60.0)
         size = unreal.SystemLibrary.get_component_bounds(component)[2]
         component.destroy_component(component)

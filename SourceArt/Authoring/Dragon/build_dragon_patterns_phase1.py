@@ -1047,8 +1047,9 @@ def flame_cue(name):
 #   The fire is larger than the 100 cm hit sphere (FIRE_RADIUS), as the user chose (2026-12-25). NS_Dragon_FireballLaunch is the burst at the mouth. Until 2026-12-17 it was NS_DragonFlame_Fire01 cut short and pointed back along the flight,
 #   which read as a jet from the mouth, not a ball (user, 2026-12-17).
 #   explosion NS_Explosion_Fire_01: radius about 130 cm per unit scale (explosion_side_0.35.png), so scale 2 for the 250 cm blast
-#   (FIRE_EXPLOSION_RADIUS; scale 3 for the 400 cm blast of the lobbed fireball before 2026-12-17).
+#   (FIRE_EXPLOSION_RADIUS; scale 3 for the 400 cm blast of the lobbed fireball before 2026-12-17). The stone debris under it: build_dragon_debris_fx.py.
 EXPLOSION = '/Game/Fab/DarkSoulsFX/FX/Explosion/NS_Explosion_Fire_01'
+EXPLOSION_DEBRIS = '/Game/_BossFight/Dragon/FX/Debris/NS_Dragon_DebrisBlast'
 FIREBALL = '/Game/_BossFight/Dragon/FX/NS_Dragon_Fireball'
 FIREBALL_LAUNCH = '/Game/_BossFight/Dragon/FX/NS_Dragon_FireballLaunch'
 EXPLOSION_SCALE = 2.0
@@ -1114,7 +1115,7 @@ def cues():
             c.set_editor_property('burst_effects', effects)
         return fill
     cue_notify('GC_Dragon_FireballExplosion', unreal.BFGameplayCueNotify_FloorMark, 'GameplayCue.Dragon.FireballExplosion',
-               burst(particle(EXPLOSION, scale=EXPLOSION_SCALE), sound('Fire/MS_Dragon_FireballExplosion'), impact_shake(1.0, EXPLOSION_SHAKE_RADII)))
+               burst(particle(EXPLOSION, scale=EXPLOSION_SCALE) + ',' + particle(EXPLOSION_DEBRIS), sound('Fire/MS_Dragon_FireballExplosion'), impact_shake(1.0, EXPLOSION_SHAKE_RADII)))
     # The fire at the mouth starts where the ball leaves, facing its way, and then rides the bone it left from.
     cue_notify('GC_Dragon_FireballLaunch', unreal.GameplayCueNotify_Burst, 'GameplayCue.Dragon.FireballLaunch',
                burst(particle(FIREBALL_LAUNCH, FIRE_MOUTH['lower_jaw_bone'], True, rule='KeepWorld'), sound('Fire/MS_Dragon_FireballLaunch')))

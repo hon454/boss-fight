@@ -24,6 +24,8 @@ FOLDER = roar.FX + '/Ground'
 TAGS = {'Heavy': 'GameplayCue.Dragon.Footfall.Heavy', 'Light': 'GameplayCue.Dragon.Footfall.Light', 'Awaken': 'GameplayCue.Dragon.Footfall.Awaken'}
 # The steps of the awakening have a sound of their own, for the far cameras of the intro (spec Q-106). Their dust is that of a light step.
 DUST_OF = {'Heavy': 'Heavy', 'Light': 'Light', 'Awaken': 'Light'}
+# A hard step also throws a few stones (spec Q-156). build_dragon_debris_fx.py builds them: run that script first.
+DEBRIS = {'Heavy': roar.FX + '/Debris/NS_Dragon_DebrisStep'}
 # A forepaw that slides after a hard landing leaves the marks of its claws: build_dragon_floor_marks.py gives the cue its marks.
 PARENTS = {'Heavy': unreal.BFGameplayCueNotify_FloorMark}
 CUE_FOLDERS = {'Heavy': FOLDER, 'Light': FOLDER, 'Awaken': patterns.CUES}
@@ -243,7 +245,8 @@ def cue(strength):
     notify = unreal.get_default_object(blueprint.generated_class())
     notify.set_editor_property('gameplay_cue_tag', patterns.tag_of(TAGS[strength]))
     effects = unreal.GameplayCueNotify_BurstEffects()
-    effects.import_text('(BurstParticles=(%s),BurstSounds=(%s))' % (patterns.particle(FOLDER + '/NS_Dragon_Footfall' + DUST_OF[strength]), patterns.sound('Footstep/MS_Dragon_Footstep' + strength)))
+    particles = [FOLDER + '/NS_Dragon_Footfall' + DUST_OF[strength]] + ([DEBRIS[strength]] if strength in DEBRIS else [])
+    effects.import_text('(BurstParticles=(%s),BurstSounds=(%s))' % (','.join(patterns.particle(system) for system in particles), patterns.sound('Footstep/MS_Dragon_Footstep' + strength)))
     notify.set_editor_property('burst_effects', effects)
     unreal.BlueprintEditorLibrary.compile_blueprint(blueprint)
     return EAL.save_loaded_asset(blueprint, False)

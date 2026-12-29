@@ -3,7 +3,7 @@
 # impact until the slide ends.
 # Run in the editor with Tools\Editor.ps1 python after the editor target is built:
 #   g = {}; exec(open(PATH, encoding='utf-8').read(), g); await g['build'](call_tool)
-# The cue also plays the sound of the impact (build_dragon_sounds.py).
+# The cue also plays the sound of the impact (build_dragon_sounds.py) and throws the stone debris of build_dragon_debris_fx.py: run that script first.
 # A rerun fills the same assets again. The ring of the impact is the landing's (build_dragon_landing_fx.py). The materials are copies of the
 # roar's dust that go thin in front of the camera (spec Q-135): FX/M_Dragon_DiveSlamDust and FX/M_Dragon_DiveSlamDustStreak.
 import importlib
@@ -34,6 +34,8 @@ LAYERS = {
     'Streak': {'Count': 320, 'RimFrom': 0.6, 'StartFraction': 0.6, 'Inset': 90.0, 'Drag': 20.0, 'Lift': 0.0, 'Size': 240.0, 'Grow': 1.25, 'Life': 1.1, 'Opacity': 0.6},
 }
 SLIDE = {'HalfWidth': (HIT_LEFT + HIT_RIGHT) / 2.0, 'Side': (HIT_LEFT - HIT_RIGHT) / 2.0, 'Rate': 600.0, 'From': 100.0, 'To': 900.0, 'StartFraction': 0.75, 'Inset': 120.0, 'Drag': 6.0, 'Lift': 160.0, 'Size': 170.0, 'Grow': 1.5, 'Life': 1.0, 'Opacity': 0.5}
+# The debris leaves the floor around the chest and the forepaws, which strike this far ahead of the root.
+DEBRIS, DEBRIS_AHEAD = roar.FX + '/Debris/NS_Dragon_DebrisLarge', 850.0
 # The player's camera stands inside the ring. Dust closer to it than From cm is gone, and dust more than From + Length away is whole.
 CAMERA_FADE = {'CameraFadeFrom': 300.0, 'CameraFadeLength': 700.0}
 # The dive's shake is stronger than the intro roar's for a player next to the impact and fades out with the distance to the dragon's root.
@@ -101,7 +103,8 @@ async def dust_system(call_tool):
 def cue():
     # Attached to Root, so that the dust follows the slide. Rim and Streak burst where Root was at the impact.
     def fill(notify):
-        patterns.looping(notify, patterns.particle(roar.FX + '/' + SYSTEM, 'Root', True), {}, rotation=unreal.Rotator(0, 0, 0))
+        # The debris is one of the looping effects because only those get numbers from the cue. It lives on after the cue.
+        patterns.looping(notify, ','.join(patterns.particle(path, 'Root', True) for path in (roar.FX + '/' + SYSTEM, DEBRIS)), {'Ahead0': DEBRIS_AHEAD, 'Ahead1': DEBRIS_AHEAD}, rotation=unreal.Rotator(0, 0, 0))
         notify.set_editor_property('start_ahead_parameter', 'Ahead')
         impact = unreal.GameplayCueNotify_BurstEffects()
         impact.import_text('(BurstSounds=(%s),BurstCameraShake=(CameraShake="%s.%s_C",ShakeScale=1.0,bPlayInWorld=True,WorldInnerRadius=%f,WorldOuterRadius=%f,WorldFalloffExponent=1.0))' % (

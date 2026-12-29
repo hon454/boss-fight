@@ -1,7 +1,7 @@
 # Builds the dust of the two strikes of RightClawSlam and LeftClawSlam (spec Q-077, AC2) in Content/_BossFight/Dragon: the systems
 # FX/Slam/NS_Dragon_ClawSlamDust and FX/Slam/NS_Dragon_ClawSlamPressDust and the cues Cues/GC_Dragon_ClawSlam and Cues/GC_Dragon_ClawSlamPress.
 # The cues also play the sounds that HitSounds/build_hit_sounds.py imports, so run that script first. They shake the camera
-# with the shake of build_dragon_impact_shake.py.
+# with the shake of build_dragon_impact_shake.py. Both throw the stone debris of build_dragon_debris_fx.py: run that script first.
 # build_dragon_patterns_phase1.py puts the cues on the montages, on the floor under the paw that strikes.
 # Run in the editor with Tools\Editor.ps1 python after the editor target is built:
 #   g = {}; exec(open(PATH, encoding='utf-8').read(), g); await g['build'](call_tool)
@@ -21,6 +21,7 @@ patterns, roar = landing.patterns, landing.roar
 
 FOLDER = roar.FX + '/Slam'
 SOUNDS = patterns.D + '/Audio/Slam'
+DEBRIS = {'ClawSlam': 'Medium', 'ClawSlamPress': 'Small'}
 
 # The first strike cracks the floor: build_dragon_floor_marks.py gives its cue the marks.
 PARENTS = {'ClawSlam': unreal.BFGameplayCueNotify_FloorMark, 'ClawSlamPress': unreal.GameplayCueNotify_Burst}
@@ -61,8 +62,9 @@ def cue(strike):
         sound = unreal.load_asset(SOUNDS + '/SW_Dragon_' + strike)
         if not sound:
             raise RuntimeError('missing sound of ' + strike)
+        particles = [FOLDER + '/NS_Dragon_' + strike + 'Dust'] + ([roar.FX + '/Debris/NS_Dragon_Debris' + DEBRIS[strike]] if strike in DEBRIS else [])
         effects.import_text('(BurstParticles=(%s),BurstSounds=((Sound="%s")),%s)' % (
-            patterns.particle(FOLDER + '/NS_Dragon_' + strike + 'Dust'), sound.get_path_name(), patterns.impact_shake(SHAKE_SCALES[strike], SHAKE_RADII)))
+            ','.join(patterns.particle(path) for path in particles), sound.get_path_name(), patterns.impact_shake(SHAKE_SCALES[strike], SHAKE_RADII)))
         notify.set_editor_property('burst_effects', effects)
 
     blueprint = patterns.cue_notify('GC_Dragon_' + strike, PARENTS[strike], 'GameplayCue.Dragon.' + strike, fill)
