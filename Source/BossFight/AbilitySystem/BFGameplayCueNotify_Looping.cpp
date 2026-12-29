@@ -1,7 +1,10 @@
 #include "AbilitySystem/BFGameplayCueNotify_Looping.h"
 
 #include "Boss/BFBossProjectileRules.h"
+#include "Boss/BFFloorMarkSettings.h"
+#include "Boss/BFFloorMarkSubsystem.h"
 #include "Components/SkeletalMeshComponent.h"
+#include "Engine/World.h"
 #include "GameFramework/Character.h"
 #include "NiagaraComponent.h"
 
@@ -25,6 +28,12 @@ bool ABFGameplayCueNotify_Looping::WhileActive_Implementation(AActor* Target, co
 				Niagara->SetVariableFloat(FName(*(TEXT("User.") + Parameter.Key.ToString())), Parameter.Value);
 			}
 		}
+	}
+	UBFFloorMarkSubsystem* Marks = Target && FloorMarks ? UWorld::GetSubsystem<UBFFloorMarkSubsystem>(GetWorld()) : nullptr;
+	if (Marks)
+	{
+		Marks->HandleCue(*FloorMarks, GameplayCueTag, *Target, Parameters);
+		Marks->BeginStream(*FloorMarks, GameplayCueTag, *Target, *this, Components);
 	}
 	if (Target && !StartAheadParameter.IsNone())
 	{
@@ -62,6 +71,10 @@ void ABFGameplayCueNotify_Looping::SetStartAhead(const AActor& Target, float Sec
 
 bool ABFGameplayCueNotify_Looping::OnRemove_Implementation(AActor* Target, const FGameplayCueParameters& Parameters)
 {
+	if (UBFFloorMarkSubsystem* Marks = UWorld::GetSubsystem<UBFFloorMarkSubsystem>(GetWorld()))
+	{
+		Marks->EndStream(*this);
+	}
 	// The engine empties the list as it stops the effects.
 	if (bParticlesEndAtOnce)
 	{

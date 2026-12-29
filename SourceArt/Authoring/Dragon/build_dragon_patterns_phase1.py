@@ -1112,7 +1112,7 @@ def cues():
             effects.import_text('(BurstParticles=(%s),BurstSounds=(%s)%s)' % (info, sounds, shake and ',' + shake))
             c.set_editor_property('burst_effects', effects)
         return fill
-    cue_notify('GC_Dragon_FireballExplosion', unreal.GameplayCueNotify_Burst, 'GameplayCue.Dragon.FireballExplosion',
+    cue_notify('GC_Dragon_FireballExplosion', unreal.BFGameplayCueNotify_FloorMark, 'GameplayCue.Dragon.FireballExplosion',
                burst(particle(EXPLOSION, scale=EXPLOSION_SCALE), sound('Fire/MS_Dragon_FireballExplosion'), impact_shake(1.0, EXPLOSION_SHAKE_RADII)))
     # The fire at the mouth starts where the ball leaves, facing its way, and then rides the bone it left from.
     cue_notify('GC_Dragon_FireballLaunch', unreal.GameplayCueNotify_Burst, 'GameplayCue.Dragon.FireballLaunch',

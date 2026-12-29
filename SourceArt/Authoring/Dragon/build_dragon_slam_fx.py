@@ -22,6 +22,9 @@ patterns, roar = landing.patterns, landing.roar
 FOLDER = roar.FX + '/Slam'
 SOUNDS = patterns.D + '/Audio/Slam'
 
+# The first strike cracks the floor: build_dragon_floor_marks.py gives its cue the marks.
+PARENTS = {'ClawSlam': unreal.BFGameplayCueNotify_FloorMark, 'ClawSlamPress': unreal.GameplayCueNotify_Burst}
+
 # --- Values. The dust of the second strike fills the ground that it hits (SLAM_PRESS_RADIUS). The first strike comes down from 12 m, so its
 # dust is wider and higher than the second one's. It is also wider than the paw that hits. Both stay below the player's waist and let the
 # player and the paw show through (user, 2026-12-25).
@@ -62,7 +65,7 @@ def cue(strike):
             patterns.particle(FOLDER + '/NS_Dragon_' + strike + 'Dust'), sound.get_path_name(), patterns.impact_shake(SHAKE_SCALES[strike], SHAKE_RADII)))
         notify.set_editor_property('burst_effects', effects)
 
-    blueprint = patterns.cue_notify('GC_Dragon_' + strike, unreal.GameplayCueNotify_Burst, 'GameplayCue.Dragon.' + strike, fill)
+    blueprint = patterns.cue_notify('GC_Dragon_' + strike, PARENTS[strike], 'GameplayCue.Dragon.' + strike, fill)
     return unreal.EditorAssetLibrary.save_loaded_asset(blueprint, False)
 
 

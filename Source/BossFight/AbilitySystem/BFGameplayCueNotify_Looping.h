@@ -3,6 +3,8 @@
 #include "GameplayCueNotify_Looping.h"
 #include "BFGameplayCueNotify_Looping.generated.h"
 
+class UBFFloorMarkSettings;
+
 // A looping GameplayCue that also sets Niagara user parameters and a relative rotation on the effects it spawns, so a cue asset
 // can tune an effect it shares with others (the line breath shortens the dragon flame with User.Lifetime and turns it along the
 // snout). Data only; blueprints fill the values.
@@ -45,6 +47,10 @@ public:
 	// The side the fan opens toward, in the socket's space. The last effect points to this side.
 	UPROPERTY(EditDefaultsOnly, Category = "Placement", meta = (EditCondition = "bSetRelativeTransform"))
 	FVector FanSide = FVector::RightVector;
+
+	// The marks that the cue and its looping effects leave on the floor. Empty leaves none.
+	UPROPERTY(EditDefaultsOnly, Category = "Floor Marks")
+	TObjectPtr<const UBFFloorMarkSettings> FloorMarks;
 
 protected:
 	virtual bool WhileActive_Implementation(AActor* Target, const FGameplayCueParameters& Parameters) override;

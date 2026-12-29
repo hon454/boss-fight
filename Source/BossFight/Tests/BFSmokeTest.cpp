@@ -19,6 +19,7 @@
 #include "BossFight.h"
 #include "Boss/BFBossCombatComponent.h"
 #include "Boss/BFBossCombatSettings.h"
+#include "Boss/BFFloorMarkSubsystem.h"
 #include "Camera/BFCameraRequestComponent.h"
 #include "Camera/CameraShakeBase.h"
 #include "Camera/PlayerCameraManager.h"
@@ -4678,7 +4679,15 @@ bool FBFSmokeOneRunTest::RunTest(const FString& Parameters)
 	// Q-075 AC2: the retry opens from black, and the black clears also under a pause that comes in its first frame.
 	AddStep(Run, [this, Run]()
 	{
+		// Q-053: the floor of the Arena takes a mark, and the retry cleans it.
+		const UBFFloorMarkSubsystem* Marks = Run->World->GetSubsystem<UBFFloorMarkSubsystem>();
+		FGameplayCueParameters Slam;
+		Slam.Location = FVector(FVector2D(Run->DragonStartLocation), Run->Dragon->GetMesh()->GetComponentLocation().Z);
+		Run->Dragon->GetAbilitySystemComponent()->ExecuteGameplayCue(BFGameplayTags::GameplayCue_Dragon_ClawSlam, Slam);
+		TestTrue(TEXT("A slam leaves a mark on the floor of the Arena"), Marks->GetMarks().Num() >= 1);
 		Run->World->GetSubsystem<UBFFightFlowSubsystem>()->StartRetry();
+		TestEqual(TEXT("The marks on the floor of the Arena after the retry"), Marks->GetMarks().Num(), 0);
+		TestEqual(TEXT("The fading marks on the floor of the Arena after the retry"), Marks->GetFadingMarks().Num(), 0);
 		RestoreResults(*Run);
 		const UBFBlackCoverWidget* Cover = FindHUD(*Run)->GetOpeningCover();
 		const bool bBlack = TestTrue(TEXT("The retry covers the screen in black"), Cover && Cover->IsInViewport() && Cover->IsVisible() && Cover->GetRenderOpacity() == 1.f);
