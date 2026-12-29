@@ -13,6 +13,7 @@
 #   T_Dragon_<part>_Stains   R ash, G wet, B rust.
 #   T_Dragon_Body_E          the glow of the original, without the gray haze over the head and fainter in the grooves. None on the eyes: the
 #                            gray there lay over the pupil and the iris, and the material makes their glow from the color (Q-113).
+#   T_Dragon_Wing_E          the glow of the original, a gray haze on the membranes at the root of the wings, fainter and without the gray (Q-123).
 #   T_Dragon_Detail_*        tiles for close range. R and G normal, B height. None of them has scales: a tile of scales repeats (Q-130).
 # The skin differs by the part of the body (Q-130). The cheeks and the back of the jaw get large scales where the original paints
 # them, the sides of the neck get more of the same kind, the snout gets wrinkles, and the rest stays smooth. They are in _C, _N and _Surface.
@@ -20,7 +21,7 @@ import json
 import pathlib
 
 import numpy as np
-from PIL import Image
+from PIL import Image, ImageDraw
 from scipy import ndimage
 from scipy.sparse import coo_matrix, diags
 from scipy.sparse.csgraph import dijkstra
@@ -70,6 +71,22 @@ SEAM_BLEND = 11.0           # cm on each side in which the patterns of the two s
 # Here only the wing changes, over more cm. The thin wing takes more light than the dark scales it lies on, so half and half still leaves a pale rim.
 SEAM_WING_FADES = {'back of the wing and hip': 28.0}
 SEAM_FOLD = (70.0, 100.0)   # degrees. Along a sharper edge the patterns do not mix: there is no line on a flat surface to hide.
+# The membranes at the root of the wing: the outline in texels of the 2048 picture, and the thickness in cm at which the membrane ends and is whole.
+# The last line, if any, is where the membrane grows out of the body. The original paints only a blur there (Q-123).
+WING_ROOTS = {
+    'front, top': (((1290, 1130), (1350, 1140), (1620, 1470), (1760, 1420), (1770, 1500), (1620, 1650), (1520, 1600)), (80, 45)),
+    'front, below': (((1080, 790), (1150, 725), (1340, 575), (1530, 480), (1610, 540), (1640, 720), (1500, 760), (1250, 800), (1080, 840)), (95, 55)),
+    'back, below': (((1630, 390), (1990, 420), (1990, 560), (1900, 800), (1800, 800), (1775, 690), (1690, 520)), (150, 85), ((1922, 450), (1905, 560), (1858, 650), (1812, 735))),
+    'back, top': (((1590, 1640), (1700, 1580), (1935, 1560), (1935, 1860), (1600, 1860)), (150, 85)),
+}
+# flatten: how much of the blotches goes. vein, crease, net: how dark. bulge, fold: height in texels of the normal map. veins: cm between the large ones.
+WING_ROOT_LOOK = {'flatten': 0.90, 'vein': 0.70, 'crease': 0.60, 'net': 0.40, 'bulge': 3.6, 'fold': 3.2, 'veins': 42.0}
+WING_GLOW, WING_GLOW_COLOR = 0.75, (170, 128, 104)     # the share of the original's glow that stays there
+WING_TEXEL = 0.7            # cm at the size of the color
+# The large spikes at the elbow and on the hind leg are part of the skin. They get the grain of a horn along their own axis (Q-123).
+SPIKE_BONES, SPIKE_LOWEST = ('Lowerarm', 'Upperarm_l', 'Upperarm_r', 'Thigh', 'Tarsus'), 200.0     # cm above the ground
+# relief: depth in texels of the normal map. smooth: how much of the sculpted bumps goes. crack, tone: how dark the cracks are, how much the fibres differ.
+SPIKE_LOOK = {'relief': 2.4, 'smooth': 0.5, 'crack': 0.50, 'tone': 1.05}
 SCALE_RADIUS = {'head': (5.5, 9.0), 'neck': (6.5, 17.0)}     # cm, the space around the middle of a scale. It changes slowly over the body.
 
 
@@ -590,7 +607,236 @@ def match_seams(mesh, looks):
     seams.fill_borders(before)
 
 
-def make_part(mesh, slot, part):
+def streaks(flow_x, flow_y, seed, width, reach):
+    # Noise smeared along the flow, with a mean of 0 and a deviation of 1.
+    noise = blur(np.random.RandomState(seed).randn(*flow_x.shape), width)
+    row, column = np.mgrid[:flow_x.shape[0], :flow_x.shape[1]].astype(np.float32)
+    total = noise.copy()
+    for sign in (-1, 1):
+        y, x = row.copy(), column.copy()
+        for _ in range(reach):
+            x, y = (at + sign * 1.5 * ndimage.map_coordinates(flow, [y, x], order=1, mode='nearest') for at, flow in ((x, flow_x), (y, flow_y)))
+            total += ndimage.map_coordinates(noise, [y, x], order=1, mode='nearest')
+    return (total - total.mean()) / total.std()
+
+
+def grow_veins(sheet, flow_x, flow_y, start, seed):
+    # Veins from the arm and the body to the free edge. They follow the flow, bend, fork and get thinner, and a vein that meets another one ends in it. Returns points and half widths, in texels.
+    random = np.random.RandomState(seed)
+    rows, columns = np.nonzero(start)
+    roots = []
+    for i in random.permutation(len(rows)):
+        if all(np.hypot(rows[i] - y, columns[i] - x) > WING_ROOT_LOOK['veins'] / WING_TEXEL * 0.75 for x, y in roots):
+            roots.append((columns[i], rows[i]))
+    todo = [(x, y, random.uniform(-0.3, 0.3), random.uniform(2.2, 3.8) / WING_TEXEL) for x, y in roots]
+    points, widths = [], []
+    taken, number = np.zeros(sheet.shape, np.int32), 0
+    while todo:
+        x, y, off, width = todo.pop(0)
+        bend, since, number, own = 0.0, 0, number + 1, len(points)
+        while width > 0.7 / WING_TEXEL:
+            row, column = int(round(y)), int(round(x))
+            if not (0 <= row < sheet.shape[0] and 0 <= column < sheet.shape[1]) or sheet[row, column] < 0.02:
+                break
+            if taken[row, column] not in (0, number) and len(points) - own > 30:
+                break
+            free = taken[max(row - 7, 0):row + 8, max(column - 7, 0):column + 8]
+            free[free == 0] = number
+            points.append((x, y))
+            widths.append(width)
+            # Off the flow by its own angle, which wanders and slowly comes back.
+            bend = bend * 0.94 + random.randn() * 0.005
+            off = np.clip(off * 0.988 + bend, -0.8, 0.8)
+            angle = np.arctan2(flow_y[row, column], flow_x[row, column]) + off
+            x, y, width, since = x + np.cos(angle), y + np.sin(angle), width * 0.9989, since + 1
+            if since > 22 and random.rand() < 0.028:
+                side, since = random.choice((-1, 1)), 0
+                todo.append((x, y, off + side * random.uniform(0.45, 0.95), width * random.uniform(0.5, 0.75)))
+                off, width = off - side * 0.15, width * 0.92
+    return np.array(points), np.array(widths)
+
+
+def wing_roots(mesh):
+    # What the membranes at the root of the wing get: the share of every texel and a darkness at the size of the color, a relief at SIZE.
+    look = WING_ROOT_LOOK
+    field, _, covered = mesh.draw(1, np.c_[mesh.positions, mesh.thickness])
+    # On the rim the two sides face away from each other no more, so it seems thick. It takes the thickness beside it.
+    rim = covered & (ndimage.distance_transform_edt(covered) < 24)
+    thickness = np.where(rim, ndimage.minimum_filter(np.where(covered, field[..., 3], MAX_THICKNESS), 61), field[..., 3])
+    thickness = resize(blur(thickness, 3), COLOR_SIZE, Image.BILINEAR)
+    place = np.abs(field[..., :3]) * (1, 0, 0) + field[..., :3] * (0, 1, 1)
+    # Not where the colors of the wing and the body run into each other.
+    ends = np.concatenate([np.linspace(a, b, 24) for name in ('back of the wing and hip', 'shoulder and wing') for way in SEAMS[name] for a, b in zip(way, way[1:])])
+    free = smooth(8, 34, cKDTree(ends).query(place.reshape(-1, 3))[0].reshape(SIZE, SIZE))
+    free = resize(free, COLOR_SIZE, Image.BILINEAR)
+    inside = resize(covered.astype(np.float32), COLOR_SIZE, Image.BILINEAR) > 0.5
+    share, dark, height = (np.zeros((COLOR_SIZE, COLOR_SIZE), np.float32) for _ in range(3))
+    for seed, (outline, thick, *body_line) in enumerate(WING_ROOTS.values(), 61):
+        k = COLOR_SIZE // SIZE
+        drawn = Image.new('L', (COLOR_SIZE, COLOR_SIZE))
+        ImageDraw.Draw(drawn).polygon([(x * k, y * k) for x, y in outline], fill=1)
+        (left, top), (right, bottom) = np.min(outline, 0) * k - 40, np.max(outline, 0) * k + 40
+        box = np.s_[max(top, 0):bottom, max(left, 0):right]
+        near, body = blur(np.asarray(drawn)[box], 14), inside[box]
+        line = Image.new('L', (COLOR_SIZE, COLOR_SIZE), 1)
+        for points in body_line:
+            ImageDraw.Draw(line).line([(x * k, y * k) for x, y in points], fill=0, width=6)
+        from_body = ndimage.distance_transform_edt(np.asarray(line)[box]) if body_line else np.full(body.shape, 1e3)
+        thin = smooth(*thick, thickness[box]) * body
+        sheet = near * thin * free[box]
+        # From the thick arm and from the body to the free edge.
+        arm = body & ((thin < 0.12) | (near < 0.5) | (from_body < 6))
+        to_arm, to_edge = (ndimage.distance_transform_edt(~mask) for mask in (arm, ~body & (from_body > 130)))
+        way = blur(to_arm / np.maximum(to_arm + to_edge, 1), 30)
+        flow_y, flow_x = np.gradient(way)
+        length = np.maximum(np.hypot(flow_x, flow_y), 1e-7)
+        flow_x, flow_y = blur(flow_x / length, 6), blur(flow_y / length, 6)
+        points, widths = grow_veins(sheet, flow_x, flow_y, ((sheet > 0.15) & (sheet < 0.4)) | ((sheet > 0.5) & (from_body < 9)), seed)
+        row, column = np.mgrid[:sheet.shape[0], :sheet.shape[1]]
+        distance, nearest = cKDTree(points).query(np.stack([column, row], -1).reshape(-1, 2))
+        across = (distance / widths[nearest]).reshape(sheet.shape)
+        strong = np.clip(widths[nearest].reshape(sheet.shape) * WING_TEXEL / 2.4, 0.4, 1)
+        vein = smooth(1.5, 0.3, across) * strong
+        folds = 0.75 * streaks(flow_x, flow_y, seed, 4.5, 40) + 0.35 * streaks(flow_x, flow_y, seed + 10, 2.0, 20)
+        crease = smooth(0.35, 1.9, -folds)
+        # A net of small wrinkles between them.
+        flat = np.dstack([column, row, 0 * row]) * WING_TEXEL
+        net = sum(smooth(0.13, 0.02, np.abs(Noise(seed + k)(flat, 11, 2) - 0.5)) for k in (20, 30)) / 2
+        value = (1 - look['vein'] * vein) * (1 - look['crease'] * crease) * (1 + 0.30 * np.clip(folds, 0, 2) - look['net'] * net)
+        better = sheet > share[box]
+        share[box] = np.maximum(share[box], sheet)
+        dark[box] = np.where(better, value / np.average(value, weights=sheet), dark[box])
+        bump = look['bulge'] * np.sqrt(np.clip(1 - (across / 1.6) ** 2, 0, 1)) * strong + look['fold'] * (0.35 * np.clip(folds, -2, 2) - 0.5 * crease - 0.4 * net)
+        height[box] = np.where(better, bump * sheet, height[box])
+    dark = np.where(share > 0, dark, 1)
+    return share, dark, resize(height, SIZE, Image.BOX), resize(share, SIZE, Image.BOX)
+
+
+def save_wing_glow(roots):
+    # The original glows gray on the four membranes, light over any pattern. What is left has the color of skin, and the veins are dark in it.
+    glow = to_linear(np.asarray(Image.open(FOLDER / 'T_Dragon_Wing_EM.tga').convert('RGB').resize((MASK_SIZE, MASK_SIZE))).astype(np.float32) / 255)
+    left = luminance_of(glow) * WING_GLOW * mix(1, resize(roots[1], MASK_SIZE, Image.BOX), resize(roots[0], MASK_SIZE, Image.BOX))
+    save('T_Dragon_Wing_E', *to_srgb(left[..., None] * hue(*WING_GLOW_COLOR)).transpose(2, 0, 1))
+
+
+def dress_wing_roots(color, roots):
+    # In place, and only there. The blotches go first: what is lighter than its wide surroundings gets darker, and the other way around.
+    share, dark = roots[:2]
+    light = luminance_of(color)
+
+    def around(sigma):
+        return blur(light * share, sigma) / np.maximum(blur(share, sigma), 1e-4)
+    gain = (np.maximum(around(170), 1e-4) / np.maximum(around(9), 1e-4)) ** WING_ROOT_LOOK['flatten'] * dark
+    gain = gain * (light * share).sum() / (light * gain * share).sum()
+    gain = mix(1, gain, share)
+    # Past the edge of the wing the texels follow the last one inside, for the smaller mips.
+    distance, (row, column) = ndimage.distance_transform_edt(share <= 0, return_indices=True)
+    color *= np.where((distance > 0) & (distance < 24), gain[row, column], gain)[..., None]
+
+
+def leg_spikes(mesh):
+    # The share of every texel in the spikes of the legs, at SIZE, and the grain of the horn at the size of the color, 0 in a crack and about 1 on a fibre.
+    points, triangles = mesh.positions.astype(np.float64), mesh.triangles
+    corners = points[triangles]
+    middles, facing = corners.mean(1), np.cross(corners[:, 2] - corners[:, 0], corners[:, 1] - corners[:, 0])
+    facing /= np.maximum(np.linalg.norm(facing, axis=1, keepdims=True), 1e-9)
+    beside, around, at = {}, [set() for _ in points], [[] for _ in points]
+    for i, triangle in enumerate(triangles):
+        for a, b in zip(triangle, np.roll(triangle, -1)):
+            at[a].append(i)
+            if a != b:
+                around[a].add(b)
+                around[b].add(a)
+                beside.setdefault((min(a, b), max(a, b)), []).append(i)
+    # Over a crease that opens outward a spike ends: there it stands on the skin or on the next spike.
+    next_to = [[] for _ in triangles]
+    for i, j in (pair for pair in beside.values() if len(pair) == 2):
+        crease = np.degrees(np.arccos(np.clip(facing[i] @ facing[j], -1, 1))) * np.sign((middles[j] - middles[i]) @ facing[i])
+        if crease < 12:
+            next_to[i].append(j)
+            next_to[j].append(i)
+    of_bone = [name.startswith(SPIKE_BONES) and 'Upperarm_Twist' not in name for name in mesh.bones]
+    owner, best, spikes = np.full(len(triangles), -1), np.full(len(triangles), np.inf), []
+    for tip in range(len(points)):
+        if not (points[tip, 0] > 0 and points[tip, 2] > SPIKE_LOWEST and of_bone[mesh.bone[tip]] and around[tip]):
+            continue
+        run = points[list(around[tip])] - points[tip]
+        size = np.linalg.norm(run, axis=1)
+        axis = (run / size[:, None]).mean(0)
+        if np.linalg.norm(axis) < 0.8:      # all the edges of a tip run the same way
+            continue
+        axis, reach = axis / np.linalg.norm(axis), min(4.0 * size.mean(), 95)
+        seen, todo = set(at[tip]), list(at[tip])
+        while todo:
+            for n in next_to[todo.pop()]:
+                if n not in seen and 0 < (middles[n] - points[tip]) @ axis < reach:
+                    seen.add(n)
+                    todo.append(n)
+        seen = np.array(sorted(seen))
+        # The axis of the whole spike, not only of its tip.
+        offset = middles[seen] - points[tip]
+        axis = np.average(offset, 0, np.linalg.norm(np.cross(corners[seen, 1] - corners[seen, 0], corners[seen, 2] - corners[seen, 0]), axis=1))
+        axis /= np.linalg.norm(axis)
+        length = min(((corners[seen] - points[tip]) @ axis).max(), reach)
+        rank = np.linalg.norm(offset, axis=1) / length
+        closer = rank < best[seen]
+        owner[seen[closer]], best[seen[closer]] = len(spikes), rank[closer]
+        spikes.append((points[tip], axis, length))
+    print('spikes of the legs:', len(spikes))
+
+    slots, mesh.slots = mesh.slots, np.where(owner >= 0, mesh.slots, 9)
+    field, triangle, drawn = mesh.draw(0, mesh.positions)
+    mesh.slots = slots
+    apart = ndimage.distance_transform_edt(~drawn)
+    drawn = apart < 1.5
+    tips, axes, lengths = (np.array(x) for x in zip(*spikes))
+    spike = owner[triangle]
+    offset = field - tips[spike]
+    along = (offset * axes[spike]).sum(2)
+    out = np.linalg.norm(offset - along[..., None] * axes[spike], axis=2)
+    share = drawn * smooth(1.0, 0.72, along / lengths[spike]) * smooth(1.0, 0.7, out / np.maximum(along + 6, 0.1))
+
+    # Fibres from the tip to the root: a noise over the angle around the axis, long along it.
+    side = np.cross(axes, (0, 0, 1.0))
+    side /= np.linalg.norm(side, axis=1, keepdims=True)
+    up = np.cross(axes, side)
+    grain = np.ones((COLOR_SIZE, COLOR_SIZE), np.float32)
+    rows, columns = np.nonzero(resize((share > 0).astype(np.float32), COLOR_SIZE, Image.BILINEAR) > 0.01)
+    place = [ndimage.map_coordinates(field[..., i], [(rows + 0.5) * SIZE / COLOR_SIZE - 0.5, (columns + 0.5) * SIZE / COLOR_SIZE - 0.5], order=1, mode='nearest') for i in range(3)]
+    k = spike[rows * SIZE // COLOR_SIZE, columns * SIZE // COLOR_SIZE]
+    offset = np.stack(place, -1) - tips[k]
+    along, a, b = ((offset * v[k]).sum(1) for v in (axes, side, up))
+    wave = (Noise(71)(np.stack([a, b, along], -1), 30, 2) - 0.5) * 0.35      # the fibres are not quite straight
+    angle = np.arctan2(b, a) + wave
+    round_axis = np.stack([np.cos(angle) * 12 + 40 * k, np.sin(angle) * 12, along * 0.05], -1)
+    fibre, crack = Noise(72)(round_axis, 3.0, 4), np.abs(Noise(73)(round_axis, 4.2, 2) - 0.5) * 2
+    look = SPIKE_LOOK
+    grain[rows, columns] = (1 + look['tone'] * 2 * (fibre - 0.5)) * (1 - look['crack'] * smooth(0.26, 0.02, crack))
+    return blur(share, 0.7), grain
+
+
+def dress_spikes(look, spikes):
+    # In place, and only there. The mean light of the spikes stays.
+    share, grain = spikes
+    small = np.where(share > 0.002, share, 0)
+    wide = resize(small, COLOR_SIZE, Image.BILINEAR)
+    color, inside = look['C'], wide > 0
+    light = luminance_of(color)
+    gain = np.where(inside, grain, 1) * (light * wide).sum() / (light * grain * wide).sum()
+    color *= mix(1, gain, wide)[..., None]
+    fine = resize(np.clip(grain, 0, 1.3), SIZE, Image.BOX)
+    rough, shine = look['Surface'][..., 1], look['Surface'][..., 2]
+    look['Surface'][..., 1] = mix(rough, 0.56 - 0.20 * np.clip(fine, 0, 1), small)
+    look['Surface'][..., 2] = mix(shine, 0.55 + 0.20 * np.clip(fine, 0, 1), small)
+    # A horn takes neither the tile of the skin nor the stains nor a wound. It also takes no tile of the horn: that one runs
+    # along the UVs, which is across most spikes. The bone keeps the wounds away.
+    part = resize(small, MASK_SIZE, Image.BOX)
+    look['Horn'] = look['Horn'] * (1 - part)
+    look['Parts'], look['Stains'] = (look[name] * (1 - part)[..., None] for name in ('Parts', 'Stains'))
+    look['Bone'] = np.maximum(look['Bone'], small)
+
+
+def make_part(mesh, slot, part, roots=None, spikes=None):
     field, triangle, covered = mesh.draw(slot, np.c_[mesh.positions, mesh.normals, mesh.thickness])
     # Mirrored: the user chose the stains from pictures made with the left and the right this way around.
     position, up, thickness = field[..., :3] * np.array([1, -1, 1], np.float32), field[..., 5], field[..., 6]
@@ -650,7 +896,9 @@ def make_part(mesh, slot, part):
     occlusion = np.where(eye, 1, np.clip(1 - 0.62 * gap - 0.25 * smooth(0.3, -2.0, large), 0.18, 1))
     specular = np.where(eye, 0.7, np.clip(0.50 + 0.30 * horn + (0.36 * scale + 0.06 * flesh) * peak + 0.28 * worn - 0.34 * gap, 0, 1))
     # The horn goes on its own, and the bone below, because the wounds read them.
-    pictures = {'Horn': resize(horn, MASK_SIZE, Image.BOX), 'Parts': np.dstack([resize(m, MASK_SIZE, Image.BOX) for m in (scale, flesh, membrane)])}
+    # The plates on the sides of the tail are loose pieces, but the grain of a horn looks like fur on them (Q-123).
+    plate = horn * on(mesh.of_bones('Tail') & loose)
+    pictures = {'Horn': resize(horn - plate, MASK_SIZE, Image.BOX), 'Parts': np.dstack([resize(m, MASK_SIZE, Image.BOX) for m in (scale + plate, flesh, membrane)])}
 
     gain = 1.1 + 0.6 * flat + 0.25 * head
     if slot == 0:
@@ -681,6 +929,11 @@ def make_part(mesh, slot, part):
         plates = resize(dome, SIZE, Image.BOX) * look['relief'] - folds * look['wrinkle']
         slope_x, slope_y = slope_x + np.gradient(plates, axis=1), slope_y + np.gradient(plates, axis=0)
         rough = np.clip(rough + (0.20 * resize(groove, SIZE, Image.BOX) + 0.15 * folds) * look['groove'], 0.12, 0.95)
+    if roots:
+        slope_x, slope_y = slope_x + np.gradient(roots[2], axis=1), slope_y + np.gradient(roots[2], axis=0)
+    if spikes:
+        flat_share, bumps = 1 - SPIKE_LOOK['smooth'] * spikes[0], resize(spikes[1], SIZE, Image.BOX) * spikes[0] * SPIKE_LOOK['relief']
+        slope_x, slope_y = slope_x * flat_share + np.gradient(bumps, axis=1), slope_y * flat_share + np.gradient(bumps, axis=0)
     nx, ny = -slope_x * gain, -slope_y * gain
     nz = 1 / np.sqrt(1 + nx * nx + ny * ny)
     save('T_Dragon_%s_N' % part, nx * nz * 0.5 + 0.5, ny * nz * 0.5 + 0.5, nz * 0.5 + 0.5)
@@ -777,12 +1030,15 @@ def make_tiles():
 def main():
     make_tiles()
     mesh = Mesh()
-    looks, report = [], {}
+    looks, report, roots, spikes = [], {}, wing_roots(mesh), leg_spikes(mesh)
     for slot, part in enumerate(PARTS):
-        look, report[part] = make_part(mesh, slot, part)
+        look, report[part] = make_part(mesh, slot, part, *((roots, None) if part == 'Wing' else (None, spikes)))
         looks.append(look)
     # Last, because pieces of the body meet pieces of the wings.
     match_seams(mesh, looks)
+    save_wing_glow(roots)
+    dress_wing_roots(looks[PARTS.index('Wing')]['C'], roots)
+    dress_spikes(looks[PARTS.index('Body')], spikes)
     for part, look in zip(PARTS, looks):
         save('T_Dragon_%s_C' % part, *to_srgb(look['C']).transpose(2, 0, 1))
         save('T_Dragon_%s_Surface' % part, *look['Surface'].transpose(2, 0, 1), look['Bone'])

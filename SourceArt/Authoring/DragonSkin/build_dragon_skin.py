@@ -1,4 +1,4 @@
-# Builds the dragon's skin and eyes (Q-107, Q-108, Q-113, Q-118, Q-130, Q-139): its textures, the skin nodes of M_Dragon and the values of its two instances.
+# Builds the dragon's skin and eyes (Q-107, Q-108, Q-113, Q-118, Q-123, Q-130, Q-139): its textures, the skin nodes of M_Dragon and the values of its two instances.
 # Three steps. The first and the last run in the editor with Tools\Editor.ps1 python, the second with system Python:
 #   1. exec(open(unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_dir())+'SourceArt/Authoring/DragonSkin/build_dragon_skin.py', encoding='utf-8').read())
 #      result = export_dragon_skin()
@@ -56,8 +56,7 @@ SKIN_SAMPLES = {
     'BaseColor': ('T_Dragon_%s_C', 'COLOR'), 'Normal': ('T_Dragon_%s_N', 'NORMAL'), 'Skin Surface': ('T_Dragon_%s_Surface', 'MASKS'),
     'Skin Parts': ('T_Dragon_%s_Parts', 'LINEAR_COLOR'), 'Skin Stains': ('T_Dragon_%s_Stains', 'LINEAR_COLOR'),
 }
-# The wings keep the glow of the original.
-GLOW_TEXTURES = {'Body': SKIN_TEXTURES + '/T_Dragon_Body_E', 'Wing': SKIN_SOURCE + 'T_Dragon_Wing_EM'}
+GLOW_TEXTURES = {part: '%s/T_Dragon_%s_E' % (SKIN_TEXTURES, part) for part in SKIN_PARTS}
 DETAIL_SAMPLES = {'Detail Skin': 'T_Dragon_Detail_Skin', 'Detail Leather': 'T_Dragon_Detail_Leather', 'Detail Horn': 'T_Dragon_Detail_Horn'}
 
 # Mean height of the tiles, DETAIL_MEAN in make_dragon_skin_textures.py. The roughness and the color move around it, so the detail keeps the brightness.
@@ -168,7 +167,7 @@ def export_dragon_skin():
         slots.append(first(materials.get_triangle_material_id(mesh, i), int))
     with open(SKIN_OUTPUT + 'mesh.json', 'w', encoding='utf-8') as file:
         json.dump({'vertices': vertices, 'bones': [bones[i] for i in range(len(bones))], 'bone': bone, 'triangles': triangles, 'uvs': uvs, 'materials': slots}, file)
-    for name in ('T_Dragon_Body', 'T_Dragon_Body_NM', 'T_Dragon_Body_EM', 'T_Dragon_Wing', 'T_Dragon_Wing_NM'):
+    for name in ('T_Dragon_Body', 'T_Dragon_Body_NM', 'T_Dragon_Body_EM', 'T_Dragon_Wing', 'T_Dragon_Wing_NM', 'T_Dragon_Wing_EM'):
         texture = unreal.load_asset(SKIN_SOURCE + name)
         task = unreal.AssetExportTask()
         for key, value in {'object': texture, 'filename': SKIN_OUTPUT + name + '.tga', 'automated': True, 'prompt': False, 'replace_identical': True, 'exporter': unreal.TextureExporterTGA()}.items():
@@ -184,7 +183,7 @@ def _import_skin_textures(only=None):
     glow = tuple(original.get_editor_property(key) for key in ('srgb', 'compression_settings', 'lod_group'))
     kinds = {'_E': glow, '_C': (True, compression.TC_DEFAULT, group.TEXTUREGROUP_WORLD), '_N': (False, compression.TC_NORMALMAP, group.TEXTUREGROUP_WORLD_NORMAL_MAP),
              '_Surface': (False, compression.TC_MASKS, group.TEXTUREGROUP_WORLD)}
-    names = ['T_Dragon_%s' % part + kind for part in SKIN_PARTS for kind in ('_C', '_N', '_Surface', '_Parts', '_Stains')] + ['T_Dragon_Body_E'] + list(DETAIL_SAMPLES.values()) + [WOUND_PICTURE]
+    names = ['T_Dragon_%s' % part + kind for part in SKIN_PARTS for kind in ('_C', '_N', '_Surface', '_Parts', '_Stains', '_E')] + list(DETAIL_SAMPLES.values()) + [WOUND_PICTURE]
     names = [name for name in names if not only or name in only]
     missing = [name for name in names if not os.path.exists(SKIN_OUTPUT + name + '.png')]
     if missing:
