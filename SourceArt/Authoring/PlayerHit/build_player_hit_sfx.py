@@ -5,27 +5,30 @@
 # with a pain voice. A fire hit plays only the voice: GameplayCue.Hit.Fire carries the burst of flame and its sound
 # (HitEffects/build_fire_hit.py), and this script imports the wave. A physical hit that cuts (a claw swipe) also
 # plays only the voice: GameplayCue.Hit.Slash carries the sound of the cut (HitSounds/build_hit_sounds.py).
-# MS_Player_GuardHit and MS_Player_Grunt_Light are MetaSounds that pick one of four waves at random without repeating the last one.
+# MS_Player_Hit_<Grade>, MS_Player_GuardHit and MS_Player_Grunt_Light are MetaSounds that pick one of their waves at random without repeating
+# the last one.
 # Run in the editor with Tools\Editor.ps1 python:
 #   exec(open(unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_dir())+'SourceArt/Authoring/PlayerHit/build_player_hit_sfx.py', encoding='utf-8').read())
 #   result = await build_player_hit_sfx(call_tool)
+# process_player_hit_audio.py makes the waves of a blow, SW_Player_Hit_<Grade>_<nn>, out of the raw takes.
 # The waves are generated with ElevenLabs, see SourceArt/Generated/PlayerHit/, PlayerGuardHit/, PlayerGuardBreak/ and PlayerFireHit/README.md.
 import unreal
 
 PLAYER = '/Game/_BossFight/Player'
-# Every wave peaks at -1 dBFS. The level against the -9 dB footsteps and the -14 dB dodge sounds is a first guess to check in game.
+# Every wave but those of a blow peaks at -1 dBFS. The level against the -9 dB footsteps and the -14 dB dodge sounds is a first guess to check in game.
 SOUND_VOLUME = 0.5
-# Voice 1 alone, as loud as it is inside SW_Player_Hit_Stagger (-0.9 dB, measured against that wave).
+# The waves of a blow have the level the user chose by ear (spec Q-151), so the game must not turn them down.
+BLOW_VOLUME = 1.0
+BLOW_GRADES = ('Stagger', 'SmallBlow', 'LargeBlow')
+BLOW_VARIATIONS = range(1, 4)
+# Voice 1 alone. The value comes from the blow of a stagger before spec Q-151, whose voice it matched.
 CUT_VOICE_VOLUME = 0.45
-# As loud as SW_Player_Hit_LargeBlow at SOUND_VOLUME, by momentary loudness.
+# As loud as the large blow was before spec Q-151, by momentary loudness.
 FIRE_HIT_VOLUME = 0.4
 # The whole wave loads with its cue. With the engine's default, load on demand, the first hit after the game started sounded about 0.1 s late
 # (spec Q-143), as the first slam did (HitSounds/build_hit_sounds.py). The guard and death sounds load the same way; how late they were was not measured (spec Q-147).
 LOADING = unreal.SoundWaveLoadingBehavior.FORCE_INLINE
 WAVES = [
-    {'folder': PLAYER + '/Audio/Hit', 'name': 'SW_Player_Hit_Stagger', 'source': 'SourceArt/Generated/PlayerHit/SW_Player_Hit_Stagger.wav'},
-    {'folder': PLAYER + '/Audio/Hit', 'name': 'SW_Player_Hit_SmallBlow', 'source': 'SourceArt/Generated/PlayerHit/SW_Player_Hit_SmallBlow.wav'},
-    {'folder': PLAYER + '/Audio/Hit', 'name': 'SW_Player_Hit_LargeBlow', 'source': 'SourceArt/Generated/PlayerHit/SW_Player_Hit_LargeBlow.wav'},
     {'folder': PLAYER + '/Audio/Guard', 'name': 'SW_Player_GuardBreak', 'source': 'SourceArt/Generated/PlayerGuardBreak/SW_Player_GuardBreak.wav'},
     {'folder': PLAYER + '/Audio/Hit', 'name': 'SW_Player_Grunt_Pain', 'source': 'SourceArt/Generated/PlayerHit/SW_Player_Grunt_Pain.wav'},
     {'folder': PLAYER + '/Audio/Hit', 'name': 'SW_Player_Grunt_Heavy', 'source': 'SourceArt/Generated/PlayerHit/SW_Player_Grunt_Heavy.wav'},
@@ -34,21 +37,26 @@ WAVES = [
      for i in range(1, 5)] \
   + [{'folder': PLAYER + '/Audio/Hit', 'name': 'SW_Player_Grunt_Light_%02d' % i, 'source': 'SourceArt/Generated/PlayerHit/SW_Player_Grunt_Light_%02d.wav' % i,
       'volume': CUT_VOICE_VOLUME if i == 1 else SOUND_VOLUME}
-     for i in range(1, 5)]
+     for i in range(1, 5)] \
+  + [{'folder': PLAYER + '/Audio/Hit', 'name': 'SW_Player_Hit_%s_%02d' % (grade, i), 'source': 'SourceArt/Generated/PlayerHit/SW_Player_Hit_%s_%02d.wav' % (grade, i),
+      'volume': BLOW_VOLUME}
+     for grade in BLOW_GRADES for i in BLOW_VARIATIONS]
 RANDOM_METASOUNDS = [
     {'folder': PLAYER + '/Audio/Guard', 'name': 'MS_Player_GuardHit', 'builder': 'BF_PlayerGuardHitMetaSound',
      'waves': ['SW_Player_GuardHit_%02d' % i for i in range(1, 5)]},
     # The breath hits every 0.75 s, so its stagger voice rotates through four takes.
     {'folder': PLAYER + '/Audio/Hit', 'name': 'MS_Player_Grunt_Light', 'builder': 'BF_PlayerGruntLightMetaSound',
      'waves': ['SW_Player_Grunt_Light_%02d' % i for i in range(1, 5)]},
-]
-# Faceplant has no wave of its own: it is as heavy as a large blow.
+] + [{'folder': PLAYER + '/Audio/Hit', 'name': 'MS_Player_Hit_' + grade, 'builder': 'BF_PlayerHit%sMetaSound' % grade, 'volume': BLOW_VOLUME,
+      'waves': ['SW_Player_Hit_%s_%02d' % (grade, i) for i in BLOW_VARIATIONS]}
+     for grade in BLOW_GRADES]
+# Faceplant has no sound of its own: it is as heavy as a large blow.
 CUES = [
-    {'cue': 'GC_Player_Hit_Stagger', 'tag': 'GameplayCue.Player.Hit.Stagger', 'sound': PLAYER + '/Audio/Hit/SW_Player_Hit_Stagger',
+    {'cue': 'GC_Player_Hit_Stagger', 'tag': 'GameplayCue.Player.Hit.Stagger', 'sound': PLAYER + '/Audio/Hit/MS_Player_Hit_Stagger',
      'cut_sound': PLAYER + '/Audio/Hit/SW_Player_Grunt_Light_01'},
-    {'cue': 'GC_Player_Hit_SmallBlow', 'tag': 'GameplayCue.Player.Hit.SmallBlow', 'sound': PLAYER + '/Audio/Hit/SW_Player_Hit_SmallBlow'},
-    {'cue': 'GC_Player_Hit_LargeBlow', 'tag': 'GameplayCue.Player.Hit.LargeBlow', 'sound': PLAYER + '/Audio/Hit/SW_Player_Hit_LargeBlow'},
-    {'cue': 'GC_Player_Hit_Faceplant', 'tag': 'GameplayCue.Player.Hit.Faceplant', 'sound': PLAYER + '/Audio/Hit/SW_Player_Hit_LargeBlow'},
+    {'cue': 'GC_Player_Hit_SmallBlow', 'tag': 'GameplayCue.Player.Hit.SmallBlow', 'sound': PLAYER + '/Audio/Hit/MS_Player_Hit_SmallBlow'},
+    {'cue': 'GC_Player_Hit_LargeBlow', 'tag': 'GameplayCue.Player.Hit.LargeBlow', 'sound': PLAYER + '/Audio/Hit/MS_Player_Hit_LargeBlow'},
+    {'cue': 'GC_Player_Hit_Faceplant', 'tag': 'GameplayCue.Player.Hit.Faceplant', 'sound': PLAYER + '/Audio/Hit/MS_Player_Hit_LargeBlow'},
     {'cue': 'GC_Player_Hit_Fire_Stagger', 'tag': 'GameplayCue.Player.Hit.Fire.Stagger', 'sound': PLAYER + '/Audio/Hit/MS_Player_Grunt_Light'},
     {'cue': 'GC_Player_Hit_Fire_SmallBlow', 'tag': 'GameplayCue.Player.Hit.Fire.SmallBlow', 'sound': PLAYER + '/Audio/Hit/SW_Player_Grunt_Pain'},
     {'cue': 'GC_Player_Hit_Fire_LargeBlow', 'tag': 'GameplayCue.Player.Hit.Fire.LargeBlow', 'sound': PLAYER + '/Audio/Hit/SW_Player_Grunt_Heavy'},

@@ -20,6 +20,8 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFDragonHitSoundTest, "BossFight.HitSound.Drag
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFFireHitCueTest, "BossFight.HitSound.OnlyFireBurnsThePlayer",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFProtectedHitCueTest, "BossFight.HitSound.HPProtectionKeepsTheHitCues",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFSwordHitSoundTest, "BossFight.HitSound.SwordCutsTheDragon",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
 
@@ -153,6 +155,67 @@ bool FBFFireHitCueTest::RunTest(const FString& Parameters)
 		}
 	}
 	TestTrue(TEXT("The dragon has fire attacks"), FireChecked > 0);
+	return true;
+}
+
+bool FBFProtectedHitCueTest::RunTest(const FString& Parameters)
+{
+	using namespace BFHitSoundTestData;
+
+	enum class ECase : uint8 { Lands, Guarded, Dodged };
+	const auto Protect = [](const ABFCharacterBase& Character, EBFHPProtection Protection)
+	{
+		const_cast<UBFCombatAttributeSet*>(Character.GetBFAbilitySystemComponent()->GetSet<UBFCombatAttributeSet>())->SetHPProtection(Protection);
+	};
+	int32 SlashChecked = 0;
+	int32 FireChecked = 0;
+	for (const UBFAttackDefinition* Attack : LoadDragonHits())
+	{
+		const bool bSlash = Attack->Contact == EBFAttackContact::Slash;
+		const bool bFire = Attack->DamageType == EBFDamageType::Fire;
+		if (!bSlash && !bFire)
+		{
+			continue;
+		}
+		SlashChecked += bSlash ? 1 : 0;
+		FireChecked += bFire ? 1 : 0;
+		for (const ECase Case : { ECase::Lands, ECase::Guarded, ECase::Dodged })
+		{
+			FFighters Fighters;
+			if (!Fighters.Spawn(*this))
+			{
+				return false;
+			}
+			UBFAbilitySystemComponent& PlayerASC = *Fighters.Player->GetBFAbilitySystemComponent();
+			Protect(*Fighters.Player, EBFHPProtection::KeepHP);
+			if (Case != ECase::Lands)
+			{
+				PlayerASC.AddLooseGameplayTag(Case == ECase::Guarded ? BFGameplayTags::State_Guard : BFGameplayTags::State_IFrames);
+			}
+			const float HPBefore = PlayerASC.GetNumericAttribute(UBFCombatAttributeSet::GetHPAttribute());
+			const BFTestCues::FRecorder Cues(*Fighters.Player);
+			const EBFAttackHitResult Result = BFDamageApplication::ApplyAttackDamage(*Fighters.Dragon->GetBFAbilitySystemComponent(), PlayerASC, Fighters.DamageEffect, *Attack, 1.f, nullptr);
+			const FString What = Attack->GetName() + (Case == ECase::Lands ? TEXT(" lands") : Case == ECase::Guarded ? TEXT(" is guarded") : TEXT(" is dodged"));
+			TestTrue(What, Result == (Case == ECase::Lands ? EBFAttackHitResult::Hit : Case == ECase::Guarded ? EBFAttackHitResult::Guarded : EBFAttackHitResult::Negated));
+			TestEqual(What + TEXT(": HP"), PlayerASC.GetNumericAttribute(UBFCombatAttributeSet::GetHPAttribute()), HPBefore);
+			TestEqual(What + TEXT(": slash cues"), Cues.Find(BFGameplayTags::GameplayCue_Hit_Slash).Num(), bSlash && Case == ECase::Lands ? 1 : 0);
+			TestEqual(What + TEXT(": fire hit cues"), Cues.Find(BFGameplayTags::GameplayCue_Hit_Fire).Num(), bFire && Case == ECase::Lands ? 1 : 0);
+		}
+	}
+	TestTrue(TEXT("The dragon has attacks that cut and attacks that burn"), SlashChecked > 0 && FireChecked > 0);
+
+	const UBFAttackDefinition* Sword = LoadObject<UBFAttackDefinition>(nullptr, FirstLightAttackPath);
+	FFighters Fighters;
+	if (!TestNotNull(TEXT("The sword attack loads"), Sword) || !Fighters.Spawn(*this))
+	{
+		return false;
+	}
+	UBFAbilitySystemComponent& DragonASC = *Fighters.Dragon->GetBFAbilitySystemComponent();
+	Protect(*Fighters.Dragon, EBFHPProtection::KeepAboveZero);
+	DragonASC.SetNumericAttributeBase(UBFCombatAttributeSet::GetHPAttribute(), 1.f);
+	const BFTestCues::FRecorder Cues(*Fighters.Dragon);
+	BFDamageApplication::ApplyAttackDamage(*Fighters.Player->GetBFAbilitySystemComponent(), DragonASC, Fighters.DamageEffect, *Sword, 1.f, nullptr);
+	TestEqual(TEXT("The sword on an undying dragon with 1 HP: slash cues"), Cues.Find(BFGameplayTags::GameplayCue_Hit_Slash).Num(), 1);
 	return true;
 }
 

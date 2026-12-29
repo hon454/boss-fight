@@ -99,6 +99,7 @@ void UBFCombatAttributeSet::LimitHPLoss(FGameplayModifierEvaluatedData& Evaluate
 	const float Allowed = HPProtection == EBFHPProtection::KeepHP ? 0.f : FMath::Max(HPBeforeEffect - 1.f, 0.f);
 	LossKeptOff = FMath::Max(Loss - Allowed, 0.f);
 	EvaluatedData.Magnitude += LossKeptOff;
+	ProtectedHPLossCount += LossKeptOff > 0.f ? 1 : 0;
 }
 #endif
 

@@ -40,6 +40,7 @@ public:
 #if !UE_BUILD_SHIPPING
 	// For the cheats. The hits still land, with their reactions and sounds.
 	void SetHPProtection(EBFHPProtection Protection) { HPProtection = Protection; }
+	uint32 GetProtectedHPLossCount() const { return ProtectedHPLossCount; }
 #endif
 
 	FBFHPLoweredDelegate OnDamaged;
@@ -79,5 +80,6 @@ private:
 
 	EBFHPProtection HPProtection = EBFHPProtection::None;
 	float LossKeptOff = 0.f;
+	uint32 ProtectedHPLossCount = 0;
 #endif
 };

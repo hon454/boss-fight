@@ -22,6 +22,16 @@ namespace
 		TargetASC.ExecuteGameplayCue(CueTag, Parameters);
 	}
 
+	uint32 GetProtectedHPLossCount(const UAbilitySystemComponent& ASC)
+	{
+#if !UE_BUILD_SHIPPING
+		const UBFCombatAttributeSet* Attributes = ASC.GetSet<UBFCombatAttributeSet>();
+		return Attributes ? Attributes->GetProtectedHPLossCount() : 0;
+#else
+		return 0;
+#endif
+	}
+
 	void ExecuteSlashCue(UAbilitySystemComponent& TargetASC, const UBFAttackDefinition& Attack, AActor* Attacker, const FGameplayEffectContextHandle& Context, const FHitResult* Hit)
 	{
 		const AActor* Target = TargetASC.GetAvatarActor();
@@ -54,6 +64,7 @@ namespace BFDamageApplication
 			if (Spec.IsValid())
 			{
 				const float HPBefore = TargetASC.GetNumericAttribute(UBFCombatAttributeSet::GetHPAttribute());
+				const uint32 ProtectedBefore = GetProtectedHPLossCount(TargetASC);
 				Spec.Data->SetSetByCallerMagnitude(BFGameplayTags::SetByCaller_AttackMultiplier, Attack.AttackMultiplier);
 				if (bGuarded)
 				{
@@ -64,7 +75,7 @@ namespace BFDamageApplication
 					Spec.Data->AddDynamicAssetTag(BFGameplayTags::Damage_Fire);
 				}
 				SourceASC.ApplyGameplayEffectSpecToTarget(*Spec.Data, &TargetASC);
-				const bool bHurt = TargetASC.GetNumericAttribute(UBFCombatAttributeSet::GetHPAttribute()) < HPBefore;
+				const bool bHurt = TargetASC.GetNumericAttribute(UBFCombatAttributeSet::GetHPAttribute()) < HPBefore || GetProtectedHPLossCount(TargetASC) != ProtectedBefore;
 				if (bHurt && !bGuarded && Attack.Contact == EBFAttackContact::Slash)
 				{
 					ExecuteSlashCue(TargetASC, Attack, Attacker, Context, Hit);
