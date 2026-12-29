@@ -25,6 +25,8 @@ import unreal
 
 DEFAULT_FOLDER = '/Game/_BossFight/Player/Materials/DeathDissolve'
 NOISE_TEXTURE = '/Game/Fab/NiagaraExamples/Textures/Noise/T_Hermite2Noise_CenteredTiling'
+# PlayerLockGuardAsh/build_player_lock_guard_ash_sfx.py imports it.
+ASH_SOUND = '/Game/_BossFight/Player/Audio/Death/SW_Player_Death_Ash'
 FUNCTION_NAME = 'MF_DeathDissolve'
 SUFFIX = '_Dissolve'
 
@@ -398,6 +400,9 @@ async def _build_ash_system(call_tool):
 
 async def _build_cue(call_tool, mapping, ash):
     path = '%s/%s' % (CUE_FOLDER, CUE_NAME)
+    ash_sound = unreal.load_asset(ASH_SOUND)
+    if not ash_sound:
+        raise RuntimeError('missing ' + ASH_SOUND)
     if unreal.EditorAssetLibrary.does_asset_exist(path):
         if not unreal.EditorAssetLibrary.delete_asset(path):
             raise RuntimeError('could not delete ' + path)
@@ -417,6 +422,7 @@ async def _build_cue(call_tool, mapping, ash):
     cdo.set_editor_property('dissolve_materials', materials)
     cdo.set_editor_property('dissolve_amount_parameter', 'Dissolve Amount')
     cdo.set_editor_property('ash_system', ash)
+    cdo.set_editor_property('ash_sound', ash_sound)
     unreal.BlueprintEditorLibrary.compile_blueprint(cue)
     unreal.EditorAssetLibrary.save_loaded_asset(cue, False)
     return cue, cdo

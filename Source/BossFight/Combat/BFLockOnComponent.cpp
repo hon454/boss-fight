@@ -23,10 +23,16 @@ void UBFLockOnComponent::ToggleLockOn()
 {
 	if (IsLockedOn())
 	{
-		ClearLockOn();
+		ReleaseLockOn();
 		return;
 	}
 	TryAcquire();
+}
+
+void UBFLockOnComponent::ReleaseLockOn()
+{
+	ClearLockOn();
+	ExecuteCue(BFGameplayTags::GameplayCue_Player_LockOn_Release);
 }
 
 void UBFLockOnComponent::ClearLockOn()
@@ -109,6 +115,7 @@ void UBFLockOnComponent::SwitchPoint(EBFLockOnSwitchDirection Direction, const T
 	const FString FromTarget = GetNameSafe(CurrentTarget);
 	BFLockOnTargeting::MarkSwitched(SwitchInput, GetWorld()->GetTimeSeconds());
 	LockTo(Candidates.Points[Selected].Key, Candidates.Points[Selected].Value);
+	ExecuteCue(BFGameplayTags::GameplayCue_Player_LockOn_Switch);
 	UE_LOG(LogBossFight, Log, TEXT("BFLockOn switched frame=%llu time=%.4f source=%s direction=%s from_target=%s from_point=%s target=%s point=%s location=%s"), GFrameCounter,
 		GetWorld()->GetTimeSeconds(), Source, DirectionName, *FromTarget, *FromPoint.ToString(), *GetNameSafe(Target.Get()), *PointName.ToString(),
 		*Candidates.Locations[Selected].ToCompactString());
@@ -178,6 +185,7 @@ bool UBFLockOnComponent::TryAcquire()
 
 	SwitchInput.MouseSamples.Reset();
 	LockTo(Candidates.Points[Selected].Key, Candidates.Points[Selected].Value);
+	ExecuteCue(BFGameplayTags::GameplayCue_Player_LockOn_Acquire);
 	UE_LOG(LogBossFight, Log, TEXT("BFLockOn acquired frame=%llu target=%s point=%s location=%s"), GFrameCounter, *GetNameSafe(Target.Get()), *PointName.ToString(),
 		*Candidates.Locations[Selected].ToCompactString());
 	return true;
@@ -221,7 +229,7 @@ void UBFLockOnComponent::TickComponent(float DeltaTime, ELevelTick TickType, FAc
 	AActor* CurrentTarget = Target.Get();
 	if (!CurrentTarget)
 	{
-		ClearLockOn();
+		ReleaseLockOn();
 		return;
 	}
 
@@ -229,7 +237,7 @@ void UBFLockOnComponent::TickComponent(float DeltaTime, ELevelTick TickType, FAc
 	const FVector PlayerLocation = GetOwner()->GetActorLocation();
 	if (BFLockOnTargeting::IsBeyondBreakDistance(PlayerLocation, PointLocation, Settings->BreakDistance))
 	{
-		ClearLockOn();
+		ReleaseLockOn();
 		return;
 	}
 
@@ -286,6 +294,14 @@ void UBFLockOnComponent::SetLockOnTag(bool bLockedOn) const
 		return;
 	}
 	AbilitySystem->SetLooseGameplayTagCount(BFGameplayTags::State_LockOn, bLockedOn ? 1 : 0);
+}
+
+void UBFLockOnComponent::ExecuteCue(const FGameplayTag& CueTag) const
+{
+	if (UAbilitySystemComponent* AbilitySystem = UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(GetOwner()))
+	{
+		AbilitySystem->ExecuteGameplayCue(CueTag);
+	}
 }
 
 TOptional<double> UBFLockOnComponent::GetPointScreenX(const APlayerController& PlayerController, const FVector& PointLocation)

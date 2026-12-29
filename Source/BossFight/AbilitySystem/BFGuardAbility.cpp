@@ -50,6 +50,10 @@ void UBFGuardAbility::ActivateAbility(const FGameplayAbilitySpecHandle Handle, c
 	}
 	const AActor* Avatar = ActorInfo ? ActorInfo->AvatarActor.Get() : nullptr;
 	UE_LOG(LogBossFight, Log, TEXT("BFGuard raised ability=%s frame=%llu time=%.4f"), *GetName(), GFrameCounter, Avatar ? Avatar->GetWorld()->GetTimeSeconds() : 0.0);
+	if (UAbilitySystemComponent* ASC = GetAbilitySystemComponentFromActorInfo())
+	{
+		ASC->ExecuteGameplayCue(BFGameplayTags::GameplayCue_Player_GuardRaise);
+	}
 }
 
 void UBFGuardAbility::InputReleased(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo, const FGameplayAbilityActivationInfo ActivationInfo)

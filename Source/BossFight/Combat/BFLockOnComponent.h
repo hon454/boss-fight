@@ -5,6 +5,7 @@
 #include "BFLockOnComponent.generated.h"
 
 class APlayerController;
+struct FGameplayTag;
 class UBFLockOnSettings;
 
 UCLASS(ClassGroup = Combat, meta = (BlueprintSpawnableComponent))
@@ -16,6 +17,7 @@ public:
 	UBFLockOnComponent();
 
 	void ToggleLockOn();
+	// Makes no sound.
 	void ClearLockOn();
 	void AddSwitchStickInput(float StickX);
 	void AddSwitchMouseYaw(float YawDegrees);
@@ -48,7 +50,9 @@ private:
 	void HandleSwitchInput(const FBFLockOnSwitchInputResult& Result, const TCHAR* Source);
 	void SwitchPoint(EBFLockOnSwitchDirection Direction, const TCHAR* Source);
 	void LockTo(AActor* NewTarget, FName NewPointName);
+	void ReleaseLockOn();
 	void SetLockOnTag(bool bLockedOn) const;
+	void ExecuteCue(const FGameplayTag& CueTag) const;
 	APlayerController* GetOwningPlayerController() const;
 	static TOptional<double> GetPointScreenX(const APlayerController& PlayerController, const FVector& PointLocation);
 

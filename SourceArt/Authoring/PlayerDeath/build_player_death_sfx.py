@@ -58,9 +58,7 @@ def _place_death_notifies():
 async def build_player_death_sfx(call_tool):
     result = {'waves': {}}
     for wave in DEATH_WAVES:
-        sound = await _import_wave(call_tool, wave)
-        sound.set_editor_property('volume', wave['volume'])
-        _save(sound)
+        sound = await _import_wave(call_tool, {**wave, 'loading': LOADING})
         result['waves'][wave['name']] = round(sound.get_editor_property('duration'), 3)
     result['cue'] = _build_cue(DEATH_CUE)
     result['notifies'] = _place_death_notifies()

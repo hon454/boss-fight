@@ -1,10 +1,12 @@
 #include "Character/BFGameplayCueNotify_DeathDissolve.h"
 
 #include "BossFight.h"
+#include "Components/AudioComponent.h"
 #include "Components/DecalComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Engine/World.h"
 #include "GameFramework/Character.h"
+#include "Kismet/GameplayStatics.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "NiagaraComponent.h"
 #include "NiagaraFunctionLibrary.h"
@@ -45,9 +47,13 @@ bool ABFGameplayCueNotify_DeathDissolve::OnActive_Implementation(AActor* MyTarge
 		AshComponent = UNiagaraFunctionLibrary::SpawnSystemAttached(AshSystem, Body, NAME_None, FVector::ZeroVector, FRotator::ZeroRotator,
 			EAttachLocation::SnapToTarget, false, true, ENCPoolMethod::None, true);
 	}
+	if (AshSound && Body)
+	{
+		AshSoundComponent = UGameplayStatics::SpawnSoundAttached(AshSound, Body);
+	}
 
-	UE_LOG(LogBossFight, Log, TEXT("BFDeathDissolve begin target=%s seconds=%.4f slots=%d skipped=%d ash=%s time=%.4f frame=%llu"), *GetNameSafe(MyTarget), DurationSeconds,
-		SwappedSlots.Num(), SkippedSlots, *GetNameSafe(AshComponent.Get()), StartTime, GFrameCounter);
+	UE_LOG(LogBossFight, Log, TEXT("BFDeathDissolve begin target=%s seconds=%.4f slots=%d skipped=%d ash=%s sound=%s time=%.4f frame=%llu"), *GetNameSafe(MyTarget), DurationSeconds,
+		SwappedSlots.Num(), SkippedSlots, *GetNameSafe(AshComponent.Get()), *GetNameSafe(AshSoundComponent.IsValid() ? AshSound.Get() : nullptr), StartTime, GFrameCounter);
 
 	if (DurationSeconds <= UE_KINDA_SMALL_NUMBER)
 	{
@@ -203,6 +209,10 @@ void ABFGameplayCueNotify_DeathDissolve::RestoreTarget()
 		Ash->DeactivateImmediate();
 		Ash->DestroyComponent();
 	}
+	if (UAudioComponent* Sound = AshSoundComponent.Get())
+	{
+		Sound->Stop();
+	}
 	if (Restored > 0 || bHadAsh)
 	{
 		UE_LOG(LogBossFight, Log, TEXT("BFDeathDissolve restored target=%s slots=%d ash_destroyed=%d time=%.4f frame=%llu"), *GetNameSafe(DissolvedActor.Get()), Restored, bHadAsh ? 1 : 0,
@@ -211,6 +221,7 @@ void ABFGameplayCueNotify_DeathDissolve::RestoreTarget()
 	SwappedSlots.Reset();
 	FadedDecals.Reset();
 	AshComponent.Reset();
+	AshSoundComponent.Reset();
 	DissolvedActor.Reset();
 	SkippedSlots = 0;
 	bFinished = false;

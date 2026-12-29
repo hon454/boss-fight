@@ -3,12 +3,14 @@
 #include "GameplayCueNotify_Actor.h"
 #include "BFGameplayCueNotify_DeathDissolve.generated.h"
 
+class UAudioComponent;
 class UDecalComponent;
 class UMaterialInstanceDynamic;
 class UMaterialInterface;
 class UMeshComponent;
 class UNiagaraComponent;
 class UNiagaraSystem;
+class USoundBase;
 
 UCLASS(Abstract)
 class BOSSFIGHT_API ABFGameplayCueNotify_DeathDissolve : public AGameplayCueNotify_Actor
@@ -32,6 +34,9 @@ public:
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Death Dissolve")
 	TObjectPtr<UNiagaraSystem> AshSystem;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Death Dissolve")
+	TObjectPtr<USoundBase> AshSound;
 
 private:
 	struct FSwappedSlot
@@ -61,6 +66,7 @@ private:
 	TArray<FFadedDecal> FadedDecals;
 	TWeakObjectPtr<AActor> DissolvedActor;
 	TWeakObjectPtr<UNiagaraComponent> AshComponent;
+	TWeakObjectPtr<UAudioComponent> AshSoundComponent;
 	double StartTime = 0.0;
 	float DurationSeconds = 0.f;
 	int32 SkippedSlots = 0;
