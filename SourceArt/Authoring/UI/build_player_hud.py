@@ -14,9 +14,8 @@
 # 2026-12-10-flask-draw-drink-stow AC7). Its fill is MI_UI_PlayerStaminaFill, a child of the Fab MI_UI_Battle_SP (left unchanged)
 # that sets its Tint parameter to STAMINA_FILL_TINT: the gauge colour is in the fill texture, so the tint turns its yellow green.
 # Length is MaxStamina x 3.0 px (DA_PlayerStaminaBar).
-# Layout: an empty square frame
-# (T_UI_Battle_Special, the frame WBP_UI_Battle puts left of its bars) at the top left with the HP and Stamina bars to its right, and a
-# cross of equipment boxes at the bottom left (shield left, sword right, Flask below, an empty box above, no centre box).
+# Layout: the HP and Stamina
+# bars at the top left, and a cross of equipment boxes at the bottom left (shield left, sword right, Flask below, an empty box above, no centre box).
 # The cross boxes are T_UI_Battle_WeaponBox* (164x182 with a transparent rim: the opaque frame starts 2 px in and the dark box 38 px in), drawn at
 # CROSS_SCALE. The Flask count is the only text of the HUD, at the lower right of the lower box. The Flask picture shows the bottle full,
 # half, a quarter or empty (UBFFlaskViewModel::Icon from DA_PlayerFlaskIcons, bound to SetBrushResourceObject of one image; 2026-12-15).
@@ -51,7 +50,6 @@ STAMINA_FILL = 'MI_UI_PlayerStaminaFill'
 # A starting value the user tunes.
 STAMINA_FILL_TINT = (0.12, 1.0, 0.22, 1.0)
 BATTLE_TEXTURES = '/Game/Fab/DarkFantasyUI/Textures/Battle/'
-SQUARE_FRAME_TEXTURE = BATTLE_TEXTURES + 'T_UI_Battle_Special'
 ICON_SHIELD = UI_FOLDER + '/T_UI_Icon_Shield'
 ICON_SWORD = UI_FOLDER + '/T_UI_Icon_Sword'
 FLASK_FILLS = ('Full', 'Half', 'Quarter', 'Empty')
@@ -123,17 +121,12 @@ NODE_ROW = 250
 WIDGET = 'WBP_PlayerHUD'
 HUD = 'BP_HUD'
 
-SQUARE_FRAME_POSITION = (48.0, 24.0)
-SQUARE_FRAME_SIZE = (89.0, 94.0)  # the texture is 94x99
-BAR_POSITION = (142.0, 48.0)
+BAR_POSITION = (48.0, 48.0)
 FRAME_SIDE_MARGIN = 21.0 / 500.0
 FILL_PADDING = (19.0, 6.0, 19.0, 4.0)
 # Linear colour of the delayed fill: the mustard yellow (2026-12-11). First try (0.3208, 0.2251, 0.0237) drew 12% darker in PIE (the frame shading sits over the fill), so it is raised by 1.3x.
 DELAYED_FILL_COLOR = (0.417, 0.293, 0.031, 1.0)
-FP_BAR_POSITION = (142.0, 66.0)
-FP_BAR_LENGTH = 220.0  # about 58% of the Stamina bar in play (378)
-FP_FILL_MATERIAL = '/Game/Fab/DarkFantasyUI/Materials/Gauges/MI_UI_Battle_MP'
-STAMINA_BAR_POSITION = (142.0, 84.0)
+STAMINA_BAR_POSITION = (48.0, 66.0)
 FRAME_SIZE = (500.0, 20.0)
 CROSS_TEXTURE_SIZE = (164.0, 182.0)
 CROSS_SCALE = 0.95
@@ -466,13 +459,10 @@ async def _build_tree(call_tool, widget):
     _fill_both(_obj(hp, 'slot'))
 
     stamina = await _build_stamina_bar(call_tool, widget, root)
-    fp = await _build_fp_bar(call_tool, widget, root)
-    await _build_square_frame(call_tool, widget, root)
     flask = await _build_equipment_cross(call_tool, widget, root)
     boss = await _build_boss_bar(call_tool, widget, root)
     targets = {'SizeBox_HealthBar': size_box, 'ProgressBar_Delayed': delayed, 'ProgressBar_HP': hp}
     targets.update(stamina)
-    targets.update(fp)
     targets.update(flask)
     targets.update(reticle)
     targets.update(boss)
@@ -517,43 +507,6 @@ async def _build_stamina_bar(call_tool, widget, root):
     _style_progress_bar(_obj(stamina), _find_or_create_stamina_fill(), (1.0, 1.0, 1.0, 1.0))
     _fill_both(_obj(stamina, 'slot'))
     return {'SizeBox_StaminaBar': size_box, 'ProgressBar_StaminaDelayed': delayed, 'ProgressBar_Stamina': stamina}
-
-
-async def _build_fp_bar(call_tool, widget, root):
-    # Placeholder for the FP gauge (2026-12-11): same structure as the Stamina bar, fixed length, full fill, no ViewModel and no bindings.
-    size_box = await _add(call_tool, widget, '/Script/UMG.SizeBox', 'SizeBox_FPBar', root)
-    overlay = await _add(call_tool, widget, '/Script/UMG.Overlay', 'Overlay_FPBar', size_box)
-    frame = await _add(call_tool, widget, '/Script/UMG.Image', 'Image_FPFrame', overlay)
-    fills = await _add(call_tool, widget, '/Script/UMG.Overlay', 'Overlay_FPFills', overlay)
-    delayed = await _add(call_tool, widget, '/Script/UMG.ProgressBar', 'ProgressBar_FPDelayed', fills)
-    fp = await _add(call_tool, widget, '/Script/UMG.ProgressBar', 'ProgressBar_FP', fills)
-
-    size_box_slot = _obj(size_box, 'slot')
-    size_box_slot.set_auto_size(True)
-    size_box_slot.set_position(unreal.Vector2D(*FP_BAR_POSITION))
-    size_box_slot.set_anchors(unreal.Anchors(minimum=unreal.Vector2D(0.0, 0.0), maximum=unreal.Vector2D(0.0, 0.0)))
-    size_box_obj = _obj(size_box)
-    size_box_obj.set_width_override(FP_BAR_LENGTH)
-    size_box_obj.set_height_override(STAMINA_SETTINGS_VALUES['BarHeight'])
-
-    frame_obj = _obj(frame)
-    brush = frame_obj.get_editor_property('brush')
-    brush.set_editor_property('resource_object', unreal.load_asset(FRAME_TEXTURE))
-    brush.set_editor_property('draw_as', unreal.SlateBrushDrawType.BOX)
-    brush.set_editor_property('margin', unreal.Margin(FRAME_SIDE_MARGIN, 0.0, FRAME_SIDE_MARGIN, 0.0))
-    brush.set_editor_property('image_size', unreal.DeprecateSlateVector2D(*FRAME_SIZE))
-    frame_obj.set_editor_property('brush', brush)
-    _fill_both(_obj(frame, 'slot'))
-
-    fills_slot = _obj(fills, 'slot')
-    _fill_both(fills_slot)
-    fills_slot.set_editor_property('padding', unreal.Margin(*FILL_PADDING))
-    _style_progress_bar(_obj(delayed), None, DELAYED_FILL_COLOR)
-    _obj(delayed).set_editor_property('percent', 0.0)
-    _fill_both(_obj(delayed, 'slot'))
-    _style_progress_bar(_obj(fp), unreal.load_asset(FP_FILL_MATERIAL), (1.0, 1.0, 1.0, 1.0))
-    _fill_both(_obj(fp, 'slot'))
-    return {'SizeBox_FPBar': size_box, 'ProgressBar_FPDelayed': delayed, 'ProgressBar_FP': fp}
 
 
 async def _build_boss_bar(call_tool, widget, root):
@@ -625,17 +578,6 @@ def _set_image(obj, texture_path, size):
     brush.set_editor_property('draw_as', unreal.SlateBrushDrawType.IMAGE)
     brush.set_editor_property('image_size', unreal.DeprecateSlateVector2D(*size))
     obj.set_editor_property('brush', brush)
-
-
-async def _build_square_frame(call_tool, widget, root):
-    frame = await _add(call_tool, widget, '/Script/UMG.Image', 'Image_SquareFrame', root)
-    slot = _obj(frame, 'slot')
-    slot.set_auto_size(False)
-    slot.set_anchors(unreal.Anchors(minimum=unreal.Vector2D(0.0, 0.0), maximum=unreal.Vector2D(0.0, 0.0)))
-    slot.set_position(unreal.Vector2D(*SQUARE_FRAME_POSITION))
-    slot.set_size(unreal.Vector2D(*SQUARE_FRAME_SIZE))
-    _set_image(_obj(frame), SQUARE_FRAME_TEXTURE, SQUARE_FRAME_SIZE)
-    return {}
 
 
 async def _build_equipment_cross(call_tool, widget, root):
