@@ -1,4 +1,5 @@
 // Slabs and sand: the port of the floor material of the Blender scene. P is the place in m in Blender axes, PX and PY its screen derivatives.
+// With DRIFT, the sand lies as high as the mesh of build_arena_drifts.py, Z in m, with its normal Ng. Where it is thin the slab shows through.
 // With WALLS, the displacement stands the edges of the slabs up. Z is the height in m. The steep pixels get the rock from the side.
 struct F {
   float2 gx, gy;
@@ -25,7 +26,12 @@ float4 gr = f.G(Gravel, GravelSampler, P/2, .5); float2 sg = f.sl(f.G(GravelSlop
 // Few stones lie on the slabs and in their shallow chips: those with a high value of their own. The blurred copy of the stones, 1.6 cm wide or more, darkens the ground around them.
 float4 gb_ = f.G(Gravel, GravelSampler, P/2, .5*max(1, .016/max(length(PX), length(PY)))); float chip = f.sm(rock, -.06, -.03), pick = f.sm(gr.b, .80, .86);
 float few = keep*pick, some = keep*lerp(1, pick, chip), foot = lerp(1, .5, f.sm(gb_.g, .02, .45)*f.sm(gb_.b/max(gb_.g, .02), .78, .86)*keep*chip), side_ = lerp(1, .5, f.sm(length(sg), .12, .8));
-float s_ = min(loc+cover, -.0005), sandh = s_+(n2.r-.5)*.014+(n05.r-.5)*.003, grav = gr.r*.026*keep; ssand += sf*.12+sg*some*lerp(.7, 1, chip);
+#if DRIFT
+float s_ = Z-.10*f.sm(n1.r*.5+n2.r*.5, .34, .66);
+#else
+float s_ = min(loc+cover, -.0005);
+#endif
+float sandh = s_+(n2.r-.5)*.014+(n05.r-.5)*.003, grav = gr.r*.026*keep; ssand += sf*.12+sg*some*lerp(.7, 1, chip);
 float on = f.sm(rockh-sandh+(n05.b-.5)*.012, -.0015, .0030), H = max(rockh, sandh)+grav*lerp(1, .25, on);
 #if WALLS
 float z = Z-.012;   // the centre of the displacement lies 1.2 cm under the zero of the heights
@@ -35,15 +41,16 @@ float away = f.sm(max(length(PX), length(PY)), .008, .05);
 float wall = max(f.sm(length(f.sl(s4.rg)), lerp(.6, .2, away), lerp(1.6, .6, away))*f.sm(rock-s_, -.01, 0), f.sm(abs(z-max(rock, s_)-gr.r*.013), .006, .016));
 on = max(on, wall); H = lerp(H, z, wall);
 #endif
-// Color
+// Color. The loose sand is damp and dark along the edges of the slabs, not in the heaps of DRIFT.
+float damp = DRIFT ? -1 : dist;
 float3 r_ = rc.rgb; float lum = dot(r_, float3(.2126, .7152, .0722)); r_ = lerp(lum.xxx, r_, .62)*1.12; r_ *= lerp(float3(.40, .355, .325), float3(1, .895, .79), val);
 r_ *= lerp(1, float3(.58, .55, .52), .55*f.sm(n1.r, .40, .66)); r_ *= lerp(1, float3(1.55, 1.48, 1.38), .55*f.sm(-dist, -.09, 0)*f.sm(n2.g, .40, .60));
 r_ *= lerp(1, float3(1.42, 1.38, 1.30), f.sm(-dist, -.42, -.05)*lerp(.15, .75, f.sm(n1.g, .34, .60)));
 float3 sd = lerp(float3(.270, .198, .116), float3(.400, .298, .172), n3.b); sd *= lerp(1, float3(.62, .58, .54), .55*f.sm(n2.b, .35, .68)); sd *= lerp(float3(.86, .85, .84), float3(1.13, 1.12, 1.11), f.sm(n05.a, .35, .65));
 sd *= lerp(1, float3(.60, .52, .44), .5*f.sm(n1.b, .48, .68)); sd = lerp(sd, float3(.095, .066, .040), .75*f.sm(n05.g, .60, .72));
-sd *= lerp(1, float3(.26, .21, .175), f.sm(dist, -.24, -.02)*lerp(.40, .95, f.sm(n1.a, .30, .55)));
+sd *= lerp(1, float3(.26, .21, .175), f.sm(damp, -.24, -.02)*lerp(.40, .95, f.sm(n1.a, .30, .55)));
 float3 bare = sd; sd = lerp(sd, lerp(float3(.085, .066, .052), float3(.46, .37, .275), gr.b*lerp(1, .7, chip))*lerp(1, side_, chip), gr.g*some);
-float silt = .72*f.sm(-abs(dist+.06), -.26, 0)*f.sm(n1.g, .44, .62); sd = lerp(sd, float3(.085, .058, .036), silt); bare = lerp(bare, float3(.085, .058, .036), silt);
+float silt = .72*f.sm(-abs(damp+.06), -.26, 0)*f.sm(n1.g, .44, .62); sd = lerp(sd, float3(.085, .058, .036), silt); bare = lerp(bare, float3(.085, .058, .036), silt);
 float veil = f.sm(.62*f.sm(sandh-rockh, -.011, 0)+.75*n2.b, .60, .86); veil = max(veil, .25*f.sm(n3.g, .64, .80)); r_ = lerp(r_, bare, veil);
 r_ = lerp(r_, lerp(float3(.16, .125, .095), float3(.28, .225, .165), f.sm(gr.b, .82, 1))*side_, gr.g*few);
 #if WALLS
@@ -96,4 +103,8 @@ float sand = 0;
   }
 }
 c = lerp(c, float3(.44, .35, .24), sand); n = normalize(lerp(n, float3(0, 0, 1), .7*sand)); on *= 1-sand;
-N = float3(n.x, -n.y, n.z); R = lerp(.95, .82, on); return c;
+N = float3(n.x, -n.y, n.z);
+#if DRIFT
+N = normalize(float3(N.xy/N.z+Ng.xy/max(Ng.z, .2), 1));
+#endif
+R = lerp(.95, .82, on); return c;

@@ -29,6 +29,9 @@ MIST_ALPHAS = (0.55, 0.45, 0.5, 0.5, 0.3, 0.3, 0.3, 0.3)
 # The mesh that a boss projectile hits is the coarse one that stands in where Nanite does not draw.
 ROCK_FALLBACK_TRIANGLES = 0.02
 TUFT_LEAN, TUFT_TALLEST = 1.1, 75.0
+# How far the normals of the stones and the grass turn up, from 0 to 1 (spec Q-125). The sun pools are steep. Toward the sun the camera sees only the sides that
+# are turned away from it: they were nearly black on the bright floor. With the normals turned up they take the light like the floor under them.
+STONE_UP, TUFT_UP = 0.35, 0.3
 NODE_COLUMN, NODE_ROW = 400, 250
 
 EAL = unreal.EditorAssetLibrary
@@ -223,6 +226,13 @@ class Graph:
         place = self.node('WorldPosition', world_position_shader_offset=unreal.WorldPositionIncludedOffsets.WPT_EXCLUDE_ALL_SHADER_OFFSETS)
         return {**pins, 'Wp': self.node('TruncateLWC', {'': place}), 'Time': self.node('Time')}
 
+    def turned_up(self, normal, share):
+        return self.code('return normalize(lerp(N, float3(0, 0, 1), %.2f));' % share, {'N': normal}, 3)
+
+    def world_normal(self, texture_name):
+        return self.node('Transform', {'': (self.texture_parameter('N', texture_name, SAMPLER.SAMPLERTYPE_NORMAL), 'RGB')},
+                         transform_source_type=SPACE.TRANSFORMSOURCE_TANGENT, transform_type=unreal.MaterialVectorCoordTransform.TRANSFORM_WORLD)
+
     def lay_out(self):
         depth = {}
 
@@ -255,8 +265,8 @@ def shader(name):
         return file.read()
 
 
-def floor_material(name, displaced):
-    graph = Graph(name, tangent_space_normal=False)
+def floor_surface(graph, defines, more_inputs):
+    """The node of floor.hlsl, the place it reads in m and the texture nodes."""
     world = graph.metres(CENTER)
 
     def plane(source):
@@ -266,12 +276,18 @@ def floor_material(name, displaced):
     textures = {pin: graph.texture_object('T_' + exported) for pin, exported in
                 {'Macro': 'FloorMacro', 'Height': 'FloorHeight', 'Slope': 'FloorSlope', 'Noise': 'Noise', 'Face': 'RockFace', 'FaceSlope': 'RockFaceSlope',
                  'Gravel': 'Gravel', 'GravelSlope': 'GravelSlope'}.items()}
-    inputs = {'P': place, 'PX': along_x, 'PY': along_y, **textures, **graph.wind()}
+    inputs = {'P': place, 'PX': along_x, 'PY': along_y, **textures, **graph.wind(), **more_inputs}
+    return graph.code(defines + shader('floor.hlsl'), inputs, 3, (('N', 3), ('R', 1))), place, textures
+
+
+def floor_material(name, displaced):
+    graph = Graph(name, tangent_space_normal=False)
+    more_inputs = {}
     if displaced:
         # The height with the displacement in it. The place has none, and the walls of the cracks are nothing but displacement.
         height = graph.node('ComponentMask', {'': graph.metres(CENTER, unreal.WorldPositionIncludedOffsets.WPT_DEFAULT)}, r=False, g=False, b=True, a=False)
-        inputs.update({'Z': height, 'Facet': graph.texture_object('T_RockFacet')})
-    surface = graph.code('#define WALLS %d\n' % displaced + shader('floor.hlsl'), inputs, 3, (('N', 3), ('R', 1)))
+        more_inputs = {'Z': height, 'Facet': graph.texture_object('T_RockFacet')}
+    surface, place, textures = floor_surface(graph, '#define WALLS %d\n#define DRIFT 0\n' % displaced, more_inputs)
     graph.output((surface, 'return'), MP.MP_BASE_COLOR)
     graph.output((surface, 'N'), MP.MP_NORMAL)
     graph.output((surface, 'R'), MP.MP_ROUGHNESS)
@@ -286,11 +302,22 @@ def floor_material(name, displaced):
     graph.save(USAGE.MATUSAGE_NANITE)
 
 
+def drift_material():
+    """The sand of the floor on the mesh of build_arena_drifts.py. It has the floor's color at every place, so the two run into each other."""
+    graph = Graph('M_Arena_Drift', tangent_space_normal=False)
+    graph.output(graph.constant(0.35), MP.MP_SPECULAR)
+    height = graph.node('ComponentMask', {'': graph.metres(CENTER)}, r=False, g=False, b=True, a=False)
+    surface = floor_surface(graph, '#define WALLS 0\n#define DRIFT 1\n', {'Z': height, 'Ng': graph.node('VertexNormalWS')})[0]
+    graph.output((surface, 'return'), MP.MP_BASE_COLOR)
+    graph.output((surface, 'N'), MP.MP_NORMAL)
+    graph.output((surface, 'R'), MP.MP_ROUGHNESS)
+    graph.save(USAGE.MATUSAGE_NANITE)
+
+
 def rock_material():
     graph = Graph('M_Arena_Rock', tangent_space_normal=False)
     world = graph.metres((0.0, 0.0, 0.0))
-    normal = graph.node('Transform', {'': (graph.texture_parameter('N', 'T_block_1_N', SAMPLER.SAMPLERTYPE_NORMAL), 'RGB')},
-                        transform_source_type=SPACE.TRANSFORMSOURCE_TANGENT, transform_type=unreal.MaterialVectorCoordTransform.TRANSFORM_WORLD)
+    normal = graph.world_normal('T_block_1_N')
     instance_values = graph.node('VertexInterpolator', {'': graph.node('PerInstanceCustomData3Vector', data_index=0, const_default_value=linear(20.0, 0.0, 0.5))})
     surface = graph.code(shader('rock.hlsl'), {
         'W': world, 'WX': graph.node('DDX', {'': world}), 'WY': graph.node('DDY', {'': world}), 'BC': (graph.texture_parameter('BC', 'T_block_1_BC'), 'RGB'), 'Nw': normal,
@@ -304,23 +331,25 @@ def rock_material():
 
 
 def small_material():
-    graph = Graph('M_Arena_Small')
+    graph = Graph('M_Arena_Small', tangent_space_normal=False)
     color = graph.code('float l=dot(BC,float3(.2126,.7152,.0722)); return lerp(l.xxx,BC,.45)*T*lerp(.62,1.25,R);', {
         'BC': (graph.texture_parameter('BC', 'T_Stones_BC'), 'RGB'), 'R': graph.node('PerInstanceRandom'),
         'T': graph.node('VectorParameter', parameter_name='Tint', default_value=linear(*SMALL_TINTS['Stones']))}, 3)
     graph.output(color, MP.MP_BASE_COLOR)
-    graph.output((graph.texture_parameter('N', 'T_Stones_N', SAMPLER.SAMPLERTYPE_NORMAL), 'RGB'), MP.MP_NORMAL)
+    graph.output(graph.turned_up(graph.world_normal('T_Stones_N'), STONE_UP), MP.MP_NORMAL)
     graph.output(graph.constant(0.9), MP.MP_ROUGHNESS)
     graph.save(USAGE.MATUSAGE_NANITE, USAGE.MATUSAGE_INSTANCED_STATIC_MESHES)
 
 
 def tuft_material():
-    graph = Graph('M_Arena_Tuft', two_sided=True)
+    graph = Graph('M_Arena_Tuft', two_sided=True, tangent_space_normal=False)
     local = graph.node('TransformPosition', {'': graph.node('WorldPosition')}, transform_source_type=unreal.MaterialPositionTransformSource.TRANSFORMPOSSOURCE_WORLD,
                        transform_type=unreal.MaterialPositionTransformSource.TRANSFORMPOSSOURCE_INSTANCE)
     color = graph.code('return lerp(float3(.30,.215,.125),float3(.30,.205,.105),smoothstep(0,70,L.z))*lerp(float3(.66,.64,.62),float3(1.2,1.18,1.1),R);',
                        {'L': local, 'R': graph.node('PerInstanceRandom')}, 3)
     graph.output(color, MP.MP_BASE_COLOR)
+    # A normal in world space is not turned for the back of a blade.
+    graph.output(graph.turned_up(graph.node('Multiply', {'A': graph.node('VertexNormalWS'), 'B': graph.node('TwoSidedSign')}), TUFT_UP), MP.MP_NORMAL)
     graph.output(graph.constant(0.85), MP.MP_ROUGHNESS)
     # The dragon's wind bends the tuft from its foot, up to TUFT_LEAN radians. The floor is at 0. The blades shake while it blows.
     code = '''float2 wind = %s; float speed = length(wind), height = max(Wp.z+5, 0), lean = 1-exp(-speed/450);
@@ -385,6 +414,7 @@ def build_materials():
     floor_material('M_Arena_Floor', True)
     # The ground around the fight. No foot comes there, so it does without the displacement.
     floor_material('M_Arena_Ground', False)
+    drift_material()
     rock_material()
     small_material()
     tuft_material()

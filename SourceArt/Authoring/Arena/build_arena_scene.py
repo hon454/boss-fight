@@ -1,7 +1,8 @@
 # Dresses the open level Maps/Arena with the desert arena: rocks, floor, lights, fog (spec Q-046). build_dragon_arena.py calls dress().
-# Needs the assets of build_arena_assets.py and context/out/arena/export (export_arena_blend.py). It takes nothing from the level: every value is here
-# or in the exported scene.json, so a second run gives the same level.
+# Needs the assets of build_arena_assets.py, context/out/arena/export (export_arena_blend.py) and the drifts of build_arena_drifts.py.
+# It takes nothing from the level: every value is here or in the export folder, so a second run gives the same level.
 # The lighting channels: 0 the world, 1 the sun pools that the floor, the rocks and the knight get, 2 the lights that only the characters get.
+import hashlib
 import json
 import math
 import random
@@ -340,7 +341,8 @@ def check_rings(rocks):
         raise RuntimeError('%d faults: %s' % (len(faults), '; '.join(faults[:20])))
 
 
-def place_rocks(scene):
+def all_rocks(scene):
+    """The rocks of the exported scene with the moves, then EXTRA_ROCKS. The second value is the number of the exported ones."""
     rocks = [list(rock) for rock in scene['rocks']]
     for index, (module, place, distance) in MOVED_ROCKS.items():
         x, y, z = rocks[index][2]
@@ -349,7 +351,16 @@ def place_rocks(scene):
         farther = 1.0 + distance / math.hypot(x, y)
         rocks[index][2] = [x * farther, y * farther, z]
     exported = len(rocks)
-    rocks += [standing(*rock) for rock in EXTRA_ROCKS]
+    return rocks + [standing(*rock) for rock in EXTRA_ROCKS], exported
+
+
+def mark_of(rocks):
+    """Changes with any rock. The drifts are made for one set of rocks."""
+    return hashlib.md5(repr([(rock[0], rock[1], [round(value, 3) for part in rock[2:5] for value in part]) for rock in rocks]).encode()).hexdigest()
+
+
+def place_rocks(scene):
+    rocks, exported = all_rocks(scene)
     check_rings(rocks)
     actor = group_actor('Rocks')
     # The tone of each rock from 0 to 1. A rock of EXTRA_ROCKS takes it from its own row, so a new or removed row changes no other rock.
@@ -379,6 +390,21 @@ def place_scatter(scene):
         counts[name] = add_instances(actor, name[1:], 'SM_' + name, material,
                                      [transform((row[0], row[1], row[2] + SCATTER_LIFT), row[3:7], [row[7]] * 3) for row in rows], cull=SCATTER_CULL[kind], **still)
     return counts
+
+
+def place_drifts(scene):
+    """The sand against the rocks and the stones on it (build_arena_drifts.py). They stand where no character comes and have no collision."""
+    with open(ASSETS['EXPORT'] + 'drifts.json') as file:
+        drifts = json.load(file)
+    if drifts['rocks'] != mark_of(all_rocks(scene)[0]):
+        raise RuntimeError('the rocks changed: run build_arena_drifts.py first')
+    # The floor under the sand stands for it in the light that bounces. The sand is too flat for a shadow that shows.
+    place_mesh('DriftSand', ASSETS['mesh_path']('SM_Drifts'), 'M_Arena_Drift', affect_distance_field_lighting=False, affect_dynamic_indirect_lighting=False,
+               visible_in_ray_tracing=False, cast_shadow=False)
+    actor = group_actor('DriftStones')
+    return {kind: add_instances(actor, 'Stone_%d' % kind, 'SM_HStone_%d' % kind, 'MI_Arena_Stones' if kind < 5 else 'MI_Arena_Rocks',
+                                [transform(row[0:3], row[3:7], [row[7]] * 3) for row in rows], cull=SCATTER_CULL['Stone'])
+            for kind, rows in enumerate(drifts['stones'])}
 
 
 def place_mesh(label, mesh, material, **properties):
@@ -476,7 +502,8 @@ def place_fog_and_grade():
 
 def dress():
     scene = ASSETS['scene']()
-    counts = {'rocks': sum(place_rocks(scene).values()), 'scatter': sum(place_scatter(scene).values()), 'lights': len(scene['lights']) + len(EXTRA_LIGHTS) + len(FILL_LIGHTS) + 1}
+    counts = {'rocks': sum(place_rocks(scene).values()), 'scatter': sum(place_scatter(scene).values()), 'drift_stones': sum(place_drifts(scene).values()),
+              'lights': len(scene['lights']) + len(EXTRA_LIGHTS) + len(FILL_LIGHTS) + 1}
     place_floor_and_air(scene)
     place_lights(scene)
     place_fog_and_grade()

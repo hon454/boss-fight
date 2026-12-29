@@ -2,7 +2,8 @@
 # dragon that starts with its AI on, the boundary the fight stays in (spec Q-036) and the desert around it (spec Q-046, Arena/build_arena_scene.py).
 # The first run copies Maps/Sandbox for its floor plane. Later runs keep that plane and place everything else again.
 # The boundary's values live in Maps/DA_Arena_Boundary. The script creates that asset once and never writes over it: the radius is tuned by play.
-# Before the first run in a workspace: the export and the bake of Arena/, then Arena/build_arena_assets.py if its assets are not there.
+# Before the first run in a workspace: the export and the bake of Arena/, then Arena/build_arena_assets.py if its assets are not there,
+# then Arena/build_arena_drifts.py. It also runs after every change of the rocks.
 # Run in the editor (execute_python), outside PIE:
 #   g = {}; exec(open(PATH, encoding='utf-8').read(), g); g['build']()   -> builds and saves the level, returns its actors
 import unreal

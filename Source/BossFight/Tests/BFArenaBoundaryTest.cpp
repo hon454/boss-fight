@@ -388,6 +388,7 @@ bool FBFArenaMaterialUsageTest::RunTest(const FString& Parameters)
 		{ TEXT("M_Arena_Tuft"), { MATUSAGE_Nanite, MATUSAGE_InstancedStaticMeshes } },
 		{ TEXT("M_Arena_Floor"), { MATUSAGE_Nanite } },
 		{ TEXT("M_Arena_Ground"), { MATUSAGE_Nanite } },
+		{ TEXT("M_Arena_Drift"), { MATUSAGE_Nanite } },
 	};
 	for (const FSavedUsage& Row : Saved)
 	{
