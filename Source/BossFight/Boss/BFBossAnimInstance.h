@@ -120,7 +120,7 @@ private:
 	UPROPERTY(EditDefaultsOnly, Category = "Look At")
 	TObjectPtr<const UBFBossWatchSettings> WatchSettings;
 
-	// Empty keeps the head and the neck drawn, however close the camera is.
+	// Empty keeps the head, the neck and the torso drawn, however close the camera is.
 	UPROPERTY(EditDefaultsOnly, Category = "Camera Fade")
 	TObjectPtr<const UBFBossCameraFadeSettings> CameraFadeSettings;
 

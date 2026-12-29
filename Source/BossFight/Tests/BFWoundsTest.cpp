@@ -151,7 +151,8 @@ bool FBFBossWoundMaterialsTest::RunTest(const FString& Parameters)
 	}
 	const UMaterialInterface* Body = Dragon->GetMesh()->GetMaterial(0);
 	TSet<int32> Slots;
-	for (const FName Parameter : { Settings->WoundParameter, Settings->EyesOutParameter, CameraFade->HiddenParameter })
+	for (const FName Parameter : { Settings->WoundParameter, Settings->EyesOutParameter, CameraFade->HiddenParameter,
+		CameraFade->TorsoHiddenParameter, CameraFade->InsideTorsoParameter })
 	{
 		const int32 Slot = BFTestPrimitiveData::FindIndex(Body, Parameter);
 		TestTrue(FString::Printf(TEXT("The body reads %s from the primitive (slot %d)"), *Parameter.ToString(), Slot), Slot != INDEX_NONE);

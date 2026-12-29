@@ -1,5 +1,20 @@
 #include "Boss/BFBossCameraFadeRules.h"
 
+namespace
+{
+	bool Hides(bool bHid, float Distance, const FBFBossCameraFadeRange& Range)
+	{
+		return Distance < Range.HideDistance || (bHid && Distance < Range.ShowDistance);
+	}
+
+	float Move(float Hidden, bool bHides, const FBFBossCameraFadeTimes& Times, float DeltaSeconds)
+	{
+		const float Goal = bHides ? 1.f : 0.f;
+		const float Seconds = bHides ? Times.HideSeconds : Times.ShowSeconds;
+		return Seconds > 0.f ? FMath::FInterpConstantTo(Hidden, Goal, DeltaSeconds, 1.f / Seconds) : Goal;
+	}
+}
+
 float BFBossCameraFadeRules::DistanceToTube(TConstArrayView<FSphere> Tube, const FVector& Point)
 {
 	double Nearest = Tube.IsEmpty() ? static_cast<double>(TNumericLimits<float>::Max()) : FVector::Dist(Tube[0].Center, Point) - Tube[0].W;
@@ -15,12 +30,15 @@ float BFBossCameraFadeRules::DistanceToTube(TConstArrayView<FSphere> Tube, const
 	return static_cast<float>(Nearest);
 }
 
-FBFBossCameraFade BFBossCameraFadeRules::Advance(const FBFBossCameraFade& Fade, float Distance, const FBFBossCameraFadeParams& Params, float DeltaSeconds)
+FBFBossCameraFade BFBossCameraFadeRules::Advance(const FBFBossCameraFade& Fade, float HeadDistance, float TorsoDistance, const FBFBossCameraFadeParams& Params, float DeltaSeconds)
 {
-	FBFBossCameraFade Next = Fade;
-	Next.bHiding = Distance < Params.HideDistance || (Fade.bHiding && Distance < Params.ShowDistance);
-	const float Goal = Next.bHiding ? 1.f : 0.f;
-	const float Seconds = Next.bHiding ? Params.HideSeconds : Params.ShowSeconds;
-	Next.Hidden = Seconds > 0.f ? FMath::FInterpConstantTo(Fade.Hidden, Goal, DeltaSeconds, 1.f / Seconds) : Goal;
+	FBFBossCameraFade Next;
+	Next.bHeadHides = Hides(Fade.bHeadHides, HeadDistance, Params.Head);
+	Next.HeadHidden = Move(Fade.HeadHidden, Next.bHeadHides, Params.HeadTimes, DeltaSeconds);
+	Next.bTorsoHidesByTorso = Hides(Fade.bTorsoHidesByTorso, TorsoDistance, Params.TorsoByTorso);
+	Next.bTorsoHidesByHead = Hides(Fade.bTorsoHidesByHead, HeadDistance, Params.TorsoByHead);
+	Next.TorsoHidden = Move(Fade.TorsoHidden, Next.bTorsoHidesByTorso || Next.bTorsoHidesByHead, Params.TorsoTimes, DeltaSeconds);
+	Next.bInsideTorso = Hides(Fade.bInsideTorso, TorsoDistance, Params.InsideTorso);
+	Next.InsideTorso = Move(Fade.InsideTorso, Next.bInsideTorso, Params.TorsoTimes, DeltaSeconds);
 	return Next;
 }

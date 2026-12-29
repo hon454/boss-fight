@@ -10,7 +10,11 @@
 # A hidden neck leaves a hole in the chest. The material is two-sided and draws the back faces of the body only while the neck is
 # hidden, so the hole shows the inside of the back instead of the sky. At all other times it drops them. The scene does not light the
 # inside. It glows a little in a color between its texture and the skin, or it would show as a black hole or as ribs and stripes.
-# The numbers of the material live in MPC_DragonCameraFade. The player's MF_CameraFade and MPC_PlayerCameraFade are not touched; this
+# The torso leaves as one piece too (spec Q-138). A camera in the flesh sees no wall around it, because the wall is back faces, and the folds
+# that face it would hang in the air. Torso Hidden thins the torso to its outline, and the inside of the chest goes with it. Inside Torso
+# drops the outline as well while the camera is in the flesh. The anim instance writes both like Head Hidden.
+# The distances, the neck's box, the look of the inside and how much of the torso stays live in MPC_DragonCameraFade. The bounds of the
+# torso's box are literals in FADE_CODE. The player's MF_CameraFade and MPC_PlayerCameraFade are not touched; this
 # script only borrows the helpers of build_player_camera_fade.py. M_Dragon is Masked and takes the dithered mask as its opacity mask.
 # MI_Dragon_Body and MI_Dragon_Wing inherit it.
 # DragonSkin/build_dragon_skin.py puts the skin color and the skin specular in the same material. The two run in any order.
@@ -33,20 +37,41 @@ DRAGON_DISTANCES = {
     'Inside Hidden Distance': 200.0, 'Inside Fade Start Distance': 300.0,
     'Inside Glow': 0.22, 'Inside Skin Share': 0.5,
     'Inside Root Half Width': 220.0, 'Inside Root End': 400.0, 'Inside Root Bottom': 380.0,
+    # How much of the hidden torso stays, everywhere and on its outline.
+    'Torso Rest': 0.1, 'Torso Rim': 0.55,
 }
 # Linear. The mean of the skin on the chest before build_dragon_skin.py brightens it. The texture share is brighter through that script. In
 # the Arena the inside has about half the screen brightness of the skin around it, as before the skin changed (Q-107).
 INSIDE_SKIN = (0.06, 0.043, 0.038)
 HEAD_PARAMETER = 'Head Hidden'
 HEAD_PRIMITIVE_DATA_INDEX = 0
+# 1 and 2 are the wounds and the eyes.
+TORSO_PARAMETERS = {'Torso Hidden': 3, 'Inside Torso': 4}
+# The literals are the bounds of the torso in the reference pose, in cm: x to the side, y ahead, z up. The ranges below are the middle 90% of
+# the vertices that follow a bone the most.
+# Side, 150 to 250, and to 420 above z 330 to 430: the pelvis reaches x 155. Low down the tarsi reach 252. Higher up the thighs reach 265 and
+#   the upper arms 356. 250 at every height left the roots of the legs standing in the captures, so it widens there (Q-138).
+# Height, 180 to 300: the hands end at z 165. The skin of the spine starts at 313 and that of the pelvis at 351.
+# y -560 to -460: behind it the tail sinks to z 163, so the height does not count there. The toes end at y -418.
+# Thinned to y -1100 to -900: the bone Tail_02 is at -900, where TORSO_TUBE ends. Dropped to y -2200 to -1700: Tail_03 ends at -1789 and Tail_04
+#   at -2127. The power of the rim, 2.5, is by eye.
 FADE_CODE = '''float neck = abs(RefPosition.x) < NeckHalfWidth ? smoothstep(NeckStart, NeckEnd, RefPosition.y) : 0;
 if (Side < 0)
 {
-	return Hidden * (1 - neck) * saturate((Distance - InsideHiddenDistance) / (InsideFadeStartDistance - InsideHiddenDistance));
+	return (1 - max(TorsoHidden, InsideTorso)) * Hidden * (1 - neck) * saturate((Distance - InsideHiddenDistance) / (InsideFadeStartDistance - InsideHiddenDistance));
 }
 float from = lerp(HiddenDistance, HeadHiddenDistance, neck);
 float to = lerp(FadeStartDistance, HeadFadeStartDistance, neck);
-return min(saturate((Depth - from) / (to - from)), 1 - Hidden * neck);'''
+float fade = min(saturate((Depth - from) / (to - from)), 1 - Hidden * neck);
+// The torso with the upper ends of the legs. The forelegs, the shins, the wings and the tail stay. A camera inside also sees far into the
+// tail, so then the front half of the tail goes too.
+float side = lerp(250, 420, smoothstep(330, 430, RefPosition.z));
+float torso = (1 - neck) * (1 - smoothstep(150, side, abs(RefPosition.x)));
+torso *= max(smoothstep(180, 300, RefPosition.z), 1 - smoothstep(-560, -460, RefPosition.y));
+float drop = torso * smoothstep(-2200, -1700, RefPosition.y) * InsideTorso;
+float thin = torso * smoothstep(-1100, -900, RefPosition.y) * TorsoHidden;
+float rim = pow(1 - saturate(abs(dot(SkinNormal, ToCamera))), 2.5);
+return min(fade, 1 - max(drop, thin * (1 - TorsoRest - TorsoRim * rim)));'''
 INSIDE_CODE = 'return Side < 0 ? Hidden * InsideGlow * (1 - InsideSkinShare) : 0;'
 # The roots of the wings are inside the body, and their outer faces would show in the hole as black scraps.
 INSIDE_SKIN_CODE = '''bool root = abs(RefPosition.x) < InsideRootHalfWidth && RefPosition.y < InsideRootEnd && RefPosition.z > InsideRootBottom;
@@ -61,6 +86,15 @@ DRAGON_SETTINGS = 'DA_Dragon_CameraFade'
 DRAGON_SETTINGS_VALUES = {
     'hidden_parameter': HEAD_PARAMETER,
     'hide_distance': 50.0, 'show_distance': 130.0, 'hide_seconds': 0.1, 'show_seconds': 0.25,
+    'torso_hidden_parameter': 'Torso Hidden', 'inside_torso_parameter': 'Inside Torso',
+    'torso_hide_distance': 60.0, 'torso_show_distance': 100.0,
+    # Two wishes pull this one apart: a jaw that brushes the camera should leave the torso, and the hole in the chest should not show. The
+    # head and the neck are gone from 50 cm on, so while the torso stands the hole is open. In LeftClawSwipe at 60 fps the brushing jaw
+    # thins the torso to 0.56 of the way at 30 cm and to 0.44 at 0 cm, and the hole takes over 1% of the screen for 8 and 9 frames. When the
+    # head then stays at the camera, the hole does so for 6 frames at 30 cm and for 11 at 0 cm. At 50 cm the torso went to 0.89.
+    'torso_hide_distance_to_head': 30.0, 'torso_show_distance_to_head': 50.0,
+    'inside_torso_hide_distance': 20.0, 'inside_torso_show_distance': 60.0,
+    'torso_hide_seconds': 0.15, 'torso_show_seconds': 0.3,
 }
 # Bone or socket: distance to the skin around it, measured on the mesh. The snout is BreathMuzzle, a socket
 # in the mouth on the middle plane, and its radius reaches the end of the snout: measure it again if the socket moves. Nose_l and Nose_r
@@ -68,10 +102,12 @@ DRAGON_SETTINGS_VALUES = {
 # tongue: the tongue goes down with the jaw, so an open mouth is inside. A snout as wide as the head would hide a head that only stands
 # in front of the camera.
 DRAGON_TUBE = {'Neck_01': 110.0, 'Neck_02': 130.0, 'Neck_03': 100.0, 'Head': 130.0, 'BreathMuzzle': 90.0, 'Tongue_03': 60.0}
+# Bones: distance to the skin of the belly, the flanks and the back around them.
+TORSO_TUBE = {'Tail_02': 95.0, 'Tail_01': 150.0, 'Pelvis': 190.0, 'Spine_01': 165.0, 'Spine_02': 185.0, 'Spine_03': 230.0, 'Neck_01': 170.0}
 DRAGON_ANIM_BLUEPRINT = '/Game/_BossFight/Dragon/ABP_Dragon'
 DRAGON_MATERIAL = 'M_Dragon'
 DRAGON_INSTANCES = ['MI_Dragon_Body', 'MI_Dragon_Wing']
-DRAGON_DESCRIPTION = 'Fades dragon surfaces near the camera (MPC_DragonCameraFade) and hides the head and the neck as one piece (Head Hidden). Shadows ignore it.'
+DRAGON_DESCRIPTION = 'Fades dragon surfaces near the camera (MPC_DragonCameraFade) and hides the head and the neck (Head Hidden) and the torso (Torso Hidden, Inside Torso) as one piece each. Shadows ignore it.'
 
 
 def _code(function, collection, code, inputs, parameters, x, y, output_type=unreal.CustomMaterialOutputType.CMOT_FLOAT1):
@@ -112,8 +148,18 @@ def _build_dragon_function(collection):
     hidden.set_editor_property('use_custom_primitive_data', True)
     hidden.set_editor_property('primitive_data_index', HEAD_PRIMITIVE_DATA_INDEX)
 
+    torso = {}
+    for i, (name, index) in enumerate(TORSO_PARAMETERS.items()):
+        p = _node(f, unreal.MaterialExpressionScalarParameter, -2200, 550 + 120 * i)
+        p.set_editor_property('parameter_name', name)
+        p.set_editor_property('default_value', 0.0)
+        p.set_editor_property('use_custom_primitive_data', True)
+        p.set_editor_property('primitive_data_index', index)
+        torso[name.replace(' ', '')] = (p, '')
+    torso['SkinNormal'] = (_node(f, unreal.MaterialExpressionVertexNormalWS, -2200, 800), '')
+    torso['ToCamera'] = (_node(f, unreal.MaterialExpressionCameraVectorWS, -2200, 900), '')
     fade = _code(f, collection, FADE_CODE,
-                 {'Depth': (depth, ''), 'Distance': (distance, ''), 'Side': (side, ''), 'RefPosition': (position, ''), 'Hidden': (hidden, '')},
+                 {'Depth': (depth, ''), 'Distance': (distance, ''), 'Side': (side, ''), 'RefPosition': (position, ''), 'Hidden': (hidden, ''), **torso},
                  [name for name in DRAGON_DISTANCES if name not in INSIDE_COLOR_PARAMETERS], -1200, 100)
     one = _node(f, unreal.MaterialExpressionConstant, -1200, 400)
     one.set_editor_property('r', 1.0)
@@ -242,12 +288,13 @@ async def _settings(call_tool):
         raise RuntimeError('could not create ' + path)
     for name, value in DRAGON_SETTINGS_VALUES.items():
         asset.set_editor_property(name, value)
-    bones = []
-    for name, radius in DRAGON_TUBE.items():
-        bone = unreal.BFBossCameraFadeBone()
-        bone.import_text('(Bone="%s",Radius=%f)' % (name, radius))
-        bones.append(bone)
-    asset.set_editor_property('bones', bones)
+    for name, tube in {'bones': DRAGON_TUBE, 'torso_bones': TORSO_TUBE}.items():
+        bones = []
+        for bone_name, radius in tube.items():
+            bone = unreal.BFBossCameraFadeBone()
+            bone.import_text('(Bone="%s",Radius=%f)' % (bone_name, radius))
+            bones.append(bone)
+        asset.set_editor_property(name, bones)
     unreal.EditorAssetLibrary.save_loaded_asset(asset, False)
     blueprint = unreal.load_asset(DRAGON_ANIM_BLUEPRINT)
     if unreal.get_default_object(blueprint.generated_class()).get_editor_property('camera_fade_settings') == asset:

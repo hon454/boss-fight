@@ -23,23 +23,60 @@ bool FBFBossCameraFadeRulesTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("Without bones nothing is near"), DistanceToTube({}, FVector::ZeroVector) > 1.e6f);
 
 	FBFBossCameraFadeParams Params;
-	Params.HideDistance = 200.f;
-	Params.ShowDistance = 280.f;
-	Params.HideSeconds = 0.1f;
-	Params.ShowSeconds = 0.2f;
+	Params.Head = { 50.f, 130.f };
+	Params.HeadTimes = { 0.1f, 0.2f };
+	Params.TorsoByTorso = { 60.f, 100.f };
+	Params.TorsoByHead = { 30.f, 50.f };
+	Params.InsideTorso = { 20.f, 60.f };
+	Params.TorsoTimes = { 0.2f, 0.4f };
+	constexpr float Far = 1000.f;
+	constexpr float Step = 0.05f;
 
-	FBFBossCameraFade Fade = Advance({}, 240.f, Params, 0.05f);
-	TestEqual(TEXT("A head that has not come close stays"), Fade.Hidden, 0.f);
-	Fade = Advance(Fade, 199.f, Params, 0.05f);
-	TestEqual(TEXT("A close head goes over HideSeconds"), Fade.Hidden, 0.5f, 0.001f);
-	Fade = Advance(Fade, 240.f, Params, 0.05f);
-	TestEqual(TEXT("Between the distances it goes on hiding"), Fade.Hidden, 1.f, 0.001f);
-	Fade = Advance(Fade, 281.f, Params, 0.05f);
-	TestEqual(TEXT("A far head comes back over ShowSeconds"), Fade.Hidden, 0.75f, 0.001f);
-	Fade = Advance(Fade, 240.f, Params, 0.05f);
-	TestEqual(TEXT("Between the distances it goes on coming back"), Fade.Hidden, 0.5f, 0.001f);
-	Fade = Advance(Fade, 1000.f, Params, 10.f);
-	TestEqual(TEXT("It stops when it is all back"), Fade.Hidden, 0.f);
+	FBFBossCameraFade Fade = Advance({}, 50.f, Far, Params, Step);
+	TestEqual(TEXT("A head that has not come close stays"), Fade.HeadHidden, 0.f);
+	Fade = Advance(Fade, 49.f, Far, Params, Step);
+	TestEqual(TEXT("A close head goes over its hide time"), Fade.HeadHidden, 0.5f, 0.001f);
+	Fade = Advance(Fade, 129.f, Far, Params, Step);
+	TestEqual(TEXT("Between the distances it goes on hiding"), Fade.HeadHidden, 1.f, 0.001f);
+	Fade = Advance(Fade, 130.f, Far, Params, Step);
+	TestEqual(TEXT("A far head comes back over its show time"), Fade.HeadHidden, 0.75f, 0.001f);
+	Fade = Advance(Fade, 90.f, Far, Params, Step);
+	TestEqual(TEXT("Between the distances it goes on coming back"), Fade.HeadHidden, 0.5f, 0.001f);
+	TestEqual(TEXT("A head that hides outside the torso's own distance leaves the torso"), Fade.TorsoHidden, 0.f);
+	Fade = Advance(Fade, Far, Far, Params, 10.f);
+	TestEqual(TEXT("It stops when it is all back"), Fade.HeadHidden, 0.f);
+
+	Fade = Advance({}, Far, 60.f, Params, Step);
+	TestEqual(TEXT("A torso that has not come close stays"), Fade.TorsoHidden, 0.f);
+	Fade = Advance(Fade, Far, 59.f, Params, Step);
+	TestEqual(TEXT("A close torso goes over its hide time"), Fade.TorsoHidden, 0.25f, 0.001f);
+	TestEqual(TEXT("The torso does not take the head along"), Fade.HeadHidden, 0.f);
+	TestEqual(TEXT("A camera beside the torso is not in it"), Fade.InsideTorso, 0.f);
+	Fade = Advance(Fade, Far, 99.f, Params, Step);
+	TestEqual(TEXT("Between the distances the torso goes on hiding"), Fade.TorsoHidden, 0.5f, 0.001f);
+	Fade = Advance(Fade, Far, 100.f, Params, Step);
+	TestEqual(TEXT("A far torso comes back over its show time"), Fade.TorsoHidden, 0.375f, 0.001f);
+
+	Fade = Advance({}, Far, 20.f, Params, Step);
+	TestEqual(TEXT("At the skin the camera is not in the torso yet"), Fade.InsideTorso, 0.f);
+	Fade = Advance(Fade, Far, 19.f, Params, Step);
+	Fade = Advance(Fade, Far, 59.f, Params, Step);
+	TestEqual(TEXT("It counts as inside until it is well out"), Fade.InsideTorso, 0.5f, 0.001f);
+	Fade = Advance(Fade, Far, 60.f, Params, Step);
+	TestEqual(TEXT("Out of the torso its outline comes back first"), Fade.InsideTorso, 0.375f, 0.001f);
+	TestEqual(TEXT("and the rest of it waits for its own distance"), Fade.TorsoHidden, 1.f, 0.001f);
+
+	Fade = Advance({}, 30.f, Far, Params, Step);
+	TestEqual(TEXT("A jaw that only brushes the camera leaves the torso"), Fade.TorsoHidden, 0.f);
+	Fade = Advance(Fade, 29.f, Far, Params, Step);
+	TestEqual(TEXT("A camera at the neck takes the torso with it"), Fade.TorsoHidden, 0.25f, 0.001f);
+	Fade = Advance(Fade, 51.f, Far, Params, Step);
+	TestEqual(TEXT("The torso comes back while the head is still gone"), Fade.TorsoHidden, 0.125f, 0.001f);
+	TestEqual(TEXT("and the head stays gone"), Fade.HeadHidden, 1.f, 0.001f);
+
+	Fade = Advance({}, 0.f, 0.f, Params, 10.f);
+	Fade = Advance(Fade, Far, 80.f, Params, Step);
+	TestEqual(TEXT("One cause that ends does not bring the torso back while the other holds"), Fade.TorsoHidden, 1.f, 0.001f);
 	return true;
 }
 
@@ -57,17 +94,25 @@ bool FBFBossCameraFadeAssetsTest::RunTest(const FString& Parameters)
 		return false;
 	}
 	TestTrue(TEXT("The head comes back farther out than it goes"), Settings->ShowDistance > Settings->HideDistance);
-	TestTrue(TEXT("There is a tube to measure to"), Settings->Bones.Num() > 1);
-	for (const FBFBossCameraFadeBone& Point : Settings->Bones)
+	TestTrue(TEXT("The torso comes back farther out than it goes"), Settings->TorsoShowDistance > Settings->TorsoHideDistance
+		&& Settings->TorsoShowDistanceToHead > Settings->TorsoHideDistanceToHead && Settings->InsideTorsoShowDistance > Settings->InsideTorsoHideDistance);
+	TestTrue(TEXT("The head goes before it takes the torso with it"), Settings->TorsoHideDistanceToHead < Settings->HideDistance);
+	TestTrue(TEXT("There are tubes to measure to"), Settings->Bones.Num() > 1 && Settings->TorsoBones.Num() > 1);
+	TArray<FBFBossCameraFadeBone> Points = Settings->Bones;
+	Points.Append(Settings->TorsoBones);
+	for (const FBFBossCameraFadeBone& Point : Points)
 	{
 		TestTrue(FString::Printf(TEXT("The dragon has the bone or the socket %s"), *Point.Bone.ToString()), Mesh->GetRefSkeleton().FindBoneIndex(Point.Bone) != INDEX_NONE || Mesh->FindSocket(Point.Bone));
 	}
 	for (const TCHAR* Path : { TEXT("/Game/_BossFight/Dragon/Materials/MI_Dragon_Body.MI_Dragon_Body"), TEXT("/Game/_BossFight/Dragon/Materials/MI_Dragon_Wing.MI_Dragon_Wing") })
 	{
 		const UMaterialInterface* Material = LoadObject<UMaterialInterface>(nullptr, Path);
-		FMaterialParameterMetadata Metadata;
-		TestTrue(FString::Printf(TEXT("%s reads the fade from the primitive"), Path),
-			Material && Material->GetParameterValue(EMaterialParameterType::Scalar, FMemoryImageMaterialParameterInfo(Settings->HiddenParameter), Metadata) && Metadata.PrimitiveDataIndex != INDEX_NONE);
+		for (const FName Parameter : { Settings->HiddenParameter, Settings->TorsoHiddenParameter, Settings->InsideTorsoParameter })
+		{
+			FMaterialParameterMetadata Metadata;
+			TestTrue(FString::Printf(TEXT("%s reads %s from the primitive"), Path, *Parameter.ToString()),
+				Material && Material->GetParameterValue(EMaterialParameterType::Scalar, FMemoryImageMaterialParameterInfo(Parameter), Metadata) && Metadata.PrimitiveDataIndex != INDEX_NONE);
+		}
 	}
 	return true;
 }

@@ -115,7 +115,8 @@ void UBFBossAnimInstance::UpdateCameraFade(float DeltaSeconds)
 	{
 		return;
 	}
-	const float Shown = CameraFade.Hidden;
+	const UBFBossCameraFadeSettings& Settings = *CameraFadeSettings;
+	const FBFBossCameraFade Shown = CameraFade;
 	// A cutscene looks through a placed camera and frames the head on purpose. In play the view target is the game's camera actor.
 	if (Cast<ACameraActor>(Controller->GetViewTarget()))
 	{
@@ -123,25 +124,38 @@ void UBFBossAnimInstance::UpdateCameraFade(float DeltaSeconds)
 	}
 	else
 	{
-		TArray<FSphere, TInlineAllocator<8>> Tube;
-		for (const FBFBossCameraFadeBone& Point : CameraFadeSettings->Bones)
+		const FVector Camera = Controller->PlayerCameraManager->GetCameraLocation();
+		const auto DistanceTo = [Mesh, &Camera](TConstArrayView<FBFBossCameraFadeBone> Bones)
 		{
-			if (Mesh->DoesSocketExist(Point.Bone))
+			TArray<FSphere, TInlineAllocator<8>> Tube;
+			for (const FBFBossCameraFadeBone& Point : Bones)
 			{
-				Tube.Emplace(Mesh->GetSocketLocation(Point.Bone), Point.Radius);
+				if (Mesh->DoesSocketExist(Point.Bone))
+				{
+					Tube.Emplace(Mesh->GetSocketLocation(Point.Bone), Point.Radius);
+				}
 			}
-		}
+			return BFBossCameraFadeRules::DistanceToTube(Tube, Camera);
+		};
 		FBFBossCameraFadeParams Params;
-		Params.HideDistance = CameraFadeSettings->HideDistance;
-		Params.ShowDistance = CameraFadeSettings->ShowDistance;
-		Params.HideSeconds = CameraFadeSettings->HideSeconds;
-		Params.ShowSeconds = CameraFadeSettings->ShowSeconds;
-		CameraFade = BFBossCameraFadeRules::Advance(CameraFade, BFBossCameraFadeRules::DistanceToTube(Tube, Controller->PlayerCameraManager->GetCameraLocation()), Params, DeltaSeconds);
+		Params.Head = { Settings.HideDistance, Settings.ShowDistance };
+		Params.HeadTimes = { Settings.HideSeconds, Settings.ShowSeconds };
+		Params.TorsoByTorso = { Settings.TorsoHideDistance, Settings.TorsoShowDistance };
+		Params.TorsoByHead = { Settings.TorsoHideDistanceToHead, Settings.TorsoShowDistanceToHead };
+		Params.InsideTorso = { Settings.InsideTorsoHideDistance, Settings.InsideTorsoShowDistance };
+		Params.TorsoTimes = { Settings.TorsoHideSeconds, Settings.TorsoShowSeconds };
+		CameraFade = BFBossCameraFadeRules::Advance(CameraFade, DistanceTo(Settings.Bones), DistanceTo(Settings.TorsoBones), Params, DeltaSeconds);
 	}
-	if (CameraFade.Hidden != Shown)
+	const auto Write = [Mesh](FName Parameter, float Value, float ShownValue)
 	{
-		Mesh->SetScalarParameterForCustomPrimitiveData(CameraFadeSettings->HiddenParameter, CameraFade.Hidden);
-	}
+		if (Value != ShownValue)
+		{
+			Mesh->SetScalarParameterForCustomPrimitiveData(Parameter, Value);
+		}
+	};
+	Write(Settings.HiddenParameter, CameraFade.HeadHidden, Shown.HeadHidden);
+	Write(Settings.TorsoHiddenParameter, CameraFade.TorsoHidden, Shown.TorsoHidden);
+	Write(Settings.InsideTorsoParameter, CameraFade.InsideTorso, Shown.InsideTorso);
 }
 
 FTransform UBFBossAnimInstance::GetFlinchRemoval(FName BoneOrSocket) const
