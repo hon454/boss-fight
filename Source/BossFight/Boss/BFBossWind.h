@@ -48,9 +48,23 @@ struct FBFBossWindWave
 	float FallSeconds = 1.f;
 };
 
+// The sand feels less of a wind that starts high over the floor.
+USTRUCT(BlueprintType)
+struct FBFBossWindHeight
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Wind", meta = (ClampMin = 0.0, Units = "cm"))
+	float WholeBelow = 600.f;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Wind", meta = (ClampMin = 1.0, Units = "cm"))
+	float NoneAbove = 2200.f;
+};
+
 // One wind on its way.
 struct FBFBossWindGust
 {
+	// On the floor.
 	FVector Origin = FVector::ZeroVector;
 	// The way the boss faced, as long as the shape's ForwardShare.
 	FVector2D Forward = FVector2D::ZeroVector;

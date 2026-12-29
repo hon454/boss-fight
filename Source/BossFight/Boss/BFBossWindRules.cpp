@@ -1,5 +1,20 @@
 #include "Boss/BFBossWindRules.h"
 
+float BFBossWindRules::GetHeightShare(const FBFBossWindHeight& Limits, double Height)
+{
+	return static_cast<float>(1.0 - FMath::SmoothStep(static_cast<double>(Limits.WholeBelow), static_cast<double>(Limits.NoneAbove), Height));
+}
+
+FBFBossWindGust BFBossWindRules::MakeGust(const FBFBossWindShape& Shape, const FBFBossWindHeight& Limits, const FVector& Source, double FloorZ, const FVector& Facing)
+{
+	FBFBossWindGust Gust;
+	Gust.Origin = FVector(Source.X, Source.Y, FloorZ);
+	Gust.Forward = FVector2D(Facing).GetSafeNormal() * Shape.ForwardShare;
+	Gust.Speed = Shape.Speed * GetHeightShare(Limits, Source.Z - FloorZ);
+	Gust.Reach = Shape.Reach;
+	return Gust;
+}
+
 FVector BFBossWindRules::GetWind(const FBFBossWindGust& Gust, const FBFBossWindWave& Wave, const FVector& Location)
 {
 	const FVector Way = Location - Gust.Origin;

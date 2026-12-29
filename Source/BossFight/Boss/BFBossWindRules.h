@@ -8,6 +8,11 @@ namespace BFBossWindRules
 	// The materials and the particles read this many.
 	inline constexpr int32 MaxGusts = 4;
 
+	// How much of a wind from this high over the floor reaches it, from 0 to 1.
+	BOSSFIGHT_API float GetHeightShare(const FBFBossWindHeight& Limits, double Height);
+	// The gust starts on the floor under the source.
+	BOSSFIGHT_API FBFBossWindGust MakeGust(const FBFBossWindShape& Shape, const FBFBossWindHeight& Limits, const FVector& Source, double FloorZ, const FVector& Facing);
+
 	// The velocity of the air at the place, in cm/s. It is level.
 	BOSSFIGHT_API FVector GetWind(const FBFBossWindGust& Gust, const FBFBossWindWave& Wave, const FVector& Location);
 	BOSSFIGHT_API FVector GetWind(TConstArrayView<FBFBossWindGust> Gusts, const FBFBossWindWave& Wave, const FVector& Location);

@@ -17,7 +17,12 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Wind")
 	EBFBossWind Kind = EBFBossWind::WingBeat;
 
-	// The wind starts at this bone. Without a bone it starts at the mesh's origin.
+	// The wind comes from the middle of these bones. Without bones it comes from the mesh's origin, which is on the floor.
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Wind")
-	FName Bone;
+	TArray<FName> Bones;
+
+	// The wind weakens with this bone's height over the floor. Beating wings are high also while the dragon stands. Without it the height is that of
+	// the middle.
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Wind")
+	FName HeightBone;
 };

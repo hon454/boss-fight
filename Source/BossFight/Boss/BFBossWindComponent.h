@@ -20,7 +20,8 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Wind")
 	TObjectPtr<const UBFBossWindSettings> Settings;
 
-	void Blow(EBFBossWind Kind, const FVector& Origin);
+	// The wind comes from the source and spreads over the floor under it.
+	void Blow(EBFBossWind Kind, const FVector& Source, double FloorZ);
 	void ResetForRetry();
 
 	TConstArrayView<FBFBossWindGust> GetGusts() const { return Gusts; }

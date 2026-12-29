@@ -28,13 +28,17 @@ SETTINGS = 'DA_Dragon_Wind'
 
 # --- Numbers. STRENGTH turns everything up and down: 0 is none, 1 the middle, 1.8 strong (the three of the spec's review).
 STRENGTH = 1.0
-WAVE = {'FrontSpeed': 6000.0, 'RiseSeconds': 0.25, 'FallSeconds': 1.1}
+WAVE = {'FrontSpeed': 10000.0, 'RiseSeconds': 0.08, 'FallSeconds': 0.45}
+# A wind from higher over the floor than WholeBelow is weaker on it, and from NoneAbove on there is none. In cm.
+HEIGHT = {'WholeBelow': 600.0, 'NoneAbove': 2200.0}
 # Speed of the air at the origin in cm/s, reach in cm, share that blows forward instead of outward.
-SHAPES = {'wing_beat': (2800.0, 6000.0, 0.0), 'landing': (3500.0, 7000.0, 0.0), 'roar': (2200.0, 6000.0, 0.5), 'dive': (4000.0, 7500.0, 0.35)}
+SHAPES = {'wing_beat': (3200.0, 4200.0, 0.0), 'landing': (4000.0, 5000.0, 0.0), 'roar': (2400.0, 3500.0, 0.5), 'dive': (4600.0, 5500.0, 0.35)}
 
 # --- Moments. A wing beats down where both tips fall fastest against the body: faster than BEAT_SPEED in cm/s, and BEAT_APART s from a faster beat.
 # The wings also fold fast as the dragon lands. The wind of the landing takes the place of a beat that close to it.
 WING_TIPS, BODY = ('Wing_17_l', 'Wing_17_r'), 'Pelvis'
+# The wind of a beat comes from between these, and weakens with the height of the body.
+WINGS = ('Wing_03_l', 'Wing_03_r')
 SAMPLE, BEAT_SPEED, BEAT_APART = 1 / 48.0, 3500.0, 0.5
 BEATING = ('AM_Dragon_BackJumpBreath', 'AM_Dragon_DiveSlam', 'AM_Dragon_RearingFireballs', 'AM_Dragon_Equip')
 TRACK = 'Wind'
@@ -88,6 +92,7 @@ def settings():
     asset = patterns.base.data_asset(unreal.BFBossWindSettings, field.FOLDER, SETTINGS)
     asset.set_editor_property('strength', STRENGTH)
     asset.set_editor_property('wave', _struct(unreal.BFBossWindWave, WAVE))
+    asset.set_editor_property('height', _struct(unreal.BFBossWindHeight, HEIGHT))
     for name, values in SHAPES.items():
         asset.set_editor_property(name, _struct(unreal.BFBossWindShape, dict(zip(('Speed', 'Reach', 'ForwardShare'), values))))
     asset.set_editor_property('collection', unreal.load_asset(field.COLLECTION))
@@ -121,18 +126,19 @@ def beats(montage):
 
 
 def plan(name):
-    """[(seconds, kind, bone)] of one montage. The origin of a landing is the floor under the dragon, that of a beat is its body."""
+    """[(seconds, kind, bones)] of one montage. A beat blows from between the wings, a landing from the dragon's root and the dive from the jaw, which
+    strikes the floor 13 m ahead of the root."""
     montage = unreal.load_asset('%s/Montages/%s' % (D, name))
-    out = [(time, KIND.WING_BEAT, BODY) for time in beats(montage)] if name in BEATING else []
+    out = [(time, KIND.WING_BEAT, WINGS) for time in beats(montage)] if name in BEATING else []
     if name == 'AM_Dragon_BackJumpBreath':
         contacts = ground.contacts(montage)
-        out.append((min(contacts['Hind' + side, 'on'][-1] for side in ('Left', 'Right')), KIND.LANDING, 'None'))
+        out.append((min(contacts['Hind' + side, 'on'][-1] for side in ('Left', 'Right')), KIND.LANDING, ()))
     if name == 'AM_Dragon_RearingFireballs':
-        out.append((_cue(montage, patterns.LAND_WAVE_CUE), KIND.LANDING, 'None'))
+        out.append((_cue(montage, patterns.LAND_WAVE_CUE), KIND.LANDING, ()))
     if name == 'AM_Dragon_Roar':
-        out.append((patterns.ROAR_CUE_TIME, KIND.ROAR, 'Head'))
+        out.append((patterns.ROAR_CUE_TIME, KIND.ROAR, ('Head',)))
     if name == 'AM_Dragon_DiveSlam':
-        out.append((_cue(montage, patterns.DIVE_CUE), KIND.DIVE, 'None'))
+        out.append((_cue(montage, patterns.DIVE_CUE), KIND.DIVE, ('Jaw',)))
     out = [row for row in out if row[1] != KIND.WING_BEAT or all(abs(row[0] - other[0]) > BEAT_APART for other in out if other[1] != KIND.WING_BEAT)]
     return sorted(out, key=lambda row: row[0])
 
@@ -151,7 +157,7 @@ BLOWING = (*BEATING, 'AM_Dragon_Roar')
 def held(name):
     montage = unreal.load_asset('%s/Montages/%s' % (D, name))
     out = [(LIB.get_anim_notify_event_trigger_time(event), event.get_editor_property('notify')) for event in LIB.get_animation_notify_events(montage)]
-    return sorted((round(time, 3), str(notify.get_editor_property('kind')), str(notify.get_editor_property('bone'))) for time, notify in out if isinstance(notify, unreal.BFAnimNotify_BossWind))
+    return sorted((round(time, 3), str(notify.get_editor_property('kind')), [str(bone) for bone in notify.get_editor_property('bones')], str(notify.get_editor_property('height_bone'))) for time, notify in out if isinstance(notify, unreal.BFAnimNotify_BossWind))
 
 
 def blows():
@@ -159,10 +165,11 @@ def blows():
     for name in BLOWING:
         montage = unreal.load_asset('%s/Montages/%s' % (D, name))
         patterns.reset_track(montage, TRACK)
-        for time, kind, bone in plan(name):
+        for time, kind, bones in plan(name):
             notify = LIB.add_animation_notify_event(montage, TRACK, time, unreal.BFAnimNotify_BossWind)
             notify.set_editor_property('kind', kind)
-            notify.set_editor_property('bone', bone)
+            notify.set_editor_property('bones', bones)
+            notify.set_editor_property('height_bone', BODY if kind == KIND.WING_BEAT else 'None')
         EAL.save_loaded_asset(montage, False)
     return {name: held(name) for name in BLOWING}
 

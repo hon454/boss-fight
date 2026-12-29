@@ -29,21 +29,19 @@ void UBFBossWindComponent::BeginPlay()
 	WriteGusts();
 }
 
-void UBFBossWindComponent::Blow(EBFBossWind Kind, const FVector& Origin)
+void UBFBossWindComponent::Blow(EBFBossWind Kind, const FVector& Source, double FloorZ)
 {
 	if (!Settings)
 	{
 		return;
 	}
-	const FBFBossWindShape& Shape = Settings->GetShape(Kind);
-	FBFBossWindGust Gust;
-	Gust.Origin = Origin;
-	Gust.Forward = FVector2D(GetOwner()->GetActorForwardVector()).GetSafeNormal() * Shape.ForwardShare;
-	Gust.Speed = Shape.Speed;
-	Gust.Reach = Shape.Reach;
-	BFBossWindRules::Add(Gusts, Gust);
-	UE_LOG(LogBossFight, Log, TEXT("BFBossWind blow kind=%s origin=%s speed=%.0f reach=%.0f gusts=%d time=%.4f"), *UEnum::GetValueAsString(Kind), *Origin.ToCompactString(), Gust.Speed, Gust.Reach,
-		Gusts.Num(), GetWorld()->GetTimeSeconds());
+	const FBFBossWindGust Gust = BFBossWindRules::MakeGust(Settings->GetShape(Kind), Settings->Height, Source, FloorZ, GetOwner()->GetActorForwardVector());
+	if (Gust.Speed > 0.f)
+	{
+		BFBossWindRules::Add(Gusts, Gust);
+	}
+	UE_LOG(LogBossFight, Log, TEXT("BFBossWind blow kind=%s origin=%s height=%.0f speed=%.0f reach=%.0f gusts=%d time=%.4f"), *UEnum::GetValueAsString(Kind), *Gust.Origin.ToCompactString(),
+		Source.Z - FloorZ, Gust.Speed, Gust.Reach, Gusts.Num(), GetWorld()->GetTimeSeconds());
 }
 
 void UBFBossWindComponent::ResetForRetry()

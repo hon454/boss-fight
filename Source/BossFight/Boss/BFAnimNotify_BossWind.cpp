@@ -10,8 +10,15 @@ void UBFAnimNotify_BossWind::Notify(USkeletalMeshComponent* MeshComp, UAnimSeque
 	const AActor* Owner = MeshComp ? MeshComp->GetOwner() : nullptr;
 	if (UBFBossWindComponent* Wind = Owner ? Owner->FindComponentByClass<UBFBossWindComponent>() : nullptr)
 	{
-		// The socket location of no name is the mesh's origin.
-		Wind->Blow(Kind, MeshComp->GetSocketLocation(Bone));
+		const FVector Root = MeshComp->GetComponentLocation();
+		FVector Sum = FVector::ZeroVector;
+		for (const FName Bone : Bones)
+		{
+			Sum += MeshComp->GetSocketLocation(Bone);
+		}
+		const FVector Source = Bones.IsEmpty() ? Root : Sum / Bones.Num();
+		const double SourceZ = HeightBone.IsNone() ? Source.Z : MeshComp->GetSocketLocation(HeightBone).Z;
+		Wind->Blow(Kind, FVector(Source.X, Source.Y, SourceZ), Root.Z);
 	}
 }
 

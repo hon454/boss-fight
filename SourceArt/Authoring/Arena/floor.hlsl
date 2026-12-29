@@ -77,28 +77,32 @@ n = normalize(lerp(n, nw, wall*on));
 #endif
 // The sand that runs over the floor (spec Q-117). A little of it always drifts one way. A gust of the dragon's wind blows streaks of it outward: Wp is the
 // place in the world in cm, and the other names are those of wind_field.py. The streaks stand on the flow: round the origin of the gust they are counted in
-// turns, and twice as many from each doubling of the distance on, so they stay as wide.
+// turns, and twice as many from each doubling of the distance on, so they stay as wide. The sand fades with the wind from its height on, also where it is thickest.
 float sand = 0;
 [branch] if (Wave.w > 0) {
   #define SAND(u, v, size) Noise.SampleLevel(NoiseSampler, float2(u, v), log2(max(px_*1024/(size), 1)))
   const float PI2 = 6.2831853; float px_ = max(length(PX), length(PY));
-  // Bends the streaks and frays the front: a clean ring reads as a shock wave.
+  // Bends the streaks and frays the front: a clean ring reads as a shock wave. The front comes up to .07 s late (BFBossWindTest.cpp has it too).
   float4 bend = SAND(P.x/700, P.y/700, 700)-.5, fray = SAND(P.x/170+.3, P.y/170, 170)-.5;
   float2 e = float2(.87, .49); float u = dot(P, e), v = dot(P, float2(-e.y, e.x))+18*bend.g;
   sand = .18*min(Wave.w, 1.5)*f.sm(SAND((u-Time*2.2)/90, v/11, 11).r*.6+SAND((u-Time*3.4)/26, v/5, 5).g*.4, .50, .68);
   float4 place[4] = {Gust0Place, Gust1Place, Gust2Place, Gust3Place}, blow[4] = {Gust0Blow, Gust1Blow, Gust2Blow, Gust3Blow};
   for (int i = 0; i < 4; ++i) {
-    float3 way = Wp-place[i].xyz; float d = max(length(way), 1), near = saturate(1-d/max(blow[i].w, 1)), t = place[i].w-d/Wave.x-.3*saturate(1.6*fray.r+.4);
+    float3 way = Wp-place[i].xyz; float d = max(length(way), 1), near = saturate(1-d/max(blow[i].w, 1)), t = place[i].w-d/Wave.x-.07*saturate(1.6*fray.r+.4);
     float up = saturate(t/Wave.y), down = saturate((t-Wave.y)/Wave.z);
     [branch] if (up > 0 && down < 1 && near > 0) {
       float speed = length(way.xy/d*(1-length(blow[i].xy))+blow[i].xy)*blow[i].z*near*near;
       // The way the air has made here since the front came by, in m: the sum of the two smooth steps.
       float went = .01*speed*(Wave.y*up*up*up*(1-.5*up)+Wave.z*down*(1-down*down*(1-.5*down)));
-      float r = .01*length(way.xy), turn = atan2(way.y, way.x)/PI2+.035*bend.r+.006*fray.g, ring = log2(max(r*.6, 1)), count = exp2(floor(ring));
-      float wide = lerp(SAND((r-went)/110, turn*count, 11).r, SAND((r-went)/110, turn*count*2, 11).r, frac(ring));
-      float fine = lerp(SAND((r-1.3*went)/40, turn*count*3, 4).g, SAND((r-1.3*went)/40, turn*count*6, 4).g, frac(ring));
-      float2 out_ = way.xy/max(length(way.xy), 1)*float2(1, -1)*went; float heap = f.sm(SAND((P.x-.6*out_.x)/95, (P.y-.6*out_.y)/95, 95).b, .40, .62);
-      sand = 1-(1-sand)*(1-.85*saturate(speed*smoothstep(0, 1, up)*(1-smoothstep(0, 1, down))/900)*lerp(.25, 1, heap)*f.sm(wide*.55+fine*.45, .44, .66));
+      float r = .01*length(way.xy), ring = log2(max(r, 1)), count = exp2(floor(ring)), part = frac(ring);
+      // The bends are as wide in m everywhere but near the origin, where they would curl. from: the streaks do not start side by side, which makes rings.
+      float turn = (atan2(way.y, way.x)+(1.6*bend.r+.8*fray.g)/max(r, 7))/PI2, from = r+14*fray.b;
+      float wide = lerp(SAND((from-went)/90, turn*count, 11).r, SAND((from-went)/90, turn*count*2, 11).r, part);
+      float fine = lerp(SAND((from-1.3*went)/36, turn*count*3, 4).g, SAND((from-1.3*went)/36, turn*count*6, 4).g, part);
+      float2 out_ = way.xy/max(length(way.xy), 1)*float2(1, -1)*went; float heap = f.sm(SAND((P.x-.6*out_.x)/60, (P.y-.6*out_.y)/60, 60).b, .42, .60);
+      // Two noises on top of each other are flatter than one, which makes rings too.
+      float streak = .5+(.5*(wide+fine)-.5)/sqrt(part*part+(1-part)*(1-part));
+      sand = 1-(1-sand)*(1-.85*saturate(speed/900)*smoothstep(0, 1, up)*(1-smoothstep(0, 1, down))*lerp(.15, 1, heap)*f.sm(streak, .43, .68));
     }
   }
 }

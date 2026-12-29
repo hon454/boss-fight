@@ -20,6 +20,9 @@ public:
 	FBFBossWindWave Wave;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Wind")
+	FBFBossWindHeight Height;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Wind")
 	FBFBossWindShape WingBeat;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Wind")
