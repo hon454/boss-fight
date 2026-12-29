@@ -44,6 +44,9 @@ public:
 	// Fades the flinches out and takes no more hits, until the reset.
 	void LetGoOfHitReaction();
 	void ResetHitReaction();
+	// Also finds a montage that blends out. Empty when the montage is not in the pose.
+	TOptional<float> FindMontagePosition(const UAnimMontage* Montage) const;
+
 	bool IsHitReacting() const { return HitReaction.IsReacting(); }
 	// Turns a place that rides on the bone or socket, in world space, into the one it has in the animation without the flinch.
 	FTransform GetFlinchRemoval(FName BoneOrSocket) const;
@@ -105,7 +108,6 @@ public:
 private:
 	AActor* ResolveLookAtTarget() const;
 	bool CanWatchTarget() const;
-	TOptional<float> FindMontagePosition(const UAnimMontage* Montage) const;
 	FBFBossLookAtChoice ChooseLookAt(const AActor* Target) const;
 	FBFBossLookAtAngles FindDesiredLookAt(const UBFBossLookAtSettings& Settings, const FVector& Point, const FTransform& ActorTransform, const FVector& PivotWorld);
 	void UpdateLookAt(float DeltaSeconds);

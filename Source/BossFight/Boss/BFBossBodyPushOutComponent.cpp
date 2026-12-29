@@ -1,8 +1,11 @@
 #include "Boss/BFBossBodyPushOutComponent.h"
 
 #include "Boss/BFBossAnimInstance.h"
+#include "Boss/BFBossAttackDefinition.h"
 #include "Boss/BFBossBodyPushOutSettings.h"
+#include "Boss/BFBossCombatComponent.h"
 #include "BossFight.h"
+#include "Combat/BFHitSweepComponent.h"
 #include "Components/CapsuleComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Engine/World.h"
@@ -122,6 +125,52 @@ void UBFBossBodyPushOutComponent::GetBlockingBodies(TArray<FBFPushBody>& OutBodi
 	}
 }
 
+void UBFBossBodyPushOutComponent::OpenNoPushWindow(const UObject& Source, TConstArrayView<FName> Bones)
+{
+	const USkeletalMeshComponent* Mesh = GetBossMesh();
+	TArray<FBFPushBody> Bodies;
+	GetBlockingBodies(Bodies);
+	TArray<FName> BodyBones;
+	for (const FName Bone : Bones)
+	{
+		bool bHasBody = false;
+		for (const FBFPushBody& Body : Bodies)
+		{
+			if (Body.BoneName == Bone || Mesh->BoneIsChildOf(Body.BoneName, Bone))
+			{
+				BodyBones.AddUnique(Body.BoneName);
+				bHasBody = true;
+			}
+		}
+		UE_CLOG(!bHasBody, LogBossFight, Warning, TEXT("BFBossBodyPushOut no-push bone %s of %s has no body that pushes, nor has a bone below it"), *Bone.ToString(), *GetPathNameSafe(&Source));
+	}
+	NoPushWindows.RemoveAll([&Source](const FBFNoPushWindow& Window) { return Window.Source == FObjectKey(&Source); });
+	NoPushWindows.Add({ &Source, MoveTemp(BodyBones) });
+}
+
+void UBFBossBodyPushOutComponent::CloseNoPushWindow(const UObject& Source)
+{
+	for (FBFNoPushWindow& Window : NoPushWindows)
+	{
+		if (Window.Source == FObjectKey(&Source))
+		{
+			Window.ClosedAtHitWindow = GetHitWindowSerial();
+		}
+	}
+}
+
+int32 UBFBossBodyPushOutComponent::GetHitWindowSerial() const
+{
+	const UBFHitSweepComponent* HitSweep = GetOwner()->FindComponentByClass<UBFHitSweepComponent>();
+	return HitSweep ? HitSweep->GetHitWindowSerial() : 0;
+}
+
+void UBFBossBodyPushOutComponent::EndNoPushWindows(TConstArrayView<FBFPushBody> Bodies, const FBFPushCapsule& Capsule)
+{
+	const int32 HitWindowSerial = GetHitWindowSerial();
+	NoPushWindows.RemoveAll([&](const FBFNoPushWindow& Window) { return !BFBossBodyPushOutRules::KeepsNoPushWindow(Window, Bodies, Capsule, HitWindowSerial); });
+}
+
 float UBFBossBodyPushOutComponent::PushOut(ACharacter& Character, float DeltaSeconds)
 {
 	const UCapsuleComponent* Capsule = Character.GetCapsuleComponent();
@@ -129,6 +178,7 @@ float UBFBossBodyPushOutComponent::PushOut(ACharacter& Character, float DeltaSec
 	{
 		SetMovesThroughBoss(Character, false);
 		ForgetMotion();
+		NoPushWindows.RemoveAll([](const FBFNoPushWindow& Window) { return Window.ClosedAtHitWindow.IsSet(); });
 		return 0.f;
 	}
 
@@ -136,14 +186,31 @@ float UBFBossBodyPushOutComponent::PushOut(ACharacter& Character, float DeltaSec
 	GetBlockingBodies(Bodies);
 	const auto Shape = [Capsule]() { return FBFPushCapsule{ Capsule->GetComponentLocation(), Capsule->GetScaledCapsuleRadius(), Capsule->GetScaledCapsuleHalfHeight_WithoutHemisphere() }; };
 	const FVector Start = Capsule->GetComponentLocation();
-	const FVector Push = ChoosePush(Bodies, Shape(), DeltaSeconds);
+	MeasureMotion(Bodies);
+	TArray<FBFPushBody> Pushing = Bodies;
+	if (!NoPushWindows.IsEmpty())
+	{
+		EndNoPushWindows(Bodies, Shape());
+		const auto IsHeld = [this](const FBFPushBody& Body) { return BFBossBodyPushOutRules::IsInNoPushWindow(Body, NoPushWindows); };
+		Pushing.RemoveAll(IsHeld);
+		if (bMovesThroughBoss)
+		{
+			// The movement ignored the boss, so nothing else stops a player who walks further in.
+			// The walk belongs to the last frame, so the push speed of this frame does not limit it.
+			MoveAgainstWorld(Character, BFBossBodyPushOutRules::TakeBackWalkInto(Bodies.FilterByPredicate(IsHeld), Shape(), Start - PreviousLocation));
+		}
+		LogHeld(Bodies.FilterByPredicate(IsHeld), Shape());
+	}
+	const FVector Push = ChoosePush(Pushing, Shape(), DeltaSeconds);
 	if (!Push.IsNearlyZero())
 	{
+		const FBFPushCapsule Before = Shape();
 		MoveAgainstWorld(Character, BFBossBodyPushOutRules::LimitPush(Push, Settings->bLimitPushSpeed ? Settings->MaxPushSpeed : 0.f, DeltaSeconds));
+		LogPush(Pushing, Before, Capsule->GetComponentLocation() - Before.Center, DeltaSeconds);
 	}
 
 	// The engine's own depenetration lifts the player onto the body, so movement ignores the boss until the push has finished and
-	// while a flinching part passes over the player.
+	// while a part that does not push, or that flinches, passes over the player.
 	const FBFPushCapsule Moved = Shape();
 	const auto Overlaps = [&Moved](const FBFPushBody& Body) { return BFBossBodyPushOutRules::PenetrationDepth(Body, Moved) > 0.f; };
 	bool bOverlaps = Bodies.ContainsByPredicate(Overlaps);
@@ -155,17 +222,12 @@ float UBFBossBodyPushOutComponent::PushOut(ACharacter& Character, float DeltaSec
 		bOverlaps = Bodies.ContainsByPredicate(Overlaps);
 	}
 	SetMovesThroughBoss(Character, bOverlaps);
+	PreviousLocation = Capsule->GetComponentLocation();
 	return FVector::Dist(Start, Capsule->GetComponentLocation());
 }
 
-FVector UBFBossBodyPushOutComponent::ChoosePush(TArray<FBFPushBody>& Bodies, const FBFPushCapsule& Capsule, float DeltaSeconds)
+void UBFBossBodyPushOutComponent::MeasureMotion(TArray<FBFPushBody>& Bodies)
 {
-	if (Settings->PushDirection == EBFBodyPushDirection::AwayFromBody)
-	{
-		ForgetMotion();
-		return BFBossBodyPushOutRules::ResolvePush(Bodies, Capsule, Settings->Separation, Settings->MaxIterations);
-	}
-
 	if (PreviousBodies.Num() == Bodies.Num())
 	{
 		for (int32 Index = 0; Index < Bodies.Num(); ++Index)
@@ -175,6 +237,15 @@ FVector UBFBossBodyPushOutComponent::ChoosePush(TArray<FBFPushBody>& Bodies, con
 		}
 	}
 	PreviousBodies = Bodies;
+}
+
+FVector UBFBossBodyPushOutComponent::ChoosePush(TConstArrayView<FBFPushBody> Bodies, const FBFPushCapsule& Capsule, float DeltaSeconds)
+{
+	if (Settings->PushDirection == EBFBodyPushDirection::AwayFromBody)
+	{
+		ForgetMotion();
+		return BFBossBodyPushOutRules::ResolvePush(Bodies, Capsule, Settings->Separation, Settings->MaxIterations);
+	}
 
 	SecondsSinceContact += DeltaSeconds;
 	if (SecondsSinceContact > Settings->ContactMemory)
@@ -191,6 +262,42 @@ FVector UBFBossBodyPushOutComponent::ChoosePush(TArray<FBFPushBody>& Bodies, con
 		SecondsSinceContact = 0.f;
 	}
 	return Push;
+}
+
+void UBFBossBodyPushOutComponent::LogPush(TConstArrayView<FBFPushBody> Bodies, const FBFPushCapsule& Capsule, const FVector& Moved, float DeltaSeconds) const
+{
+	if (!UE_LOG_ACTIVE(LogBossFight, Log))
+	{
+		return;
+	}
+	const FBFPushBody* Pusher = BFBossBodyPushOutRules::FindPushingBody(Bodies, Capsule, Settings->MinMotionSpeed * DeltaSeconds);
+	UE_LOG(LogBossFight, Log, TEXT("BFBossBodyPush by=%s moved=%.1f,%.1f %s"), Pusher ? *Pusher->BoneName.ToString() : TEXT("None"), Moved.X, Moved.Y, *DescribeContact(Bodies, Capsule));
+}
+
+void UBFBossBodyPushOutComponent::LogHeld(TConstArrayView<FBFPushBody> Bodies, const FBFPushCapsule& Capsule) const
+{
+	if (UE_LOG_ACTIVE(LogBossFight, Log) && Bodies.ContainsByPredicate([&Capsule](const FBFPushBody& Body) { return BFBossBodyPushOutRules::PenetrationDepth(Body, Capsule) > 0.f; }))
+	{
+		UE_LOG(LogBossFight, Log, TEXT("BFBossBodyPush held %s"), *DescribeContact(Bodies, Capsule));
+	}
+}
+
+FString UBFBossBodyPushOutComponent::DescribeContact(TConstArrayView<FBFPushBody> Bodies, const FBFPushCapsule& Capsule) const
+{
+	const UBFBossCombatComponent* Combat = GetOwner()->FindComponentByClass<UBFBossCombatComponent>();
+	const UBFBossAttackDefinition* Attack = Combat ? Combat->GetCurrentAttack() : nullptr;
+	const UBFBossAnimInstance* AnimInstance = Cast<UBFBossAnimInstance>(GetBossMesh()->GetAnimInstance());
+	const float Position = Attack && AnimInstance ? AnimInstance->FindMontagePosition(Attack->Montage).Get(-1.f) : -1.f;
+	FString Overlaps;
+	for (const FBFPushBody& Body : Bodies)
+	{
+		const float Depth = BFBossBodyPushOutRules::PenetrationDepth(Body, Capsule);
+		if (Depth > 0.f)
+		{
+			Overlaps += FString::Printf(TEXT("%s%s:%.1f"), Overlaps.IsEmpty() ? TEXT("") : TEXT(","), *Body.BoneName.ToString(), Depth);
+		}
+	}
+	return FString::Printf(TEXT("attack=%s position=%.3f overlaps=%s frame=%llu time=%.4f"), *GetNameSafe(Attack), Position, *Overlaps, GFrameCounter, GetWorld()->GetTimeSeconds());
 }
 
 void UBFBossBodyPushOutComponent::ForgetMotion()

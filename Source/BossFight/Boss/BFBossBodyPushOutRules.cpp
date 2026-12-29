@@ -124,6 +124,58 @@ namespace BFBossBodyPushOutRules
 		return FMath::Max(Body.Radius + Capsule.Radius - AxisDistance(Body, Capsule), 0.f);
 	}
 
+	const FBFPushBody* FindPushingBody(TConstArrayView<FBFPushBody> Bodies, const FBFPushCapsule& Capsule, float MinMotion)
+	{
+		FVector Motion;
+		const FBFPushBody* Fastest = FindFastestOverlapping(Bodies, Capsule, Motion);
+		return Fastest && Motion.Size() >= FMath::Max(MinMotion, UE_KINDA_SMALL_NUMBER) ? Fastest : FindDeepest(Bodies, Capsule);
+	}
+
+	bool KeepsNoPushWindow(const FBFNoPushWindow& Window, TConstArrayView<FBFPushBody> Bodies, const FBFPushCapsule& Capsule, int32 HitWindowSerial)
+	{
+		return !Window.ClosedAtHitWindow.IsSet() || (*Window.ClosedAtHitWindow == HitWindowSerial && Bodies.ContainsByPredicate([&Window, &Capsule](const FBFPushBody& Body)
+			{ return Window.Bones.Contains(Body.BoneName) && PenetrationDepth(Body, Capsule) > 0.f; }));
+	}
+
+	bool IsInNoPushWindow(const FBFPushBody& Body, TConstArrayView<FBFNoPushWindow> Windows)
+	{
+		return Windows.ContainsByPredicate([&Body](const FBFNoPushWindow& Window) { return Window.Bones.Contains(Body.BoneName); });
+	}
+
+	FVector TakeBackWalkInto(TConstArrayView<FBFPushBody> Bodies, const FBFPushCapsule& Capsule, const FVector& Walked)
+	{
+		const FVector Level(Walked.X, Walked.Y, 0.f);
+		TArray<FVector> Outs;
+		for (const FBFPushBody& Body : Bodies)
+		{
+			const FVector Out = HorizontalPush(Body, Capsule, 0.f).GetSafeNormal();
+			if (!Out.IsZero())
+			{
+				Outs.Add(Out);
+			}
+		}
+		const auto GoesIntoABody = [&Outs](const FVector& Step)
+		{
+			return Outs.ContainsByPredicate([&Step](const FVector& Out) { return FVector::DotProduct(Step, Out) < -UE_KINDA_SMALL_NUMBER; });
+		};
+		if (!GoesIntoABody(Level))
+		{
+			return FVector::ZeroVector;
+		}
+
+		// Sliding along one body may lead into the next one, as between two toes. When it always does, he keeps nothing.
+		FVector Kept = FVector::ZeroVector;
+		for (const FVector& Out : Outs)
+		{
+			const FVector Along = Level - Out * FMath::Min(FVector::DotProduct(Level, Out), 0.f);
+			if (!GoesIntoABody(Along) && Along.SizeSquared() > Kept.SizeSquared())
+			{
+				Kept = Along;
+			}
+		}
+		return Kept - Level;
+	}
+
 	FVector HorizontalPush(const FBFPushBody& Body, const FBFPushCapsule& Capsule, float Separation)
 	{
 		const float Needed = Body.Radius + Capsule.Radius + Separation;

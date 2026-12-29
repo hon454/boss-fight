@@ -33,6 +33,10 @@ public:
 	// push the player.
 	void GetBlockingBodies(TArray<FBFPushBody>& OutBodies, EBFFlinchBodies Flinch = EBFFlinchBodies::Without) const;
 
+	// Until the source closes its window, the bodies on Bones and on the bones below them block the player but do not push him (UBFAnimNotifyState_BossNoPush).
+	void OpenNoPushWindow(const UObject& Source, TConstArrayView<FName> Bones);
+	void CloseNoPushWindow(const UObject& Source);
+
 	virtual void TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;
 
 protected:
@@ -45,10 +49,20 @@ private:
 	void SetMovesThroughBoss(ACharacter& Character, bool bMovesThrough);
 	USkeletalMeshComponent* GetBossMesh() const;
 
-	FVector ChoosePush(TArray<FBFPushBody>& Bodies, const FBFPushCapsule& Capsule, float DeltaSeconds);
+	void MeasureMotion(TArray<FBFPushBody>& Bodies);
+	int32 GetHitWindowSerial() const;
+	void EndNoPushWindows(TConstArrayView<FBFPushBody> Bodies, const FBFPushCapsule& Capsule);
+	FVector ChoosePush(TConstArrayView<FBFPushBody> Bodies, const FBFPushCapsule& Capsule, float DeltaSeconds);
 	void ForgetMotion();
+	void LogPush(TConstArrayView<FBFPushBody> Bodies, const FBFPushCapsule& Capsule, const FVector& Moved, float DeltaSeconds) const;
+
+	// The parts over the player that do not push.
+	void LogHeld(TConstArrayView<FBFPushBody> Bodies, const FBFPushCapsule& Capsule) const;
+	FString DescribeContact(TConstArrayView<FBFPushBody> Bodies, const FBFPushCapsule& Capsule) const;
 
 	TWeakObjectPtr<ACharacter> Followed;
+	TArray<FBFNoPushWindow> NoPushWindows;
+	FVector PreviousLocation = FVector::ZeroVector;
 	TArray<FBFPushBody> PreviousBodies;
 	EBFPushExit HeldExit = EBFPushExit::None;
 	FVector HeldDirection = FVector::ZeroVector;

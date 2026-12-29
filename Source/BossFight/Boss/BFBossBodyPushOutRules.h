@@ -1,6 +1,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "UObject/ObjectKey.h"
 
 // A dragon body capsule in world space. Start and End are the centres of the two caps.
 struct FBFPushBody
@@ -21,6 +22,16 @@ struct FBFPushCapsule
 	FVector Center = FVector::ZeroVector;
 	float Radius = 0.f;
 	float HalfSegment = 0.f;
+};
+
+// A stretch of an animation in which the bodies on Bones do not push. It outlives its closing while one of them is over the player.
+struct FBFNoPushWindow
+{
+	FObjectKey Source;
+	TArray<FName> Bones;
+
+	// The serial of the boss's last hit window when this one closed (UBFHitSweepComponent::GetHitWindowSerial). Unset while it is open.
+	TOptional<int32> ClosedAtHitWindow;
 };
 
 // The way out of a moving body, seen along its motion.
@@ -48,6 +59,17 @@ namespace BFBossBodyPushOutRules
 {
 	// How far the capsule's surface reaches into the body. Zero when they are apart.
 	BOSSFIGHT_API float PenetrationDepth(const FBFPushBody& Body, const FBFPushCapsule& Capsule);
+
+	// The overlapping body that decides where the capsule goes: the fastest one past MinMotion, or the deepest one when all are slower.
+	BOSSFIGHT_API const FBFPushBody* FindPushingBody(TConstArrayView<FBFPushBody> Bodies, const FBFPushCapsule& Capsule, float MinMotion);
+
+	// Whether the bodies of the window still do not push. A closed window ends when the player is clear of them or a hit window opens after it closed.
+	BOSSFIGHT_API bool KeepsNoPushWindow(const FBFNoPushWindow& Window, TConstArrayView<FBFPushBody> Bodies, const FBFPushCapsule& Capsule, int32 HitWindowSerial);
+
+	BOSSFIGHT_API bool IsInNoPushWindow(const FBFPushBody& Body, TConstArrayView<FBFNoPushWindow> Windows);
+
+	// The horizontal move that takes back what the character walked further into the bodies he overlaps (ADR 0039). It is never longer than Walked.
+	BOSSFIGHT_API FVector TakeBackWalkInto(TConstArrayView<FBFPushBody> Bodies, const FBFPushCapsule& Capsule, const FVector& Walked);
 
 	// Horizontal move, away from the nearest point of the body's axis, that leaves Separation between the two surfaces.
 	BOSSFIGHT_API FVector HorizontalPush(const FBFPushBody& Body, const FBFPushCapsule& Capsule, float Separation);
