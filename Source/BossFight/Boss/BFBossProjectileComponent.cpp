@@ -13,8 +13,11 @@
 #include "Components/CapsuleComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Engine/World.h"
+#include "FXSystemComponent.h"
 #include "GameFramework/Character.h"
 #include "GameplayCueManager.h"
+
+const FName UBFBossProjectileComponent::FlightFadeParameter(TEXT("User.FlightFade"));
 
 UBFBossProjectileComponent::UBFBossProjectileComponent()
 {
@@ -227,6 +230,31 @@ bool UBFBossProjectileComponent::Advance(FProjectile& Projectile, float DeltaTim
 		SweepSphere(*Definition, Projectile.Id, Projectile.Landing, Projectile.Landing, Definition->ExplosionRadius);
 		return Projectile.ExplosionAge < Definition->ExplosionSeconds;
 	}
+	if (Projectile.bFading)
+	{
+		USceneComponent* Anchor = Projectile.CueAnchor.Get();
+		if (!Anchor)
+		{
+			return false;
+		}
+		const FVector From = BFBossProjectileRules::StraightPosition(Projectile.Origin, Projectile.Direction, Definition->Speed, Projectile.Age);
+		Projectile.Age += DeltaTime;
+		MoveCueAnchor(Projectile, From, BFBossProjectileRules::StraightPosition(Projectile.Origin, Projectile.Direction, Definition->Speed, Projectile.Age));
+		const float Fade = (Projectile.Age - Definition->Range / Definition->Speed) / Definition->FlightFadeSeconds;
+		for (USceneComponent* Child : Anchor->GetAttachChildren())
+		{
+			if (UFXSystemComponent* Effect = Cast<UFXSystemComponent>(Child))
+			{
+				Effect->SetFloatParameter(FlightFadeParameter, FMath::Min(Fade, 1.f));
+			}
+		}
+		if (Fade < 1.f)
+		{
+			return true;
+		}
+		EndFlightCue(Projectile, *Definition);
+		return false;
+	}
 
 	if (Definition->Path == EBFBossProjectilePath::Straight)
 	{
@@ -256,8 +284,14 @@ bool UBFBossProjectileComponent::Advance(FProjectile& Projectile, float DeltaTim
 		}
 		if (BFBossProjectileRules::IsStraightSpent(Definition->Speed, Definition->Range, Projectile.Age))
 		{
-			EndFlightCue(Projectile, *Definition);
-			return false;
+			Projectile.bFading = Definition->Speed > 0.f && Definition->FlightFadeSeconds > 0.f && Projectile.CueAnchor.IsValid();
+			// Where the sphere is now. The last step above is cut at Range, so the next one must not make up for it.
+			Projectile.Age = Age;
+			if (!Projectile.bFading)
+			{
+				EndFlightCue(Projectile, *Definition);
+			}
+			return Projectile.bFading;
 		}
 		return true;
 	}

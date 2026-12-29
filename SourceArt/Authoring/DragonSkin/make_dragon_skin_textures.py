@@ -81,7 +81,7 @@ WING_ROOTS = {
 }
 # flatten: how much of the blotches goes. vein, crease, net: how dark. bulge, fold: height in texels of the normal map. veins: cm between the large ones.
 WING_ROOT_LOOK = {'flatten': 0.90, 'vein': 0.70, 'crease': 0.60, 'net': 0.40, 'bulge': 3.6, 'fold': 3.2, 'veins': 42.0}
-WING_GLOW, WING_GLOW_COLOR = 0.75, (170, 128, 104)     # the share of the original's glow that stays there
+WING_GLOW, WING_GLOW_COLOR = 0.75, (170, 128, 104)     # the share of the original's glow that stays, and its color, on the whole wing
 WING_TEXEL = 0.7            # cm at the size of the color
 # The large spikes at the elbow and on the hind leg are part of the skin. They get the grain of a horn along their own axis (Q-123).
 SPIKE_BONES, SPIKE_LOWEST = ('Lowerarm', 'Upperarm_l', 'Upperarm_r', 'Thigh', 'Tarsus'), 200.0     # cm above the ground
@@ -709,11 +709,12 @@ def wing_roots(mesh):
         bump = look['bulge'] * np.sqrt(np.clip(1 - (across / 1.6) ** 2, 0, 1)) * strong + look['fold'] * (0.35 * np.clip(folds, -2, 2) - 0.5 * crease - 0.4 * net)
         height[box] = np.where(better, bump * sheet, height[box])
     dark = np.where(share > 0, dark, 1)
-    return share, dark, resize(height, SIZE, Image.BOX), resize(share, SIZE, Image.BOX)
+    return share, dark, resize(height, SIZE, Image.BOX)
 
 
 def save_wing_glow(roots):
-    # The original glows gray on the four membranes, light over any pattern. What is left has the color of skin, and the veins are dark in it.
+    # The original glows gray, most of all on the four membranes, light over any pattern. All of the glow gets fainter and takes the color of skin.
+    # Only at the roots are the veins dark in it.
     glow = to_linear(np.asarray(Image.open(FOLDER / 'T_Dragon_Wing_EM.tga').convert('RGB').resize((MASK_SIZE, MASK_SIZE))).astype(np.float32) / 255)
     left = luminance_of(glow) * WING_GLOW * mix(1, resize(roots[1], MASK_SIZE, Image.BOX), resize(roots[0], MASK_SIZE, Image.BOX))
     save('T_Dragon_Wing_E', *to_srgb(left[..., None] * hue(*WING_GLOW_COLOR)).transpose(2, 0, 1))

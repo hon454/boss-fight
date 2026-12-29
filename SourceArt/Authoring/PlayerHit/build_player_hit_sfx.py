@@ -19,6 +19,9 @@ SOUND_VOLUME = 0.5
 CUT_VOICE_VOLUME = 0.45
 # As loud as SW_Player_Hit_LargeBlow at SOUND_VOLUME, by momentary loudness.
 FIRE_HIT_VOLUME = 0.4
+# The whole wave loads with its cue. With the engine's default, load on demand, the first hit after the game started sounded about 0.1 s late
+# (spec Q-143), as the first slam did (HitSounds/build_hit_sounds.py).
+LOADING = unreal.SoundWaveLoadingBehavior.FORCE_INLINE
 WAVES = [
     {'folder': PLAYER + '/Audio/Hit', 'name': 'SW_Player_Hit_Stagger', 'source': 'SourceArt/Generated/PlayerHit/SW_Player_Hit_Stagger.wav'},
     {'folder': PLAYER + '/Audio/Hit', 'name': 'SW_Player_Hit_SmallBlow', 'source': 'SourceArt/Generated/PlayerHit/SW_Player_Hit_SmallBlow.wav'},
@@ -180,7 +183,7 @@ def _build_cue(spec):
 async def build_player_hit_sfx(call_tool):
     result = {'waves': {}}
     for wave in WAVES:
-        sound = await _import_wave(call_tool, wave)
+        sound = await _import_wave(call_tool, {**wave, 'loading': LOADING} if wave['folder'].endswith('/Hit') else wave)
         result['waves'][wave['name']] = round(sound.get_editor_property('duration'), 3)
     result['metasounds'] = [await _build_random_metasound(call_tool, spec) for spec in RANDOM_METASOUNDS]
     result['cues'] = [_build_cue(spec) for spec in CUES]

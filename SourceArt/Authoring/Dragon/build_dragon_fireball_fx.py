@@ -34,6 +34,10 @@ LIGHT_RADIUS = 100.0
 # Seconds in which the middle of the ball and its light go out once the ball bursts or reaches the end of its range. An execution state of 0
 # is Active. ColorAdd does not fade with the particle, so the light goes out by its radius.
 GLOW_OUT = 0.06
+# What is left of the ball past the end of its range. UBFBossProjectileComponent takes User.FlightFade from 0 to 1 while the ball flies on.
+# The flames keep coming meanwhile: without new ones the wake, which stays in the air, looks like a fire that stopped (spec Q-143).
+# Squared, because many flames lie on each other: with a plain share the ball stays dense and then goes out at once.
+LEFT = 'pow(1 - User.FlightFade, 2)'
 
 
 def _plain(o):
@@ -141,6 +145,10 @@ class System:
         if errors or state['bIsCompiling'] or state['bIsStale']:
             raise RuntimeError('%s does not compile: %s' % (self.name, errors[:3]))
 
+    async def fade(self):
+        await self.call(T + 'AddUserVariables', system=self.ref, variablesToAdd=[
+            {'name': 'User.FlightFade', 'type': {'classStructOrEnum': {'refPath': FLOAT}}, 'defaultValue': {'struct': {'refPath': FLOAT}, 'value': {'value': 0.0}}}])
+
     async def finish(self):
         # Writing an HLSL expression does not make its script compile again, and the compile state does not show it: the sparks came out
         # white. Turning the module off and on does.
@@ -185,12 +193,12 @@ async def _many(s, emitter, rate, life, size, radius, local=False, speed=None, c
     await s.set(emitter, UPDATE, 'Drag', {'Drag': drag})
 
 
-async def _sparks(s, rate, life, size, radius, speed, **stream):
+async def _sparks(s, rate, life, size, radius, speed, left='1', **stream):
     """Glowing bits that leave the fire and stay behind in the air, drifting and dying."""
     await _many(s, 'Sparks', rate, life, size, radius, speed=speed, drag=2.5, **stream)
     # The template's alpha curve times the initial color. Yellow at birth, red at death.
     await s.write('Sparks', UPDATE, {
-        'Color': (COLOR, 'float4(lerp(float3(6, 1.5, 0.04), float3(2.5, 0.12, 0.0), Particles.NormalizedAge), saturate((1 - Particles.NormalizedAge) * 3))')})
+        'Color': (COLOR, 'float4(lerp(float3(6, 1.5, 0.04), float3(2.5, 0.12, 0.0), Particles.NormalizedAge), saturate((1 - Particles.NormalizedAge) * 3) * %s)' % left)})
     await s.grow('Sparks', 'float2(1.0, 8.0) * (1 - 0.6 * Particles.NormalizedAge)')
     await s.renderer('Sparks', {'Material': _path(SPARK), 'Alignment': 'VelocityAligned', 'FacingMode': 'FaceCamera'})
 
@@ -215,20 +223,21 @@ async def _ball(s):
     flame's life, so SCALE scales that too."""
     k = SCALE
     span = lambda *numbers: tuple(n * k for n in numbers)
+    await s.fade()
     await _many(s, 'Tail', 110.0, span(0.18, 0.4), span(130.0, 210.0), 45.0 * k, speed=(-600.0, 200.0), cone=20.0, drag=1.0)
-    await _fire_sprites(s, 'Tail', 'saturate(AGE * 12) * saturate((1 - AGE) * 2)', HEAT % 14, '1.1 - 0.5 * AGE', 0)
+    await _fire_sprites(s, 'Tail', 'saturate(AGE * 12) * saturate((1 - AGE) * 2) * ' + LEFT, HEAT % 14, '1.1 - 0.5 * AGE', 0)
     await _many(s, 'Ball', 130.0, (0.16, 0.3), span(120.0, 170.0), 58.0 * k, local=True, speed=span(50.0, 250.0), cone=50.0, drag=1.0)
-    await _fire_sprites(s, 'Ball', 'saturate(AGE * 8) * saturate((1 - AGE) * 3)', HEAT % 6, '0.7 + 0.5 * AGE', 2)
+    await _fire_sprites(s, 'Ball', 'saturate(AGE * 8) * saturate((1 - AGE) * 3) * ' + LEFT, HEAT % 6, '0.7 + 0.5 * AGE', 2)
     # A hot middle behind the flames. It closes the holes between them. It comes up with them, or the ball starts as a bare disc.
     await _single(s, 'Glow', 110.0 * k)
     # Its particle lives for 1 s, so it outlasts the ball by up to that long. It fades from when the cue stops the system (spec Q-132).
     await s.write('Glow', SPAWN, {'Out': (FLOAT, '0.0')})
     await s.write('Glow', UPDATE, {'Out': (FLOAT, 'saturate(Particles.Out + (Engine.Owner.ExecutionState == 0 ? 0.0 : Engine.DeltaTime / %.3f))' % GLOW_OUT)})
-    await s.write('Glow', UPDATE, {'Color': (COLOR, 'float4(1.8, 0.24, 0.006, 0.9) * saturate(Engine.System.Age * 10) * (1 - Particles.Out)'),
-                                   'LightRadius': (FLOAT, '%.1f * (1 - Particles.Out)' % LIGHT_RADIUS)})
+    await s.write('Glow', UPDATE, {'Color': (COLOR, 'float4(1.8, 0.24, 0.006, 0.9) * saturate(Engine.System.Age * 10) * (1 - Particles.Out) * ' + LEFT),
+                                   'LightRadius': (FLOAT, '%.1f * (1 - Particles.Out) * %s' % (LIGHT_RADIUS, LEFT))})
     await s.renderer('Glow', {'Material': _path(SPARK), 'SortOrderHint': 1})
     await s.add_renderer('Glow', 'Light', LIGHT)
-    await _sparks(s, 150.0, span(0.25, 0.7), span(3.0, 7.0), 70.0 * k, (-1500.0, 300.0), cone=35.0)
+    await _sparks(s, 150.0, span(0.25, 0.7), span(3.0, 7.0), 70.0 * k, (-1500.0, 300.0), left=LEFT, cone=35.0)
 
 
 # A direction round the mouth, across the flight. Particles.MaterialRandom is not set yet when a particle gets its velocity.

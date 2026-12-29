@@ -29,6 +29,9 @@ class BOSSFIGHT_API UBFBossProjectileComponent : public UActorComponent
 public:
 	UBFBossProjectileComponent();
 
+	// The Niagara parameter that fades a flight cue past the end of its range (UBFBossProjectileDefinition::FlightFadeSeconds).
+	static const FName FlightFadeParameter;
+
 	// Sends one sphere now (UBFAnimNotify_BossProjectile).
 	void LaunchOnce(const UBFBossProjectileDefinition* Definition, USkeletalMeshComponent* Mesh);
 	void BeginEmitting(const UBFBossProjectileDefinition* Definition, USkeletalMeshComponent* Mesh);
@@ -65,6 +68,8 @@ private:
 		float Age = 0.f;
 		bool bExploding = false;
 		float ExplosionAge = 0.f;
+		// Past its range. It hits nothing, and its flight cue flies on and fades.
+		bool bFading = false;
 		TWeakObjectPtr<USceneComponent> CueAnchor;
 	};
 

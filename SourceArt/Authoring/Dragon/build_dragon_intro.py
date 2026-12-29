@@ -65,7 +65,8 @@ MOUTH = (HEAD, (0.0, 110.0, 0.0))
 # The dragon growls once its eye has looked at the camera.
 EYE_CUES = [(8.2, 'GameplayCue.Dragon.Voice.Idle.Growl', False)]
 ROAR_CUES = [(17.4, 'GameplayCue.Dragon.IntroRoarWave', False), (17.6, 'GameplayCue.Dragon.IntroRoarDust', True)]
-# The ripple is strongest as the wavefront reaches the camera, and is there while it is this many cm away or closer.
+# The ripple is strongest as the wavefront reaches the camera, and is there while it is this many cm away or closer. The front stops 3.5 m behind
+# the camera, so from its peak on the ripple also fades with the wave: it is gone when the wave is (ExpandTime, spec Q-143).
 RIPPLE_WIDTH = 450.0
 
 # (Wake, cuts, eyes).
@@ -219,10 +220,13 @@ def _add_shakes(binding, start, shakes):
         section.set_editor_property('shake_data', data)
 
 
-def _wave_radius(seconds):
+def _wave():
     source = {}
     exec(open(unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_dir()) + 'SourceArt/Authoring/Dragon/build_dragon_roar_fx.py', encoding='utf-8').read(), source)
-    wave = source['WAVE_USER']
+    return source['WAVE_USER']
+
+
+def _wave_radius(wave, seconds):
     return wave['RadiusMax'] * (1.0 - (1.0 - min(1.0, seconds / wave['ExpandTime'])) ** wave['EaseExponent'])
 
 
@@ -241,7 +245,7 @@ def _add_ripple(sequence, component, cut, ripple, camera_at, montage_seconds_at,
     first, last = round((start + ripple) * FPS), round(end * FPS)
     section.set_range(first, last)
     ticks = sequence.get_tick_resolution()
-    peak = (0.0, 0.0)
+    wave, keys = _wave(), []
     for frame in range(first, last + 1):
         time = min(frame / FPS, end - 0.001)
         camera, aim = camera_at(time)
@@ -250,9 +254,12 @@ def _add_ripple(sequence, component, cut, ripple, camera_at, montage_seconds_at,
         look = unreal.Rotator(pitch=pitch, yaw=yaw, roll=0.0)
         ahead = mouth.dot(look.get_forward_vector())
         side, up = (mouth.dot(axis) / ahead / half_width for axis in (look.get_right_vector(), look.get_up_vector()))
-        away = (_wave_radius(time - start - ripple) - mouth.length()) / RIPPLE_WIDTH
-        pulse = math.exp(-away * away) if frame < last else 0.0
-        peak = max(peak, (pulse, time - start))
+        away = (_wave_radius(wave, time - start - ripple) - mouth.length()) / RIPPLE_WIDTH
+        keys.append((time - start, math.exp(-away * away), side, up))
+    peak = max((pulse, seconds) for seconds, pulse, _, _ in keys)
+    for frame, (seconds, pulse, side, up) in enumerate(keys, first):
+        gone = min(1.0, max(0.0, (seconds - peak[1]) / (ripple + wave['ExpandTime'] - peak[1])))
+        pulse *= 1.0 - gone * gone * (3.0 - 2.0 * gone)
         tick = unreal.FrameNumber(round(frame / FPS * ticks.numerator / ticks.denominator))
         section.add_scalar_parameter_key('Pulse', tick, pulse, unreal.MovieSceneKeyInterpolation.LINEAR)
         section.add_color_parameter_key('Mouth', tick, unreal.LinearColor(side, up, 0.0, 0.0), unreal.MovieSceneKeyInterpolation.LINEAR)

@@ -11,11 +11,14 @@
 #include "Components/SkeletalMeshComponent.h"
 #include "GameplayCueManager.h"
 #include "GameplayCueNotify_Burst.h"
+#include "NiagaraSystem.h"
 #include "Tests/BFTestWorld.h"
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFDragonFlameOriginTest, "BossFight.Dragon.FlameAndHitsShareOrigin",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFDragonFireballLaunchCueTest, "BossFight.Dragon.FireballLaunchCueStaysAtTheMouth",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFDragonFireballRangeEndTest, "BossFight.Dragon.FireballFadesPastItsRange",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
 
 namespace BFDragonFlameTestData
@@ -146,6 +149,73 @@ bool FBFDragonFireballLaunchCueTest::RunTest(const FString& Parameters)
 		TestEqual(TEXT("The fire starts where the ball leaves"), FVector(Launches[0].Location), Mouth, 1.f);
 		TestTrue(TEXT("The fire rides the dragon's mesh"), Launches[0].TargetAttachComponent.Get() == Dragon->GetMesh());
 	}
+	Projectiles->ClearAll();
+	return true;
+}
+
+// What flies on past the range is only fire. A hit out there would come from nowhere, and a cue that stops there hangs in the air.
+bool FBFDragonFireballRangeEndTest::RunTest(const FString& Parameters)
+{
+	using namespace BFDragonFlameTestData;
+
+	const UBFBossProjectileDefinition* Fireball = LoadObject<UBFBossProjectileDefinition>(nullptr, *FString::Format(ProjectilePath, { TEXT("Fireball") }));
+	UClass* DragonClass = LoadClass<ABFBossCharacter>(nullptr, TEXT("/Game/_BossFight/Dragon/BP_Dragon.BP_Dragon_C"));
+	UGameplayCueManager* Manager = UAbilitySystemGlobals::Get().GetGameplayCueManager();
+	if (!TestNotNull(TEXT("The fireball loads"), Fireball) || !TestNotNull(TEXT("The dragon loads"), DragonClass) || !TestNotNull(TEXT("There is a cue manager"), Manager))
+	{
+		return false;
+	}
+	FBFTestWorld World;
+	ABFBossCharacter* Dragon = World.Get()->SpawnActor<ABFBossCharacter>(DragonClass);
+	UBFBossProjectileComponent* Projectiles = Dragon ? Dragon->FindComponentByClass<UBFBossProjectileComponent>() : nullptr;
+	if (!TestNotNull(TEXT("The dragon can shoot"), Projectiles))
+	{
+		return false;
+	}
+	TWeakObjectPtr<USceneComponent> Anchor;
+	int32 Removals = 0;
+	const FDelegateHandle Handle = Manager->OnGameplayCueRouted().AddLambda(
+		[&](AActor* Target, FGameplayTag Tag, EGameplayCueEvent::Type Event, const FGameplayCueParameters& CueParameters, EGameplayCueExecutionOptions)
+		{
+			if (Target == Dragon && Tag == Fireball->FlightCue)
+			{
+				Anchor = CueParameters.TargetAttachComponent;
+				Removals += Event == EGameplayCueEvent::Removed ? 1 : 0;
+			}
+		});
+	constexpr float Frame = 1.f / 60.f;
+	const auto Tick = [Projectiles](int32 Frames)
+	{
+		for (int32 Index = 0; Index < Frames; ++Index)
+		{
+			Projectiles->TickComponent(Frame, LEVELTICK_All, nullptr);
+		}
+	};
+	Projectiles->LaunchOnce(Fireball, Dragon->GetMesh());
+	Tick(FMath::CeilToInt32(Fireball->Range / Fireball->Speed / Frame) + 1);
+	if (TestTrue(TEXT("The flight cue is still there past the end of the range"), Removals == 0 && Anchor.IsValid()))
+	{
+		const FVector End = Anchor->GetComponentLocation();
+		const int32 Sweeps = Projectiles->GetRecentSweeps().Num();
+		const int32 HalfFade = FMath::FloorToInt32(0.5f * Fireball->FlightFadeSeconds / Frame);
+		Tick(HalfFade);
+		if (TestTrue(TEXT("It is still there halfway through the fade"), Removals == 0 && Anchor.IsValid()))
+		{
+			TestEqual(TEXT("It flies on as fast as the ball"), FVector::Dist(End, Anchor->GetComponentLocation()), static_cast<double>(HalfFade * Frame * Fireball->Speed), 1.0);
+		}
+		TestEqual(TEXT("It hits nothing"), Projectiles->GetRecentSweeps().Num(), Sweeps);
+		Tick(HalfFade + 1);
+		TestEqual(TEXT("Then nothing is left"), Projectiles->GetLiveProjectileCount(), 0);
+		TestEqual(TEXT("The cue ended once"), Removals, 1);
+	}
+	// Without the parameter the fire would burn on at full strength and go out at once.
+	const UNiagaraSystem* Fire = LoadObject<UNiagaraSystem>(nullptr, TEXT("/Game/_BossFight/Dragon/FX/NS_Dragon_Fireball.NS_Dragon_Fireball"));
+	if (TestNotNull(TEXT("The fire loads"), Fire))
+	{
+		const FNiagaraVariable Fade(FNiagaraTypeDefinition::GetFloatDef(), UBFBossProjectileComponent::FlightFadeParameter);
+		TestNotNull(TEXT("The fire fades by the parameter the component sets"), Fire->GetExposedParameters().GetParameterData(Fade));
+	}
+	Manager->OnGameplayCueRouted().Remove(Handle);
 	Projectiles->ClearAll();
 	return true;
 }

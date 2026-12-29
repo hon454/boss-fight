@@ -129,6 +129,11 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Cue", meta = (Categories = "GameplayCue"))
 	FGameplayTag FlightCue;
 
+	// Straight only: the flight cue of a sphere that reaches the end of Range without exploding flies on for this long and then ends. It hits
+	// nothing on the way. The cue's effects get the elapsed share, 0 to 1, as the Niagara parameter User.FlightFade and must fade by it.
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Cue", meta = (ClampMin = 0.0, Units = "s"))
+	float FlightFadeSeconds = 0.3f;
+
 	// Executed once where the sphere explodes. Empty for none.
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Cue", meta = (Categories = "GameplayCue"))
 	FGameplayTag ExplosionCue;
