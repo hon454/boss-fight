@@ -7,6 +7,7 @@
 # Run in the editor through the MCP's execute_python, which provides call_tool:
 #     exec(open(<this file>).read()); await build(call_tool, 'NS_Dragon_LineFlame')
 # A copy is made once, because its GameplayCue points at it. Every run writes all the values below again. A flame takes about five minutes.
+# After a flame is made from the Fab one, run build_dragon_wind.py too: the embers get their push from the wind there (spec Q-117), not here.
 #
 # The sizes below are the first version's. BREATH_SCALE (breath_scale.py, spec Q-099) makes the fire larger once it has left the mouth: the
 # sprites grow, and their speed across the breath grows with them, so the flame opens wider and stays as dense. In the mouth it keeps the first
@@ -61,6 +62,8 @@ LIGHT_SCALE = 0.015
 #   place is the number of lights times radius^3 times strength, so with wide^3 = every the scene is as bright at the same strength.
 #   near is the age, s, up to which every particle keeps its light. Larger lights at the mouth paint the smoke there red.
 #   air is whether the lights light the smoke. Fewer and larger ones make red clouds of it.
+#   In the Fab flame the lights of Ground_fire light the smoke too. Here they do not: each such light is one more pass for every part of the volume
+#   that it reaches, and the user approved the breaths without it on 2026-12-29 (spec Q-149).
 # The light of the fire on the ground and on the knight (spec Q-109), lights of its own next to the ones above. They cast no shadow, so they
 # must not reach the head: a light that is lit is smaller than its way to the throat, less GLOW_CLEAR.
 # GLOW_RADIUS is the largest radius, cm. 800 is the variant with a small pool of light. Nothing else changes with it: a smaller light is
@@ -128,9 +131,12 @@ FLAME_ALPHA = [(0.0, 1.0), (0.344, 1.0), (1.0, 0.0)]
 # lights thins out the flame's own lights (see LIGHT_SCALE).
 # green replaces the green of an emitter's colour: (share of the particle's life, value) keys. Only the light of that emitter shows it. The sprites take
 # just the red of the particle's colour into the core (see CORE), and the glow has a colour of its own.
+# LineFlame and SweepFlame play once, not seven times, and have about 400 lights. On a free machine the frame has room for them. While other programs
+# fill the processor the render thread takes twice as long, and with these lights it was over the frame (spec Q-149).
+ONE_FLAME_LIGHTS = {'Main_Flame': {'every': 8, 'wide': 2.0, 'near': 0.12, 'air': True}, 'Ground_fire': {'every': 4, 'wide': 1.587, 'near': 0.0, 'air': False}}
 SHAPES = {
     'NS_Dragon_SweepFlame': {'cone': 15.0, 'mouth': 0.05, 'leaves': 0.055, 'size': [(0.0, 0.12), (0.05, 0.22), (0.28, 0.75), (0.6, 1.2)],
-                             'bend': {'from': 0.05, 'over': 0.07, 'down': 23.0}, 'collide': 0.07,
+                             'bend': {'from': 0.05, 'over': 0.07, 'down': 23.0}, 'collide': 0.07, 'lights': ONE_FLAME_LIGHTS,
                              'floor': {'rate': 1000.0, 'from': 0.06, 'ends': 2.46, 'near': 170.0, 'reach': 1360.0, 'flies': 4300.0, 'root': 1040.0, 'lead': (0.17, 550.0), 'wide': (170.0, 0.25), 'fall': (120.0, 600.0, 165.0),
                                        'life': (0.26, 0.46), 'size': (260.0, 430.0), 'speed': (700.0, 1500.0), 'side': 600.0, 'sink': (-500.0, 90.0), 'drag': 2.0,
                                        'alpha': 'saturate(AGE * 14) * saturate((1 - AGE) * 2)', 'heat': 'lerp(float3(14, 1.0, 0.03), float3(1.8, 0.05, 0), saturate(AGE * 1.5))',
@@ -142,7 +148,7 @@ SHAPES = {
                                      'life': (0.60, 0.65), 'size': (420.0, 620.0), 'whole': 850.0, 'speed': (4800.0, 5200.0), 'side': 1100.0, 'rise': 60.0, 'drag': 0.25, 'wear': 0.5,
                                      'alpha': 'saturate(AGE * 10) * saturate((1 - AGE) * 4)', 'heat': 'lerp(float3(12, 0.9, 0.03), float3(2.2, 0.08, 0), saturate(AGE * 1.4))',
                                      'grow': '0.7 + 0.8 * AGE'}},
-    'NS_Dragon_LineFlame': {'cone': 12.0, 'mouth': 0.05, 'leaves': 0.055, 'size': [(0.0, 0.12), (0.05, 0.2), (0.6, 1.0)]},
+    'NS_Dragon_LineFlame': {'cone': 12.0, 'mouth': 0.05, 'leaves': 0.055, 'size': [(0.0, 0.12), (0.05, 0.2), (0.6, 1.0)], 'lights': ONE_FLAME_LIGHTS},
     'NS_Dragon_BackJumpFlame': {'cone': 12.0, 'mouth': 0.05, 'leaves': 0.075, 'size': [(0.0, 0.12), (0.05, 0.2), (0.6, 1.0)],
                                 'flight': {'speed': (2100.0, 2900.0), 'drag': (0.5, 1.2), 'life': 1.4},
                                 # The seven lines hit the floor together in front of the mouth, and their marks piled up into a black patch. The
@@ -165,6 +171,17 @@ SHAPES = {
     'NS_Dragon_RushFlame': {'cone': 14.0, 'mouth': 0.2, 'leaves': 0.13, 'size': [(0.0, 0.12), (0.2, 0.3), (0.6, 0.7)],
                             'flight': {'speed': (900.0, 1700.0), 'drag': (3.5, 5.5), 'life': 1.0}},
 }
+# The emitters whose sprites are drawn only where they show. When BackJumpFlame comes down on the player the sprites lie over the whole screen in many
+# layers, and drawing them took 9 ms on the GPU (spec Q-149). Two parts are left out: sprites with an opacity of next to nothing, which 'late' makes
+# many of, and the rim of each picture, outside an outline of eight points round everything over SEEN_RIM.
+# {emitter: (texture, channel)}, what the material makes the opacity of. The renderer finds the texture by itself but not the channel: the fire's texture has
+# an alpha of 1 everywhere, and an outline of its alpha cuts nothing. The outline leaves 39 to 49 % of a fire picture, and the opacity it cuts off is 0.03
+# at most. Of the smoke it leaves 5 to 39 %, and what it cuts off is under 0.1, the faint rim.
+_FAB_TEXTURES = '/Game/Fab/DragonAndFlameFX/Texture/'
+SEEN_ONLY = {'Main_Flame': (_FAB_TEXTURES + 'T_Rock_01', 'OSM_RedChannel'), 'Main_Flame_Volume': (_FAB_TEXTURES + 'T_Rock_01', 'OSM_RedChannel'),
+             'Smoke': (_FAB_TEXTURES + 'T_Smoke_01', 'OSM_Alpha')}
+SEEN_ALPHA = 0.002
+SEEN_RIM = 0.1
 # Seconds in which the fire opens to its new width.
 SPREAD_TIME = 0.1
 # The fire where the breath meets the ground: cm, seconds, cm/s sideways, cm/s up, opacity. Size and speed grow with the scale.
@@ -373,7 +390,7 @@ async def _soot(call_tool, name, share):
             await _enable(call_tool, name, owner, update, changed, on)
 
 
-ZERO = {'/Script/Niagara.NiagaraFloat': {'value': 0}, '/Script/CoreUObject.LinearColor': {'r': 0, 'g': 0, 'b': 0, 'a': 0}}
+ZERO = {'/Script/Niagara.NiagaraFloat': {'value': 0}, '/Script/CoreUObject.Vector2f': {'x': 0, 'y': 0}, '/Script/CoreUObject.LinearColor': {'r': 0, 'g': 0, 'b': 0, 'a': 0}}
 
 
 async def _attributes(call_tool, name, emitter, script, values, once=False):
@@ -757,6 +774,44 @@ async def _glow(call_tool, path, emitter, glow, late=None):
         raise RuntimeError('%s: the compiled %s has nothing for %s' % (path, emitter, missing))
 
 
+def _opacity_channel(path, texture):
+    """The channel of texture that a material makes its opacity of."""
+    mel, material = unreal.MaterialEditingLibrary, unreal.load_asset(path).get_base_material()
+    seen, left = [], [mel.get_material_property_input_node(material, unreal.MaterialProperty.MP_OPACITY)]
+    while left:
+        n = left.pop()
+        seen.append(n)
+        for i in mel.get_inputs_for_material_expression(material, n):
+            if isinstance(i, unreal.MaterialExpressionTextureSample) and i.get_editor_property('texture').get_path_name() == _system(texture)['refPath']:
+                # A pin that takes one number from RGB takes the red.
+                return {'A': 'OSM_Alpha', 'R': 'OSM_RedChannel', 'RGB': 'OSM_RedChannel'}.get(str(mel.get_input_node_output_name_for_material_expression(n, i)))
+            if i and i not in seen:
+                left.append(i)
+
+
+async def _only_seen(call_tool, path, emitter):
+    """Draws less of an emitter's sprites (see SEEN_ONLY)."""
+    texture, channel = SEEN_ONLY[emitter]
+    # The bindings of a renderer name an attribute. It gets one of its own, so the collisions and the soot keep the sprite's size.
+    await _attributes(call_tool, path, emitter, 'ParticleUpdateScript', {
+        'SeenSize': ('/Script/CoreUObject.Vector2f', 'Particles.Color.a > %.4f ? Particles.SpriteSize : float2(0, 0)' % SEEN_ALPHA)})
+    ref = {'system': _system(path), 'emitterName': emitter, 'rendererIndex': 0}
+    binding = json.loads(_plain(await call_tool(T + 'GetRendererData', rendererRef=ref))['propertyValues'])['SpriteSizeBinding']
+    await call_tool(T + 'SetRendererData', rendererRef=ref, rendererData={'propertyValues': json.dumps(
+        {'SpriteSizeBinding': _bound(binding, 'SeenSize'), 'CutoutMode': 'Material', 'BoundingMode': 'BVC_EightVertices',
+         'OpacitySourceMode': channel, 'AlphaThreshold': SEEN_RIM})})
+    await _compiled(call_tool, path)
+    data = json.loads(_plain(await call_tool(T + 'GetRendererData', rendererRef=ref))['propertyValues'])
+    if data['CutoutMode'] != 'Material' or not data['SpriteSizeBinding']['bBindingExistsOnSource'] or data['SpriteSizeBinding']['paramMapVariable']['name'] != 'Particles.SeenSize':
+        raise RuntimeError('%s: the sprites of %s do not read SeenSize' % (path, emitter))
+    cut = (data['CutoutTexture'] or {}).get('refPath'), data['OpacitySourceMode'], round(data['AlphaThreshold'], 4)
+    if cut != (_system(texture)['refPath'], channel, SEEN_RIM):
+        raise RuntimeError('%s: the outline of %s is of %s' % (path, emitter, cut))
+    used = _opacity_channel(data['Material']['refPath'].split('.')[0], texture)
+    if used != channel:
+        raise RuntimeError('%s: the outline of %s is of %s, and its material uses %s' % (path, emitter, channel, used))
+
+
 def _sizes(shape, scale):
     """The keys of the fire's size. In the mouth it is the first flame's, and right after it scale times that."""
     keys, mouth = shape['size'], shape['mouth']
@@ -807,6 +862,8 @@ async def build(call_tool, name, scale=None, path=None):
         await _floor(call_tool, path, shape['floor'], materials['Main_Flame'])
     if 'far' in shape:
         await _far(call_tool, path, shape['far'], materials['Main_Flame'])
+    for emitter in SEEN_ONLY if 'late' in shape else ():
+        await _only_seen(call_tool, path, emitter)
     for emitter, lights in shape.get('lights', {}).items():
         await _few_lights(call_tool, path, emitter, lights)
     for emitter, glow in GLOW[name].items():
