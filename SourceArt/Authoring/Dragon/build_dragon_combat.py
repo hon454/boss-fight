@@ -1,5 +1,6 @@
 # Builds the dragon combat data for the overnight attack/AI stages.
 # After this script has built a montage again, run check() of build_dragon_sounds.py: the sounds of the swings may be at their old times.
+# A montage made from nothing blends in over the default 0.25 s: run build() of build_dragon_attack_start.py as well.
 import functools, importlib, json, os, sys, unreal
 HERE = unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_dir()) + 'SourceArt/Authoring/Dragon'
 if HERE not in sys.path:
