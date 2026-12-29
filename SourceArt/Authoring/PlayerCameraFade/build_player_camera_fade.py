@@ -12,10 +12,10 @@
 # Then run build_cape_embroidery.py: this script links the masked master past the embroidery of the cape.
 # BP_PlayerCharacter wears the _Dissolve material instances at all times (body, weapon, shield), so the fade is always on.
 # GC_Player_DeathDissolve maps each _Dissolve instance to itself, so the cue still finds a dissolve material for every slot.
-# The flask masters are this project's own: the opaque glass and the liquid turn Masked and take the dithered mask, the
-# translucent glass multiplies its opacity, Specular and Metallic by the fade and blends its transmittance color to white
-# by the fade. Thin Translucent draws its specular reflection outside the opacity, so opacity alone leaves the rim and
-# highlights. M_Player_Flask_LiquidHidden is always hidden and stays as it is.
+# The flask masters are this project's own: the scales, the glass and the contents turn Masked and take the dithered mask.
+# M_Player_Flask_ContentsHidden is always hidden and stays as it is.
+# fade_player_flask(call_tool) does only the flask masters. Run it after build_player_flask_bottle.py. It leaves MF_CameraFade alone, so
+# nothing else needs a rerun.
 # Every step checks what is already there. Rebuilding MF_CameraFade or MF_DeathDissolve in place drops the links made
 # through them, so each run relinks the calls it finds.
 import unreal
@@ -39,10 +39,7 @@ CUE = '/Game/_BossFight/Player/GC_Player_DeathDissolve'
 SUFFIX = '_Dissolve'
 
 FLASK_FOLDER = '/Game/_BossFight/Player/Flask'
-FLASK_MASKED = ['M_Player_Flask_GlassOpaque', 'M_Player_Flask_Liquid']
-FLASK_TRANSLUCENT = ['M_Player_Flask_GlassTranslucent']
-# (property, label, value used when nothing is linked: the engine default)
-TRANSLUCENT_REFLECTANCE = [(unreal.MaterialProperty.MP_SPECULAR, 'Specular', 0.5), (unreal.MaterialProperty.MP_METALLIC, 'Metallic', 0.0)]
+FLASK_MASKED = ['M_Player_Flask_Scale', 'M_Player_Flask_Glass', 'M_Player_Flask_Contents']
 
 MEL = unreal.MaterialEditingLibrary
 
@@ -248,78 +245,6 @@ async def _fade_flask_masked(call_tool, name, function):
     return [name, 'masked ' + state]
 
 
-async def _fade_flask_translucent(call_tool, name, function):
-    material = unreal.load_asset('%s/%s' % (FLASK_FOLDER, name))
-    current = MEL.get_material_property_input_node(material, unreal.MaterialProperty.MP_OPACITY)
-    if not current:
-        raise RuntimeError(name + ' has no opacity input')
-    multiplies = [e for e in await _expressions(call_tool, material) if isinstance(e, unreal.MaterialExpressionMultiply) and e.get_editor_property('desc') == TAG]
-    if multiplies and current != multiplies[0]:
-        raise RuntimeError('%s opacity comes from %s, not the camera fade multiply' % (name, current.get_name()))
-    call, state = await _fade_call(call_tool, material, function, -400, 800)
-    if multiplies:
-        multiply = multiplies[0]
-    else:
-        multiply = MEL.create_material_expression(material, unreal.MaterialExpressionMultiply, -150, 700)
-        multiply.set_editor_property('desc', TAG)
-        _link(current, '', multiply, 'A')
-    _link(call, 'Fade', multiply, 'B')
-    if not MEL.connect_material_property(multiply, '', unreal.MaterialProperty.MP_OPACITY):
-        raise RuntimeError('could not connect the camera fade to ' + name)
-    # Thin Translucent still tints what is behind it by the transmittance color when the opacity is 0, so the color
-    # also goes to white (no tint) with the fade.
-    tint = await _fade_transmittance(call_tool, material, call)
-    # Thin Translucent draws its specular reflection outside the opacity, so the glass rim and highlights stay at
-    # opacity 0. Specular and Metallic go to 0 with the fade, which takes the reflectance (F0) to 0.
-    reflect = [_fade_scalar(material, call, prop, label, default, 1200 + 150 * i)
-               for i, (prop, label, default) in enumerate(TRANSLUCENT_REFLECTANCE)]
-    _save(material)
-    return [name, 'translucent ' + state, tint] + reflect
-
-
-def _fade_scalar(material, call, prop, label, default, y):
-    # Property input = its current source (or the constant default when nothing is linked) x Fade.
-    desc = '%s %s' % (TAG, label)
-    current = MEL.get_material_property_input_node(material, prop)
-    if isinstance(current, unreal.MaterialExpressionMultiply) and current.get_editor_property('desc') == desc:
-        _link(call, 'Fade', current, 'B')
-        return label + ' relinked'
-    multiply = MEL.create_material_expression(material, unreal.MaterialExpressionMultiply, -150, y)
-    multiply.set_editor_property('desc', desc)
-    if current:
-        _link(current, MEL.get_material_property_input_node_output_name(material, prop), multiply, 'A')
-    else:
-        multiply.set_editor_property('const_a', default)
-    _link(call, 'Fade', multiply, 'B')
-    if not MEL.connect_material_property(multiply, '', prop):
-        raise RuntimeError('could not connect the camera fade to %s %s' % (material.get_name(), label))
-    return label + ' added'
-
-
-async def _fade_transmittance(call_tool, material, call):
-    outputs = [e for e in await _expressions(call_tool, material) if isinstance(e, unreal.MaterialExpressionThinTranslucentMaterialOutput)]
-    if not outputs:
-        return 'no thin translucent output'
-    output = outputs[0]
-    inputs = await call_tool('EditorToolset.MaterialToolset.GetExpressionInputs', materialOrFunction={'refPath': material.get_path_name()},
-                             expression={'refPath': output.get_path_name()})
-    color = [i for i in inputs if i['inputName'] == 'TransmittanceColor'][0]
-    source = unreal.find_object(None, color['expression']['refPath']) if color['expression'] else None
-    if isinstance(source, unreal.MaterialExpressionLinearInterpolate) and source.get_editor_property('desc') == TAG:
-        _link(call, 'Fade', source, 'Alpha')
-        return 'tint relinked'
-    if not source:
-        raise RuntimeError(material.get_name() + ' has no transmittance color')
-    lerp = MEL.create_material_expression(material, unreal.MaterialExpressionLinearInterpolate, -150, 1000)
-    lerp.set_editor_property('desc', TAG)
-    lerp.set_editor_property('const_a', 1.0)
-    _link(source, color['outputName'], lerp, 'B')
-    _link(call, 'Fade', lerp, 'Alpha')
-    _link(lerp, '', output, 'TransmittanceColor')
-    return 'tint added'
-
-
-
 def _dissolve_instance(material):
     # The copies, and the sword with its blood (build_sword_blood.py), which has the dissolve and the fade of its own.
     if DISSOLVE_AMOUNT in [str(name) for name in MEL.get_scalar_parameter_names(material)]:
@@ -361,6 +286,11 @@ def _map_cue_to_itself():
     return {k.get_name(): v.get_name() for k, v in cdo.get_editor_property('dissolve_materials').items()}
 
 
+async def fade_player_flask(call_tool, function=None):
+    function = function or unreal.load_asset('%s/%s' % (FOLDER, FUNCTION_NAME))
+    return [await _fade_flask_masked(call_tool, n, function) for n in FLASK_MASKED]
+
+
 async def build_player_camera_fade(call_tool):
     unreal.EditorAssetLibrary.make_directory(FOLDER)
     collection = _collection()
@@ -369,8 +299,7 @@ async def build_player_camera_fade(call_tool):
                                                                      for p in collection.get_editor_property('scalar_parameters')},
               'function': function.get_path_name()}
     report['dissolve_masters'] = [await _fade_dissolve_master(call_tool, n, function) for n in DISSOLVE_MASTERS]
-    report['flask'] = [await _fade_flask_masked(call_tool, n, function) for n in FLASK_MASKED]
-    report['flask'] += [await _fade_flask_translucent(call_tool, n, function) for n in FLASK_TRANSLUCENT]
+    report['flask'] = await fade_player_flask(call_tool, function)
     report['player'] = _wear_dissolve_instances()
     report['cue_materials'] = _map_cue_to_itself()
     return report

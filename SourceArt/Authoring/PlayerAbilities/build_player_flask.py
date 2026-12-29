@@ -42,6 +42,9 @@
 # ones this build set. After the second save a guard (_stow_guard) checks the played poses: up to START_SECONDS every track equal
 # to the unbaked clip, every bone length and scale unchanged at all times, and the hand bones at the source's lengths. It raises
 # if any goes over STOW_GUARD_CM or STOW_GUARD_DEGREES.
+# The bottle fit (_fit_bottle, Q-154) comes last: while the bottle is in the hand the right fingers open around it, and while it is
+# at the mouth two-bone IK moves the right arm so that the lower edge of its rim comes in front of the lower lip, RIM_GAP from the visor. The poses and their times are in GRIP_KEYS, worked out for
+# SM_Player_Flask in the flask_r socket: run build_player_flask_bottle.py first. The chain clip starts from the fitted drink clip.
 # Running it again rebuilds the clip from the Fab original and rewrites the montage, effects and grants.
 # AnimMontageFactory stores the clip length without the clip RateScale, and PostLoad corrects it, so the montage is reloaded
 # once after it is saved (same as build_player_guard.py).
@@ -59,11 +62,13 @@ SKELETON = '/Game/_BossFight/Player/Mesh/SKEL_DarkKnight'
 # ADR 0014 key file of the stow path (AC3), relative to the project folder. Baked after the mirror step.
 STOW_KEYS = 'SourceArt/Generated/PlayerFlaskStow/stow_keys.py'
 SOURCE_CLIP = '/Game/Fab/EssentialAnimation/SwordShield/Animation/UE5/Sequence/SSH/Potion/UE5_SSH_Potion_01_Seq'
+# The hand and arm around the bottle, applied after the stow.
+GRIP_KEYS = 'SourceArt/Generated/PlayerFlaskGrip/grip_keys.py'
 
 CLIP = 'AS_Player_Potion_01'
 CHAIN_CLIP = 'AS_Player_Potion_Chain_01'
 CHAIN_KEYS = 'SourceArt/Generated/PlayerFlaskChain/chain_keys.py'
-CHAIN_CHANNELS = ('lower', 'tilt', 'head', 'chest', 'shoulder', 'elbow')
+CHAIN_CHANNELS = ('lower', 'tilt', 'head', 'chest', 'shoulder', 'elbow', 'away')
 PLAYER_MESH = '/Game/_BossFight/Player/Mesh/SK_DarkKnight'
 MIRROR_TABLE = 'MDT_Player_DarkKnight'
 NEUTRAL_CLIP = '/Game/_BossFight/Player/Animation/AS_Player_Idle'
@@ -360,6 +365,10 @@ def _vdot(a, b):
     return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
 
 
+def _vcross(a, b):
+    return (a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0])
+
+
 def _vlen(a):
     return math.sqrt(_vdot(a, a))
 
@@ -476,6 +485,35 @@ def _lowering_path(keys_file, frames, fps, parents):
     return pose_at
 
 
+def _grip_pose(keys_file, local, parents, bottle, t):
+    """Local pose of the drink clip at clip time t with the hand fitted to the bottle. local is changed in place.
+
+    bottle is the socket's (translation, rotation) in GRIP_BONE. A pose is the same as in _chain_pose.
+    """
+    reach = _curve(keys_file['REACH_WEIGHT'], t)
+    if reach > 0.0:
+        head, head_rot = _component(local, parents, 'head')
+        hand, hand_rot = _component(local, parents, 'hand_r')
+        grip = _vadd(local[GRIP_BONE][0], _qrot(local[GRIP_BONE][1], bottle[0]))
+        bottle_in_hand = _qmul(local[GRIP_BONE][1], bottle[1])
+        rim_in_hand = _vadd(grip, _qrot(bottle_in_hand, (0.0, 0.0, keys_file['RIM_Z'])))
+        # The bottle turns with the clip, by a constant turn against the head. All of this is in the head bone: x is up, y is forward.
+        turned = _qmul(keys_file['BOTTLE_TURN'], _qmul(_qinv(head_rot), hand_rot))
+        up = (1.0, 0.0, 0.0)
+        level = _vnorm(_vcross(_qrot(_qmul(turned, bottle_in_hand), (0.0, 0.0, 1.0)), up))
+        turned = _qmul(_axis_quat(level, keys_file['MOUTH_UP']), turned)
+        across = _vcross(level, _qrot(_qmul(turned, bottle_in_hand), (0.0, 0.0, 1.0)))  # from the middle of the rim to its upper edge
+        lower_edge = (keys_file['LOWER_EDGE'], keys_file['HELMET_FRONT'] + keys_file['RIM_GAP'], keys_file['RIM_SIDE'])
+        rim = _vadd(head, _qrot(head_rot, _vadd(lower_edge, _vscale(across, keys_file['RIM_RADIUS']))))
+        turned = _qmul(head_rot, turned)
+        target = _vsub(rim, _qrot(turned, rim_in_hand))
+        _two_bone_ik(local, parents, 'upperarm_r', 'lowerarm_r', 'hand_r', _vlerp(hand, target, reach), _qslerp(hand_rot, turned, reach), 0.0)
+    fingers = _curve(keys_file['FINGER_WEIGHT'], t)
+    for name, open_rot in keys_file['FINGERS'].items():
+        local[name] = (local[name][0], _qslerp(local[name][1], open_rot, fingers))
+    return local
+
+
 def _chain_pose(keys_file, path, neutral, parents, mouth_in_grip, t):
     """Local pose of the chain clip at clip time t.
 
@@ -487,8 +525,11 @@ def _chain_pose(keys_file, path, neutral, parents, mouth_in_grip, t):
     read = {name: _periodic_spline(channels[name], end - start)(t) for name in CHAIN_CHANNELS}
     side, forward = (1.0, 0.0, 0.0), (0.0, 1.0, 0.0)
 
+    # Where the drink clip holds the mouth of the bottle, in the head.
     drinking = path(0.0)
-    contact = _qrot(_qinv(_component(drinking, parents, 'head')[1]), keys_file['CONTACT'])
+    drinking_head = _component(drinking, parents, 'head')
+    grip = _component(drinking, parents, GRIP_BONE)
+    contact = _qrot(_qinv(drinking_head[1]), _vsub(_vadd(grip[0], _qrot(grip[1], mouth_in_grip)), drinking_head[0]))
     local = path(read['lower'])
     mouth_in_hand = _vadd(local[GRIP_BONE][0], _qrot(local[GRIP_BONE][1], mouth_in_grip))
     for bones, degrees in ((keys_file['CHEST_BONES'], read['chest']), (keys_file['HEAD_BONES'], read['head'])):
@@ -502,7 +543,7 @@ def _chain_pose(keys_file, path, neutral, parents, mouth_in_grip, t):
     head = _component(local, parents, 'head')
     hand, hand_rot = _component(local, parents, 'hand_r')
     hand_rot = _qmul(_axis_quat(side, read['tilt']), hand_rot)
-    mouth = _vadd(head[0], _qrot(head[1], contact))
+    mouth = _vadd(head[0], _qrot(head[1], _vadd(contact, (0.0, read['away'], 0.0))))
     target = _vlerp(hand, _vsub(mouth, _qrot(hand_rot, mouth_in_hand)), at_mouth)
     _two_bone_ik(local, parents, 'upperarm_r', 'lowerarm_r', 'hand_r', target, hand_rot, read['elbow'])
 
@@ -797,7 +838,8 @@ def _played_poses(sequence, frames, fps):
     return result
 
 
-def _bottle_mouth_in_grip():
+def _bottle_in_grip():
+    """The bottle socket in GRIP_BONE, and the height of the mouth above it."""
     flask = unreal.load_asset(FLASK_DEFINITION)
     mesh = flask.get_editor_property('mesh')
     socket = unreal.load_asset(PLAYER_MESH).find_socket(flask.get_editor_property('socket_name'))
@@ -805,7 +847,41 @@ def _bottle_mouth_in_grip():
         raise RuntimeError('the bottle socket is not on %s' % GRIP_BONE)
     t = socket.get_editor_property('relative_location')
     q = socket.get_editor_property('relative_rotation').quaternion()
-    return _vadd((t.x, t.y, t.z), _qrot(_qnorm((q.x, q.y, q.z, q.w)), (0.0, 0.0, mesh.get_bounding_box().max.z)))
+    return ((t.x, t.y, t.z), _qnorm((q.x, q.y, q.z, q.w))), mesh.get_bounding_box().max.z
+
+
+def _fit_bottle(sequence, report, raw_translations):
+    # Writes only rotations, of the right arm, hand and fingers. Read and written after a save, as the stow is.
+    keys_file = {}
+    exec(open(unreal.Paths.project_dir() + GRIP_KEYS, encoding='utf-8').read(), keys_file)
+    anim = unreal.AnimationLibrary
+    count = anim.get_num_keys(sequence)
+    fps = (count - 1) / sequence.get_play_length()
+    parents = {child.lower(): parent.lower() if parent else None for child, parent in _parents(sequence).items()}
+    bottle, _ = _bottle_in_grip()
+    before = _snapshot(sequence)
+    changed = ['upperarm_r', 'lowerarm_r', 'hand_r'] + list(keys_file['FINGERS'])
+    poses = [_grip_pose(keys_file, pose, parents, bottle, f / fps) for f, pose in enumerate(_played_poses(sequence, range(count), fps))]
+    for name in before:
+        if name.lower() in changed:
+            sequence.controller.set_bone_track_keys(name, [unreal.Vector(*v) for v in raw_translations.get(name, before[name][0])],
+                                                    [unreal.Quat(*pose[name.lower()][1]) for pose in poses], [unreal.Vector(*v) for v in before[name][2]], True)
+            changed.remove(name.lower())
+    if changed:
+        raise RuntimeError('%s has no tracks for %s' % (CLIP, changed))
+    EAL.save_loaded_asset(sequence, False)
+    sequence = unreal.load_asset(sequence.get_path_name())
+    after = _snapshot(sequence)
+    # The bones keep their lengths, and the pose outside the times of the fit stays the clip's.
+    start = min(keys_file['REACH_WEIGHT'][0][0], keys_file['FINGER_WEIGHT'][0][0])
+    end = max(keys_file['REACH_WEIGHT'][-1][0], keys_file['FINGER_WEIGHT'][-1][0])
+    moved = max(_vlen(_vsub(a, b)) for name in before for a, b in zip(after[name][0], before[name][0]))
+    outside = max(1.0 - abs(sum(x * y for x, y in zip(_qnorm(after[name][1][f]), _qnorm(before[name][1][f]))))
+                  for name in before for f in range(count) if not start < f / fps < end)
+    report['bottle_fit'] = {'translation_cm': moved, 'outside_degrees': math.degrees(2.0 * math.acos(max(-1.0, 1.0 - outside)))}
+    if moved > STOW_GUARD_CM or report['bottle_fit']['outside_degrees'] > 0.05:
+        raise RuntimeError('bottle fit guard failed: %s' % report['bottle_fit'])
+    return sequence
 
 
 def _read_chain_keys():
@@ -841,7 +917,8 @@ def _build_chain_clip(report):
     hips = _component(frames[hold], parents, parents[UPPER_BODY_ROOT])[1]
     neutral[UPPER_BODY_ROOT] = (neutral[UPPER_BODY_ROOT][0], _qnorm(_qmul(_qinv(hips), _component(neutral, parents, UPPER_BODY_ROOT)[1])))
     neutral = {name: value for name, value in neutral.items() if _is_under(parents, name, UPPER_BODY_ROOT)}
-    mouth = _bottle_mouth_in_grip()
+    (grip_t, grip_q), mouth_z = _bottle_in_grip()
+    mouth = _vadd(grip_t, _qrot(grip_q, (0.0, 0.0, mouth_z)))
     poses = [_chain_pose(keys_file, drink_path, neutral, parents, mouth, f / fps) for f in range(count)]
 
     held = {name: anim.get_bone_pose_for_frame(source, name, hold, False) for name in tracks}
@@ -923,6 +1000,7 @@ def _build_clip(report):
     EAL.save_loaded_asset(sequence, False)
     sequence = unreal.load_asset(path)
     report['stow_guard'] = _stow_guard(sequence, baseline, _snapshot(sequence), list(written))
+    sequence = _fit_bottle(sequence, report, raw_translations)
     after = unreal.AnimationLibrary.get_bone_pose_for_frame(sequence, GRIP_BONE, keys // 2, False)
     report[CLIP] = {
         'keys': keys,

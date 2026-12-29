@@ -1,95 +1,78 @@
-# Builds the Flask bottle the player holds while drinking (spec 2026-12-09-flask-stamina-bar AC3, added by the user 2026-12-10):
-# SM_Player_Flask and its four textures imported from outside the repo, the full and empty materials, DA_Player_Flask
-# (UBFFlaskDefinition: mesh, socket, materials per slot, and the heal height from build_player_flask_cues.py), the
-# flask_r socket on SK_DarkKnight, and the definition on BP_PlayerCharacter. ABFPlayerCharacter attaches the bottle to the socket at BeginPlay and shows it while State.FlaskVisible
-# is open (the window is built by build_player_flask.py).
-# The bottle was cut out, optimized and rebaked
-# outside the repo; G:/BossFightShared/Clips/Player/Flask/final/NOTES.md holds the import settings and the material values below.
-# The FBX is at the source bottle's size (glass 11.435 x 11.435 x 22.784 cm, pivot 8.571 cm above the bottom, where the fist holds
-# it, as NOTES.md says). The import scales it uniformly by FLASK_IMPORT_SCALE: the user set 0.8 for the hand on 2026-12-10, so the
-# imported bottle is 9.148 x 9.148 x 18.227 cm with the pivot 6.857 cm above the bottom (Z -6.857 to +11.370 cm).
-# Materials (NOTES "언리얼 머티리얼"): the full bottle is a translucent Thin Translucent glass over an unlit glowing liquid; the
-# empty bottle is an opaque two-sided Clear Coat glass and the liquid slot gets a masked material that hides it. Substrate is on in
-# this project, so the legacy shading models go through Substrate's legacy conversion.
-# Socket: flask_r on the weapon_r bone (a child of hand_r that the drink clip animates as the grip). The user set the transform by
-# hand in the skeletal mesh editor; FLASK_SOCKET holds that value for rebuilding the socket. The socket scale is 1. This script writes the socket transform only when it creates the socket, so a
-# rerun keeps the user's value. Copy a hand-set value into FLASK_SOCKET with read_flask_socket() if the socket must be rebuilt.
+# Builds the Flask bottle the player holds while drinking: SM_Player_Flask and its three textures, the full and empty materials,
+# DA_Player_Flask (UBFFlaskDefinition: mesh, socket, materials per slot, and the heal height from build_player_flask_cues.py), the
+# flask_r socket on SK_DarkKnight, and the definition on BP_PlayerCharacter. ABFPlayerCharacter attaches the bottle to the socket at
+# BeginPlay and shows it while State.FlaskVisible is open (the window is built by build_player_flask.py).
+# Source: this project's own bottle (Q-154), made by make_player_flask_bottle.py into SourceArt/Generated/PlayerFlaskBottle. The FBX is
+# at its game size, with the pivot in the fist.
+# Slots: Flask_Scale (the scales, the mouth ring and the inside of the neck), Flask_Glass (the thick cloudy body), Flask_Liquid (the
+# surface of the contents in the mouth).
+# The glass is opaque: the user turned down a translucent body, whose surface vanished in dim light and left only the contents to see. The
+# light of the contents is baked for the surface and dims towards the outline, where the glass is thickest.
+# Full: everything glows by the light in the textures (red as a root in Masks B, green against red in BaseColor A, from Ember to Gold). Empty: the same
+# materials without the glow, and a masked material that hides the contents. Substrate is on, so the legacy shading models go through
+# Substrate's legacy conversion.
+# Building the materials drops the camera fade in them. Run fade_player_flask of build_player_camera_fade.py right after this script.
+# Socket: flask_r on the weapon_r bone (a child of hand_r that the drink clip animates as the grip). FLASK_SOCKET was found together with
+# the open hand around the bottle in SourceArt/Generated/PlayerFlaskGrip/grip_keys.py, and the two belong together. The script writes it
+# when it creates the socket or when the socket still holds a value listed in REPLACED_SOCKETS. Any other value was set by hand and is
+# kept: copy it into FLASK_SOCKET with read_flask_socket(). The socket scale is 1.
+# The drink clips bring the mouth of the bottle to the helmet by this socket and the height of the mesh: run build_player_flask.py after a
+# change of either.
 # Run in the editor with Tools\Editor.ps1 python:
 #   exec(open(unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_dir())+'SourceArt/Authoring/PlayerAbilities/build_player_flask_bottle.py', encoding='utf-8').read())
 #   result = await build_player_flask_bottle(call_tool)
-# To prepare the socket placement: open SK_DarkKnight and pause the preview on the drink clip.
+# To place the socket by hand: open SK_DarkKnight and pause the preview on the drink clip.
 #   prepare_socket_placement()
 import json
 
 import unreal
 
-SOURCE_FOLDER = 'G:/BossFightShared/Clips/Player/Flask/final'
+SOURCE_FOLDER = unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_dir()) + 'SourceArt/Generated/PlayerFlaskBottle'
 FOLDER = '/Game/_BossFight/Player/Flask'
 PLAYER = '/Game/_BossFight/Player/BP_PlayerCharacter'
 PLAYER_MESH = '/Game/_BossFight/Player/Mesh/SK_DarkKnight'
 MESH = 'SM_Player_Flask'
 DEFINITION = 'DA_Player_Flask'
 CUES_SCRIPT = 'SourceArt/Authoring/PlayerAbilities/build_player_flask_cues.py'
+SCALE_SLOT = 'Flask_Scale'
 GLASS_SLOT = 'Flask_Glass'
 LIQUID_SLOT = 'Flask_Liquid'
-FLASK_IMPORT_SCALE = 0.8  # the user's size for the hand (2026-12-10); the FBX stays at the source size
-SOURCE_BOUNDS_Z = (-8.571, 14.213)  # cm, the FBX
-MESH_BOUNDS_Z = tuple(round(z * FLASK_IMPORT_SCALE, 4) for z in SOURCE_BOUNDS_Z)  # cm, checked after import
+MESH_BOUNDS_Z = (-7.00, 12.75)  # cm, checked after import
 
 FLASK_SOCKET = {
     'name': 'flask_r',
     'bone': 'weapon_r',
-    # The user's hand-set value (2026-12-10). Used only when the socket is created; a rerun keeps the value on the mesh.
-    'location': (0.773176, -0.557148, -1.069969),
-    'rotation': {'roll': 80.999125, 'pitch': 83.457099, 'yaw': -18.933913},
-    'scale': (1.0, 1.0, 1.0),  # the size is in the mesh (FLASK_IMPORT_SCALE); the character attach ignores socket scale
+    'location': (-2.66667, -1.86947, -3.3692),
+    'rotation': {'roll': -86.0316, 'pitch': -31.2545, 'yaw': 152.7202},
+    'scale': (1.0, 1.0, 1.0),  # the character attach ignores socket scale
 }
+# The value the user set by hand on 2026-12-10 for the bottle before this one, and the one for this bottle in the closed fist.
+REPLACED_SOCKETS = [
+    {'location': (0.773176, -0.557148, -1.069969), 'rotation': {'roll': 80.999125, 'pitch': 83.457099, 'yaw': -18.933913}},
+    {'location': (1.51527, -0.681049, -1.44699), 'rotation': {'roll': 96.322052, 'pitch': -24.086578, 'yaw': -23.998713}},
+]
 
 # (name, sRGB, compression, sampler)
 TEXTURES = [
     ('T_Player_Flask_BaseColor', True, unreal.TextureCompressionSettings.TC_DEFAULT, unreal.MaterialSamplerType.SAMPLERTYPE_COLOR),
-    ('T_Player_Flask_ORM', False, unreal.TextureCompressionSettings.TC_MASKS, unreal.MaterialSamplerType.SAMPLERTYPE_MASKS),
     ('T_Player_Flask_Normal', False, unreal.TextureCompressionSettings.TC_NORMALMAP, unreal.MaterialSamplerType.SAMPLERTYPE_NORMAL),
-    ('T_Player_Flask_GlowMask', False, unreal.TextureCompressionSettings.TC_GRAYSCALE, unreal.MaterialSamplerType.SAMPLERTYPE_LINEAR_GRAYSCALE),
+    ('T_Player_Flask_Masks', False, unreal.TextureCompressionSettings.TC_MASKS, unreal.MaterialSamplerType.SAMPLERTYPE_MASKS),
 ]
 
-GLASS_OPAQUE = 'M_Player_Flask_GlassOpaque'
-GLASS_TRANSLUCENT = 'M_Player_Flask_GlassTranslucent'
-LIQUID = 'M_Player_Flask_Liquid'
-LIQUID_HIDDEN = 'M_Player_Flask_LiquidHidden'
+SCALE = 'M_Player_Flask_Scale'
+GLASS = 'M_Player_Flask_Glass'
+CONTENTS = 'M_Player_Flask_Contents'
+CONTENTS_HIDDEN = 'M_Player_Flask_ContentsHidden'
 
-# Instance values. Starting values from NOTES (Blender preview); changes made after looking in Unreal are noted beside them.
 INSTANCES = {
-    'MI_Player_Flask_Glass_Empty': (GLASS_OPAQUE, {
-        'GlassDarkColor': (0.002, 0.006, 0.001, 1.0),
-        'GlassLightColor': (0.03, 0.09, 0.01, 1.0),
-        'MetallicScale': 1.0,
-        'RoughnessScale': 1.0,
-        'ClearCoat': 1.0,
-        'ClearCoatRoughness': 0.02,
-    }),
-    'MI_Player_Flask_Glass_Full': (GLASS_TRANSLUCENT, {
-        'GlassDarkColor': (0.08, 0.025, 0.002, 1.0),
-        'GlassLightColor': (0.2, 0.07, 0.008, 1.0),
-        'MetallicScale': 0.0,
-        'RoughnessScale': 1.0,
-        'OpacityFacing': 0.22,
-        'OpacityEdge': 0.85,
-        'OpacityDetailMin': 0.4,
-        'OpacityDetailRange': 1.4,
-        'TransmitTint': (1.0, 0.66, 0.28, 1.0),
-    }),
-    'MI_Player_Flask_Liquid_Full': (LIQUID, {
-        # 7.0 and (1.0, 0.85, 0.5) in NOTES: in PIE the middle washed to cream in daylight and to white under auto exposure in a dim
-        # scene (impl-8 lookdev_v1). 4.0 was gold in daylight and still near white in the dim scene (lookdev_v2).
-        'GlowIntensity': 2.5,
-        'GlowCoreColor': (1.0, 0.7, 0.3, 1.0),
-        'GlowEdgeColor': (0.5, 0.1, 0.0, 1.0),
-        'CoreFalloff': 4.0,
-    }),
+    'MI_Player_Flask_Scale_Full': (SCALE, {'ColorScale': 0.45, 'GlowIntensity': 0.875, 'Gold': 0.35, 'Ember': 0.05}),
+    'MI_Player_Flask_Scale_Empty': (SCALE, {'ColorScale': 0.4, 'GlowIntensity': 0.0}),
+    'MI_Player_Flask_Glass_Full': (GLASS, {'ColorScale': 0.65, 'GlowIntensity': 2.25, 'Gold': 0.35, 'Ember': 0.05, 'EdgeStart': 0.35, 'EdgeEnd': 0.9, 'EdgeGlow': 0.03}),
+    'MI_Player_Flask_Glass_Empty': (GLASS, {'ColorScale': 0.5, 'GlowIntensity': 0.0}),
+    'MI_Player_Flask_Contents_Full': (CONTENTS, {'GlowIntensity': 1.5, 'Gold': 0.35, 'Ember': 0.05}),
 }
-FULL_MATERIALS = {GLASS_SLOT: 'MI_Player_Flask_Glass_Full', LIQUID_SLOT: 'MI_Player_Flask_Liquid_Full'}
-EMPTY_MATERIALS = {GLASS_SLOT: 'MI_Player_Flask_Glass_Empty', LIQUID_SLOT: LIQUID_HIDDEN}
+FULL_MATERIALS = {SCALE_SLOT: 'MI_Player_Flask_Scale_Full', GLASS_SLOT: 'MI_Player_Flask_Glass_Full', LIQUID_SLOT: 'MI_Player_Flask_Contents_Full'}
+EMPTY_MATERIALS = {SCALE_SLOT: 'MI_Player_Flask_Scale_Empty', GLASS_SLOT: 'MI_Player_Flask_Glass_Empty', LIQUID_SLOT: CONTENTS_HIDDEN}
 
 EAL = unreal.EditorAssetLibrary
 MEL = unreal.MaterialEditingLibrary
@@ -145,12 +128,11 @@ def _import_mesh(report):
     data.set_editor_property('generate_lightmap_u_vs', False)
     data.set_editor_property('normal_import_method', unreal.FBXNormalImportMethod.FBXNIM_IMPORT_NORMALS)
     data.set_editor_property('combine_meshes', True)
-    data.set_editor_property('import_uniform_scale', FLASK_IMPORT_SCALE)
     mesh = _import(MESH + '.fbx', ui)
     if not isinstance(mesh, unreal.StaticMesh) or mesh.get_name() != MESH:
         raise RuntimeError('the FBX did not import as ' + MESH)
     slots = [str(m.get_editor_property('material_slot_name')) for m in mesh.get_editor_property('static_materials')]
-    if slots != [GLASS_SLOT, LIQUID_SLOT]:
+    if slots != [SCALE_SLOT, GLASS_SLOT, LIQUID_SLOT]:
         raise RuntimeError('unexpected material slots %s' % slots)
     box = mesh.get_bounding_box()
     if abs(box.min.z - MESH_BOUNDS_Z[0]) > 0.05 or abs(box.max.z - MESH_BOUNDS_Z[1]) > 0.05:
@@ -216,66 +198,71 @@ def _new_material(name):
     return material
 
 
-def _glass_color(graph, textures):
+def _surface(graph, textures):
+    masks = graph.texture(textures, 'T_Player_Flask_Masks')
     base = graph.texture(textures, 'T_Player_Flask_BaseColor')
-    color = graph.op(unreal.MaterialExpressionLinearInterpolate, {'A': (graph.vector('GlassDarkColor', (0, 0, 0, 1)), ''),
-                                                                 'B': (graph.vector('GlassLightColor', (1, 1, 1, 1)), ''), 'Alpha': (base, 'R')})
-    orm = graph.texture(textures, 'T_Player_Flask_ORM')
-    graph.out(color, '', MP.MP_BASE_COLOR)
-    graph.out(graph.op(unreal.MaterialExpressionMultiply, {'A': (orm, 'B'), 'B': (graph.scalar('MetallicScale', 1.0), '')}), '', MP.MP_METALLIC)
-    graph.out(graph.op(unreal.MaterialExpressionMultiply, {'A': (orm, 'G'), 'B': (graph.scalar('RoughnessScale', 1.0), '')}), '', MP.MP_ROUGHNESS)
     graph.out(graph.texture(textures, 'T_Player_Flask_Normal'), 'RGB', MP.MP_NORMAL)
-    return base, orm
+    return base, masks
 
 
-def _build_glass_opaque(textures):
-    material = _new_material(GLASS_OPAQUE)
+def _times(graph, a, a_out, b, b_out=''):
+    return graph.op(unreal.MaterialExpressionMultiply, {'A': (a, a_out), 'B': (b, b_out)})
+
+
+def _glow(graph, base, masks):
+    """The light from inside: red is the square of Masks B, green a part of it from Ember to Gold by BaseColor A, and no blue. Without
+    the green of Ember the tone mapper turns the red parts pink; with much more than a third of green in Gold it turns the
+    middle lemon. The more GlowIntensity, the yellower the same Gold looks."""
+    red = _times(graph, masks, 'B', masks, 'B')
+    green = graph.op(unreal.MaterialExpressionLinearInterpolate, {'A': (graph.scalar('Ember', .06), ''), 'B': (graph.scalar('Gold', .3), ''), 'Alpha': (base, 'A')})
+    hue = graph.op(unreal.MaterialExpressionAppendVector, {
+        'A': (graph.op(unreal.MaterialExpressionAppendVector, {'A': (graph.node(unreal.MaterialExpressionConstant, -900, r=1.0), ''),
+                                                               'B': (green, '')}), ''),
+        'B': (graph.node(unreal.MaterialExpressionConstant, -900, r=0.0), '')})
+    return _times(graph, _times(graph, hue, '', red), '', graph.scalar('GlowIntensity', 1.0))
+
+
+def _lit(name, textures):
+    material = _new_material(name)
     material.set_editor_property('blend_mode', unreal.BlendMode.BLEND_OPAQUE)
-    material.set_editor_property('shading_model', unreal.MaterialShadingModel.MSM_CLEAR_COAT)
-    material.set_editor_property('two_sided', True)
+    material.set_editor_property('shading_model', unreal.MaterialShadingModel.MSM_DEFAULT_LIT)
     graph = _Graph(material)
-    _, orm = _glass_color(graph, textures)
-    graph.out(orm, 'R', MP.MP_AMBIENT_OCCLUSION)
-    graph.out(graph.scalar('ClearCoat', 1.0), '', MP.MP_CUSTOM_DATA0)
-    graph.out(graph.scalar('ClearCoatRoughness', 0.02), '', MP.MP_CUSTOM_DATA1)
+    base, masks = _surface(graph, textures)
+    graph.out(_times(graph, base, 'RGB', graph.scalar('ColorScale', 1.0)), '', MP.MP_BASE_COLOR)
+    graph.out(masks, 'G', MP.MP_ROUGHNESS)
+    graph.out(graph.scalar('Specular', .25), '', MP.MP_SPECULAR)  # a full sheen lays a grey film over the dark horn
+    graph.out(masks, 'R', MP.MP_AMBIENT_OCCLUSION)
+    return material, graph, _glow(graph, base, masks)
+
+
+def _build_scale(textures):
+    material, graph, glow = _lit(SCALE, textures)
+    graph.out(glow, '', MP.MP_EMISSIVE_COLOR)
     return material
 
 
-def _build_glass_translucent(textures):
-    material = _new_material(GLASS_TRANSLUCENT)
-    material.set_editor_property('blend_mode', unreal.BlendMode.BLEND_TRANSLUCENT)
-    material.set_editor_property('shading_model', unreal.MaterialShadingModel.MSM_THIN_TRANSLUCENT)
-    material.set_editor_property('translucency_lighting_mode', unreal.TranslucencyLightingMode.TLM_SURFACE_PER_PIXEL_LIGHTING)
-    material.set_editor_property('two_sided', False)
-    graph = _Graph(material)
-    base, _ = _glass_color(graph, textures)
-    edge = graph.op(unreal.MaterialExpressionLinearInterpolate, {'A': (graph.scalar('OpacityEdge', 0.85), ''), 'B': (graph.scalar('OpacityFacing', 0.22), ''),
-                                                                'Alpha': (graph.facing(), '')})
-    detail = graph.op(unreal.MaterialExpressionAdd, {'A': (graph.scalar('OpacityDetailMin', 0.4), ''),
-                                                     'B': (graph.op(unreal.MaterialExpressionMultiply, {'A': (base, 'R'), 'B': (graph.scalar('OpacityDetailRange', 1.4), '')}), '')})
-    graph.out(graph.op(unreal.MaterialExpressionMultiply, {'A': (edge, ''), 'B': (detail, '')}), '', MP.MP_OPACITY)
-    thin = graph.node(unreal.MaterialExpressionThinTranslucentMaterialOutput, 0)
-    tint = graph.vector('TransmitTint', (1, 1, 1, 1))
-    if not MEL.connect_material_expressions(tint, '', thin, 'TransmittanceColor'):
-        raise RuntimeError('could not connect TransmitTint to the Thin Translucent output')
+def _build_glass(textures):
+    material, graph, glow = _lit(GLASS, textures)
+    material.set_editor_property('two_sided', True)  # the inside shows through the mouth of an empty bottle
+    through = graph.op(unreal.MaterialExpressionSmoothStep, {'Min': (graph.scalar('EdgeStart', .25), ''), 'Max': (graph.scalar('EdgeEnd', .75), ''),
+                                                             'Value': (graph.facing(), '')})
+    edge = graph.op(unreal.MaterialExpressionLinearInterpolate, {'A': (graph.scalar('EdgeGlow', .03), ''), 'Alpha': (through, '')}, const_b=1.0)
+    graph.out(_times(graph, glow, '', edge), '', MP.MP_EMISSIVE_COLOR)
     return material
 
 
-def _build_liquid(textures):
-    material = _new_material(LIQUID)
+def _build_contents(textures):
+    material = _new_material(CONTENTS)
     material.set_editor_property('blend_mode', unreal.BlendMode.BLEND_OPAQUE)
     material.set_editor_property('shading_model', unreal.MaterialShadingModel.MSM_UNLIT)
     graph = _Graph(material)
-    falloff = graph.op(unreal.MaterialExpressionPower, {'Base': (graph.facing(), ''), 'Exponent': (graph.scalar('CoreFalloff', 4.0), '')})
-    color = graph.op(unreal.MaterialExpressionLinearInterpolate, {'A': (graph.vector('GlowEdgeColor', (0.5, 0.1, 0, 1)), ''),
-                                                                 'B': (graph.vector('GlowCoreColor', (1, 0.85, 0.5, 1)), ''), 'Alpha': (falloff, '')})
-    masked = graph.op(unreal.MaterialExpressionMultiply, {'A': (graph.texture(textures, 'T_Player_Flask_GlowMask'), 'R'), 'B': (color, '')})
-    graph.out(graph.op(unreal.MaterialExpressionMultiply, {'A': (masked, ''), 'B': (graph.scalar('GlowIntensity', 7.0), '')}), '', MP.MP_EMISSIVE_COLOR)
+    glow = _glow(graph, graph.texture(textures, 'T_Player_Flask_BaseColor'), graph.texture(textures, 'T_Player_Flask_Masks'))
+    graph.out(glow, '', MP.MP_EMISSIVE_COLOR)
     return material
 
 
-def _build_liquid_hidden():
-    material = _new_material(LIQUID_HIDDEN)
+def _build_contents_hidden(_):
+    material = _new_material(CONTENTS_HIDDEN)
     material.set_editor_property('blend_mode', unreal.BlendMode.BLEND_MASKED)
     material.set_editor_property('shading_model', unreal.MaterialShadingModel.MSM_UNLIT)
     graph = _Graph(material)
@@ -305,10 +292,9 @@ def _build_instances(parents, report):
 
 def _build_materials(textures, report):
     parents = {}
-    for build in (_build_glass_opaque, _build_glass_translucent, _build_liquid):
+    for build in (_build_scale, _build_glass, _build_contents, _build_contents_hidden):
         material = build(textures)
         parents[material.get_name()] = material
-    parents[LIQUID_HIDDEN] = _build_liquid_hidden()
     for material in parents.values():
         MEL.layout_material_expressions(material)
         MEL.recompile_material(material)
@@ -333,6 +319,12 @@ def read_flask_socket():
     return _flask_socket_report(socket) if socket else None
 
 
+def _holds(socket, spec):
+    location, rotation = socket.relative_location, socket.relative_rotation
+    return (all(abs(a - b) < 1e-3 for a, b in zip((location.x, location.y, location.z), spec['location']))
+            and all(abs(getattr(rotation, k) - v) < 1e-2 for k, v in spec['rotation'].items()))
+
+
 async def _add_socket(call_tool, report):
     spec = FLASK_SOCKET
     mesh = unreal.load_asset(PLAYER_MESH)
@@ -345,7 +337,8 @@ async def _add_socket(call_tool, report):
         socket = mesh.find_socket(spec['name'])
         if not socket:
             raise RuntimeError('could not add ' + spec['name'])
-        # Only a new socket gets the transform: the user's hand-set value is kept on a rerun.
+    placed = created or any(_holds(socket, old) for old in REPLACED_SOCKETS)
+    if placed:
         socket.set_editor_property('relative_location', unreal.Vector(*spec['location']))
         socket.set_editor_property('relative_rotation', unreal.Rotator(**spec['rotation']))
         socket.set_editor_property('relative_scale', unreal.Vector(*spec['scale']))
@@ -355,7 +348,7 @@ async def _add_socket(call_tool, report):
     if not unreal.BFAnimationAuthoringLibrary.add_preview_attached_asset(mesh, unreal.load_asset('%s/%s' % (FOLDER, MESH)), spec['name']):
         raise RuntimeError('could not attach the preview bottle to ' + spec['name'])
     EAL.save_loaded_asset(mesh, True)
-    report['socket'] = dict(_flask_socket_report(socket), created=created)
+    report['socket'] = dict(_flask_socket_report(socket), placed=placed)
 
 
 def _build_definition(mesh, materials, report):
