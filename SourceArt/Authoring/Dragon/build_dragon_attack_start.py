@@ -9,7 +9,7 @@
 import unreal
 
 MONTAGES = '/Game/_BossFight/Dragon/Montages/AM_Dragon_'
-# attack: blend in (s). First hit window of TailSwipeDouble 1.10 s, first flame of FlameSweep 2.50 s.
+# attack: blend in (s). First hit window of TailSwipeDouble 0.98 s, first flame of FlameSweep 2.50 s.
 BLEND_IN = {'TailSwipeDouble': 0.6, 'FlameSweep': 0.8}
 
 

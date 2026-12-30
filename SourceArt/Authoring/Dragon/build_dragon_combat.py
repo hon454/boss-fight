@@ -92,9 +92,12 @@ def montage(seq, name):
     return AT.create_asset(name, D + '/Montages', unreal.AnimMontage, f)
 
 SKELETON = '/Game/Fab/UltimateDragonBoss/Meshes/SK_Dragon_Skeleton'
-# Double tail swipe v30 b, authored in Blender (SourceArt/Generated/DragonTailSwipeDouble). The FBX stays outside the repository.
-# v30 b is v27 with the tail lowered toward the ground while it sweeps (frames 23-73). Length, root motion and body are v27's.
-TAIL_SWIPE_FBX = 'G:/BossFightShared/Clips/Dragon/TailSwipeDoubleLow/06_fbx/AS_Dragon_TailSwipeDouble_v30b.fbx'
+# Double tail swipe v35, authored in Blender (SourceArt/Generated/DragonTailSwipeDouble/v35). The FBX stays outside the repository.
+# v32 is v30 b with the jump of the second swing made anew (spec Q-155): the weight flies on a parabola, the legs hang, every paw lands once, and the
+# tail stays on the floor from the push to after the landing. The first swing passes just above the floor.
+# v35 keeps the right hind foot down until the take off and the tail root off the right shank, and every paw leaves the floor before it travels and
+# comes down on its place. The second swing of the tail is v32's.
+TAIL_SWIPE_FBX = 'G:/BossFightShared/Clips/Dragon/TailSwipeDoubleGround/fbx/AS_Dragon_TailSwipeDouble_v35.fbx'
 
 # Start values the user chose on 2026-12-11 (boss attack spec questions 37, 38, 40, 41). The evidence below is what they
 # were chosen from. Earlier evidence: G:/BossFightShared/Archive/Evidence/2026-12-11-boss-attack-minimum/swap-v27/ (outside the repository).
@@ -105,12 +108,22 @@ TAIL_SWIPE_FBX = 'G:/BossFightShared/Clips/Dragon/TailSwipeDoubleLow/06_fbx/AS_D
 #   hits at a window's opening (19 against 18). Evidence:
 #   G:/BossFightShared/Archive/Evidence/2026-12-11-boss-attack-minimum/swap-v30b/ (outside the repository).
 #   windows (question 41): kept as they were.
+#   windows of v35 (spec Q-155), measured on the clip with the shapes below against 72 places from 120 degrees on and 550 to 1,950 cm away.
+#   First: 58 places. It opens at 0.98 s, when the mesh of the tail comes down to the head of a standing player 1,150-1,450 cm behind on the right, and
+#   closes as the tail leaves the floor. At -165 degrees, 1,550-1,950 cm the tail passes over the player's head as it comes down and hits about 0.3 s later, as it
+#   comes back (1.28-1.37 s). Opened at 0.92 s it would hit 1,350-1,550 cm at once, with the mesh still 183-211 cm above the floor (seen.txt;
+#   logs/seen_v33_20.txt is of a draft from before the v33 file, with a lower tail).
+#   Second: 71 places. The shapes also graze 150 degrees at 550 cm, by 0.6 cm for 10 ms: in the game that place was hit in 3 of 5 runs at 60 fps, so it
+#   does not count. The first swing hit it in all 5. Evidence: G:/BossFightShared/Clips/Dragon/TailSwipeDoubleGround/logs/v35/ (outside the repository).
+#   It opens at 2.30 s: the coiled tail then touches the places 120-135 degrees, 550-1,150 cm at 6-8 m/s, just before it lets go
+#   (76 m/s at 2.40 s). Opened at 2.40 s it missed 120 degrees at 550 cm. The jump carries it over every place by 2.85 s (peak 179 m/s at 2.8 s), and
+#   until 3.40 s (73 m/s) it still strikes whoever steps into it.
 #   damage (question 40): 15% of the player's max HP for the first swing and 25% for the second, one hit attack per window
 #   (WindowHitAttacks). Guard values and weight on the hit attacks are not decided and stay as they are.
 #   range, cooldown and weight: the pattern table of build_dragon_statetree.py.
 #   aim yaw: standing targets straight behind are hit by both swings at 1,350-1,650 cm (v27 measurement).
 #   shapes: carried over from the Skill4 copy and not measured on the mesh.
-SWIPE_WINDOWS = [(1.10, 1.95), (2.30, 2.75)]
+SWIPE_WINDOWS = [(0.98, 1.95), (2.30, 3.40)]
 SWIPE_DAMAGE_FRACTIONS = (0.15, 0.25)  # first swing, second swing
 SWIPE_AIM_YAW = 180.0
 
@@ -182,6 +195,23 @@ def montage_windows(seq, name, windows):
     for start, end in windows:
         unreal.AnimationLibrary.add_animation_notify_state_event(m, 'HitWindow', start, end - start, cls)
     return m
+
+def tail_swipe_montage():
+    # Imports the clip and puts it on its montage with the hit windows. A montage keeps the length of the clip it was made from, so it is fitted to this one.
+    seq = import_tail_swipe_double()
+    m = montage(seq, 'AM_Dragon_TailSwipeDouble')
+    tracks = m.get_editor_property('slot_anim_tracks')
+    track = tracks[0]
+    anim_track = track.get_editor_property('anim_track')
+    segment = anim_track.get_editor_property('anim_segments')[0]
+    segment.set_editor_property('anim_end_time', seq.get_play_length())
+    anim_track.set_editor_property('anim_segments', [segment])
+    track.set_editor_property('anim_track', anim_track)
+    tracks[0] = track
+    m.set_editor_property('slot_anim_tracks', tracks)
+    if not unreal.BFAnimationAuthoringLibrary.set_montage_sections(m, [unreal.Name('Default')], [0.0], [unreal.Name('None')]):
+        raise RuntimeError('set_montage_sections failed on ' + m.get_path_name())
+    return montage_windows(seq, 'AM_Dragon_TailSwipeDouble', SWIPE_WINDOWS)
 
 # Trial (2026-12-11): motion warping scales the 90-degree turn clips to the real angle. Same name as TurnWarpTargetName in
 # DA_Dragon_Locomotion. The Scale method clamps each frame to WarpMaxRotationRate x dt, so 0 would stop the turn.
@@ -342,10 +372,9 @@ def build():
     res['dive_slam'] = import_dive_slam()
     res['rush_combo'] = import_rush_combo()
 
-    # The double tail swipe (v27, now v30 b) is the attack behind the dragon.
+    # The double tail swipe (v27, now v35) is the attack behind the dragon.
     # Start values: see SWIPE_* above (spec 2026-12-11-boss-attack-minimum, questions 37-41).
-    swipe_seq = import_tail_swipe_double()
-    swipe_m = montage_windows(swipe_seq, 'AM_Dragon_TailSwipeDouble', SWIPE_WINDOWS)
+    swipe_m = tail_swipe_montage()
     swipe_hit = data_asset(unreal.BFAttackDefinition, D + '/Data', 'DA_Dragon_TailSwipeDoubleHit')
     swipe_hit.set_editor_property('attack_multiplier', mult(SWIPE_DAMAGE_FRACTIONS[0]))
     # The second swing's hit attack started as a copy of the first; the multiplier, hit grade and guard cost differ (HIT_FEEL).

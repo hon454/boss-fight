@@ -23,8 +23,8 @@ WINDOWS = {
     'RightClawSwipe': [(2.1, 3.6, ['Upperarm_r']), (3.5, 4.6, HEAD)],
     # The body goes back over the planted foot from 4.4 s. The foot follows at 5.0 s and is in the air until the clip ends (5.708 s).
     'RightClawSlam': [(4.4, 5.7, ['Upperarm_r'])],
-    # The turn ends in two rounds of steps. The last hind foot stands at 5.1 s, the last front foot at 5.3 s.
-    'TailSwipeDouble': [(2.8, 5.1, HIND_LEGS), (2.8, 5.3, FORELEGS)],
+    # The jump comes down after the last hit window: the hind paws land at 3.54 and 3.67 s, the front paws at 3.83 and 3.92 s, and none steps again.
+    'TailSwipeDouble': [(3.41, 3.7, HIND_LEGS), (3.41, 4.0, FORELEGS)],
 }
 
 

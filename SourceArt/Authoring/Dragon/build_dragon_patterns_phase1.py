@@ -1123,9 +1123,10 @@ def cues():
 
 # --- Follow-through of the first two attacks (AC11). Part speeds (impl-1/clip_poses.json):
 #   RightClawSwipe (Skill2_1_Single): the forepaw stops at 1.60 s; the head settles under 200 cm/s by 2.00 s.
-#   TailSwipeDouble: the second swing slows from 13,500 cm/s at 2.6 s to under 4,300 cm/s at 3.50 s.
+#   TailSwipeDouble (v35): the fastest part of the tail slows from 17,900 cm/s at 2.8 s to 3,000 cm/s at 3.80 s. Only the hind paws
+#   are down when the follow-through ends: the left front paw lands 0.03 s later and the right one 0.12 s later.
 #   LeftClawSwipe (v15a, spec 2026-12-18-dragon-left-claw-swipe): the right swipe mirrored on the same beat, so the same end.
-FOLLOW_THROUGH = {'DA_Dragon_Attack_RightClawSwipe': 2.00, 'DA_Dragon_Attack_LeftClawSwipe': 2.00, 'DA_Dragon_Attack_TailSwipeDouble': 3.50}
+FOLLOW_THROUGH = {'DA_Dragon_Attack_RightClawSwipe': 2.00, 'DA_Dragon_Attack_LeftClawSwipe': 2.00, 'DA_Dragon_Attack_TailSwipeDouble': 3.80}
 
 def follow_through():
     out = {}

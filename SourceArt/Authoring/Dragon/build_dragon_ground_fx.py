@@ -75,6 +75,8 @@ PUSH = [('Heavy', 'HindLeft', 'off', slice(0, 1)), ('Heavy', 'HindRight', 'off',
 STEPS = {
     'Montages/AM_Dragon_BackJumpBreath': PUSH + [('Heavy', paw, 'on', ALL) for paw in PAWS],
     'Montages/AM_Dragon_DiveSlam': PUSH,
+    # The jump of the second swing. HindLeft takes a step in the first swing, so its push is the last time it leaves the floor.
+    'Montages/AM_Dragon_TailSwipeDouble': [('Heavy', 'HindLeft', 'off', slice(-1, None)), ('Heavy', 'HindRight', 'off', slice(-1, None))] + [('Heavy', paw, 'on', slice(-1, None)) for paw in PAWS],
     'Montages/AM_Dragon_RushCombo': [('Heavy', 'HindLeft', 'off', slice(0, 1)), ('Heavy', 'HindRight', 'off', slice(1, 2)), ('Heavy', 'ForeLeft', 'on', ALL),
                                      ('Heavy', 'ForeRight', 'on', ALL), ('Heavy', 'HindLeft', 'on', ALL), ('Heavy', 'HindRight', 'on', slice(1, None))],
     'Montages/AM_Dragon_RightClawSwipe': [('Heavy', 'ForeRight', 'on', slice(0, 1)), ('Heavy', 'ForeRight', 'still', slice(0, 1))],
