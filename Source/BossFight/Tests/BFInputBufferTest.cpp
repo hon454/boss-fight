@@ -345,7 +345,7 @@ bool FBFInputBufferChainStartWindowTest::RunTest(const FString& Parameters)
 	constexpr int32 PreviousAttackInstance = 1;
 	constexpr int32 NextAttackInstance = 2;
 	const FGameplayTag DodgeInput = BFGameplayTags::State_InputWindow_Dodge;
-	const UAnimMontage* NextAttack = LoadObject<UAnimMontage>(nullptr, TEXT("/Game/_BossFight/Player/Animation/AM_Player_AttackLight_2.AM_Player_AttackLight_2"));
+	const UAnimMontage* NextAttack = LoadObject<UAnimMontage>(nullptr, TEXT("/Game/_BossFight/Player/Montages/AM_Player_AttackLight_2.AM_Player_AttackLight_2"));
 	if (!TestNotNull(TEXT("The second light attack montage loads"), NextAttack))
 	{
 		return false;

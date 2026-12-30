@@ -22,7 +22,7 @@ BREATH_SCALE = breath_scale.BREATH_SCALE
 AT = unreal.AssetToolsHelpers.get_asset_tools()
 EAL = unreal.EditorAssetLibrary
 D = base.D
-FAB = '/Game/Fab/UltimateDragonBoss/Animations/AS_Dragon_'
+FAB = '/Game/_ThirdParty/UltimateDragonBoss/Animations/AS_Dragon_'
 # Output goes to this worktree's context/out/build_dragon_patterns_phase1/ (gitignored). The project folder is the worktree root.
 OUT = os.path.join(unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_dir()), 'context', 'out', 'build_dragon_patterns_phase1',
                    'build_patterns.json')
@@ -360,7 +360,7 @@ MOUTH_OFFSET = unreal.Vector(269.0, -31.0, 0.0)
 #   location: 215 cm along Head's X (forward), 15 cm along its Y (down), on the middle plane. In AS_Dragon_LineBreath_Loop_RootMotion
 #   (0.0 s and 0.8 s) the tongue tip Tongue_03 is at X 184-190, Y 27-56 and the nostrils Nose_l, Nose_r at X 269, Y -31: the socket
 #   is ahead of the tongue, behind the front teeth, between the jaws (impl-1/pie/muzzle_side_debug.mp4 of the fireball scatter spec).
-SKELETON = '/Game/Fab/UltimateDragonBoss/Meshes/SK_Dragon_Skeleton'
+SKELETON = '/Game/_ThirdParty/UltimateDragonBoss/Meshes/SK_Dragon_Skeleton'
 MUZZLE = 'BreathMuzzle'
 MUZZLE_BONE = 'Head'
 MUZZLE_X = unreal.Vector(0.998, -0.063, -0.004)
@@ -585,7 +585,7 @@ def opening_to(axis):
     return unreal.MathLibrary.quat_find_between_normals(snout_in_head(), axis).rotator()
 
 def muzzle_axis():
-    socket = EAL.load_asset('/Game/Fab/UltimateDragonBoss/Meshes/SK_Dragon').find_socket(MUZZLE)
+    socket = EAL.load_asset('/Game/_ThirdParty/UltimateDragonBoss/Meshes/SK_Dragon').find_socket(MUZZLE)
     return socket.get_editor_property('relative_rotation').quaternion().rotate_vector(unreal.Vector(1.0, 0.0, 0.0))
 
 # The open mouth (spec Q-051). The Fab clip burns with the mouth almost shut: the jaw is 56 to 75 degrees less open than FlameSweep's.
@@ -1048,7 +1048,7 @@ def flame_cue(name):
 #   which read as a jet from the mouth, not a ball (user, 2026-12-17).
 #   explosion NS_Explosion_Fire_01: radius about 130 cm per unit scale (explosion_side_0.35.png), so scale 2 for the 250 cm blast
 #   (FIRE_EXPLOSION_RADIUS; scale 3 for the 400 cm blast of the lobbed fireball before 2026-12-17). The stone debris under it: build_dragon_debris_fx.py.
-EXPLOSION = '/Game/Fab/DarkSoulsFX/FX/Explosion/NS_Explosion_Fire_01'
+EXPLOSION = '/Game/_ThirdParty/DarkSoulsFX/FX/Explosion/NS_Explosion_Fire_01'
 EXPLOSION_DEBRIS = '/Game/_BossFight/Dragon/FX/Debris/NS_Dragon_DebrisBlast'
 FIREBALL = '/Game/_BossFight/Dragon/FX/NS_Dragon_Fireball'
 FIREBALL_LAUNCH = '/Game/_BossFight/Dragon/FX/NS_Dragon_FireballLaunch'

@@ -18,6 +18,7 @@ import json
 import unreal
 
 ANIMATION_FOLDER = '/Game/_BossFight/Player/Animation'
+MONTAGE_FOLDER = '/Game/_BossFight/Player/Montages'
 ABILITY_FOLDER = '/Game/_BossFight/Player/Abilities'
 PLAYER = '/Game/_BossFight/Player/BP_PlayerCharacter'
 MOVEMENT_DATA = '/Game/_BossFight/Player/Data/DA_PlayerMovement'
@@ -86,7 +87,7 @@ def _source_clip_name(montage):
 
 
 def _montage(entry):
-    path = '%s/%s' % (ANIMATION_FOLDER, entry['montage'])
+    path = '%s/%s' % (MONTAGE_FOLDER, entry['montage'])
     montage = unreal.load_asset(path) if unreal.EditorAssetLibrary.does_asset_exist(path) else None
     if montage and _source_clip_name(montage) != entry['clip']:
         if not unreal.EditorAssetLibrary.delete_asset(path):
@@ -96,7 +97,7 @@ def _montage(entry):
     if not montage:
         factory = unreal.AnimMontageFactory()
         factory.set_editor_property('source_animation', unreal.load_asset('%s/%s' % (ANIMATION_FOLDER, entry['clip'])))
-        montage = unreal.AssetToolsHelpers.get_asset_tools().create_asset(entry['montage'], ANIMATION_FOLDER, unreal.AnimMontage, factory)
+        montage = unreal.AssetToolsHelpers.get_asset_tools().create_asset(entry['montage'], MONTAGE_FOLDER, unreal.AnimMontage, factory)
         if not montage:
             raise RuntimeError('could not create ' + path)
 

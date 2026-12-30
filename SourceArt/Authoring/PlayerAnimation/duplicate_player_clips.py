@@ -5,7 +5,7 @@
 #   result = duplicate_player_clips()   # ends by placing the footstep notifies (SourceArt/Authoring/Footstep)
 #   removed = remove_retired_clips()   # after build_player_locomotion.py no longer uses them
 #   report = await compare_player_clips(call_tool)
-# Content/Fab is read only. An existing duplicate is kept and only its skeleton is checked.
+# Content/_ThirdParty is read only. An existing duplicate is kept and only its skeleton is checked.
 # Each duplicate carries a BFSource metadata tag with its source path. An asset at a target path without
 # the tag is an older clip of another pack: references to it move to the new duplicate and it is deleted.
 # Guard_Hit_02 moves its root 181.5 cm back with root motion off in the source; its duplicate turns root motion on so the
@@ -24,7 +24,7 @@ import math
 
 import unreal
 
-PACK_ROOT = '/Game/Fab/EssentialAnimation/SwordShield/Animation/UE5/Sequence/SSH'
+PACK_ROOT = '/Game/_ThirdParty/EssentialAnimation/SwordShield/Animation/UE5/Sequence/SSH'
 CLIP_FOLDER = '/Game/_BossFight/Player/Animation'
 SKELETON = '/Game/_BossFight/Player/Mesh/SKEL_DarkKnight'
 MESH = '/Game/_BossFight/Player/Mesh/SK_DarkKnight'

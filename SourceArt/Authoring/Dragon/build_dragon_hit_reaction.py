@@ -16,7 +16,7 @@ SETTINGS_FOLDER = DRAGON_FOLDER + '/HitReaction'
 SETTINGS = 'DA_Dragon_HitReaction'
 ANIM_BLUEPRINT = DRAGON_FOLDER + '/ABP_Dragon'
 BLUEPRINT = DRAGON_FOLDER + '/BP_Dragon'
-SKELETON = '/Game/Fab/UltimateDragonBoss/Meshes/SK_Dragon_Skeleton'
+SKELETON = '/Game/_ThirdParty/UltimateDragonBoss/Meshes/SK_Dragon_Skeleton'
 BLUEPRINT_TOOLS = 'BlueprintToolsets.BlueprintToolset.'
 
 SIDES = ('l', 'r')

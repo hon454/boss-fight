@@ -46,7 +46,7 @@ MENU_VIEW_MODEL_CLASS = '/Script/BossFight.BFResultMenuViewModel'
 BUTTON_CLASS = '/Script/BossFight.BFTextButton'
 MENU_CLASS = '/Script/BossFight.BFResultMenuWidget'
 
-KIT = '/Game/Fab/DarkFantasyUI/'
+KIT = '/Game/_ThirdParty/DarkFantasyUI/'
 BAND_TEXTURE = KIT + 'Textures/Elements/T_UI_Elements_Shadow'
 BAND_TEXTURE_SIZE = (508.0, 46.0)
 # Where the alpha of the band texture reaches its peak, as shares of its width: the left end fades over 80 px, the right end over 190 px.

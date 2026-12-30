@@ -34,7 +34,7 @@ LOCK_GUARD_CUES = [
     {'cue': 'GC_Player_LockOn_Release', 'tag': 'GameplayCue.Player.LockOn.Release', 'sound': LOCK_ON + '/SW_Player_LockOn_Release'},
     {'cue': 'GC_Player_GuardRaise', 'tag': 'GameplayCue.Player.GuardRaise', 'sound': GUARD + '/SW_Player_GuardRaise'},
 ]
-DISSOLVE_CUE = PLAYER + '/GC_Player_DeathDissolve'
+DISSOLVE_CUE = CUE_FOLDER + '/GC_Player_DeathDissolve'
 
 
 def _play_one_at_a_time(sound):

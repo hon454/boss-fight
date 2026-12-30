@@ -14,7 +14,7 @@ exec(open(unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_dir())
           encoding='utf-8').read())
 
 DEATH_FOLDER = PLAYER + '/Audio/Death'
-DEATH_MONTAGE = PLAYER + '/Animation/AM_Player_Death'
+DEATH_MONTAGE = PLAYER + '/Montages/AM_Player_Death'
 # Every wave peaks at -1 dBFS. The voice plays at the hit sound level; the knees at -6 dB and the body fall at -3 dB under it,
 # the balance of the page the user picked from on 2026-12-17.
 DEATH_WAVES = [

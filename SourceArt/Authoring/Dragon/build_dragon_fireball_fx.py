@@ -17,7 +17,7 @@ import json
 
 FX = '/Game/_BossFight/Dragon/FX'
 SCALE = 1.5
-BREATH_FIRE = '/Game/Fab/DragonAndFlameFX/Materials/MI_Instance/MI_Fire_01'
+BREATH_FIRE = '/Game/_ThirdParty/DragonAndFlameFX/Materials/MI_Instance/MI_Fire_01'
 SPARK = '/Niagara/DefaultAssets/DefaultSpriteMaterial'
 TEMPLATES = '/Niagara/DefaultAssets/Templates/Emitters/'
 MODULES = '/Niagara/Modules/'

@@ -78,7 +78,7 @@ namespace BFGuardTestData
 	const TCHAR* PlayerClassPath = TEXT("/Game/_BossFight/Player/BP_PlayerCharacter.BP_PlayerCharacter_C");
 	const TCHAR* DamageEffectClassPath = TEXT("/Game/_BossFight/Shared/GE_Damage.GE_Damage_C");
 	const TCHAR* AbilityFolder = TEXT("/Game/_BossFight/Player/Abilities");
-	const TCHAR* AnimationFolder = TEXT("/Game/_BossFight/Player/Animation");
+	const TCHAR* MontageFolder = TEXT("/Game/_BossFight/Player/Montages");
 	const TCHAR* BreathHitPath = TEXT("/Game/_BossFight/Dragon/Data/DA_Dragon_LineBreathHit.DA_Dragon_LineBreathHit");
 	const TCHAR* DamageReactionPath = TEXT("/Game/_BossFight/Player/Data/DA_DamageReaction.DA_DamageReaction");
 	const TCHAR* ShieldPath = TEXT("/Game/_BossFight/Player/Data/DA_Player_Shield.DA_Player_Shield");
@@ -349,7 +349,7 @@ bool FBFGuardDataTest::RunTest(const FString& Parameters)
 	for (const TCHAR* MontageName : { TEXT("AM_Player_AttackLight_1"), TEXT("AM_Player_AttackLight_2"), TEXT("AM_Player_AttackLight_3"), TEXT("AM_Player_DodgeRoll_F"),
 		TEXT("AM_Player_DodgeRoll_L"), TEXT("AM_Player_DodgeRoll_R"), TEXT("AM_Player_DodgeRoll_BL"), TEXT("AM_Player_DodgeRoll_BR"), TEXT("AM_Player_Backstep") })
 	{
-		const UAnimMontage* Montage = LoadObject<UAnimMontage>(nullptr, *FString::Printf(TEXT("%s/%s.%s"), AnimationFolder, MontageName, MontageName));
+		const UAnimMontage* Montage = LoadObject<UAnimMontage>(nullptr, *FString::Printf(TEXT("%s/%s.%s"), MontageFolder, MontageName, MontageName));
 		if (!TestNotNull(FString::Printf(TEXT("%s loads"), MontageName), Montage))
 		{
 			continue;

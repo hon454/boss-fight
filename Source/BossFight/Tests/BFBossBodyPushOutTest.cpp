@@ -561,7 +561,7 @@ bool FBFBossBodyPushesPlayerTest::RunTest(const FString& Parameters)
 
 namespace BFBossBodyPushOutTestData
 {
-	const TCHAR* StandClipPath = TEXT("/Game/Fab/UltimateDragonBoss/Animations/AS_Dragon_BattleReady.AS_Dragon_BattleReady");
+	const TCHAR* StandClipPath = TEXT("/Game/_ThirdParty/UltimateDragonBoss/Animations/AS_Dragon_BattleReady.AS_Dragon_BattleReady");
 	const TArray<FName> HeadBones = { TEXT("Neck_01"), TEXT("Neck_02"), TEXT("Neck_03"), TEXT("Head"), TEXT("Jaw") };
 	const TArray<FName> ForelegBones = { TEXT("Upperarm_l"), TEXT("Lowerarm_l"), TEXT("Hand_l"), TEXT("Carpals_l"), TEXT("Middle_01_l"), TEXT("Index_01_l"), TEXT("Thumb_01_l") };
 	// The bones that a window names for those parts.

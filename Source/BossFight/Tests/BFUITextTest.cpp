@@ -28,7 +28,7 @@ namespace BFUITextTestData
 	const TCHAR* PauseSettingsPath = TEXT("/Game/_BossFight/UI/Pause/DA_PauseMenu.DA_PauseMenu");
 	const TCHAR* ResultSettingsPath = TEXT("/Game/_BossFight/UI/Result/DA_ResultScreen.DA_ResultScreen");
 	const TCHAR* MappingContextPath = TEXT("/Game/_BossFight/Input/IMC_Player.IMC_Player");
-	const TCHAR* KitFontFolder = TEXT("/Game/Fab/DarkFantasyUI/Fonts/");
+	const TCHAR* KitFontFolder = TEXT("/Game/_ThirdParty/DarkFantasyUI/Fonts/");
 	const TCHAR* WidgetFolders[] = { TEXT("/Game/_BossFight/UI/Title/"), TEXT("/Game/_BossFight/UI/Pause/"), TEXT("/Game/_BossFight/UI/Result/"),
 		TEXT("/Game/_BossFight/UI/Intro/") };
 	bool HasHangul(const FString& Text)

@@ -41,7 +41,7 @@ FIREBALL = {'unreal': unreal}
 exec(open(HERE + '/build_dragon_fireball_fx.py', encoding='utf-8').read(), FIREBALL)
 
 SYSTEM_DIR = '/Game/_BossFight/Dragon/FX'
-SOURCE = '/Game/Fab/DragonAndFlameFX/FX/DragonFlame/NS_DragonFlame_Fire01'
+SOURCE = '/Game/_ThirdParty/DragonAndFlameFX/FX/DragonFlame/NS_DragonFlame_Fire01'
 T = 'NiagaraToolsets.NiagaraToolset_System.'
 
 FLAMES = ('Main_Flame', 'Main_Flame_Volume')
@@ -177,7 +177,7 @@ SHAPES = {
 # {emitter: (texture, channel)}, what the material makes the opacity of. The renderer finds the texture by itself but not the channel: the fire's texture has
 # an alpha of 1 everywhere, and an outline of its alpha cuts nothing. The outline leaves 39 to 49 % of a fire picture, and the opacity it cuts off is 0.03
 # at most. Of the smoke it leaves 5 to 39 %, and what it cuts off is under 0.1, the faint rim.
-_FAB_TEXTURES = '/Game/Fab/DragonAndFlameFX/Texture/'
+_FAB_TEXTURES = '/Game/_ThirdParty/DragonAndFlameFX/Texture/'
 SEEN_ONLY = {'Main_Flame': (_FAB_TEXTURES + 'T_Rock_01', 'OSM_RedChannel'), 'Main_Flame_Volume': (_FAB_TEXTURES + 'T_Rock_01', 'OSM_RedChannel'),
              'Smoke': (_FAB_TEXTURES + 'T_Smoke_01', 'OSM_Alpha')}
 SEEN_ALPHA = 0.002
@@ -193,11 +193,11 @@ GROUND_FIRE = {'size': (90.0, 150.0), 'life': (0.35, 0.7), 'speed': 450.0, 'rise
 # The locked camera is 4.9 m from the knight, or 1.3 to 2.5 m when it is down on the ground and looks up. The shares are small because the flames lie
 # in many layers: with 0.2 in the middle the knight is gone in LineBreath, and with 0 he stands in front of the fire, not in it (PIE, Q-129).
 MATERIALS = {
-    'BreathFire': ('/Game/Fab/DragonAndFlameFX/Materials/M_Master/M_ComplexMasterDefault', '/Game/Fab/DragonAndFlameFX/Materials/MI_Instance/MI_Fire_01', FLAMES,
+    'BreathFire': ('/Game/_ThirdParty/DragonAndFlameFX/Materials/M_Master/M_ComplexMasterDefault', '/Game/_ThirdParty/DragonAndFlameFX/Materials/MI_Instance/MI_Fire_01', FLAMES,
                    {'FadeFrom': 420.0, 'FadeTo': 700.0, 'NearShare': 0.1, 'EdgeShare': 0.5, 'CutFrom': 100.0, 'CutTo': 250.0}),
-    'BreathGroundFire': ('/Game/Fab/DragonAndFlameFX/Materials/M_Master/M_Fire', None, ('Ground_fire',),
+    'BreathGroundFire': ('/Game/_ThirdParty/DragonAndFlameFX/Materials/M_Master/M_Fire', None, ('Ground_fire',),
                          {'FadeFrom': 420.0, 'FadeTo': 650.0, 'NearShare': 0.1, 'EdgeShare': 0.5, 'CutFrom': 100.0, 'CutTo': 250.0}),
-    'BreathSmoke': ('/Game/Fab/DragonAndFlameFX/Materials/M_Master/M_Smoke', None, ('Smoke',),
+    'BreathSmoke': ('/Game/_ThirdParty/DragonAndFlameFX/Materials/M_Master/M_Smoke', None, ('Smoke',),
                     {'FadeFrom': 450.0, 'FadeTo': 900.0, 'NearShare': 0.05, 'EdgeShare': 0.25, 'CutFrom': 100.0, 'CutTo': 250.0}),
 }
 # The inside of the fire (spec Q-116). The Fab flame's own colours went to red and yellow without a dark place in between. The core picks a colour
@@ -205,7 +205,7 @@ MATERIALS = {
 # between the flames. It leaves the opacity alone: with thinner gaps the fire covered less of the screen. The user chose it on
 # 2026-12-29 from three drafts (all three are at the tag q116-drafts).
 CORED = ('BreathFire', 'BreathGroundFire')
-CORE_NOISE = '/Game/Fab/DragonAndFlameFX/Texture/T_Noise_5'
+CORE_NOISE = '/Game/_ThirdParty/DragonAndFlameFX/Texture/T_Noise_5'
 # Numbers of the core, scalar parameters of the materials. Local is the place of the pixel seen from the throat, cm, x along the breath.
 #   HotReach: how far from the throat the heat of the mouth is gone. HotWide: the middle that stays hot, cm across per cm along. Cold: the heat of all
 #   the rest, a share. Full: the red of the Fab flame that counts as whole.
@@ -227,7 +227,7 @@ HAZE_SIZE = [(0.0, 0.0), (0.05, 0.0), (0.8, 1.0)]
 # SOOT is the emitter. SOOT_COLOR keys are (share of the mark's life, value). A mark fades out over most of its life.
 SOOT = 'Ground_Burn'
 SOOT_MATERIAL = '/Game/_BossFight/Dragon/Materials/M_Dragon_FlameSoot'
-SOOT_MASK = '/Game/Fab/NiagaraExamples/Textures/Decals/ExplosionDecalMasks'
+SOOT_MASK = '/Game/_ThirdParty/NiagaraExamples/Textures/Decals/ExplosionDecalMasks'
 SOOT_COLOR = {'RedCurve': [(0.0, 0.03), (1.0, 0.03)], 'GreenCurve': [(0.0, 0.026), (1.0, 0.026)], 'BlueCurve': [(0.0, 0.023), (1.0, 0.023)],
               'AlphaCurve': [(0.0, 0.0), (0.05, 0.85), (0.35, 0.75), (1.0, 0.0)]}
 # The collision event writes the normal of what the fire hit into SpriteFacing (see SOOT_EVENTS). Every second hit leaves a mark

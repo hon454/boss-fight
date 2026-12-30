@@ -25,7 +25,7 @@ importlib.reload(roar)
 importlib.reload(patterns)
 importlib.reload(intro)
 
-CLOUDS, FILAMENTS = '/Game/Fab/MagicCircles/Textures/T_CloudsNoise', '/Game/Fab/DarkSoulsFX/Texture/T_FractalNoise'
+CLOUDS, FILAMENTS = '/Game/_ThirdParty/MagicCircles/Textures/T_CloudsNoise', '/Game/_ThirdParty/DarkSoulsFX/Texture/T_FractalNoise'
 WAVE_SYSTEM, DUST_SYSTEM = 'NS_Dragon_RoarBlast', 'NS_Dragon_RoarBlastDust'
 SHAKE, CUE = 'CS_Dragon_Roar', 'GC_Dragon_Roar'
 

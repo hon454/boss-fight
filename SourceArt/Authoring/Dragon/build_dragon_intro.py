@@ -22,7 +22,7 @@ import unreal
 EAL = unreal.EditorAssetLibrary
 D = '/Game/_BossFight/Dragon'
 FOLDER = D + '/Intro'
-CLIPS = '/Game/Fab/UltimateDragonBoss/Animations/AS_Dragon_'
+CLIPS = '/Game/_ThirdParty/UltimateDragonBoss/Animations/AS_Dragon_'
 WAKE, EYE_CUT, EYES_OPEN, FULL_SPEED = 'Wake', 'EyeCut', 'EyesOpen', 'FullSpeed'
 FPS = 30
 

@@ -1,6 +1,6 @@
 {
- "mesh": "/Game/Fab/UltimateDragonBoss/Meshes/SK_Dragon",
- "pose": "/Game/Fab/UltimateDragonBoss/Animations/AS_Dragon_BattleReady frame 0",
+ "mesh": "/Game/_ThirdParty/UltimateDragonBoss/Meshes/SK_Dragon",
+ "pose": "/Game/_ThirdParty/UltimateDragonBoss/Animations/AS_Dragon_BattleReady frame 0",
  "threshold_cm": 25.0,
  "body_count": 49,
  "failed": [],

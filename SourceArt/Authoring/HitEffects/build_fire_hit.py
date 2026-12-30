@@ -13,7 +13,7 @@ FOLDER = '/Game/_BossFight/Shared/FX/Hit'
 CUE, TAG = 'GC_Hit_Fire', 'GameplayCue.Hit.Fire'
 SOUND = '/Game/_BossFight/Player/Audio/Hit/SW_Player_Hit_Fire'
 SOCKET = 'spine_03'
-HIT_SOURCE = '/Game/Fab/DarkSoulsFX/FX/Hit/NS_Hit_09'
+HIT_SOURCE = '/Game/_ThirdParty/DarkSoulsFX/FX/Hit/NS_Hit_09'
 HIT = FOLDER + '/NS_Hit_Fire'
 NIAGARA = 'NiagaraToolsets.NiagaraToolset_System.'
 # A burst particle entry of a cue takes no user parameters, so the copy carries the values. Camera Offset (cm) brings the flame in front of the back

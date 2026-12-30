@@ -24,34 +24,34 @@ import json
 import unreal
 
 DEFAULT_FOLDER = '/Game/_BossFight/Player/Materials/DeathDissolve'
-NOISE_TEXTURE = '/Game/Fab/NiagaraExamples/Textures/Noise/T_Hermite2Noise_CenteredTiling'
+NOISE_TEXTURE = '/Game/_ThirdParty/NiagaraExamples/Textures/Noise/T_Hermite2Noise_CenteredTiling'
 # PlayerLockGuardAsh/build_player_lock_guard_ash_sfx.py imports it.
 ASH_SOUND = '/Game/_BossFight/Player/Audio/Death/SW_Player_Death_Ash'
 FUNCTION_NAME = 'MF_DeathDissolve'
 SUFFIX = '_Dissolve'
 
 MASTERS = [
-    '/Game/Fab/DARK_C_KNIGHT/MATERIALS/Master/M_Opaque_Master',
-    '/Game/Fab/DARK_C_KNIGHT/MATERIALS/Master/M_Mask_Master',
+    '/Game/_ThirdParty/DARK_C_KNIGHT/MATERIALS/Master/M_Opaque_Master',
+    '/Game/_ThirdParty/DARK_C_KNIGHT/MATERIALS/Master/M_Mask_Master',
 ]
 MASTER_LAST_FUNCTION = 'MaterialExpressionMaterialFunctionCall_11'
 
 # Parents come before their children.
 INSTANCES = [
-    '/Game/Fab/DARK_C_KNIGHT/MATERIALS/INSTANCES/INSTANCE_MASTER/MI_DC_Knight_Opaque',
-    '/Game/Fab/DARK_C_KNIGHT/MATERIALS/INSTANCES/INSTANCE_MASTER/MI_DC_Knight_Mask',
-    '/Game/Fab/DARK_C_KNIGHT/MATERIALS/INSTANCES/SILVER/MI_DC_Knight_Gauntlets',
-    '/Game/Fab/DARK_C_KNIGHT/MATERIALS/INSTANCES/SILVER/MI_DC_Knight_Belt',
-    '/Game/Fab/DARK_C_KNIGHT/MATERIALS/INSTANCES/SILVER/MI_DC_Knight_Greaves',
-    '/Game/Fab/DARK_C_KNIGHT/MATERIALS/INSTANCES/SILVER/MI_DC_Knight_Knife',
-    '/Game/Fab/DARK_C_KNIGHT/MATERIALS/INSTANCES/SILVER/MI_DC_Knight_Body_armor',
-    '/Game/Fab/DARK_C_KNIGHT/MATERIALS/INSTANCES/OTHER/MI_DC_Knight_Head',
-    '/Game/Fab/DARK_C_KNIGHT/MATERIALS/INSTANCES/GOLDEN/MI_DC_Knight_Sword_Golden',
-    '/Game/Fab/DARK_C_KNIGHT/MATERIALS/INSTANCES/GOLDEN/MI_DC_Knight_Shield_Golden',
-    '/Game/Fab/DARK_C_KNIGHT/MATERIALS/INSTANCES/SILVER/MI_DC_Knight_Cloth_Silver',
-    '/Game/Fab/DARK_C_KNIGHT/MATERIALS/INSTANCES/OTHER/MI_DC_Knight_Cloth_Skirt_dark_red',
-    '/Game/Fab/DARK_C_KNIGHT/MATERIALS/INSTANCES/OTHER/MI_DC_Knight_Cloth_Cape_dark_red',
-    '/Game/Fab/DARK_C_KNIGHT/MATERIALS/INSTANCES/OTHER/MI_DC_Knight_Plume_red',
+    '/Game/_ThirdParty/DARK_C_KNIGHT/MATERIALS/INSTANCES/INSTANCE_MASTER/MI_DC_Knight_Opaque',
+    '/Game/_ThirdParty/DARK_C_KNIGHT/MATERIALS/INSTANCES/INSTANCE_MASTER/MI_DC_Knight_Mask',
+    '/Game/_ThirdParty/DARK_C_KNIGHT/MATERIALS/INSTANCES/SILVER/MI_DC_Knight_Gauntlets',
+    '/Game/_ThirdParty/DARK_C_KNIGHT/MATERIALS/INSTANCES/SILVER/MI_DC_Knight_Belt',
+    '/Game/_ThirdParty/DARK_C_KNIGHT/MATERIALS/INSTANCES/SILVER/MI_DC_Knight_Greaves',
+    '/Game/_ThirdParty/DARK_C_KNIGHT/MATERIALS/INSTANCES/SILVER/MI_DC_Knight_Knife',
+    '/Game/_ThirdParty/DARK_C_KNIGHT/MATERIALS/INSTANCES/SILVER/MI_DC_Knight_Body_armor',
+    '/Game/_ThirdParty/DARK_C_KNIGHT/MATERIALS/INSTANCES/OTHER/MI_DC_Knight_Head',
+    '/Game/_ThirdParty/DARK_C_KNIGHT/MATERIALS/INSTANCES/GOLDEN/MI_DC_Knight_Sword_Golden',
+    '/Game/_ThirdParty/DARK_C_KNIGHT/MATERIALS/INSTANCES/GOLDEN/MI_DC_Knight_Shield_Golden',
+    '/Game/_ThirdParty/DARK_C_KNIGHT/MATERIALS/INSTANCES/SILVER/MI_DC_Knight_Cloth_Silver',
+    '/Game/_ThirdParty/DARK_C_KNIGHT/MATERIALS/INSTANCES/OTHER/MI_DC_Knight_Cloth_Skirt_dark_red',
+    '/Game/_ThirdParty/DARK_C_KNIGHT/MATERIALS/INSTANCES/OTHER/MI_DC_Knight_Cloth_Cape_dark_red',
+    '/Game/_ThirdParty/DARK_C_KNIGHT/MATERIALS/INSTANCES/OTHER/MI_DC_Knight_Plume_red',
 ]
 
 BRIGHTNESS_PARAMETER = 'Brightness'
@@ -71,9 +71,9 @@ VECTORS = {
     'Ember Color': (4.0, 0.9, 0.06, 1.0),
 }
 
-ASH_SOURCE = '/Game/Fab/NiagaraExamples/FX_Player/NS_Player_Teleport_Out'
+ASH_SOURCE = '/Game/_ThirdParty/NiagaraExamples/FX_Player/NS_Player_Teleport_Out'
 ASH_SYSTEM = '/Game/_BossFight/Player/FX/NS_Player_DeathAsh'
-ASH_MATERIAL = '/Game/Fab/NiagaraExamples/Materials/MI_SimpleDebris'
+ASH_MATERIAL = '/Game/_ThirdParty/NiagaraExamples/Materials/MI_SimpleDebris'
 ASH_EMITTER = 'Skeletal_Mesh_Particle_Spawner'
 EMBER_EMITTER = 'Glow'
 ASH_COLOR = (0.12, 0.11, 0.10, 1.0)
@@ -89,7 +89,7 @@ ASH_INPUTS = [
     ('ParticleUpdateScript', 'GravityForce', 'Gravity', 'Vector3f', (0.0, 0.0, 60.0)),
 ]
 
-CUE_FOLDER = '/Game/_BossFight/Player'
+CUE_FOLDER = '/Game/_BossFight/Player/Cues'
 CUE_NAME = 'GC_Player_DeathDissolve'
 CUE_TAG = 'GameplayCue.Player.Death.Dissolve'
 LEAF_INSTANCES = [
@@ -106,7 +106,7 @@ GATE_OFFSET = 0.6666
 def _find_source(path):
     asset = unreal.load_asset(path)
     if not asset:
-        found = [a for a in unreal.AssetRegistryHelpers.get_asset_registry().get_assets_by_path('/Game/Fab/DARK_C_KNIGHT', recursive=True)
+        found = [a for a in unreal.AssetRegistryHelpers.get_asset_registry().get_assets_by_path('/Game/_ThirdParty/DARK_C_KNIGHT', recursive=True)
                  if str(a.asset_name) == path.split('/')[-1]]
         if found:
             asset = unreal.load_asset(str(found[0].package_name))

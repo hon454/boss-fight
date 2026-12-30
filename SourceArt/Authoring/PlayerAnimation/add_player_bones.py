@@ -4,13 +4,13 @@
 # Run in the editor with Tools\Editor.ps1 python:
 #   exec(open(unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_dir())+'SourceArt/Authoring/PlayerAnimation/add_player_bones.py', encoding='utf-8').read())
 #   result = add_player_bones()
-# Content/Fab is read only. The reference pose is read from the pack mannequin, so the bones match the clips.
+# Content/_ThirdParty is read only. The reference pose is read from the pack mannequin, so the bones match the clips.
 # A bone the mesh already has is left alone.
 import unreal
 
 MESH = '/Game/_BossFight/Player/Mesh/SK_DarkKnight'
 SKELETON = '/Game/_BossFight/Player/Mesh/SKEL_DarkKnight'
-PACK_MESH = '/Game/Fab/EssentialAnimation/SwordShield/Demo/Mannequin/UE5_Mannequin/Meshes/SKM_Manny'
+PACK_MESH = '/Game/_ThirdParty/EssentialAnimation/SwordShield/Demo/Mannequin/UE5_Mannequin/Meshes/SKM_Manny'
 BONES = [('shield_l', 'lowerarm_l'), ('weapon_r', 'hand_r')]
 
 

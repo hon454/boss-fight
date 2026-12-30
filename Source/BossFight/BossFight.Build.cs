@@ -44,13 +44,7 @@ public class BossFight : ModuleRules
 		}
 
 		PublicIncludePaths.AddRange(new string[] {
-			"BossFight",
-			"BossFight/Variant_Combat",
-			"BossFight/Variant_Combat/AI",
-			"BossFight/Variant_Combat/Animation",
-			"BossFight/Variant_Combat/Gameplay",
-			"BossFight/Variant_Combat/Interfaces",
-			"BossFight/Variant_Combat/UI"
+			"BossFight"
 		});
 
 		// Uncomment if you are using Slate UI

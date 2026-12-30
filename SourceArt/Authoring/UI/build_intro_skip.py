@@ -20,7 +20,7 @@ SKIP_LABEL = 'Skip'
 SKIP_FONT_SIZE = 20
 SKIP_CORNER = (-56.0, -44.0)  # the strip's lower right corner from the screen's, on a 1920 x 1080 screen
 SKIP_GAP = 10.0  # between the key and the word
-STRIP_TEXTURE = '/Game/Fab/DarkFantasyUI/Textures/Elements/T_UI_Elements_Shadow'
+STRIP_TEXTURE = '/Game/_ThirdParty/DarkFantasyUI/Textures/Elements/T_UI_Elements_Shadow'
 STRIP_SIZE = (230.0, 58.0)
 
 

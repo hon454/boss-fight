@@ -18,7 +18,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFBossFloorShadowTest, "BossFight.Character.Bo
 namespace BFContactShadeTestData
 {
 	const TCHAR* const DragonClassPath = TEXT("/Game/_BossFight/Dragon/BP_Dragon.BP_Dragon_C");
-	const TCHAR* const DissolveClassPath = TEXT("/Game/_BossFight/Player/GC_Player_DeathDissolve.GC_Player_DeathDissolve_C");
+	const TCHAR* const DissolveClassPath = TEXT("/Game/_BossFight/Player/Cues/GC_Player_DeathDissolve.GC_Player_DeathDissolve_C");
 
 	template <typename ActorType>
 	ActorType* Spawn(UWorld& World, const TCHAR* ClassPath)

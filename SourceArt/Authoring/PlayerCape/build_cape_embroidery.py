@@ -20,7 +20,7 @@ exec(open(unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_dir())
 
 CAPE_FOLDER = '/Game/_BossFight/Player/Materials/Cape'
 CAPE_OUTPUT = unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_dir()) + 'context/out/build_cape_embroidery/'
-CAPE_EMBLEM = '/Game/Fab/DARK_C_KNIGHT/TEXTURES/ORNAMENTS/T_Knight_ornament_O'
+CAPE_EMBLEM = '/Game/_ThirdParty/DARK_C_KNIGHT/TEXTURES/ORNAMENTS/T_Knight_ornament_O'
 CAPE_TEXTURE, CAPE_FUNCTION, CAPE_SWITCH = 'T_Player_Cape_Embroidery', 'MF_CapeEmbroidery', 'Cape Embroidery'
 CAPE_MASTER = DISSOLVE_FOLDER + '/M_Mask_Master_Dissolve'
 CAPE_INSTANCE = DISSOLVE_FOLDER + '/MI_DC_Knight_Cloth_Cape_dark_red_Dissolve'

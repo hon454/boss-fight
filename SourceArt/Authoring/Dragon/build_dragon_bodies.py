@@ -10,8 +10,8 @@ The shape threshold is MaxShapeDeviation in DA_Dragon_BodyPushOut.
 import json, os
 import unreal
 
-MESH = '/Game/Fab/UltimateDragonBoss/Meshes/SK_Dragon'
-ANIMATION = '/Game/Fab/UltimateDragonBoss/Animations/AS_Dragon_BattleReady'
+MESH = '/Game/_ThirdParty/UltimateDragonBoss/Meshes/SK_Dragon'
+ANIMATION = '/Game/_ThirdParty/UltimateDragonBoss/Animations/AS_Dragon_BattleReady'
 PHYSICS = '/Game/_BossFight/Dragon/Physics/PHYS_Dragon'
 BLUEPRINT = '/Game/_BossFight/Dragon/BP_Dragon'
 SETTINGS = '/Game/_BossFight/Dragon/Data/DA_Dragon_BodyPushOut'

@@ -13,7 +13,7 @@ import unreal
 CUE = '/Game/_BossFight/Shared/GC_Hit_Slash'
 FOLDER, SETTINGS = '/Game/_BossFight/Shared/FX/Hit', 'DA_SlashEffects'
 BLOOD = '/Game/_BossFight/Shared/FX/Blood/NS_Blood_Stream'
-HIT_SOURCE = '/Game/Fab/DarkSoulsFX/FX/Hit/NS_Hit_01'
+HIT_SOURCE = '/Game/_ThirdParty/DarkSoulsFX/FX/Hit/NS_Hit_01'
 HIT = FOLDER + '/NS_Hit_Slash'
 NIAGARA = 'NiagaraToolsets.NiagaraToolset_System.'
 

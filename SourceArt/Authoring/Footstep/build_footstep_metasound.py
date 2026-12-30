@@ -6,7 +6,7 @@
 #   result = await build_footstep_metasound(call_tool)
 import unreal
 
-FOLDER = '/Game/_BossFight/Shared'
+FOLDER = '/Game/_BossFight/Shared/Footstep'
 NAME = 'MS_Footstep'
 BUILDER = 'BF_FootstepMetaSound'
 AUTHOR = 'BossFight'

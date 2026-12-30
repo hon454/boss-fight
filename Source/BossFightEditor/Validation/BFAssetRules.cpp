@@ -10,6 +10,11 @@ namespace BFAssetRules
 {
 	const TCHAR* const ProjectFolder = TEXT("/Game/_BossFight/");
 	const TCHAR* const ScratchFolder = TEXT("/Game/_BossFight/Scratch/");
+	const TCHAR* const ThirdPartyFolder = TEXT("/Game/_ThirdParty/");
+	const TCHAR* const UntrackedFabFolders[] = {
+		TEXT("/Game/Fab/"),
+		TEXT("/Game/_Fab/"),
+	};
 	const TCHAR* const TemplateFolders[] = {
 		TEXT("/Game/Variant_Combat/"),
 		TEXT("/Game/ThirdPerson/"),
@@ -98,7 +103,29 @@ const TArray<FBFAssetPrefix>& BFAssetRules::GetBlueprintParentPrefixes()
 
 bool BFAssetRules::IsCheckedPackage(FStringView PackageName)
 {
+	return IsProjectPackage(PackageName) || IsThirdPartyPackage(PackageName);
+}
+
+bool BFAssetRules::IsProjectPackage(FStringView PackageName)
+{
 	return PackageName.StartsWith(ProjectFolder, ESearchCase::IgnoreCase) && !PackageName.StartsWith(ScratchFolder, ESearchCase::IgnoreCase);
+}
+
+bool BFAssetRules::IsThirdPartyPackage(FStringView PackageName)
+{
+	return PackageName.StartsWith(ThirdPartyFolder, ESearchCase::IgnoreCase);
+}
+
+bool BFAssetRules::IsUntrackedFabPackage(FStringView PackageName)
+{
+	for (const TCHAR* Folder : UntrackedFabFolders)
+	{
+		if (PackageName.StartsWith(Folder, ESearchCase::IgnoreCase))
+		{
+			return true;
+		}
+	}
+	return false;
 }
 
 bool BFAssetRules::IsTemporaryPackage(FStringView PackageName)
@@ -170,37 +197,60 @@ TArray<FTopLevelAssetPath> BFAssetRules::GetClassLineage(const IAssetRegistry& R
 	return Lineage;
 }
 
-TArray<FText> BFAssetRules::CheckAsset(const IAssetRegistry& Registry, const FAssetData& Asset)
+TArray<FText> BFAssetRules::CheckReferences(FStringView PackageName, TConstArrayView<FName> ReferencedPackages, TFunctionRef<bool(const FString&)> DoesPackageExist)
 {
 	TArray<FText> Errors;
-	const FString PackageName = Asset.PackageName.ToString();
-
-	const FString NativeParent = FPackageName::ExportTextPathToObjectPath(Asset.GetTagValueRef<FString>(FBlueprintTags::NativeParentClassPath));
-	const FString Prefix = FindRequiredPrefix(GetClassLineage(Registry, Asset.AssetClassPath), GetClassLineage(Registry, FTopLevelAssetPath(NativeParent)));
-	if (!HasRequiredPrefix(Asset.AssetName.ToString(), Prefix))
-	{
-		Errors.Add(FText::Format(LOCTEXT("Name", "[Name] An asset of class {0} needs the prefix '{1}'. Rename the asset. The prefixes are in docs/architecture/overview.md."),
-			FText::FromName(Asset.AssetClassPath.GetAssetName()), FText::FromString(Prefix)));
-	}
-
-	for (const FName Reference : GetReferencedPackages(Registry, Asset.PackageName))
+	const bool bProjectPackage = IsProjectPackage(PackageName);
+	for (const FName Reference : ReferencedPackages)
 	{
 		const FString ReferencedPackage = Reference.ToString();
 		if (IsIgnoredReference(ReferencedPackage))
 		{
 			continue;
 		}
-		if (IsTemporaryPackage(ReferencedPackage))
+		if (IsUntrackedFabPackage(ReferencedPackage))
+		{
+			Errors.Add(FText::Format(LOCTEXT("FabReference", "[Fab reference] It references {0}, which is in /Game/Fab or /Game/_Fab. Git does not track those folders. Move that asset and the assets it needs to /Game/_ThirdParty/<asset name>/ in the editor, or reference another asset."),
+				FText::FromString(ReferencedPackage)));
+		}
+		else if (!bProjectPackage)
+		{
+			continue;
+		}
+		else if (IsTemporaryPackage(ReferencedPackage))
 		{
 			Errors.Add(FText::Format(LOCTEXT("TemporaryReference", "[Temporary reference] It references {0}, which is in Scratch or a template folder. Move that asset to its own folder in /Game/_BossFight, or reference another asset."),
 				FText::FromString(ReferencedPackage)));
 		}
-		else if (!FPackageName::DoesPackageExist(ReferencedPackage) && !IsAllowedBrokenReference(PackageName, ReferencedPackage))
+		else if (!DoesPackageExist(ReferencedPackage) && !IsAllowedBrokenReference(PackageName, ReferencedPackage))
 		{
 			Errors.Add(FText::Format(LOCTEXT("BrokenReference", "[Broken reference] It references {0}, which does not exist on disk. Restore or save that asset, or clear the reference and save this asset."),
 				FText::FromString(ReferencedPackage)));
 		}
 	}
+	return Errors;
+}
+
+TArray<FText> BFAssetRules::CheckAsset(const IAssetRegistry& Registry, const FAssetData& Asset)
+{
+	TArray<FText> Errors;
+	const FString PackageName = Asset.PackageName.ToString();
+
+	if (IsProjectPackage(PackageName))
+	{
+		const FString NativeParent = FPackageName::ExportTextPathToObjectPath(Asset.GetTagValueRef<FString>(FBlueprintTags::NativeParentClassPath));
+		const FString Prefix = FindRequiredPrefix(GetClassLineage(Registry, Asset.AssetClassPath), GetClassLineage(Registry, FTopLevelAssetPath(NativeParent)));
+		if (!HasRequiredPrefix(Asset.AssetName.ToString(), Prefix))
+		{
+			Errors.Add(FText::Format(LOCTEXT("Name", "[Name] An asset of class {0} needs the prefix '{1}'. Rename the asset. The prefixes are in docs/architecture/overview.md."),
+				FText::FromName(Asset.AssetClassPath.GetAssetName()), FText::FromString(Prefix)));
+		}
+	}
+
+	Errors.Append(CheckReferences(PackageName, GetReferencedPackages(Registry, Asset.PackageName), [](const FString& ReferencedPackage)
+	{
+		return FPackageName::DoesPackageExist(ReferencedPackage);
+	}));
 	return Errors;
 }
 

@@ -37,19 +37,19 @@ import unreal
 
 UI_FOLDER = '/Game/_BossFight/UI'
 GAME_MODE = '/Game/_BossFight/Player/BP_GameMode'
-FRAME_TEXTURE = '/Game/Fab/DarkFantasyUI/Textures/Battle/T_UI_Battle_BarFrameL'
-FILL_MATERIAL = '/Game/Fab/DarkFantasyUI/Materials/Gauges/MI_UI_Battle_HP'
+FRAME_TEXTURE = '/Game/_ThirdParty/DarkFantasyUI/Textures/Battle/T_UI_Battle_BarFrameL'
+FILL_MATERIAL = '/Game/_ThirdParty/DarkFantasyUI/Materials/Gauges/MI_UI_Battle_HP'
 VIEW_MODEL_CLASS = '/Script/BossFight.BFHealthBarViewModel'
 STAMINA_VIEW_MODEL_CLASS = '/Script/BossFight.BFStaminaBarViewModel'
 FLASK_VIEW_MODEL_CLASS = '/Script/BossFight.BFFlaskViewModel'
 RETICLE_VIEW_MODEL_CLASS = '/Script/BossFight.BFLockOnReticleViewModel'
 BOSS_VIEW_MODEL_CLASS = '/Script/BossFight.BFBossHealthBarViewModel'
-STAMINA_FILL_SOURCE = '/Game/Fab/DarkFantasyUI/Materials/Gauges/MI_UI_Battle_SP'
+STAMINA_FILL_SOURCE = '/Game/_ThirdParty/DarkFantasyUI/Materials/Gauges/MI_UI_Battle_SP'
 STAMINA_FILL = 'MI_UI_PlayerStaminaFill'
 # Linear Tint multiplied into the yellow T_UI_Battle_SPFill.
 # A starting value the user tunes.
 STAMINA_FILL_TINT = (0.12, 1.0, 0.22, 1.0)
-BATTLE_TEXTURES = '/Game/Fab/DarkFantasyUI/Textures/Battle/'
+BATTLE_TEXTURES = '/Game/_ThirdParty/DarkFantasyUI/Textures/Battle/'
 ICON_SHIELD = UI_FOLDER + '/T_UI_Icon_Shield'
 ICON_SWORD = UI_FOLDER + '/T_UI_Icon_Sword'
 FLASK_FILLS = ('Full', 'Half', 'Quarter', 'Empty')
@@ -88,7 +88,7 @@ BOSS_BAR_POSITION = (960.0 - BOSS_BAR_LENGTH * 0.5, 968.0)
 BOSS_FRAME_TEXTURE = BATTLE_TEXTURES + 'T_UI_Battle_BarFrameEnemy'
 BOSS_FRAME_SIZE = (942.0, 35.0)
 BOSS_FRAME_SIDE_MARGIN = 21.0 / 942.0
-BOSS_FILL_MATERIAL = '/Game/Fab/DarkFantasyUI/Materials/Gauges/MI_UI_Battle_EnemyHP'
+BOSS_FILL_MATERIAL = '/Game/_ThirdParty/DarkFantasyUI/Materials/Gauges/MI_UI_Battle_EnemyHP'
 BOSS_FILL_PADDING = (22.0, 5.0, 22.0, 5.0)  # fitted in the engine: the fill ends where the end caps start
 BOSS_DELAYED_FILL_COLOR = (0.417, 0.293, 0.031, 1.0)  # the same as the player bars
 BOSS_NAME_FONT_SIZE = 20
@@ -140,7 +140,7 @@ CROSS_CELLS = {
 }
 CROSS_BOX_SIZE = (84.0, 102.0)  # dark box of one cell
 FLASK_FONT_SIZE = 22
-FLASK_FONT = '/Game/Fab/DarkFantasyUI/Fonts/FF_EBGaramond_Bold_Font'  # Fab font, referenced only
+FLASK_FONT = '/Game/_ThirdParty/DarkFantasyUI/Fonts/FF_EBGaramond_Bold_Font'  # Fab font, referenced only
 FLASK_FONT_OUTLINE = 1  # px, black; keeps the digit readable on the bright part of the bottle
 FLASK_SHADOW_OFFSET = (1.0, 1.0)
 FLASK_COUNT_SIZE = (44.0, 28.0)

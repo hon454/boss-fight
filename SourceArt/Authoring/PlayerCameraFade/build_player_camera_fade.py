@@ -35,7 +35,7 @@ DISSOLVE_AMOUNT = 'Dissolve Amount'
 DISSOLVE_MASTER_LAST_FUNCTION = 'MaterialExpressionMaterialFunctionCall_11'
 PLAYER_BLUEPRINT = '/Game/_BossFight/Player/BP_PlayerCharacter'
 PLAYER_COMPONENTS = ['CharacterMesh0', 'WeaponMesh', 'ShieldMesh']
-CUE = '/Game/_BossFight/Player/GC_Player_DeathDissolve'
+CUE = '/Game/_BossFight/Player/Cues/GC_Player_DeathDissolve'
 SUFFIX = '_Dissolve'
 
 FLASK_FOLDER = '/Game/_BossFight/Player/Flask'

@@ -54,6 +54,7 @@ import math
 import unreal
 
 ANIMATION_FOLDER = '/Game/_BossFight/Player/Animation'
+MONTAGE_FOLDER = '/Game/_BossFight/Player/Montages'
 ABILITY_FOLDER = '/Game/_BossFight/Player/Abilities'
 DATA_FOLDER = '/Game/_BossFight/Player/Data'
 INPUT_FOLDER = '/Game/_BossFight/Input'
@@ -61,7 +62,7 @@ PLAYER = '/Game/_BossFight/Player/BP_PlayerCharacter'
 SKELETON = '/Game/_BossFight/Player/Mesh/SKEL_DarkKnight'
 # ADR 0014 key file of the stow path (AC3), relative to the project folder. Baked after the mirror step.
 STOW_KEYS = 'SourceArt/Generated/PlayerFlaskStow/stow_keys.py'
-SOURCE_CLIP = '/Game/Fab/EssentialAnimation/SwordShield/Animation/UE5/Sequence/SSH/Potion/UE5_SSH_Potion_01_Seq'
+SOURCE_CLIP = '/Game/_ThirdParty/EssentialAnimation/SwordShield/Animation/UE5/Sequence/SSH/Potion/UE5_SSH_Potion_01_Seq'
 # The hand and arm around the bottle, applied after the stow.
 GRIP_KEYS = 'SourceArt/Generated/PlayerFlaskGrip/grip_keys.py'
 
@@ -1083,7 +1084,7 @@ def _montage_clip(montage):
 
 
 async def _build_montage(call_tool, clip, chain_clip, report):
-    path = '%s/%s' % (ANIMATION_FOLDER, MONTAGE)
+    path = '%s/%s' % (MONTAGE_FOLDER, MONTAGE)
     # Like build_player_attacks.py, a montage that already plays the clip is edited in place: in a freshly started editor
     # delete_asset can leave the file on disk, and create_asset then finds the old montage and fails (Q-076).
     montage = unreal.load_asset(path) if EAL.does_asset_exist(path) else None
@@ -1095,7 +1096,7 @@ async def _build_montage(call_tool, clip, chain_clip, report):
         unreal.SystemLibrary.collect_garbage()
         factory = unreal.AnimMontageFactory()
         factory.set_editor_property('source_animation', clip)
-        montage = unreal.AssetToolsHelpers.get_asset_tools().create_asset(MONTAGE, ANIMATION_FOLDER, unreal.AnimMontage, factory)
+        montage = unreal.AssetToolsHelpers.get_asset_tools().create_asset(MONTAGE, MONTAGE_FOLDER, unreal.AnimMontage, factory)
     if not montage:
         raise RuntimeError('could not create ' + path)
     tracks = list(montage.get_editor_property('slot_anim_tracks'))

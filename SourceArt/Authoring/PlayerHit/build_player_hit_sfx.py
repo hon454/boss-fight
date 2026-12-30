@@ -15,6 +15,7 @@
 import unreal
 
 PLAYER = '/Game/_BossFight/Player'
+CUE_FOLDER = PLAYER + '/Cues'
 # Every wave but those of a blow peaks at -1 dBFS. The level against the -9 dB footsteps and the -14 dB dodge sounds is a first guess to check in game.
 SOUND_VOLUME = 0.5
 # The waves of a blow have the level the user chose by ear (spec Q-151), so the game must not turn them down.
@@ -120,7 +121,7 @@ async def _build_random_metasound(call_tool, spec):
     path = '%s/%s' % (spec['folder'], spec['name'])
     if unreal.EditorAssetLibrary.does_asset_exist(path):
         # A loaded cue holds the old MetaSound in memory, and BuildToAsset then fails on the name. Release the cues first.
-        _release_cues(spec.get('cues', [PLAYER + '/' + cue['cue'] for cue in CUES if cue['sound'] == path]))
+        _release_cues(spec.get('cues', [CUE_FOLDER + '/' + cue['cue'] for cue in CUES if cue['sound'] == path]))
         if not unreal.EditorAssetLibrary.delete_asset(path):
             raise RuntimeError('could not delete ' + path)
         unreal.SystemLibrary.collect_garbage()
@@ -167,13 +168,13 @@ def _effects(sound_path):
 
 
 def _build_cue(spec):
-    path = PLAYER + '/' + spec['cue']
+    path = CUE_FOLDER + '/' + spec['cue']
     bp = unreal.load_asset(path)
     parent = unreal.BFGameplayCueNotify_PlayerHit if 'cut_sound' in spec else unreal.GameplayCueNotify_Burst
     if not bp:
         factory = unreal.BlueprintFactory()
         factory.set_editor_property('parent_class', parent)
-        bp = unreal.AssetToolsHelpers.get_asset_tools().create_asset(spec['cue'], PLAYER, unreal.Blueprint, factory)
+        bp = unreal.AssetToolsHelpers.get_asset_tools().create_asset(spec['cue'], CUE_FOLDER, unreal.Blueprint, factory)
     unreal.BlueprintEditorLibrary.reparent_blueprint(bp, parent)
     cdo = unreal.get_default_object(bp.generated_class())
     cdo.set_editor_property('gameplay_cue_tag', _tag(spec['tag']))

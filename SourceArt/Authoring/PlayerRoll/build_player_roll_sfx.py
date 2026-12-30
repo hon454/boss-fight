@@ -9,6 +9,7 @@
 import unreal
 
 PLAYER = '/Game/_BossFight/Player'
+CUE_FOLDER = PLAYER + '/Cues'
 NOTIFY_TRACK = 'DodgeSfx'
 NOTIFY_TIME = 0.0
 # Both waves peak at -1 dBFS. -14 dB puts them where the user picked them against the -9 dB landing footsteps (2026-12-17).
@@ -16,10 +17,10 @@ SOUND_VOLUME = 0.2
 DODGES = [
     {'sound_folder': PLAYER + '/Audio/Roll', 'sound': 'SW_Player_DodgeRoll', 'source': 'SourceArt/Generated/PlayerRoll/SW_Player_DodgeRoll.wav',
      'cue': 'GC_Player_DodgeRoll', 'tag': 'GameplayCue.Player.DodgeRoll',
-     'montages': [PLAYER + '/Animation/AM_Player_DodgeRoll_%s' % d for d in ('F', 'L', 'R', 'BL', 'BR')]},
+     'montages': [PLAYER + '/Montages/AM_Player_DodgeRoll_%s' % d for d in ('F', 'L', 'R', 'BL', 'BR')]},
     {'sound_folder': PLAYER + '/Audio/Backstep', 'sound': 'SW_Player_Backstep', 'source': 'SourceArt/Generated/PlayerBackstep/SW_Player_Backstep.wav',
      'cue': 'GC_Player_Backstep', 'tag': 'GameplayCue.Player.Backstep',
-     'montages': [PLAYER + '/Animation/AM_Player_Backstep']},
+     'montages': [PLAYER + '/Montages/AM_Player_Backstep']},
 ]
 # The first version put the roll notify on this track. A rerun removes it.
 OLD_NOTIFY_TRACKS = ['RollSfx']
@@ -51,12 +52,12 @@ async def _import_sound(call_tool, dodge):
 
 
 def _build_cue(dodge, sound):
-    path = PLAYER + '/' + dodge['cue']
+    path = CUE_FOLDER + '/' + dodge['cue']
     bp = unreal.load_asset(path)
     if not bp:
         factory = unreal.BlueprintFactory()
         factory.set_editor_property('parent_class', unreal.GameplayCueNotify_Burst)
-        bp = unreal.AssetToolsHelpers.get_asset_tools().create_asset(dodge['cue'], PLAYER, unreal.Blueprint, factory)
+        bp = unreal.AssetToolsHelpers.get_asset_tools().create_asset(dodge['cue'], CUE_FOLDER, unreal.Blueprint, factory)
     cdo = unreal.get_default_object(bp.generated_class())
     cdo.set_editor_property('gameplay_cue_tag', _tag(dodge['tag']))
     placement = unreal.GameplayCueNotify_PlacementInfo()

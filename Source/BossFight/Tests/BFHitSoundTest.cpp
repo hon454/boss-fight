@@ -102,7 +102,7 @@ bool FBFDragonHitSoundTest::RunTest(const FString& Parameters)
 		{
 			continue;
 		}
-		const UClass* AnswerClass = LoadClass<UBFGameplayCueNotify_PlayerHit>(nullptr, TEXT("/Game/_BossFight/Player/GC_Player_Hit_Stagger.GC_Player_Hit_Stagger_C"));
+		const UClass* AnswerClass = LoadClass<UBFGameplayCueNotify_PlayerHit>(nullptr, TEXT("/Game/_BossFight/Player/Cues/GC_Player_Hit_Stagger.GC_Player_Hit_Stagger_C"));
 		if (!TestNotNull(TEXT("The answer tells a cut from a strike"), AnswerClass))
 		{
 			return false;

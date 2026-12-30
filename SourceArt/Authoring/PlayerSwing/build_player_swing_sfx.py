@@ -8,9 +8,10 @@
 import unreal
 
 PLAYER = '/Game/_BossFight/Player'
+CUE_FOLDER = PLAYER + '/Cues'
 SOUND_FOLDER = PLAYER + '/Audio/Swing'
 SOURCE = 'SourceArt/Generated/PlayerSwing'
-MONTAGES = [PLAYER + '/Animation/AM_Player_AttackLight_%d' % i for i in (1, 2, 3)]
+MONTAGES = [PLAYER + '/Montages/AM_Player_AttackLight_%d' % i for i in (1, 2, 3)]
 TRAIL_TRACK = 'SwordTrail'
 NOTIFY_TRACK = 'SwingSfx'
 SOCKET = 'weapon_r'
@@ -34,12 +35,12 @@ async def _import_sound(call_tool, index):
 
 def _build_cue(index, sound):
     name = 'GC_Player_Swing_Light%d' % index
-    path = PLAYER + '/' + name
+    path = CUE_FOLDER + '/' + name
     bp = unreal.load_asset(path)
     if not bp:
         factory = unreal.BlueprintFactory()
         factory.set_editor_property('parent_class', unreal.GameplayCueNotify_Burst)
-        bp = unreal.AssetToolsHelpers.get_asset_tools().create_asset(name, PLAYER, unreal.Blueprint, factory)
+        bp = unreal.AssetToolsHelpers.get_asset_tools().create_asset(name, CUE_FOLDER, unreal.Blueprint, factory)
     cdo = unreal.get_default_object(bp.generated_class())
     cdo.set_editor_property('gameplay_cue_tag', _tag('GameplayCue.Player.Swing.Light%d' % index))
     placement = unreal.GameplayCueNotify_PlacementInfo()

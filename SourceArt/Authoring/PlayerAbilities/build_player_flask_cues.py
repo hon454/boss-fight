@@ -1,9 +1,9 @@
 # Builds what the player sees and hears of a Flask drink (spec Q-090): the gulp and the heal.
-#   Player/GC_Player_Flask_Drink   GameplayCue.Player.Flask.Drink. The DRINK_TRACK notify state of AM_Player_Flask holds it from the time the
-#                                  bottle is at the mouth, once per drink. Taking it away early fades the gulp out: the montage of an interrupted
-#                                  drink closes its notify states at once.
-#   Player/GC_Player_Flask_Heal    GameplayCue.Player.Flask.Heal. UBFFlaskAbility executes it in the frame that restores the HP, at HEAL_HEIGHT
-#                                  above the centre of the capsule (HealCueHeight in DA_Player_Flask). It plays the heal effect and the heal sound together.
+#   Player/Cues/GC_Player_Flask_Drink   GameplayCue.Player.Flask.Drink. The DRINK_TRACK notify state of AM_Player_Flask holds it from the time the
+#                                       bottle is at the mouth, once per drink. Taking it away early fades the gulp out: the montage of an interrupted
+#                                       drink closes its notify states at once.
+#   Player/Cues/GC_Player_Flask_Heal    GameplayCue.Player.Flask.Heal. UBFFlaskAbility executes it in the frame that restores the HP, at HEAL_HEIGHT
+#                                       above the centre of the capsule (HealCueHeight in DA_Player_Flask). It plays the heal effect and the heal sound together.
 #   Player/Flask/NS_Player_FlaskHeal   copy of the Fab effect NS_Buff_09 with HEAL_USER as its defaults. The user chose it on 2026-12-25.
 # Run in the editor with Tools\Editor.ps1 python:
 #   exec(open(unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_dir())+'SourceArt/Authoring/PlayerAbilities/build_player_flask_cues.py', encoding='utf-8').read())
@@ -17,8 +17,9 @@ import json
 import unreal
 
 PLAYER = '/Game/_BossFight/Player'
+CUE_FOLDER = PLAYER + '/Cues'
 AUDIO = PLAYER + '/Audio/Flask'
-MONTAGE_PATH = PLAYER + '/Animation/AM_Player_Flask'
+MONTAGE_PATH = PLAYER + '/Montages/AM_Player_Flask'
 DEFINITION_PATH = PLAYER + '/Flask/DA_Player_Flask'
 
 # Files relative to the project folder. With two or more takes each gulp plays another take than the one before. The user chose one take (2026-12-25).
@@ -37,7 +38,7 @@ DRINK_TRACK = 'FlaskDrinkSfx'
 HEAL_SOUND = 'SourceArt/Generated/PlayerFlask/SW_Player_Flask_Heal.wav'
 HEAL_VOLUME = 0.792
 HEAL_HEIGHT = 15.0
-HEAL_SOURCE = '/Game/Fab/DarkSoulsFX/FX/Buff/NS_Buff_09'
+HEAL_SOURCE = '/Game/_ThirdParty/DarkSoulsFX/FX/Buff/NS_Buff_09'
 # The gold of the Flask's contents. A stronger Emissive burns the middle white on the bright arena floor.
 HEAL_USER = {'User.Color': {'r': 10.0, 'g': 5.2, 'b': 0.7, 'a': 1.0}, 'User.Emissive': {'value': 0.6}}
 
@@ -70,12 +71,12 @@ def _cue_tag(name):
 
 
 def _build_cue(name, parent, tag, member, struct, text):
-    path = PLAYER + '/' + name
+    path = CUE_FOLDER + '/' + name
     blueprint = unreal.load_asset(path) if unreal.EditorAssetLibrary.does_asset_exist(path) else None
     if not blueprint:
         factory = unreal.BlueprintFactory()
         factory.set_editor_property('parent_class', parent)
-        blueprint = unreal.AssetToolsHelpers.get_asset_tools().create_asset(name, PLAYER, unreal.Blueprint, factory)
+        blueprint = unreal.AssetToolsHelpers.get_asset_tools().create_asset(name, CUE_FOLDER, unreal.Blueprint, factory)
     cue = unreal.get_default_object(blueprint.generated_class())
     cue.set_editor_property('gameplay_cue_tag', _cue_tag(tag))
     placement = unreal.GameplayCueNotify_PlacementInfo()
@@ -122,7 +123,7 @@ async def _build_drink_metasound(call_tool, waves):
     path = AUDIO + '/' + DRINK_METASOUND
     if unreal.EditorAssetLibrary.does_asset_exist(path):
         # A loaded cue holds the old MetaSound in memory, and BuildToAsset then fails on the name. Release the cue first.
-        if unreal.EditorAssetLibrary.does_asset_exist(PLAYER + '/' + DRINK_CUE):
+        if unreal.EditorAssetLibrary.does_asset_exist(CUE_FOLDER + '/' + DRINK_CUE):
             _build_drink_cue(None)
         if not unreal.EditorAssetLibrary.delete_asset(path):
             raise RuntimeError('could not delete ' + path)

@@ -88,7 +88,7 @@ bool FBFBossCameraFadeAssetsTest::RunTest(const FString& Parameters)
 	const UClass* AnimClass = LoadClass<UAnimInstance>(nullptr, TEXT("/Game/_BossFight/Dragon/ABP_Dragon.ABP_Dragon_C"));
 	const FObjectProperty* Slot = AnimClass ? FindFProperty<FObjectProperty>(AnimClass, TEXT("CameraFadeSettings")) : nullptr;
 	const UBFBossCameraFadeSettings* Settings = Slot ? Cast<UBFBossCameraFadeSettings>(Slot->GetObjectPropertyValue_InContainer(AnimClass->GetDefaultObject())) : nullptr;
-	const USkeletalMesh* Mesh = LoadObject<USkeletalMesh>(nullptr, TEXT("/Game/Fab/UltimateDragonBoss/Meshes/SK_Dragon.SK_Dragon"));
+	const USkeletalMesh* Mesh = LoadObject<USkeletalMesh>(nullptr, TEXT("/Game/_ThirdParty/UltimateDragonBoss/Meshes/SK_Dragon.SK_Dragon"));
 	if (!TestNotNull(TEXT("ABP_Dragon has its camera fade settings"), Settings) || !TestNotNull(TEXT("The dragon's mesh loads"), Mesh))
 	{
 		return false;

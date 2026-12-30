@@ -17,8 +17,8 @@ import unreal
 DRAGON_FOLDER = '/Game/_BossFight/Dragon'
 CONTROL_RIG = 'CR_Dragon_LookAt'
 ANIM_BLUEPRINT = DRAGON_FOLDER + '/ABP_Dragon'
-SKELETON = '/Game/Fab/UltimateDragonBoss/Meshes/SK_Dragon_Skeleton'
-MESH = '/Game/Fab/UltimateDragonBoss/Meshes/SK_Dragon'
+SKELETON = '/Game/_ThirdParty/UltimateDragonBoss/Meshes/SK_Dragon_Skeleton'
+MESH = '/Game/_ThirdParty/UltimateDragonBoss/Meshes/SK_Dragon'
 # Root to tip. Each bone aims the head's forward direction at the target with its own weight.
 CHAIN = ['Neck_01', 'Neck_02', 'Neck_03', 'Head']
 WEIGHT_VARIABLES = ['W0', 'W1', 'W2', 'W3']
@@ -173,25 +173,6 @@ def build_lookat_control_rig():
     }
 
 
-# Trial settings for the 2026-12-10 night: each variant differs from the base on one axis only. Not a decision.
-TRIAL_FOLDER = DRAGON_FOLDER + '/Trial/LookAt'
-TRIAL_BASE = {
-    'yaw_limit': 70.0, 'pitch_up_limit': 25.0, 'pitch_down_limit': 35.0, 'beyond': 'HOLD_AT_LIMIT',
-    'follow_speed': 120.0, 'alpha_blend': 0.3, 'pivot': 'Head', 'target_offset': (0.0, 0.0, 60.0), 'aim_distance': 3000.0,
-    'shares': [0.15, 0.25, 0.25, 0.35],
-}
-TRIAL_VARIANTS = {
-    'Base': {},
-    'ShareHead': {'shares': [0.05, 0.1, 0.15, 0.7]},
-    'ShareNeck': {'shares': [0.35, 0.3, 0.2, 0.15]},
-    'Yaw45': {'yaw_limit': 45.0},
-    'Yaw100': {'yaw_limit': 100.0},
-    'Speed60': {'follow_speed': 60.0},
-    'Speed360': {'follow_speed': 360.0},
-    'Return': {'beyond': 'RETURN_FORWARD'},
-}
-
-
 # The look between attacks (spec Q-093). PIVOT, SHARES and AIM_DISTANCE are the fireball's (FIRE_LOOK_AT in build_dragon_patterns_phase1.py).
 # The head turns 67 degrees at most: the yaw limit by the weight.
 # The 200 deg/s of max_turn is the fireball's follow speed, the fastest look-at the user has approved.
@@ -260,17 +241,6 @@ async def build_watch_settings(call_tool):
     if slot != asset:
         raise RuntimeError('ABP_Dragon lost its WatchSettings: %s' % slot)
     return {'asset': asset.get_path_name(), 'saved': saved, 'compiled': compiled, 'anim_blueprint_saved': unreal.EditorAssetLibrary.save_loaded_asset(blueprint, False)}
-
-
-def build_lookat_trial_settings():
-    made = {}
-    for variant, overrides in TRIAL_VARIANTS.items():
-        values = dict(TRIAL_BASE, **overrides)
-        name = 'DA_Dragon_LookAt_' + variant
-        asset = _settings_asset(TRIAL_FOLDER, name, unreal.BFBossLookAtSettings)
-        _set_look_at(asset, values)
-        made[variant] = {'path': asset.get_path_name(), 'saved': unreal.EditorAssetLibrary.save_loaded_asset(asset, False)}
-    return made
 
 
 def _pin(node_ref, index, direction):

@@ -12,7 +12,7 @@
 import unreal
 
 EAL = unreal.EditorAssetLibrary
-CLIPS = '/Game/Fab/UltimateDragonBoss/Animations/AS_Dragon_'
+CLIPS = '/Game/_ThirdParty/UltimateDragonBoss/Animations/AS_Dragon_'
 MONTAGES = '/Game/_BossFight/Dragon/Montages'
 # clip, blend in (s), auto blend out. Death has none: the montage stops on its last pose.
 # Stand has no blend in (spec Q-075, 2026-12-25): a retry stops the last montage at once, so a blend would show the standing base pose.

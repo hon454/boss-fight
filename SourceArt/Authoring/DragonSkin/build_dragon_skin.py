@@ -6,7 +6,7 @@
 #      python SourceArt/Authoring/DragonSkin/make_dragon_wounds.py
 #   3. the exec line again, then: result = build_dragon_skin()
 # To change only the values of the material, run step 3 with build_dragon_skin(textures=False). A list of names imports only those textures.
-# The pictures between the steps stay in context/out/build_dragon_skin/. Content/Fab/UltimateDragonBoss stays as it is.
+# The pictures between the steps stay in context/out/build_dragon_skin/. Content/_ThirdParty/UltimateDragonBoss stays as it is.
 # The skin of M_Dragon: stains on the color, then brightness, then tiled detail for close range by the part of the body. The tiles have no
 # scales, because a tile repeats. The scales are in the textures: SCALE_LOOK in make_dragon_skin_textures.py sets how strong they are, then
 # steps 2 and 3. The wings are Two Sided Foliage, so light shines through.
@@ -25,8 +25,8 @@ import unreal
 
 exec(open(unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_dir()) + 'SourceArt/Authoring/DragonCameraFade/build_dragon_camera_fade.py', encoding='utf-8').read())
 
-SKIN_MESH = '/Game/Fab/UltimateDragonBoss/Meshes/SK_Dragon'
-SKIN_SOURCE = '/Game/Fab/UltimateDragonBoss/Textures/'
+SKIN_MESH = '/Game/_ThirdParty/UltimateDragonBoss/Meshes/SK_Dragon'
+SKIN_SOURCE = '/Game/_ThirdParty/UltimateDragonBoss/Textures/'
 SKIN_TEXTURES = '/Game/_BossFight/Dragon/Textures'
 SKIN_OUTPUT = unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_dir()) + 'context/out/build_dragon_skin/'
 SKIN_PARTS = ('Body', 'Wing')

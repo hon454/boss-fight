@@ -11,7 +11,7 @@ import unreal
 ROOT = unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_dir())
 FOLDER = '/Game/_BossFight/Dragon/ClawTrail'
 MASKS = ROOT + 'SourceArt/Generated/ClawTrail'
-MESH = '/Game/Fab/UltimateDragonBoss/Meshes/SK_Dragon'
+MESH = '/Game/_ThirdParty/UltimateDragonBoss/Meshes/SK_Dragon'
 BLUEPRINT = '/Game/_BossFight/Dragon/BP_Dragon'
 DATA = '/Game/_BossFight/Dragon/Data/DA_Dragon_Attack_'
 

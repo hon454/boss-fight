@@ -68,7 +68,7 @@ CLOSING_FADE_SECONDS = _HELPERS['CLOSING_FADE_SECONDS']
 # widget knows the binding set it.
 PREVIEW_LABEL = 'BUTTON'
 
-KIT = '/Game/Fab/DarkFantasyUI/'
+KIT = '/Game/_ThirdParty/DarkFantasyUI/'
 ACTIVE_LIGHT = KIT + 'Materials/SelectionLights/MI_UI_Title_ActiveLightPulse'
 LABEL_FONT = KIT + 'Fonts/FF_EBGaramond_Regular_Font'
 

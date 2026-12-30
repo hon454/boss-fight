@@ -7,7 +7,7 @@
 import unreal
 
 LEVEL = '/Game/_BossFight/Maps/Sandbox'
-SHARED = '/Game/_BossFight/Shared'
+FOOTSTEP_FOLDER = '/Game/_BossFight/Shared/Footstep'
 CUBE = '/Engine/BasicShapes/Cube'
 BASE_MATERIAL = '/Engine/BasicShapes/BasicShapeMaterial'
 FOLDER = 'FootstepZones'
@@ -18,20 +18,20 @@ LANE_WIDTH_CM = 800.0
 LANE_THICKNESS_CM = 2.0
 LANE_START_X_CM = -4000.0
 LANES = [
-    {'name': 'Stone', 'y': -3000.0, 'physical_material': SHARED + '/PM_Stone', 'color': (0.30, 0.30, 0.32)},
-    {'name': 'Dirt', 'y': -4500.0, 'physical_material': SHARED + '/PM_Dirt', 'color': (0.36, 0.24, 0.13)},
+    {'name': 'Stone', 'y': -3000.0, 'physical_material': FOOTSTEP_FOLDER + '/PM_Stone', 'color': (0.30, 0.30, 0.32)},
+    {'name': 'Dirt', 'y': -4500.0, 'physical_material': FOOTSTEP_FOLDER + '/PM_Dirt', 'color': (0.36, 0.24, 0.13)},
     {'name': 'Default', 'y': -6000.0, 'physical_material': None, 'color': (0.70, 0.70, 0.70)},
 ]
 
 
 def _material(lane):
     name = 'MI_FootstepZone_' + lane['name']
-    path = '%s/%s' % (SHARED, name)
+    path = '%s/%s' % (FOOTSTEP_FOLDER, name)
     if unreal.EditorAssetLibrary.does_asset_exist(path):
         instance = unreal.load_asset(path)
     else:
         factory = unreal.MaterialInstanceConstantFactoryNew()
-        instance = unreal.AssetToolsHelpers.get_asset_tools().create_asset(name, SHARED, unreal.MaterialInstanceConstant, factory)
+        instance = unreal.AssetToolsHelpers.get_asset_tools().create_asset(name, FOOTSTEP_FOLDER, unreal.MaterialInstanceConstant, factory)
     unreal.MaterialEditingLibrary.set_material_instance_parent(instance, unreal.load_asset(BASE_MATERIAL))
     unreal.MaterialEditingLibrary.set_material_instance_vector_parameter_value(instance, 'Color', unreal.LinearColor(*lane['color'], 1.0))
     unreal.EditorAssetLibrary.save_loaded_asset(instance, False)

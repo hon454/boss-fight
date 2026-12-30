@@ -91,7 +91,7 @@ def montage(seq, name):
     f.set_editor_property('target_skeleton', seq.get_editor_property('skeleton'))
     return AT.create_asset(name, D + '/Montages', unreal.AnimMontage, f)
 
-SKELETON = '/Game/Fab/UltimateDragonBoss/Meshes/SK_Dragon_Skeleton'
+SKELETON = '/Game/_ThirdParty/UltimateDragonBoss/Meshes/SK_Dragon_Skeleton'
 # Double tail swipe v35, authored in Blender (SourceArt/Generated/DragonTailSwipeDouble/v35). The FBX stays outside the repository.
 # v32 is v30 b with the jump of the second swing made anew (spec Q-155): the weight flies on a parabola, the legs hang, every paw lands once, and the
 # tail stays on the floor from the push to after the landing. The first swing passes just above the floor.
@@ -151,7 +151,7 @@ SWIPE_SHAPES = [('tail_01', 115.0, 'tail_02'), ('tail_02', 105.0, 'tail_03'),
                 ('tail_06', 209.0, 'None', SWIPE_BLADE_SPHERE_OFFSET)]
 
 def import_tail_swipe_double():
-    # Animation only onto the existing dragon skeleton. Nothing on the skeleton or in Content/Fab is saved.
+    # Animation only onto the existing dragon skeleton. Nothing on the skeleton or in Content/_ThirdParty is saved.
     # Re-running imports TAIL_SWIPE_FBX over the existing asset, so the montage keeps its reference.
     return import_animation(TAIL_SWIPE_FBX, 'AS_Dragon_TailSwipeDouble')
 
@@ -346,8 +346,8 @@ def build():
     # Asset names follow the clip names the user confirmed on 2026-12-11 (glossary): Skill2_1_Single is RightClawSwipe, Skill4 is
     # RightClawSlam. Only the clip and the montage of RightClawSlam are created here. Its hit windows, hit attacks and attack are in claw_slam() of
     # build_dragon_patterns_phase1.py.
-    claw_seq = copy_seq('/Game/_BossFight/Dragon/Trial/Pattern/AS_Dragon_Skill2_1_Single_RootMotion', 'AS_Dragon_RightClawSwipe_RootMotion')
-    slam_seq = copy_seq('/Game/_BossFight/Dragon/Trial/Pattern/AS_Dragon_Skill4_RootMotion', 'AS_Dragon_RightClawSlam_RootMotion')
+    claw_seq = copy_seq('/Game/_ThirdParty/UltimateDragonBoss/Animations/AS_Dragon_Skill2_1_Single', 'AS_Dragon_RightClawSwipe_RootMotion')
+    slam_seq = copy_seq('/Game/_ThirdParty/UltimateDragonBoss/Animations/AS_Dragon_Skill4', 'AS_Dragon_RightClawSlam_RootMotion')
     claw_m = montage_windows(claw_seq, 'AM_Dragon_RightClawSwipe', [(1.2, 1.6)])
     slam_m = montage(slam_seq, 'AM_Dragon_RightClawSlam')
 
@@ -516,7 +516,7 @@ def measure_left_claw_swipe(out=LEFT_CLAW_MEASURE):
     comp = unreal.AnimPoseSpaces.WORLD
     opts = unreal.AnimPoseEvaluationOptions()
     seq = EAL.load_asset(D + '/Animations/AS_Dragon_LeftClawSwipe')
-    idle = unreal.load_asset('/Game/Fab/UltimateDragonBoss/Animations/AS_Dragon_BattleReady')
+    idle = unreal.load_asset('/Game/_ThirdParty/UltimateDragonBoss/Animations/AS_Dragon_BattleReady')
     right = EAL.load_asset(D + '/Animations/AS_Dragon_RightClawSwipe_RootMotion')
     length = seq.get_play_length()
     bones = [str(b) for b in ext.get_bone_names(ext.get_anim_pose_at_time(seq, 0.0, opts))]
@@ -578,7 +578,7 @@ def measure_left_claw_slam(out=LEFT_SLAM_MEASURE):
     comp = unreal.AnimPoseSpaces.WORLD
     opts = unreal.AnimPoseEvaluationOptions()
     seq = EAL.load_asset(D + '/Animations/AS_Dragon_LeftClawSlam')
-    idle = unreal.load_asset('/Game/Fab/UltimateDragonBoss/Animations/AS_Dragon_BattleReady')
+    idle = unreal.load_asset('/Game/_ThirdParty/UltimateDragonBoss/Animations/AS_Dragon_BattleReady')
     right = EAL.load_asset(D + '/Animations/AS_Dragon_RightClawSlam_RootMotion')
     length = seq.get_play_length()
     bones = [str(b) for b in ext.get_bone_names(ext.get_anim_pose_at_time(seq, 0.0, opts))]

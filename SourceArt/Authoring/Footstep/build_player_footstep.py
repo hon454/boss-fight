@@ -12,18 +12,19 @@ import os
 
 import unreal
 
-SHARED = '/Game/_BossFight/Shared'
+FOOTSTEP_FOLDER = '/Game/_BossFight/Shared/Footstep'
 PLAYER = '/Game/_BossFight/Player'
+CUE_FOLDER = PLAYER + '/Cues'
 SOUND_FOLDER = PLAYER + '/Audio/Footstep'
 PROCESSED = 'SourceArt/Generated/PlayerFootstep/processed'
 SETTINGS = PLAYER + '/DA_Player_Footstep'
-CUE = PLAYER + '/GC_Player_Footstep'
+CUE = CUE_FOLDER + '/GC_Player_Footstep'
 CUE_TAG = 'GameplayCue.Player.Footstep'
 CHARACTER = PLAYER + '/BP_PlayerCharacter'
-CHANNEL = SHARED + '/NDC_Footstep'
-METASOUND = SHARED + '/MS_Footstep'
-ATTENUATION = SHARED + '/ATT_Footstep'
-CONCURRENCY = SHARED + '/SCON_Footstep'
+CHANNEL = FOOTSTEP_FOLDER + '/NDC_Footstep'
+METASOUND = FOOTSTEP_FOLDER + '/MS_Footstep'
+ATTENUATION = FOOTSTEP_FOLDER + '/ATT_Footstep'
+CONCURRENCY = FOOTSTEP_FOLDER + '/SCON_Footstep'
 
 SURFACES = {'Stone': 'SURFACE_TYPE1', 'Dirt': 'SURFACE_TYPE2', 'Default': 'SURFACE_TYPE_DEFAULT'}
 STRENGTHS = ('Light', 'Medium', 'Heavy')
@@ -95,7 +96,7 @@ def _create(name, folder, asset_class, factory):
 
 
 def _physical_material(name, surface):
-    material = _create(name, SHARED, unreal.PhysicalMaterial, unreal.PhysicalMaterialFactoryNew())
+    material = _create(name, FOOTSTEP_FOLDER, unreal.PhysicalMaterial, unreal.PhysicalMaterialFactoryNew())
     material.set_editor_property('surface_type', getattr(unreal.PhysicalSurface, surface))
     unreal.EditorAssetLibrary.save_loaded_asset(material, False)
     return material
@@ -115,7 +116,7 @@ def _sound_paths(layer, strength):
 
 
 def _attenuation():
-    attenuation = _create('ATT_Footstep', SHARED, unreal.SoundAttenuation, unreal.SoundAttenuationFactory())
+    attenuation = _create('ATT_Footstep', FOOTSTEP_FOLDER, unreal.SoundAttenuation, unreal.SoundAttenuationFactory())
     settings = attenuation.get_editor_property('attenuation')
     settings.set_editor_property('attenuate', True)
     settings.set_editor_property('spatialize', True)
@@ -127,7 +128,7 @@ def _attenuation():
 
 
 def _concurrency():
-    concurrency = _create('SCON_Footstep', SHARED, unreal.SoundConcurrency, unreal.SoundConcurrencyFactory())
+    concurrency = _create('SCON_Footstep', FOOTSTEP_FOLDER, unreal.SoundConcurrency, unreal.SoundConcurrencyFactory())
     settings = concurrency.get_editor_property('concurrency')
     settings.set_editor_property('max_count', MAX_FOOTSTEPS)
     settings.set_editor_property('resolution_rule', unreal.MaxConcurrentResolutionRule.STOP_OLDEST)
@@ -165,7 +166,7 @@ async def _cue(call_tool, settings):
     if not unreal.EditorAssetLibrary.does_asset_exist(CUE):
         factory = unreal.BlueprintFactory()
         factory.set_editor_property('parent_class', unreal.BFGameplayCueNotify_Footstep)
-        if not unreal.AssetToolsHelpers.get_asset_tools().create_asset('GC_Player_Footstep', PLAYER, unreal.Blueprint, factory):
+        if not unreal.AssetToolsHelpers.get_asset_tools().create_asset('GC_Player_Footstep', CUE_FOLDER, unreal.Blueprint, factory):
             raise RuntimeError('could not create ' + CUE)
     cue = unreal.load_asset(CUE)
     unreal.BlueprintEditorLibrary.compile_blueprint(cue)

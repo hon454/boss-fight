@@ -12,9 +12,9 @@ import unreal
 DRAGON_FOLDER = '/Game/_BossFight/Dragon'
 ANIM_BLUEPRINT = 'ABP_Dragon'
 BLUEPRINT = 'BP_Dragon'
-SKELETON = '/Game/Fab/UltimateDragonBoss/Meshes/SK_Dragon_Skeleton'
-MESH = '/Game/Fab/UltimateDragonBoss/Meshes/SK_Dragon'
-IDLE_CLIP = '/Game/Fab/UltimateDragonBoss/Animations/AS_Dragon_BattleReady.AS_Dragon_BattleReady'
+SKELETON = '/Game/_ThirdParty/UltimateDragonBoss/Meshes/SK_Dragon_Skeleton'
+MESH = '/Game/_ThirdParty/UltimateDragonBoss/Meshes/SK_Dragon'
+IDLE_CLIP = '/Game/_ThirdParty/UltimateDragonBoss/Animations/AS_Dragon_BattleReady.AS_Dragon_BattleReady'
 # The function of UBFBossAnimInstance that starts the standing clip over. The slot holds the clip's time still under a montage, and the attack clips
 # end on its first pose (Q-137).
 STAND_BECOME_RELEVANT = 'OnStandBecomeRelevant'

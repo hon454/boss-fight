@@ -82,7 +82,7 @@ TEXTS = {
 PREVIEW_TEXT = 'TEXT'
 PREVIEW_LABEL = 'BUTTON'
 
-KIT = '/Game/Fab/DarkFantasyUI/'
+KIT = '/Game/_ThirdParty/DarkFantasyUI/'
 ELEMENTS = KIT + 'Textures/Elements/'
 MENU_BG = KIT + 'Textures/Menu/T_UI_Menu_MenuBg'
 MENU_TITLE_SHADOW = KIT + 'Textures/Menu/T_UI_Menu_TitleShadow'

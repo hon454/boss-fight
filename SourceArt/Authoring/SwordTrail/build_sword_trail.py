@@ -24,7 +24,7 @@ FOLDER = '/Game/_BossFight/Player/FX/SwordTrail'
 TEXTURE = FOLDER + '/T_SwordTrail_Mask'
 MATERIAL = FOLDER + '/M_Player_SwordTrail'
 WEAPON = '/Game/_BossFight/Player/Data/DA_Player_Sword'
-MONTAGES = ['/Game/_BossFight/Player/Animation/AM_Player_AttackLight_%d' % i for i in (1, 2, 3)]
+MONTAGES = ['/Game/_BossFight/Player/Montages/AM_Player_AttackLight_%d' % i for i in (1, 2, 3)]
 NOTIFY_TRACK = 'SwordTrail'
 
 TIP_EXTENSION = 10.0       # cm past the blade tip, set by the user in play 2026-12-17; hits keep the sweep shape

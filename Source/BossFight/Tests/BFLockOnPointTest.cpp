@@ -11,7 +11,7 @@
 
 namespace BFLockOnPointTestData
 {
-	const TCHAR* DragonMeshPath = TEXT("/Game/Fab/UltimateDragonBoss/Meshes/SK_Dragon.SK_Dragon");
+	const TCHAR* DragonMeshPath = TEXT("/Game/_ThirdParty/UltimateDragonBoss/Meshes/SK_Dragon.SK_Dragon");
 	const FName HeadBone(TEXT("Head"));
 	const FName MissingBone(TEXT("BF_NoSuchBone"));
 	constexpr float BoneTolerance = 0.1f;

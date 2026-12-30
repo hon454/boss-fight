@@ -20,7 +20,7 @@
 import unreal
 
 ANIM_BLUEPRINT = '/Game/_BossFight/Dragon/ABP_Dragon'
-OPEN_CLIP = '/Game/Fab/UltimateDragonBoss/Animations/AS_Dragon_Equip.AS_Dragon_Equip'
+OPEN_CLIP = '/Game/_ThirdParty/UltimateDragonBoss/Animations/AS_Dragon_Equip.AS_Dragon_Equip'
 # The clip's eyes are fully open from here on.
 OPEN_SECONDS = 2.0
 # The skeleton spells Dwon.
@@ -28,7 +28,7 @@ EYELIDS = ('Eyelid_Up_r', 'Eyelid_Dwon_r', 'Eyelid_Up_l', 'Eyelid_Dwon_l')
 EYES = ('Eye_r', 'Eye_l')
 # The way the pupil points in the eye bone's space, measured on the mesh of the eyeball (a sphere about the bone), and the roll about it in degrees.
 PUPIL_ROLLS = {'Eye_r': ((-0.315, -0.949, -0.006), 105.0), 'Eye_l': ((0.24, 0.97, -0.006), -105.0)}
-MESH = '/Game/Fab/UltimateDragonBoss/Meshes/SK_Dragon'
+MESH = '/Game/_ThirdParty/UltimateDragonBoss/Meshes/SK_Dragon'
 CHEST = ('UpperChest_l', 'UpperChest_r')
 OPEN_SOURCE = 'EyesOpenAlpha'
 LOOK_SOURCE = 'EyeLookRotation'

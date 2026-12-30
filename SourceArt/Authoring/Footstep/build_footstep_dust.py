@@ -1,4 +1,4 @@
-# Builds the footstep dust copies in Content/_BossFight/Shared from the Niagara examples. Content/Fab stays untouched.
+# Builds the footstep dust copies in Content/_BossFight/Shared/Footstep from the Niagara examples. Content/_ThirdParty stays untouched.
 # Run in the editor with Tools\Editor.ps1 python:
 #   exec(open(unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_dir())+'SourceArt/Authoring/Footstep/build_footstep_dust.py', encoding='utf-8').read())
 #   result = await build_footstep_dust(call_tool)
@@ -29,10 +29,10 @@ import build_dragon_roar_fx as roar
 
 importlib.reload(roar)
 
-FAB_CHANNEL = '/Game/Fab/NiagaraExamples/FX_NDC/NDC_Footsteps'
-FAB_SYSTEM = '/Game/Fab/NiagaraExamples/FX_NDC/NS_NDC_Footsteps'
-CHANNEL = '/Game/_BossFight/Shared/NDC_Footstep'
-SYSTEM = '/Game/_BossFight/Shared/NS_Footstep_Dust'
+FAB_CHANNEL = '/Game/_ThirdParty/NiagaraExamples/FX_NDC/NDC_Footsteps'
+FAB_SYSTEM = '/Game/_ThirdParty/NiagaraExamples/FX_NDC/NS_NDC_Footsteps'
+CHANNEL = '/Game/_BossFight/Shared/Footstep/NDC_Footstep'
+SYSTEM = '/Game/_BossFight/Shared/Footstep/NS_Footstep_Dust'
 
 # --- Dust at scale 1. A puff starts at StartFraction of its way from the foot and glides to its place, which lies between RimFrom and 1 of
 # Spread. It is half as high as wide, and Size is its height. Lowest is the part of Size, Spread and Opacity that is left at scale 0.

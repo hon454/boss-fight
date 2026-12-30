@@ -27,9 +27,9 @@ FOLDER = '/Game/_BossFight/Shared/FX/Blood'
 COLORS = {'Dark': (0.013, 0.0002, 0.0002), 'Bright': (0.085, 0.0014, 0.0012)}
 # Texture, channel of the mask, cells across, and how hard the edge is: 1 is the texture as it is.
 SHEETS = {
-    'Puff': ('/Game/Fab/DragonAndFlameFX/Texture/T_Smoke_01', 'A', 4, 1.0),
-    'Splash': ('/Game/Fab/DarkSoulsFX/Texture/T_WaterSplash2x2', 'R', 2, 3.0),
-    'Spray': ('/Game/Fab/ArrowTrail/Texture/T_WaterSpark', 'A', 4, 1.5),
+    'Puff': ('/Game/_ThirdParty/DragonAndFlameFX/Texture/T_Smoke_01', 'A', 4, 1.0),
+    'Splash': ('/Game/_ThirdParty/DarkSoulsFX/Texture/T_WaterSplash2x2', 'R', 2, 3.0),
+    'Spray': ('/Game/_ThirdParty/ArrowTrail/Texture/T_WaterSpark', 'A', 4, 1.5),
 }
 # Count particles start within Spread cm (along the cut, across it, up) and fly at Speed (the least and the most, cm/s) along the cut, up to
 # Cone away from it: 1 is 45 degrees. Lift is added upwards. Size is the width and the length in cm, Grow what the size is multiplied by over
