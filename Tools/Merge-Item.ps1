@@ -4,7 +4,7 @@
   then frees its work worktree and deletes the branch.
 
 .DESCRIPTION
-  The script refuses unless all of these hold (docs/developing/workspaces.md, "병합"):
+  The script refuses unless all of these hold (docs/developing/workspaces.md, the section on merging):
   1. The main workspace has the target branch (main) checked out.
   2. No other merge runs (lock file in the git common dir).
   3. No editor has the main workspace's .uproject open.
@@ -28,6 +28,28 @@
      Shipping compile that ended with exit 0.
   10. The squash would apply cleanly: git merge-tree finds no conflict, and the main workspace has no local
      change or untracked file at a path the squash writes.
+  When Content is a submodule, these must hold too:
+  11. The worktree's Content is clean, on its branch item/<Q-NNN>, and on the commit that the branch points at.
+  12. The test record names that same Content commit.
+  13. The main workspace's Content is on its branch main, clean, and on the commit main points at. It may be further along
+      only when this item's own merge stopped halfway (see below) and the branch's Content contains that commit.
+  14. The main workspace's Content can be fast-forwarded to the branch's Content commit. When it cannot, another item landed
+      first: merge the Content commit that main points at into the item's Content, commit the new pointer, merge main,
+      test again. That order would drop the item's own assets when its merge was undone: its Content commit is then in the
+      history of main's Content already, without its files. The script refuses such an item and says so instead.
+  15. Both clones use the shared LFS folder, and it holds every LFS file of that commit, whole.
+  The script then first fast-forwards the main workspace's Content (commits come from the worktree by path, nothing is pushed
+  or downloaded) and squashes main after that. When the squash or the commit fails (exit 4), fix the cause and run the
+  script again: it goes on from there. Staged changes are accepted then only when they are exactly this squash.
+  At the end main's pointer and the main workspace's Content must be the same commit.
+  Right before it moves that Content the script writes a merge record (bossfight-merge-content.json in the git common dir:
+  item, branch, the pointer before the move, the new commit, the time). It deletes the record after that last check.
+  A record that is left means a merge that stopped halfway. Only its item goes on then, also with new commits on its branch;
+  every other item is refused. When Content is ahead of main's pointer and there is no record, every item is refused.
+  The branch main of the main workspace's Content counts as well as its HEAD: git submodule update takes only HEAD back.
+  The same holds when somebody committed the item's Content pointer on main by hand. The item then lands under the usual
+  conditions. When the merge ended, or nothing of the item is left in the Content that main points at, the record is old:
+  the script says so and deletes it.
   After the squash commit the script checks that main's tree equals the branch's tree, apart from the
   documents main changed since the branch point. Only then it
   detaches the worktree at main and deletes the branch with -D (a squash merge leaves the branch unmerged
@@ -71,9 +93,21 @@ $branch = $BranchPrefix + $id
 $guarded = @('Content', 'Config', 'Source', 'Plugins', 'BossFight.uproject')
 $problems = New-Object System.Collections.ArrayList
 $docDrift = @()
+$content = Test-BFContentSubmodule -Workspace $MainWorkspace
+$branchPin = $null
+$resume = $false
+$record = $null
 function Test-BFDocPath([string]$p) { return ($p.StartsWith('docs/') -or $p.EndsWith('.md')) }
 function Add-Problem([string]$m) { [void]$problems.Add($m); Write-Host ("  FAIL  " + $m) }
 function Add-Pass([string]$m) { Write-Host ("  ok    " + $m) }
+function Test-ContentTaken {
+    # Does the branch's Content have the commit that the target branch points at?
+    $w = $all | Where-Object { $_.Branch -eq $branch } | Select-Object -First 1
+    $theirs = Get-BFContentPin -Repo $MainWorkspace -Commit "refs/heads/$TargetBranch"
+    $ours = Get-BFContentPin -Repo $MainWorkspace -Commit "refs/heads/$branch"
+    return ($w -and $theirs -and $ours -and (Test-BFContentClone -Workspace $w.Path) -and (Test-BFContentAncestor -Workspace $w.Path -Also $MainWorkspace -Commit $theirs -Of $ours))
+}
+function Add-Guide([string[]]$lines) { foreach ($l in $lines) { Write-Host ("        " + $l) } }
 
 # Lock.
 $commonDir = @(Invoke-BFGit -Repo $MainWorkspace -GitArgs @('rev-parse', '--git-common-dir'))[0]
@@ -91,6 +125,7 @@ try {
 
 try {
     Write-Host ("Pre-merge checks: {0} -> {1} in {2}" -f $branch, $TargetBranch, $MainWorkspace)
+    if ($content) { $record = Resolve-BFMergeRecord -MainWorkspace $MainWorkspace -TargetBranch $TargetBranch -DryRun:$DryRun }
 
     # 1. Main workspace on the target branch.
     if ($all[0].Branch -ne $TargetBranch) { Add-Problem ("main workspace is on '{0}', not '{1}'" -f $all[0].Branch, $TargetBranch) }
@@ -106,9 +141,28 @@ try {
 
     # 4. Main workspace changes.
     $staged = @(Invoke-BFGit -Repo $MainWorkspace -GitArgs @('diff', '--cached', '--name-only'))
-    if ($staged.Count -gt 0) { Add-Problem ("main workspace has staged changes: {0}" -f ($staged -join ', ')) }
+    if ($content -and $staged.Count -gt 0) {
+        # A squash of this branch that was staged but not committed is finished instead of refused.
+        $index = @(Invoke-BFGit -Repo $MainWorkspace -GitArgs @('write-tree') -AllowFail)
+        if ($global:BFLastGitExit -eq 0) {
+            $squash = @(Invoke-BFGit -Repo $MainWorkspace -GitArgs @('merge-tree', '--write-tree', '--name-only', '--no-messages', $TargetBranch, $branch) -AllowFail)
+            $resume = ($global:BFLastGitExit -eq 0 -and $squash[0] -eq $index[0])
+        }
+    }
+    if ($resume) { Add-Pass 'the staged changes are exactly the squash of this branch (an interrupted merge); the script will commit them' }
+    elseif ($staged.Count -gt 0) {
+        Add-Problem ("main workspace has staged changes: {0}" -f ($staged -join ', '))
+        if ($record -and $record.Branch -ieq $branch) {
+            Add-Guide ("The merge of $branch stopped halfway, so they can be the squash of an older state of the branch. Do not reset. Ask the user first. " +
+                'When the user agrees, take the staged files out in the way docs/developing/workspaces.md gives, then run this script again.')
+        }
+    }
     else { Add-Pass 'no staged changes in main workspace' }
     $assetDirty = @(Invoke-BFGit -Repo $MainWorkspace -GitArgs (@('status', '--porcelain', '--untracked-files=all', '--') + $guarded))
+    if ($content) {
+        # Content itself is judged below. After an interrupted merge, entries that are only staged belong to the squash.
+        $assetDirty = @($assetDirty | Where-Object { $_.Substring(3) -cne 'Content' -and -not ($resume -and $_[1] -eq ' ') })
+    }
     if ($assetDirty.Count -gt 0) { Add-Problem ("main workspace has asset or code changes: {0}" -f (($assetDirty | Select-Object -First 10) -join '; ')) }
     else { Add-Pass 'no asset or code changes in main workspace' }
     $otherDirty = @(Invoke-BFGit -Repo $MainWorkspace -GitArgs @('status', '--porcelain', '--untracked-files=no'))
@@ -130,6 +184,9 @@ try {
             if ($nonDoc.Count -eq 0) {
                 $docDrift = $drift
                 Add-Pass ("{0} changed only documents since the branch point ({1} file(s)); the squash merges them 3-way" -f $TargetBranch, $drift.Count)
+            } elseif ($content -and $nonDoc -contains 'Content' -and -not (Test-ContentTaken)) {
+                # git merge main first would end in a conflict of the pointers, or leave Content behind the new one.
+                Add-Problem ("{0} changed code, assets, Config or Tools since the branch point ({1}), and Content is among them. Content comes first, as the Content lines below say (the order is in docs/developing/workspaces.md). Merge {0} into {2} only after that, build, test, then retry." -f $TargetBranch, (($nonDoc | Select-Object -First 5) -join ', '), $branch)
             } else {
                 Add-Problem ("{0} changed code, assets, Config or Tools since the branch point ({1}). Merge {0} into {2} in its worktree, build, test, then retry." -f $TargetBranch, (($nonDoc | Select-Object -First 5) -join ', '), $branch)
             }
@@ -146,6 +203,7 @@ try {
 
     # 7. The branch's worktree.
     $wt = $all | Where-Object { $_.Branch -eq $branch } | Select-Object -First 1
+    $rec = $null
     if ($wt) {
         $tracked = @(Invoke-BFGit -Repo $wt.Path -GitArgs @('status', '--porcelain', '--untracked-files=no'))
         $untracked = @(Invoke-BFGit -Repo $wt.Path -GitArgs (@('status', '--porcelain', '--untracked-files=all', '--') + $guarded) | Where-Object { $_.StartsWith('?? ') })
@@ -193,6 +251,92 @@ try {
         }
     }
 
+    # 11-15. Content as a submodule.
+    if ($wt) {
+        $branchPin = Get-BFContentPin -Repo $MainWorkspace -Commit "refs/heads/$branch"
+        if ([bool]$branchPin -ne $content) { Add-Problem ("Content is a submodule on only one of {0} and {1}. This script does not merge that change." -f $TargetBranch, $branch) }
+    }
+    if ($content -and $wt -and $branchPin) {
+        $pinText = Format-BFHash $branchPin
+        $wtState = Get-BFContentState -Workspace $wt.Path
+        $wtBad = @(Get-BFContentProblems -State $wtState -ExpectBranch $branch)
+        foreach ($p in $wtBad) { Add-Problem $p }
+        if ($wtState.HasClone -and $wtState.Branch -cne $branch) {
+            $contentTip = Get-BFContentBranchTip -Workspace $wt.Path -Branch $branch
+            if (-not $contentTip) { Add-Problem ("{0}\Content has no branch {1}" -f $wt.Path, $branch) }
+            elseif ($contentTip -ne $branchPin) { Add-Problem ("{0} in {1}\Content is at {2}, but the branch points at Content commit {3}" -f $branch, $wt.Path, (Format-BFHash $contentTip), $pinText) }
+        }
+        Add-Guide @(Get-BFContentGuides -State $wtState -MainWorkspace $MainWorkspace -ExpectBranch $branch)
+        if ($wtState.HasClone -and -not $wtState.LfsShared) { Add-Guide 'Run Tools\Set-ContentConfig.ps1.' }
+        if ($wtBad.Count -eq 0) { Add-Pass ("{0}\Content is clean, on {1} at {2}" -f $wt.Path, $branch, $pinText) }
+
+        if ($rec) {
+            $tested = Get-BFProp (Get-BFProp $rec 'content') 'commit'
+            if ($tested -ne $branchPin) { Add-Problem ("test record {0} is for Content commit {1}, but the branch points at {2}. Run Tools\Run-Tests.ps1 again." -f $recFile, (Format-BFHash $tested), $pinText) }
+            else { Add-Pass ("the tests ran on Content commit {0}" -f $pinText) }
+        }
+
+        $mainState = Get-BFContentState -Workspace $MainWorkspace
+        $mainBad = @(Get-BFContentProblems -State $mainState -IgnoreMismatch -ExpectBranch $script:BFContentMain)
+        foreach ($p in $mainBad) { Add-Problem $p }
+        if ($mainState.HasClone -and -not $mainState.LfsShared) { Add-Guide 'Run Tools\Set-ContentConfig.ps1.' }
+        if ($mainState.HasClone -and $mainState.Head -and $wtState.HasClone) {
+            $forward = Test-BFContentAncestor -Workspace $wt.Path -Also $MainWorkspace -Commit $mainState.Head -Of $branchPin
+            $taken = Get-BFContentTakenBack -MainWorkspace $MainWorkspace -Workspace $wt.Path -TargetBranch $TargetBranch -Branch $branch
+            $goesOn = $true
+            $guide = ($mainState.Branch -cne $script:BFContentMain)
+            $known = $record
+            if ($record -and $record.Branch -ine $branch) {
+                # Also when Content's HEAD is on the commit main points at: the commit of that merge is then on Content's main,
+                # or main got its pointer without its code.
+                $goesOn = $false
+                Add-Problem ("{0}. {1} is on {2} and {3} points at {4}. Finish that merge first." -f (Get-BFMergeRecordText $record), $mainState.Path, (Format-BFHash $mainState.Head), $TargetBranch, (Format-BFHash $mainState.Pinned))
+                $guide = ($guide -or -not $mainState.Matches)
+                if (-not $guide -or -not (Test-BFContentAncestor -Workspace $MainWorkspace -Commit $mainState.Pinned -Of $mainState.Head)) { Add-Guide @(Get-BFMergeRecordGuide $record) }
+            } elseif (-not $mainState.Matches) {
+                # Content that is further along than main points at has not landed. Only the item whose merge moved it there may
+                # go on: under any other item those assets would land without the code that belongs to them.
+                $goesOn = $false
+                $guide = $true
+                $known = $null
+                $on = Format-BFHash $mainState.Head
+                $ahead = ((Get-BFContentDirection -Workspace $MainWorkspace -Also $wt.Path -Head $mainState.Head -Pin $mainState.Pinned) -eq 'ahead')
+                if (-not $ahead) {
+                    Add-Problem ("{0} is on {1}, but {2} points at {3}, and {1} is not ahead of that commit" -f $mainState.Path, $on, $TargetBranch, (Format-BFHash $mainState.Pinned))
+                } elseif (-not $record) {
+                    Add-Problem ("{0} is on {1}, ahead of {2} that {3} points at, and no merge left a record. Nobody knows who moved it, so no item can be merged." -f $mainState.Path, $on, (Format-BFHash $mainState.Pinned), $TargetBranch)
+                } elseif (-not (Test-BFContentAncestor -Workspace $wt.Path -Also $MainWorkspace -Commit $mainState.Head -Of $record.To)) {
+                    Add-Problem ("{0} is on {1}, but the merge of {2} that stopped halfway moved it to {3}. Nobody knows who moved it on, so no item can be merged." -f $mainState.Path, $on, $branch, (Format-BFHash $record.To))
+                } elseif (-not $forward) {
+                    $guide = $false
+                    Add-Problem ("{0} is on {1}, where the merge of {2} that stopped halfway moved it, but the branch's Content commit {3} does not contain that commit" -f $mainState.Path, $on, $branch, $pinText)
+                    Add-Guide ("Take it back into the branch: git -C {0} fetch {1} {2}, then git -C {0} merge {3}, then commit the new pointer and test again. Only when the item is given up: undo its merge in the order of docs/developing/workspaces.md." -f $wtState.Path, $mainState.Path, $script:BFContentMain, $mainState.Head)
+                } else {
+                    $goesOn = $true
+                    $guide = ($mainState.Branch -cne $script:BFContentMain)
+                    $known = $record
+                    Write-Host ("  note  {0} is already on {1} (an interrupted merge of {2}); the script goes on from there" -f $mainState.Path, $on, $branch)
+                }
+            } elseif ($taken) {
+                $goesOn = $false
+                Add-Problem ("Content commit {0} of {1} is already in the history of {2} that {3} points at, but {4} file(s) are not there as the item left them (first: {5}). No other item landed first: the merge of this item was undone, or only its Content landed and was changed after that." -f (Format-BFHash $taken.Commit), $branch, (Format-BFHash $mainState.Pinned), $TargetBranch, $taken.Paths.Count, $taken.Paths[0])
+                Add-Guide 'Do not only take the Content of main into the branch: the assets of the item would be gone, and its code would land without them. To land the item after all, bring the assets back in a new Content commit, in the order of docs/developing/workspaces.md. When the files are of another item, or shall stay away, ask the user.'
+            } elseif (-not $forward) {
+                Add-Problem (("{0} is on {1} and cannot be fast-forwarded to {2}: another item changed Content first. In {3}: " +
+                    "(1) git -C Content fetch {0} {4}, then git -C Content merge {5}; (2) git add Content and commit the new pointer; (3) git merge {6}. " +
+                    "Then run Tools\Run-Tests.ps1 again and retry.") -f $mainState.Path, (Format-BFHash $mainState.Head), $pinText, $wt.Path, $script:BFContentMain, $mainState.Pinned, $TargetBranch)
+            }
+            if ($guide) { Add-Guide @(Get-BFContentGuides -State $mainState -MainWorkspace $MainWorkspace -ExpectBranch $script:BFContentMain -Record $known) }
+            if ($record -and $record.State -eq 'pointer' -and $goesOn) { Write-Host ("  note  {0}; the script lands the rest of it" -f (Get-BFMergeRecordText $record)) }
+            if ($goesOn -and $forward -and $mainBad.Count -eq 0) { Add-Pass ("{0} can be fast-forwarded to {1}" -f $mainState.Path, $pinText) }
+        }
+        if ($wtBad.Count -eq 0) {
+            $noLfs = @(Get-BFContentMissingLfs -Workspace $wt.Path -Commit $branchPin)
+            if ($noLfs.Count -gt 0) { Add-Problem ("{0} LFS file(s) of Content commit {1} are missing or damaged in {2} (first: {3})" -f $noLfs.Count, $pinText, (Get-BFContentLfsRoot), $noLfs[0]) }
+            else { Add-Pass 'the shared LFS folder holds every LFS file of that commit' }
+        }
+    }
+
     # 10. Would the squash apply? Predict it instead of letting git stop halfway.
     if ($problems.Count -eq 0) {
         $mt = @(Invoke-BFGit -Repo $MainWorkspace -GitArgs @('merge-tree', '--write-tree', '--name-only', '--no-messages', $TargetBranch, $branch) -AllowFail)
@@ -202,7 +346,8 @@ try {
             Add-Problem ("git merge-tree failed: {0}" -f $global:BFLastGitError)
         } else {
             $writes = @(Invoke-BFGit -Repo $MainWorkspace -GitArgs @('diff', '--name-only', $TargetBranch, $mt[0]))
-            $local = @(Invoke-BFGit -Repo $MainWorkspace -GitArgs @('status', '--porcelain', '--untracked-files=all') | ForEach-Object {
+            $local = @(Invoke-BFGit -Repo $MainWorkspace -GitArgs @('status', '--porcelain', '--untracked-files=all') |
+                Where-Object { -not ($content -and ($_.Substring(3) -ceq 'Content' -or ($resume -and $_[1] -eq ' '))) } | ForEach-Object {
                 $p = $_.Substring(3); if ($p.Contains(' -> ')) { $p = $p.Substring($p.IndexOf(' -> ') + 4) }; $p.Trim('"') })
             $clash = @($local | Where-Object { $writes -contains $_ })
             if ($clash.Count -gt 0) {
@@ -219,18 +364,45 @@ try {
     Write-Host ("Mergeable. {0} file(s) change." -f $files.Count)
     if ($DryRun) { $files | Select-Object -First 40 | ForEach-Object { Write-Host "  $_" }; Write-Host 'Dry run: nothing merged.'; exit 0 }
 
+    # Content first, only by fast-forward. If main fails after this, the next run finds Content already there.
+    $retry = ''
+    if ($content) {
+        $retry = " $($mainState.Path) is already on the item's commit. Fix the cause, then run this script again: it goes on from here. Until then, name the paths of every commit on $TargetBranch (git commit -- <path>): git commit -a would take the Content pointer along."
+        try {
+            Copy-BFContentCommit -From $wt.Path -To $MainWorkspace -Branch $branch -Commit $branchPin
+            # Written before the move, so that a move is never without a record. The first pointer stays when the item goes on.
+            if ($mainState.Head -ne $branchPin) {
+                $from = if ($record -and $record.From) { $record.From } else { $mainState.Pinned }
+                Write-BFMergeRecord -MainWorkspace $MainWorkspace -Item $id -Branch $branch -From $from -To $branchPin
+            }
+            $null = Invoke-BFContentGit -Workspace $MainWorkspace -GitArgs @('merge', '--ff-only', $branchPin)
+            $now = @(Invoke-BFContentGit -Workspace $MainWorkspace -GitArgs @('rev-parse', 'HEAD'))[0]
+            if ($now -ne $branchPin) { throw "Content is on $now after the fast-forward." }
+        } catch {
+            [Console]::Error.WriteLine($_.Exception.Message)
+            # When Content did not move, there is nothing to go on from.
+            $left = Get-BFMergeRecord -MainWorkspace $MainWorkspace -TargetBranch $TargetBranch
+            if ($left -and -not $left.Live) { Remove-Item -LiteralPath $left.Path }
+            Exit-BF ("{0} could not be fast-forwarded to {1}. {2} got no commit. {3}" -f $mainState.Path, $branchPin, $TargetBranch, (Get-BFContentStand -Workspace $MainWorkspace)) 4
+        }
+        Write-Host ("Content: {0} is on {1}" -f $mainState.Path, $pinText)
+    }
+
     # Squash merge and commit.
-    Invoke-BFGit -Repo $MainWorkspace -GitArgs @('merge', '--squash', $branch) -AllowFail | Out-Null
+    if ($resume) { Write-Host 'The squash is staged already.'; $global:BFLastGitExit = 0 }
+    else { Invoke-BFGit -Repo $MainWorkspace -GitArgs @('merge', '--squash', $branch) -AllowFail | Out-Null }
     if ($global:BFLastGitExit -ne 0) {
         $gitErr = $global:BFLastGitError
         $left = @(Invoke-BFGit -Repo $MainWorkspace -GitArgs @('diff', '--cached', '--name-only')) + @(Invoke-BFGit -Repo $MainWorkspace -GitArgs @('ls-files', '-u'))
         [Console]::Error.WriteLine($gitErr)
+        if ($left.Count -eq 0 -and $content) { Exit-BF ("git refused the squash of {0}; {1} was not changed.{2}" -f $branch, $TargetBranch, $retry) 4 }
         if ($left.Count -eq 0) { Exit-BF ("git refused the squash of {0}; nothing was changed. Fix the cause above, then retry." -f $branch) 4 }
         Exit-BF ("git stopped the squash of {0} halfway; {1} is left with staged or conflicted files. Do not reset without asking the user." -f $branch, $MainWorkspace) 4
     }
     Invoke-BFGit -Repo $MainWorkspace -GitArgs @('commit', '-F', $MessageFile) -AllowFail | Out-Null
     if ($global:BFLastGitExit -ne 0) {
         [Console]::Error.WriteLine($global:BFLastGitError)
+        if ($content) { Exit-BF ("The squash of {0} is staged in {1} but the commit failed.{2} Do not reset without asking the user." -f $branch, $MainWorkspace, $retry) 4 }
         Exit-BF ("The squash of {0} is staged in {1} but the commit failed. Fix the cause, then finish it with: git -C {1} commit -F <message file>. Do not reset without asking the user." -f $branch, $MainWorkspace) 4
     }
     $head = @(Invoke-BFGit -Repo $MainWorkspace -GitArgs @('rev-parse', '--short', 'HEAD'))[0]
@@ -244,6 +416,16 @@ try {
         exit 4
     }
     if ($diffAfter.Count -gt 0) { Write-Host ("Trees differ only in documents {0} changed since the branch point: {1}" -f $TargetBranch, ($diffAfter -join ', ')) }
+    if ($content) {
+        $after = @(Get-BFContentProblems -State (Get-BFContentState -Workspace $MainWorkspace) -ExpectBranch $script:BFContentMain)
+        if ($after.Count -gt 0) {
+            Write-Warning ("After the merge: {0}. Kept the branch and the worktree as they are." -f ($after -join '; '))
+            exit 4
+        }
+        $done = Get-BFMergeRecordPath -MainWorkspace $MainWorkspace
+        if (Test-Path -LiteralPath $done) { Remove-Item -LiteralPath $done }
+        Write-Host ("{0} points at Content commit {1}, and the main workspace's Content is on it." -f $TargetBranch, $pinText)
+    }
     if ($KeepBranch) { Write-Host 'Kept the branch (-KeepBranch).'; exit 0 }
 
     # Free the worktree, then delete the branch.
@@ -252,17 +434,30 @@ try {
         if ($wtEditor.Count -gt 0) {
             # The editor may stay open when the switch to main changes no file it reads.
             $changes = @(Get-BFEditorFileChanges -Repo $wt.Path -From 'HEAD' -To $TargetBranch)
+            if ($changes.Count -gt 0 -and $content) {
+                Write-Warning ("An editor has {0} open (PID {1}) and the switch to {2} changes {3} file(s) it reads. Close it, then run: Tools\Release-Item.ps1 -Item {4}" -f $wt.Path, $wtEditor[0].ProcessId, $TargetBranch, $changes.Count, $id)
+                exit 0
+            }
             if ($changes.Count -gt 0) {
                 Write-Warning ("An editor has {0} open (PID {1}) and the switch to {2} changes {3} file(s) it reads. Close it, then run: git -C {0} switch --detach {2}; git branch -D {4}" -f $wt.Path, $wtEditor[0].ProcessId, $TargetBranch, $changes.Count, $branch)
                 exit 0
             }
             Write-Host ("An editor has {0} open (PID {1}); the switch to {2} changes no file it reads, so it stays open." -f $wt.Path, $wtEditor[0].ProcessId, $TargetBranch)
         }
-        Invoke-BFGit -Repo $wt.Path -GitArgs @('switch', '--detach', $TargetBranch) | Out-Null
+        try { Switch-BFWorkspace -Workspace $wt.Path -MainWorkspace $MainWorkspace -TargetBranch $TargetBranch }
+        catch {
+            if (-not $content) { throw }
+            [Console]::Error.WriteLine($_.Exception.Message)
+            Exit-BF ("The merge is done, but {0} was not freed. Fix the cause, then run: Tools\Release-Item.ps1 -Item {1}" -f $wt.Path, $id) 4
+        }
         Write-Host ("Detached {0} at {1}" -f $wt.Path, $TargetBranch)
     }
     Invoke-BFGit -Repo $MainWorkspace -GitArgs @('branch', '-D', $branch) | Out-Null
     Write-Host "Deleted $branch (all of it is on $TargetBranch)."
+    if ($content) {
+        if (Remove-BFContentBranch -Workspace $wt.Path -Branch $branch -Tip $branchPin) { Write-Host ("Deleted {0} in {1}\Content." -f $branch, $wt.Path) }
+        else { Exit-BF ("The merge is done, but the branch {0} is still in {1}\Content: it got a new commit, or git refused. Look at it, then delete it by hand." -f $branch, $wt.Path) 4 }
+    }
     exit 0
 } finally {
     if ($lockStream) { $lockStream.Dispose() }

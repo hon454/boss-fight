@@ -11,6 +11,9 @@
      and how many problems Tools\Check-Planning.ps1 would report for the queue);
   4. items per section in docs/needs-human.md, and the open decisions (DQ rows not deferred) in docs/worklist.md;
   5. inbox lines in docs/inbox.md.
+  When Content is a submodule and its state or the repository settings are off, or a merge left its record, one warning
+  line follows line 2. It says what is off (a merge that runs, stopped halfway, or landed only its Content pointer) and names
+  Tools\Check-Content.ps1, which says what to do.
   It reads the files through Tools\lib\BossFightPlanning.ps1, the parser Check-Planning.ps1 uses.
   It shows state only, never instructions (ADR 0028).
 #>
@@ -44,6 +47,19 @@ try {
         }
         if ($parts.Count -eq 0) { $parts = @('no work worktree') }
         Out-Line ("work worktrees: " + ($parts -join ', '))
+
+        # Content as a submodule: one warning line when its state or the repository settings are off.
+        try {
+            $contentState = Get-BFContentState -Workspace $ws.Root
+            $off = @(Get-BFContentWorkspaceProblems -Info $ws -State $contentState)
+            if ($contentState.IsSubmodule) {
+                $record = Get-BFMergeRecord -MainWorkspace $ws.Main.Path
+                $running = Get-BFMergeLockText -MainWorkspace $ws.Main.Path
+                if ($running -and ($record -or $off.Count -gt 0)) { $off += $running }
+                elseif ($record -and $record.Live) { $off += (Get-BFMergeRecordText $record) }
+            }
+            if ($off.Count -gt 0) { Out-Line ("warning: Content: {0} (Tools\Check-Content.ps1)" -f ($off -join '; ')) }
+        } catch { Out-Line ("warning: Content: error: {0}" -f ($_.Exception.Message -replace "`r?`n", ' ')) }
     }
 
     # 3-5. Planning files in the main workspace (main holds the shared documents). ADR 0027.

@@ -21,6 +21,12 @@
      untracked files under Source, Content, Config, Plugins), filter, found, passed, failed, failedTests, exitCode,
      build, shipping (required, ran, exitCode, seconds), log, started, finished, success. parts has one entry for each
      process: name, filter, found, passed, failed, exitCode, timedOut, seconds, log. The numbers above them are the sums.
+  When Content is a submodule, the script also checks it at the start and at the end (Get-BFContentState):
+  - clean is false when Content has uncommitted or untracked files, or is on another commit than HEAD points at, and when
+    the worktree is on item/<Q-NNN> but its Content is not on that branch.
+  - The record gets content: commit and pinned (at the start), branch, endCommit, clean, changedDuringRun.
+  - When that state changed while the script ran, success and clean are false and the record goes to a -partial file.
+  - An lfs.storage that is not the shared folder is only reported.
   success is true only when found > 0, every found test passed, none failed, every process exited with 0 and did not
   time out. Exit 0 on success, 1 otherwise (Found 0, a failure, a missing line, a timeout). Merge-Item.ps1 reads
   only the record of a full run.
@@ -70,13 +76,26 @@ $clean = ($tracked.Count -eq 0 -and $untracked.Count -eq 0)
 Write-Host ("Worktree {0}  branch {1}  HEAD {2}" -f $wt.Path, $(if ($branch) { $branch } else { '(detached)' }), $head.Substring(0, 9))
 if (-not $clean) { Write-Warning ("The worktree has uncommitted changes ({0} tracked, {1} untracked under Source/Content/Config/Plugins). The record goes to a -partial file, which Merge-Item.ps1 does not read." -f $tracked.Count, $untracked.Count) }
 
+$content = Get-BFContentState -Workspace $wt.Path
+if ($content.IsSubmodule) {
+    # An item's Content belongs on the item's branch. Merge-Item.ps1 asks for it, so a full record without it would be of no use.
+    $itemBranch = if ($branch -match '^item/Q-\d+$') { $branch } else { $null }
+    foreach ($p in @(Get-BFContentProblems -State $content -ExpectBranch $itemBranch)) { Write-Warning $p }
+    if (-not $content.Clean -or ($itemBranch -and $content.Branch -cne $itemBranch)) {
+        $clean = $false
+        Write-Warning ("Content is not clean or not on its branch. The record goes to a -partial file, which Merge-Item.ps1 does not read. Tools\Check-Content.ps1 -Workspace {0} says what to do." -f $wt.Path)
+    }
+    Write-Host ("Content {0}  branch {1}" -f (Format-BFHash $content.Head), $(if ($content.Branch) { $content.Branch } else { '(detached)' }))
+}
+
 $outDir = Join-Path $wt.Path 'context\test-results'
 New-Item -ItemType Directory -Force -Path $outDir | Out-Null
 $stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
 $log = Join-Path $outDir ("{0}-{1}.log" -f $head, $stamp)
 $stdout = Join-Path $outDir ("{0}-{1}.stdout.txt" -f $head, $stamp)
 $full = ($Filter -ceq 'BossFight' -and -not $SkipBuild -and $clean)
-$recFile = Join-Path $outDir $(if ($full) { "{0}.json" -f $head } else { "{0}-{1}-partial.json" -f $head, $stamp })
+$partialFile = Join-Path $outDir ("{0}-{1}-partial.json" -f $head, $stamp)
+$recFile = if ($full) { Join-Path $outDir ("{0}.json" -f $head) } else { $partialFile }
 $shippingChanges = @()
 if ($full) { $shippingChanges = @(Get-BFShippingChanges -Repo $wt.Path -Target $TargetBranch -Head $head) }
 $started = Get-Date
@@ -88,7 +107,22 @@ $rec = [ordered]@{
     shipping = [ordered]@{ required = ($shippingChanges.Count -gt 0); ran = $false; exitCode = $null; seconds = $null }
     parts = @(); log = $log; started = $started.ToString('s'); finished = $null; success = $false; reason = $null
 }
+if ($content.IsSubmodule) {
+    $rec.content = [ordered]@{ commit = $content.Head; pinned = $content.Pinned; branch = $content.Branch; endCommit = $null; clean = $content.Clean; changedDuringRun = $null }
+}
 function Save-Record([string]$Reason) {
+    if ($content.IsSubmodule) {
+        # Tests that ran on assets that changed under them prove nothing about any commit.
+        $end = Get-BFContentState -Workspace $wt.Path
+        $rec.content.endCommit = $end.Head
+        $rec.content.changedDuringRun = ($end.Signature -cne $content.Signature)
+        if ($rec.content.changedDuringRun) {
+            $rec.content.clean = $false; $rec.clean = $false; $rec.success = $false
+            $script:recFile = $partialFile
+            $why = ("Content changed while the script ran: {0}" -f ((@(Get-BFContentProblems -State $end -IgnoreStorage) + "Content is on $($end.Head), it was on $($content.Head)") -join '; '))
+            $Reason = if ($Reason) { "$Reason; $why" } else { $why }
+        }
+    }
     $rec.finished = (Get-Date).ToString('s')
     $rec.reason = $Reason
     [System.IO.File]::WriteAllText($recFile, ($rec | ConvertTo-Json -Depth 5), $script:BFUtf8NoBom)
@@ -223,5 +257,5 @@ Save-Record $reason
 Write-Host ("Filter '{0}': found {1}, passed {2}, failed {3}, exit code {4}. Log: {5}" -f $Filter, $rec.found, $rec.passed, $rec.failed, $rec.exitCode, $rec.log)
 foreach ($f in ($failedTests | Select-Object -First 20)) { Write-Host ("  FAIL  " + $f) }
 if ($rec.success) { Write-Host 'PASS'; exit 0 }
-[Console]::Error.WriteLine('ERROR: ' + $reason)
+[Console]::Error.WriteLine('ERROR: ' + $rec.reason)
 exit 1

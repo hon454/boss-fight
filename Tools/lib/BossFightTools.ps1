@@ -193,8 +193,18 @@ function Get-BFEditorFileChanges {
     # Files an open editor reads (Content, Config, Source, Plugins, BossFight.uproject) that differ between two commits.
     # A branch switch that changes none of them is safe with the worktree's editor open: the editor keeps what it loaded,
     # so it is left open.
+    # When Content is a submodule, git names only 'Content'. The files that differ between the two Content commits stand in
+    # for it. They are read from the clones of $Repo and of the main workspace. When neither holds both commits, 'Content' stays.
     param([string]$Repo, [string]$From, [string]$To)
-    return @(Invoke-BFGit -Repo $Repo -GitArgs (@('diff', '--name-only', $From, $To, '--') + $script:BFEditorPaths))
+    $files = @(Invoke-BFGit -Repo $Repo -GitArgs (@('diff', '--name-only', $From, $To, '--') + $script:BFEditorPaths))
+    if ($files -cnotcontains 'Content') { return $files }
+    $a = Get-BFContentPin -Repo $Repo -Commit $From
+    $b = Get-BFContentPin -Repo $Repo -Commit $To
+    if (-not $a -or -not $b -or -not (Test-BFContentClone -Workspace $Repo)) { return $files }
+    $main = @(Get-BFWorktrees -Repo $Repo)[0].Path
+    $inside = @(Invoke-BFContentGit -Workspace $Repo -Also $main -GitArgs @('diff', '--name-only', $a, $b) -AllowFail)
+    if ($global:BFLastGitExit -ne 0) { return $files }
+    return @(@($files | Where-Object { $_ -cne 'Content' }) + @($inside | ForEach-Object { 'Content/' + $_ }))
 }
 
 function Get-BFShippingChanges {
@@ -496,3 +506,5 @@ function Get-BFBranchContainment {
     $r.Reason = ("{0} of {1} path(s) the branch changed since {2} do not have the branch's final state on {3} or in its history since then" -f $r.Missing.Count, $r.Changed, $r.Base.Substring(0, 9), $Target)
     return [pscustomobject]$r
 }
+
+. (Join-Path $PSScriptRoot 'BossFightContent.ps1')

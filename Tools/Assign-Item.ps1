@@ -12,6 +12,12 @@
   - it has no tracked changes;
   - no editor has its .uproject open, or the switch from its HEAD to main changes no file the editor reads
     (Content/, Config/, Source/, Plugins/, BossFight.uproject). Then the editor stays open.
+  When Content is a submodule, a worktree is free only when its Content also is on the commit the worktree points at, has
+  no uncommitted or untracked files, no merge or rebase in progress, and uses the shared LFS folder. The script then
+  - refuses (exit 2) when the main workspace's Content uses another LFS folder, lacks an LFS file, or does not have the
+    commit that main points at on its branch main, and when the worktree's Content already has a branch item/<Q-NNN>;
+  - brings that commit from the main workspace's Content by path (no network) and creates item/<Q-NNN> in the worktree's
+    Content too. Other problems of the main workspace's Content are printed as warnings.
   Asset folders: the script reads the asset-folder row of each spec the item lists (queue.json "spec", paths in the
   main workspace's context\specs). It compares them with the folders of the item checked out in every occupied work
   worktree, and of every item waiting on a judgment (status needs-human). Any prefix overlap stops the assignment (exit 3).
@@ -89,6 +95,14 @@ else { Write-Host ("{0}: asset folders {1}" -f $id, $(if ($mineFolders.Count) { 
 Invoke-BFGit -Repo $MainWorkspace -GitArgs @('show-ref', '--verify', '--quiet', "refs/heads/$branch") -AllowFail | Out-Null
 if ($global:BFLastGitExit -eq 0) { Exit-BF "Branch $branch already exists." 2 }
 
+# Content as a submodule: the new branch needs the Content commit that the target branch points at.
+$targetPin = Get-BFContentPin -Repo $MainWorkspace -Commit "refs/heads/$TargetBranch"
+if ($targetPin) {
+    $bad = @(Get-BFMainContentProblems -MainWorkspace $MainWorkspace -Pin $targetPin)
+    if ($bad.Count -gt 0) { Exit-BF ("Not assigned. {0}" -f ($bad -join '; ')) 2 }
+    foreach ($p in @(Get-BFContentProblems -State (Get-BFContentState -Workspace $MainWorkspace) -ExpectBranch $script:BFContentMain)) { Write-Warning $p }
+}
+
 # 3. Work worktrees: free ones, and overlap with occupied ones.
 $work = @($all | Where-Object { -not $_.IsMain -and $null -ne $_.Index } | Sort-Object Index)
 if ($work.Count -eq 0) { Exit-BF "No work worktree ('<Main>WorkTree<N>') exists." 2 }
@@ -100,7 +114,15 @@ foreach ($wt in $work) {
     $editor = @(Get-BFEditorProcesses -Project $project)
     $dirty = @(Invoke-BFGit -Repo $wt.Path -GitArgs @('status', '--porcelain', '--untracked-files=no'))
     if ($wt.Detached) {
+        $wtPin = Get-BFContentPin -Repo $wt.Path -Commit 'HEAD'
+        # Git shows a Content submodule on another commit as this one line. The Content check below names both commits.
+        if ($wtPin) { $dirty = @($dirty | Where-Object { $_ -cne ' M Content' }) }
         if ($dirty.Count -gt 0) { Write-Host ("{0}: detached but has tracked changes, not free" -f $wt.Path); continue }
+        if ([bool]$wtPin -ne [bool]$targetPin) { Write-Host ("{0}: Content is a submodule on only one side of the switch to {1}, not free. Switch it by hand." -f $wt.Path, $TargetBranch); continue }
+        if ($wtPin) {
+            $off = @(Get-BFContentProblems -State (Get-BFContentState -Workspace $wt.Path))
+            if ($off.Count -gt 0) { Write-Host ("{0}: not free. {1}. Tools\Check-Content.ps1 -Workspace {0} says what to do." -f $wt.Path, ($off -join '; ')); continue }
+        }
         if ($editor.Count -gt 0) {
             # The editor may stay open when the switch to the new branch changes no file it reads.
             $changes = @(Get-BFEditorFileChanges -Repo $wt.Path -From 'HEAD' -To "refs/heads/$TargetBranch")
@@ -171,6 +193,10 @@ if ($Worktree) {
 }
 if ($pick.IsMain -or $pick.Path -ieq $MainWorkspace) { Exit-BF "Refusing to assign the main workspace." 2 }
 
+if ($targetPin -and (Get-BFContentBranchTip -Workspace $pick.Path -Branch $branch)) {
+    Exit-BF ("{0}\Content already has a branch {1}, left from earlier work. Look at it first, then delete it there: git -C {0}\Content branch -d {1}" -f $pick.Path, $branch) 2
+}
+
 # The context folder to empty. Only inside the picked work worktree.
 $context = Join-Path $pick.Path 'context'
 $clear = @()
@@ -181,14 +207,21 @@ if (Test-Path -LiteralPath $context -PathType Container) {
 $base = @(Invoke-BFGit -Repo $MainWorkspace -GitArgs @('rev-parse', '--short', "refs/heads/$TargetBranch"))[0]
 if ($DryRun) {
     Write-Host ("Dry run: would create {0} from {1} ({2}) in {3} (port {4})" -f $branch, $TargetBranch, $base, $pick.Path, $pick.Port)
+    if ($targetPin) { Write-Host ("Dry run: would create {0} in its Content from {1}" -f $branch, (Format-BFHash $targetPin)) }
     if ($clear.Count -gt 0) { Write-Host ("Dry run: would remove from {0}: {1}" -f $context, (($clear | ForEach-Object { $_.Name }) -join ', ')) }
     else { Write-Host ("Dry run: {0} has nothing to remove" -f $context) }
     exit 0
 }
 
 # 4. Create the branch in the picked worktree.
-Invoke-BFGit -Repo $pick.Path -GitArgs @('switch', '-c', $branch, "refs/heads/$TargetBranch") | Out-Null
+try { Switch-BFWorkspace -Workspace $pick.Path -MainWorkspace $MainWorkspace -TargetBranch $TargetBranch -NewBranch $branch }
+catch {
+    if (-not $targetPin) { throw }
+    [Console]::Error.WriteLine($_.Exception.Message)
+    Exit-BF ("Not assigned: git refused to switch {0}." -f $pick.Path) 1
+}
 Write-Host ("Assigned: {0} in {1} (MCP port {2}), from {3} {4}" -f $branch, $pick.Path, $pick.Port, $TargetBranch, $base)
+if ($targetPin) { Write-Host ("Content: {0} in {1}\Content, from {2}" -f $branch, $pick.Path, (Format-BFHash $targetPin)) }
 
 # 5. Empty context\ except test-results. A link is removed as a link; its target is never followed.
 $ctxFull = ConvertTo-BFPath $context

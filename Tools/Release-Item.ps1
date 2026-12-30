@@ -7,6 +7,7 @@
   "Release"): a failed item, a premise check or a pre-approval trial that ended, a merge run with -KeepBranch,
   or a merge whose worktree had an open editor.
   -Item takes an item ID (Q-004 means item/Q-004) or a full branch name with a slash (for branches of other names).
+  With a Content submodule a name in another letter case is read as the branch that git finds for it.
 
   The script refuses (exit 2) when any of these holds:
   - the branch is the target branch (main) or is checked out in the main workspace;
@@ -15,19 +16,33 @@
     BossFight.uproject, or an open editor while the switch to main changes one of those files;
   - a worktree is rebasing or bisecting the branch (git worktree list shows it detached), or the branch's
     worktree has a rebase, bisect, merge, cherry-pick or revert in progress.
+  When Content is a submodule, it also refuses (exit 2) when the worktree's Content has uncommitted or untracked files, is
+  on another commit than the branch points at, has a merge or rebase in progress or does not use the shared LFS folder, and
+  when the main workspace's Content cannot give the commit that main points at.
+  It refuses too, also with -DiscardUnmerged, in these cases. An old record is deleted as in Merge-Item.ps1.
+  - Merge-Item.ps1 stopped halfway for this branch (its merge record is there), or main got the Content pointer of this branch
+    without its merge: finish that merge, or undo it when the item is given up.
+  - The merge record cannot be read.
+  - The main workspace's Content (HEAD or its branch main) is ahead of what main points at without a record, and the branch's
+    Content commit has not landed: this branch may be the one that a merge stopped for.
   It exits 3 when another merge or release holds the lock file in the git common dir.
 
   Then it decides whether everything the branch changed is on main (Get-BFBranchContainment):
   A. the branch tip is an ancestor of main; or
   B. every path the branch changed since the merge base has the branch's final state (mode and blob, or
      deleted) at main's tip or in a commit of main since the merge base.
-  If neither holds, the script prints the paths and the branch commits that are not on main and exits 5.
+  When Content is a submodule, the Content commit the branch points at, and the tip of a branch of the same name in any
+  workspace's Content, must also be in the history of the Content commit that main points at. The branch main of the main
+  workspace's Content does not count: a merge that stopped halfway has moved it, but nothing has landed.
+  If these do not hold, the script prints the paths and the branch commits that are not on main and exits 5.
   It deletes such a branch only with -DiscardUnmerged. A session passes -DiscardUnmerged only after the user
   agreed in the conversation. The script never asks at a prompt.
 
   It prints the full hash of the branch tip before it changes anything.
   To release, the script switches the worktree to a detached HEAD at main, then deletes the branch with
   git update-ref -d, and only while its tip is still the one it judged (exit 4 and the branch stays otherwise).
+  With a Content submodule it first moves the worktree's Content to the commit main points at, and at the end deletes the
+  branch of the same name in each workspace's Content.
   Commits that only the branch reached can be pruned by git gc later; the printed hash then no longer opens.
   Git is always given refs/heads/<name>, so a tag named like a branch is never used instead.
   It never runs reset, stash or clean.
@@ -76,6 +91,11 @@ Write-Host ("Release checks: {0} (target {1}, repository {2})" -f $name, $Target
 
 Invoke-BFGit -Repo $MainWorkspace -GitArgs @('show-ref', '--verify', '--quiet', "refs/heads/$name") -AllowFail | Out-Null
 if ($global:BFLastGitExit -ne 0) { Exit-BF "Branch $name does not exist." 2 }
+if (Test-BFContentSubmodule -Workspace $MainWorkspace) {
+    # Windows finds the file of a branch in any letter case. The checks below compare names, so take the real one.
+    $names = @(Invoke-BFGit -Repo $MainWorkspace -GitArgs @('for-each-ref', '--format=%(refname:lstrip=2)', 'refs/heads') | Where-Object { $_ -ieq $name })
+    if ($names.Count -gt 0 -and $names -cnotcontains $name) { $name = $names[0]; Write-Host ("  note  the branch is {0}" -f $name) }
+}
 Invoke-BFGit -Repo $MainWorkspace -GitArgs @('show-ref', '--verify', '--quiet', "refs/heads/$TargetBranch") -AllowFail | Out-Null
 if ($global:BFLastGitExit -ne 0) { Exit-BF "Target branch $TargetBranch does not exist." 2 }
 
@@ -122,6 +142,33 @@ try {
     } else {
         Add-Pass "$name is not checked out in any worktree"
     }
+    # Content as a submodule.
+    $branchPin = Get-BFContentPin -Repo $MainWorkspace -Commit "refs/heads/$name"
+    $targetPin = Get-BFContentPin -Repo $MainWorkspace -Commit "refs/heads/$TargetBranch"
+    if ($wt -and [bool]$branchPin -ne [bool]$targetPin) {
+        Add-Problem ("Content is a submodule on only one of {0} and {1}. Switch {2} by hand." -f $name, $TargetBranch, $wt.Path)
+    } elseif ($targetPin) {
+        $bad = @(Get-BFMainContentProblems -MainWorkspace $MainWorkspace -Pin $targetPin)
+        foreach ($b in $bad) { Add-Problem $b }
+        $off = @()
+        if ($wt) { $off = @(Get-BFContentProblems -State (Get-BFContentState -Workspace $wt.Path)) }
+        foreach ($o in $off) { Add-Problem $o }
+        if ($off.Count -gt 0) { Write-Host ("        Tools\Check-Content.ps1 -Workspace {0} says what to do." -f $wt.Path) }
+        if ($bad.Count + $off.Count -eq 0) { Add-Pass 'Content is clean and on the commit the branch points at' }
+        # Dropping the branch now would leave its Content commit in the main workspace, and nobody could finish the merge.
+        $record = Resolve-BFMergeRecord -MainWorkspace $MainWorkspace -TargetBranch $TargetBranch -DryRun:$DryRun
+        if ($record -and ($record.Branch -ieq $name -or $record.State -eq 'unreadable')) {
+            Add-Problem (Get-BFMergeRecordText $record)
+            Write-Host ("        {0} Tools\Check-Content.ps1 -Workspace {1} shows the state." -f (Get-BFMergeRecordGuide $record), $MainWorkspace)
+        } elseif (-not $record -and $branchPin -and -not (Test-BFContentAncestor -Workspace $MainWorkspace -Commit $branchPin -Of $targetPin)) {
+            $ahead = @(@('HEAD', ('refs/heads/' + $script:BFContentMain)) | ForEach-Object { Invoke-BFContentGit -Workspace $MainWorkspace -GitArgs @('rev-parse', '--verify', '--quiet', $_) -AllowFail | Select-Object -First 1 } |
+                Where-Object { (Get-BFContentDirection -Workspace $MainWorkspace -Head $_ -Pin $targetPin) -eq 'ahead' })
+            if ($ahead.Count -gt 0) {
+                Add-Problem ("{0}\Content holds {1}, ahead of {2} that {3} points at, and no merge left a record. It can be a merge of {4} that stopped halfway." -f $MainWorkspace, (Format-BFHash $ahead[0]), (Format-BFHash $targetPin), $TargetBranch, $name)
+                Write-Host ("        Find out who moved it and ask the user. Tools\Check-Content.ps1 -Workspace {0} shows the state." -f $MainWorkspace)
+            }
+        }
+    }
     # A rebase or bisect of the branch holds it even though the worktree shows as detached.
     $wtGitDirs = @()
     if ($wt) { $wtGitDirs = @(Invoke-BFGit -Repo $wt.Path -GitArgs @('rev-parse', '--absolute-git-dir')) }
@@ -135,7 +182,28 @@ try {
     # Is everything the branch changed on the target branch?
     $c = Get-BFBranchContainment -Repo $MainWorkspace -Branch $name -Target $TargetBranch
     $tipShort = $c.Tip.Substring(0, 9)
+    # Content commits: the one the branch points at, and the branch of the same name in each workspace's Content.
+    $contentBranches = @()
+    $contentMissing = @()
+    if ($targetPin) {
+        foreach ($w in $all) {
+            $t = Get-BFContentBranchTip -Workspace $w.Path -Branch $name
+            if ($t) { $contentBranches += [pscustomobject]@{ Workspace = $w.Path; Tip = $t } }
+        }
+        $judge = @($contentBranches)
+        if ($branchPin -and @($judge | Where-Object { $_.Tip -eq $branchPin }).Count -eq 0) { $judge = @([pscustomobject]@{ Workspace = $(if ($wt) { $wt.Path } else { $MainWorkspace }); Tip = $branchPin }) + $judge }
+        $contentMissing = @($judge | Where-Object { -not (Test-BFContentAncestor -Workspace $MainWorkspace -Commit $_.Tip -Of $targetPin) })
+    }
     Write-Host ("Branch tip: {0}   (git branch {1} {0} makes the branch again while git still has the commit)" -f $c.Tip, $name)
+    foreach ($b in $contentBranches) { Write-Host ("Content branch tip: {0} in {1}\Content" -f $b.Tip, $b.Workspace) }
+    if ($contentMissing.Count -gt 0) {
+        Write-Host ("In the Content commit that {0} points at ({1}): NO. Content commits that are only on the branch:" -f $TargetBranch, (Format-BFHash $targetPin))
+        foreach ($m in $contentMissing) {
+            $lines = @(Invoke-BFContentGit -Workspace $m.Workspace -Also $MainWorkspace -GitArgs @('log', '--oneline', '--no-decorate', '-n', '20', $m.Tip, "^$targetPin") -AllowFail)
+            if ($global:BFLastGitExit -ne 0) { $lines = @("$($m.Tip)  (not in this Content clone)") }
+            $lines | ForEach-Object { Write-Host ("    {0}  {1}" -f (Split-Path $m.Workspace -Leaf), $_) }
+        }
+    }
     if ($c.Contained) {
         Write-Host ("On {0}: yes. {1}" -f $TargetBranch, $c.Reason)
     } else {
@@ -146,6 +214,8 @@ try {
         Write-Host '  Branch commits that touch those paths:'
         $c.Commits | Select-Object -First 40 | ForEach-Object { Write-Host "    $_" }
         if ($c.Commits.Count -gt 40) { Write-Host ("    ... {0} more" -f ($c.Commits.Count - 40)) }
+    }
+    if (-not $c.Contained -or $contentMissing.Count -gt 0) {
         if (-not $DiscardUnmerged) {
             Exit-BF ("{0} has changes that are not on {1}. Nothing was changed. Pass -DiscardUnmerged only after the user agreed to lose them." -f $name, $TargetBranch) 5
         }
@@ -153,17 +223,19 @@ try {
     }
 
     if ($DryRun) {
+        if ($wt -and $targetPin) { Write-Host ("Would move {0}\Content to {1}" -f $wt.Path, $targetPin) }
         if ($wt) { Write-Host ("Would run: git -C {0} switch --detach refs/heads/{1}" -f $wt.Path, $TargetBranch) }
         Write-Host ("Would run: git update-ref -d refs/heads/{0} {1}" -f $name, $c.Tip)
+        foreach ($b in $contentBranches) { Write-Host ("Would run: git -C {0}\Content update-ref -d refs/heads/{1} {2}" -f $b.Workspace, $name, $b.Tip) }
         Write-Host 'Dry run: nothing changed.'
         exit 0
     }
 
     # Free the worktree first. If git refuses, the branch stays.
     if ($wt) {
-        Invoke-BFGit -Repo $wt.Path -GitArgs @('switch', '--detach', "refs/heads/$TargetBranch") -AllowFail | Out-Null
-        if ($global:BFLastGitExit -ne 0) {
-            [Console]::Error.WriteLine($global:BFLastGitError)
+        try { Switch-BFWorkspace -Workspace $wt.Path -MainWorkspace $MainWorkspace -TargetBranch $TargetBranch }
+        catch {
+            [Console]::Error.WriteLine($_.Exception.Message)
             Exit-BF ("git refused to detach {0} at {1}. The branch {2} was kept. Fix the cause above, then retry." -f $wt.Path, $TargetBranch, $name) 4
         }
         Write-Host ("Detached {0} at {1}" -f $wt.Path, $TargetBranch)
@@ -180,6 +252,12 @@ try {
         Exit-BF ("{0} was not deleted: its tip is no longer {1} (a new commit?), or git refused. Run the script again to judge the new tip." -f $name, $tipShort) 4
     }
     Write-Host ("Deleted {0} (tip {1}). To make it again: git branch {0} {2}" -f $name, $tipShort, $c.Tip)
+    $kept = @()
+    foreach ($b in $contentBranches) {
+        if (Remove-BFContentBranch -Workspace $b.Workspace -Branch $name -Tip $b.Tip) { Write-Host ("Deleted {0} in {1}\Content (tip {2})" -f $name, $b.Workspace, $b.Tip) }
+        else { $kept += ("{0}\Content" -f $b.Workspace) }
+    }
+    if ($kept.Count -gt 0) { Exit-BF ("The branch {0} is still in {1}: it is checked out there, or got a new commit. Look at it, then delete it by hand." -f $name, ($kept -join ', ')) 4 }
     exit 0
 } finally {
     if ($lockStream) { $lockStream.Dispose(); Remove-Item -LiteralPath $lock -ErrorAction SilentlyContinue }
