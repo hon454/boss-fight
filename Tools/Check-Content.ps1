@@ -17,8 +17,11 @@
   Below them it prints what to do about the commit, the branch and the settings. The step depends on the workspace and on
   the direction: Content ahead of the pointer in a worktree, ahead in the main workspace, or behind.
   A merge that stopped halfway (the merge record of Merge-Item.ps1) is printed as a note, with the commit that main pointed
-  at before it. When somebody committed the Content pointer of that item by hand, the main workspace gets a FAIL line.
-  While a merge or a release runs, the script says so and gives no steps.
+  at before it. When somebody committed the Content pointer of that item by hand, the main workspace gets a FAIL line, also
+  when files of the item changed there later. When that merge was undone, or ended with its branch left, the note stays until
+  the item is released, and the main workspace gets the command.
+  While a merge or a release runs, the script says so and gives no steps. When a lock is left of a process that is gone, the
+  script says that and goes on.
   Exit 0 when all is well or when Content is a plain folder, 1 otherwise. It reads only.
 
 .EXAMPLE
@@ -44,14 +47,17 @@ Write-Host ("  lfs.storage  {0}" -f $state.LfsStorage)
 $problems = @(Get-BFContentWorkspaceProblems -Info $ws -State $state)
 foreach ($p in $problems) { Write-Host ("  FAIL  " + $p) }
 $record = Get-BFMergeRecord -MainWorkspace $ws.Main.Path
-$running = Get-BFMergeLockText -MainWorkspace $ws.Main.Path
-if ($running) { Write-Host "  note  $running" }
+$lock = Get-BFMergeLock -MainWorkspace $ws.Main.Path
+$running = ($lock -and $lock.Running)
+if ($lock) { Write-Host "  note  $($lock.Text)" }
+if ($lock -and -not $running) { Write-Host '        The section on merging in docs/developing/workspaces.md says when to delete the lock.' }
 if (-not $record -or -not $record.Live -or $running) { $record = $null }
 if ($record) {
     $text = Get-BFMergeRecordText $record
-    if ($record.From) { $text += ", started $($record.Started). Before it main pointed at $($record.From)" }
-    if ($record.State -eq 'pointer' -and $ws.IsMain) { $problems += $text; Write-Host "  FAIL  $text"; Write-Host ("        " + (Get-BFMergeRecordGuide $record)) }
+    if ($record.From) { $text += "$(if ($record.Started) { ", started $($record.Started)" }). Before it main pointed at $($record.From)" }
+    if (@('pointer', 'partly') -contains $record.State -and $ws.IsMain) { $problems += $text; Write-Host "  FAIL  $text" }
     else { Write-Host "  note  $text" }
+    if (@('pointer', 'partly', 'undone', 'leftover') -contains $record.State -and $ws.IsMain) { Write-Host ("        " + (Get-BFMergeRecordGuide $record)) }
 }
 if ($problems.Count -gt 0) {
     if ($running) { Write-Host '        Wait until it ends, then run Tools\Check-Content.ps1 again.'; exit 1 }

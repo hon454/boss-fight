@@ -83,7 +83,7 @@ if ($content.IsSubmodule) {
     foreach ($p in @(Get-BFContentProblems -State $content -ExpectBranch $itemBranch)) { Write-Warning $p }
     if (-not $content.Clean -or ($itemBranch -and $content.Branch -cne $itemBranch)) {
         $clean = $false
-        Write-Warning ("Content is not clean or not on its branch. The record goes to a -partial file, which Merge-Item.ps1 does not read. Tools\Check-Content.ps1 -Workspace {0} says what to do." -f $wt.Path)
+        Write-Warning ("Content is not clean or not on its branch. The record goes to a -partial file, which Merge-Item.ps1 does not read. Tools\Check-Content.ps1 -Workspace {0} says what to do." -f (Format-BFArg $wt.Path))
     }
     Write-Host ("Content {0}  branch {1}" -f (Format-BFHash $content.Head), $(if ($content.Branch) { $content.Branch } else { '(detached)' }))
 }

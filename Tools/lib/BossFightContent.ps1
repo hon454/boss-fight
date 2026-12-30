@@ -118,6 +118,12 @@ function Format-BFHash([string]$Hash) {
     return $Hash
 }
 
+function Format-BFArg([string]$Path) {
+    # A path as it goes into a command that a message gives: in quotes when a shell would split or read it.
+    if ($Path -match '^[\w:\\/.\-]+$') { return $Path }
+    return ('"{0}"' -f $Path)
+}
+
 function Get-BFContentConfigProblems {
     # Settings the main repository needs while Content is a submodule. Set-ContentConfig.ps1 writes them.
     param([string]$Repo)
@@ -160,7 +166,7 @@ function Get-BFContentGuides {
     param($State, [string]$MainWorkspace, [string]$ExpectBranch, $Record)
     if (-not $State.IsSubmodule -or -not $State.HasClone -or -not $State.Head) { return }
     $isMain = ($State.Workspace -ieq $MainWorkspace)
-    $git = "git -C $($State.Path)"
+    $git = "git -C $(Format-BFArg $State.Path)"
     $again = 'Then run Tools\Check-Content.ps1 again.'
 
     if ($ExpectBranch -and $State.Branch -cne $ExpectBranch) {
@@ -183,11 +189,11 @@ function Get-BFContentGuides {
     if ($isMain) {
         if ($direction -eq 'behind') { "Move Content to the commit that is pointed at: $git merge --ff-only $($State.Pinned)"; return }
         if ($direction -eq 'ahead' -and $Record) { Get-BFMergeRecordGuide $Record }
-        else { "Nobody knows who moved Content there. Look at $git log --left-right $($State.Pinned)...$($State.Head) and ask the user." }
+        else { "Nobody knows who moved Content there. Look at $git log --left-right $($State.Pinned)...$($State.Head) and ask the user. When it was a merge that stopped, docs/developing/workspaces.md says how to write its record again." }
         'Do not commit the Content pointer by hand. Until this is settled, name the paths of every commit on main (git commit -- <path>): git commit -a and git add -A take the pointer along.'
         return
     }
-    if (-not (Test-BFContentCommit -Workspace $State.Workspace -Commit $State.Pinned)) { "Get the commit first: $git fetch $(Join-Path $MainWorkspace $script:BFContentDir) $script:BFContentMain" }
+    if (-not (Test-BFContentCommit -Workspace $State.Workspace -Commit $State.Pinned)) { "Get the commit first: $git fetch $(Format-BFArg (Join-Path $MainWorkspace $script:BFContentDir)) $script:BFContentMain" }
     if (-not $ExpectBranch) {
         if ($direction -ne 'behind') { "This worktree is free, so commit $($State.Head) belongs to no item. If it is needed, keep it on a branch: $git branch <name> $($State.Head)" }
         "Move Content to the commit that is pointed at: $git switch --detach $($State.Pinned)"
@@ -195,7 +201,7 @@ function Get-BFContentGuides {
     }
     if ($direction -eq 'behind') { "Move Content to the commit that is pointed at: $git merge --ff-only $($State.Pinned)"; return }
     if ($direction -eq 'diverged') { "Content and the pointer each have commits that the other lacks: $git merge $($State.Pinned)" }
-    "Commit the new Content pointer: git -C $($State.Workspace) add Content, then git -C $($State.Workspace) commit"
+    "Commit the new Content pointer: git -C $(Format-BFArg $State.Workspace) add Content, then git -C $(Format-BFArg $State.Workspace) commit"
 }
 
 function Get-BFContentStand {
@@ -219,24 +225,32 @@ function Get-BFMergeRecord {
     #                      branch main both count: git submodule update takes HEAD back and leaves the branch.
     #          pointer     $TargetBranch points at Content of the item, but the branch has not landed: somebody committed the
     #                      pointer by hand, and the assets are there without the code.
+    #          undone      as pointer, and after that every file of the item was put back as it was before the merge. The branch
+    #                      is still there. The item's Content commit stays in the history of main's Content, so git would drop
+    #                      the assets when the branch takes main's Content in. The branch must be released.
+    #          leftover    the merge ended and the branch was not deleted, and after that files of the item were changed. Nothing is
+    #                      lost. The branch must be released, because new work on it could not be told from an undone merge.
+    #          partly      as pointer, and after that files of the item were changed, but never all of them put back.
     #          unreadable  Item and Branch are '(unreadable)', so that no item takes the record for its own.
-    #          ended       the merge ended.
-    #          undone      nothing of the item is left in the Content that $TargetBranch points at.
-    #   Live   the first three. Otherwise the record is old.
+    #          ended       the merge ended, or the branch is gone.
+    #          unmoved     no new commit of the item is in the history of what $TargetBranch points at.
+    #   Live   all but the last two. Those are old records.
     param([string]$MainWorkspace, [string]$TargetBranch = 'main')
     $path = Get-BFMergeRecordPath -MainWorkspace $MainWorkspace
     if (-not (Test-Path -LiteralPath $path)) { return $null }
     $r = [ordered]@{ Path = $path; Item = '(unreadable)'; Branch = '(unreadable)'; From = $null; To = $null; Started = $null; State = 'unreadable'; Live = $true }
     try {
-        $j = Read-BFUtf8 $path | ConvertFrom-Json
-        if ($j.item -and $j.branch -and $j.to) {
-            $r.Item = $j.item; $r.Branch = $j.branch; $r.From = $j.from; $r.To = $j.to
+        $v = @{ item = $null; branch = $null; from = $null; to = $null; started = $null }
+        foreach ($p in (Read-BFUtf8 $path | ConvertFrom-Json).PSObject.Properties) { $v[$p.Name] = $p.Value }
+        # All four or nothing: a record that says only half must not look like the item's own.
+        if ($v.item -and $v.branch -and $v.from -and $v.to) {
+            $r.Item = $v.item; $r.Branch = $v.branch; $r.From = $v.from; $r.To = $v.to
             # PowerShell 7 reads the time as a date.
-            $r.Started = if ($j.started -is [datetime]) { $j.started.ToString('s') } else { $j.started }
+            $r.Started = if ($v.started -is [datetime]) { $v.started.ToString('s') } else { $v.started }
         }
     } catch { }
     if ($r.To) { $r.State = Get-BFMergeRecordState -MainWorkspace $MainWorkspace -TargetBranch $TargetBranch -Branch $r.Branch -From $r.From -To $r.To }
-    $r.Live = (@('stopped', 'pointer', 'unreadable') -contains $r.State)
+    $r.Live = (@('ended', 'unmoved') -notcontains $r.State)
     return [pscustomobject]$r
 }
 
@@ -250,15 +264,58 @@ function Get-BFMergeRecordState {
     # pointer was committed in between.
     $landed = Invoke-BFContentGit -Workspace $MainWorkspace -GitArgs @('merge-base', $To, $pin) -AllowFail | Select-Object -First 1
     if ($landed -ne $To -and -not $settled) { return 'stopped' }
-    if (-not $landed -or ($landed -ne $To -and $From -and (Test-BFContentAncestor -Workspace $MainWorkspace -Commit $landed -Of $From))) { return 'undone' }
+    if (-not $landed -or ($landed -ne $To -and (Test-BFContentAncestor -Workspace $MainWorkspace -Commit $landed -Of $From))) { return 'unmoved' }
     $null = Invoke-BFGit -Repo $MainWorkspace -GitArgs @('show-ref', '--verify', '--quiet', "refs/heads/$Branch") -AllowFail
     if ($global:BFLastGitExit -ne 0) { return 'ended' }
-    if ((Get-BFBranchContainment -Repo $MainWorkspace -Branch $Branch -Target $TargetBranch).Contained) { return 'ended' }
-    if ($From -and (Test-BFContentCommit -Workspace $MainWorkspace -Commit $From)) {
-        $later = Get-BFContentChanges -Workspace $MainWorkspace -From $landed -To $pin
-        if (@(Get-BFContentChanges -Workspace $MainWorkspace -From $From -To $landed | Where-Object { $later -cnotcontains $_ }).Count -eq 0) { return 'undone' }
+    $contained = (Get-BFBranchContainment -Repo $MainWorkspace -Branch $Branch -Target $TargetBranch).Contained
+    # The files that the merge moved. No other item can land while the record is live, so what changed them later is an undo or
+    # a commit by hand. When $From is not in the clone they are not known, and any later commit counts.
+    $changed = ($landed -ne $pin)
+    $files = $null
+    if ($changed -and (Test-BFContentCommit -Workspace $MainWorkspace -Commit $From)) {
+        $files = New-Object 'System.Collections.Generic.HashSet[string]'
+        foreach ($p in Get-BFContentChanges -Workspace $MainWorkspace -From $From -To $landed) { [void]$files.Add($p) }
+        $changed = (@(Get-BFContentChanges -Workspace $MainWorkspace -From $landed -To $pin | Where-Object { $files.Contains($_) }).Count -gt 0)
     }
-    return 'pointer'
+    if (-not $changed) { if ($contained) { return 'ended' } else { return 'pointer' } }
+    if ($files) {
+        # Every commit since then, not only the last one: after an undo somebody can change the same files again.
+        foreach ($c in Invoke-BFContentGit -Workspace $MainWorkspace -GitArgs @('rev-list', '--ancestry-path', "$landed..$pin")) {
+            if (@(Get-BFContentChanges -Workspace $MainWorkspace -From $From -To $c | Where-Object { $files.Contains($_) }).Count -eq 0) { return 'undone' }
+        }
+    }
+    # All that the branch has was on $TargetBranch once, so nothing is left to finish.
+    if ($contained) { return 'leftover' }
+    return 'partly'
+}
+
+function Get-BFContentPinTimes {
+    # The Content commits that the commits of a git log point at, newest first: commit -> the earliest commit time.
+    param([string]$Repo, [string[]]$LogArgs)
+    $times = [ordered]@{}
+    $time = [long]0
+    # -m, or git shows no change for a merge commit.
+    foreach ($line in Invoke-BFGit -Repo $Repo -GitArgs (@('log', '-m', '--raw', '--no-abbrev', '--no-renames', '--format=@%ct') + $LogArgs + @('--', $script:BFContentDir))) {
+        if ($line -match '^@(\d+)$') { $time = [long]$Matches[1] }
+        elseif ($line -match '^:\d+ 160000 [0-9a-f]+ ([0-9a-f]+) \S+\t' -and (-not $times.Contains($Matches[1]) -or $times[$Matches[1]] -gt $time)) { $times[$Matches[1]] = $time }
+    }
+    return $times
+}
+
+function Get-BFContentStranded {
+    # For a branch without a live merge record: its newest own Content commit that is in the history of what the target branch
+    # points at, or $null. The branch has not landed, so a merge of it moved Content there and was undone or lost its record. When
+    # the branch takes the target's Content in then, git sees its assets as older and drops them.
+    # Own means that the branch pointed at the commit before the target branch did. What the branch took in from the target, it
+    # pointed at later. Only commits and their times are read, no paths and no files.
+    param([string]$MainWorkspace, [string]$TargetBranch, [string]$Branch)
+    $pin = Get-BFContentPin -Repo $MainWorkspace -Commit "refs/heads/$TargetBranch"
+    if (-not $pin -or -not (Test-BFContentClone -Workspace $MainWorkspace)) { return $null }
+    $mine = Get-BFContentPinTimes -Repo $MainWorkspace -LogArgs @("refs/heads/$Branch", "^refs/heads/$TargetBranch")
+    $old = @($mine.Keys | Where-Object { $_ -ne $pin -and (Test-BFContentAncestor -Workspace $MainWorkspace -Commit $_ -Of $pin) })
+    if ($old.Count -eq 0) { return $null }
+    $theirs = Get-BFContentPinTimes -Repo $MainWorkspace -LogArgs @('--first-parent', "refs/heads/$TargetBranch")
+    return ($old | Where-Object { -not $theirs.Contains($_) -or $theirs[$_] -gt $mine[$_] } | Select-Object -First 1)
 }
 
 function Get-BFContentChanges {
@@ -271,64 +328,42 @@ function Get-BFMergeRecordText($Record) {
     # What a live record says, as a state.
     if ($Record.State -eq 'unreadable') { return "a merge stopped halfway and its record cannot be read ($($Record.Path))" }
     if ($Record.State -eq 'pointer') { return "the Content of $($Record.Branch) is on main without the merge of that branch (record $($Record.Path))" }
+    if ($Record.State -eq 'undone') { return "the merge of $($Record.Branch) was undone, and that branch is still there (record $($Record.Path))" }
+    if ($Record.State -eq 'leftover') { return "the merge of $($Record.Branch) ended, and that branch is still there (record $($Record.Path))" }
+    if ($Record.State -eq 'partly') { return "the Content of $($Record.Branch) is on main without the merge of that branch, and files of it were changed there later (record $($Record.Path))" }
     return "the merge of $($Record.Branch) stopped halfway (record $($Record.Path))"
 }
 
 function Get-BFMergeRecordGuide($Record) {
     # What to do about a live record, in one line. Undoing is only for an item that is given up.
     $giveUp = 'Only when the item is given up: undo its merge first, in the order of docs/developing/workspaces.md, and release it after that.'
-    if ($Record.State -eq 'unreadable') { return "Look at what $($Record.Path) says and ask the user which merge it was. Do not delete the file before that." }
+    if ($Record.State -eq 'unreadable') { return "Look at what $($Record.Path) says and ask the user which merge it was. Do not delete the file before that. docs/developing/workspaces.md says how to write it again." }
+    if ($Record.State -eq 'undone') { return "Release that branch: Tools\Release-Item.ps1 -Item $($Record.Item) -DiscardUnmerged. Until then no item is merged. To land the item after all, assign it again after that and bring its code and its assets back, in the order of docs/developing/workspaces.md." }
+    if ($Record.State -eq 'leftover') { return "Everything of that branch was merged. Release it: Tools\Release-Item.ps1 -Item $($Record.Item). Until then no item is merged." }
+    if ($Record.State -eq 'partly') { return "Neither merge nor release it now. Ask the user, then put every file of Content back as it was in $($Record.From): the order for undoing a merge is in docs/developing/workspaces.md. Release the branch after that." }
     if ($Record.State -eq 'pointer') { return "Somebody committed the Content pointer by hand. Merge main into $($Record.Branch) in its worktree, test, then run Tools\Merge-Item.ps1 -Item $($Record.Item). $giveUp" }
     return "The merge of $($Record.Branch) stopped halfway. Run Tools\Merge-Item.ps1 -Item $($Record.Item) again. $giveUp"
 }
 
-function Get-BFMergeLockText {
-    # What the lock of Merge-Item.ps1 and Release-Item.ps1 says while one of them runs, else $null.
+function Get-BFMergeLock {
+    # The lock file of Merge-Item.ps1 and Release-Item.ps1: $null when there is none, else Text (a state) and Running. Running is
+    # false when the process that wrote the lock is gone: no process has its number, or one that started after the lock was
+    # written. A lock that does not name a process counts as running.
     param([string]$MainWorkspace)
     $lock = Join-Path (Split-Path (Get-BFMergeRecordPath -MainWorkspace $MainWorkspace) -Parent) 'bossfight-merge.lock'
     if (-not (Test-Path -LiteralPath $lock)) { return $null }
-    return ("a merge or a release is running (lock {0}: {1})" -f $lock, ("$(Get-Content -Raw -LiteralPath $lock -ErrorAction SilentlyContinue)" -replace '\s+', ' ').Trim())
-}
-
-function Get-BFContentTakenBack {
-    # Did the item change Content in a commit that is in the history of the target branch's pin already, while its files are not
-    # there? Then its merge was undone. No other item landed first, and merging the pin into the item's Content would drop the
-    # item's assets: git sees them as older. Returns Commit and Paths, or $null.
-    param([string]$MainWorkspace, [string]$Workspace, [string]$TargetBranch, [string]$Branch)
-    $target = "refs/heads/$TargetBranch"
-    $ref = "refs/heads/$Branch"
-    $pin = Get-BFContentPin -Repo $MainWorkspace -Commit $target
-    $own = Get-BFContentPin -Repo $MainWorkspace -Commit $ref
-    $fork = @(Invoke-BFGit -Repo $MainWorkspace -GitArgs @('merge-base', $target, $ref) -AllowFail)[0]
-    if (-not $pin -or -not $own -or -not $fork) { return $null }
-    $clones = @{ Workspace = $Workspace; Also = $MainWorkspace }
-
-    # 1. The branch points at such a commit.
-    $base = Get-BFContentPin -Repo $MainWorkspace -Commit $fork
-    if ($base -and (Test-BFContentAncestor @clones -Commit $own -Of $pin)) {
-        $later = Get-BFContentChanges @clones -From $own -To $pin
-        $gone = @(Get-BFContentChanges @clones -From $base -To $own | Where-Object { $later -ccontains $_ })
-        if ($gone.Count -gt 0) { return [pscustomobject]@{ Commit = $own; Paths = $gone } }
+    $says = ("$(Get-Content -Raw -LiteralPath $lock -ErrorAction SilentlyContinue)" -replace '\s+', ' ').Trim()
+    $running = $true
+    if ($says -match '^(\S+) .* pid (\d+)$') {
+        $written = [datetime]::MinValue
+        $dated = [datetime]::TryParseExact($Matches[1], 's', [Globalization.CultureInfo]::InvariantCulture, 'None', [ref]$written)
+        $p = Get-Process -Id $Matches[2] -ErrorAction SilentlyContinue
+        if (-not $p) { $running = $false }
+        # The time in the lock has whole seconds. Windows hides the start time of some processes.
+        elseif ($dated) { try { $running = ($p.StartTime -le $written.AddSeconds(2)) } catch { } }
     }
-
-    # 2. The branch took the pin in already, or has newer commits. Then its last commit that is in the history of the pin tells:
-    # the files it changed are back in the state from before. --full-history, because git leaves out a side whose Content a
-    # merge did not keep.
-    $result = if (Test-BFContentAncestor @clones -Commit $pin -Of $own) { $own } else { $pin }
-    foreach ($c in @(Invoke-BFGit -Repo $MainWorkspace -GitArgs @('rev-list', '--topo-order', '--no-merges', '--full-history', $ref, "^$target", '--', $script:BFContentDir))) {
-        $x = Get-BFContentPin -Repo $MainWorkspace -Commit $c
-        if (-not $x -or -not (Test-BFContentAncestor @clones -Commit $x -Of $pin)) { continue }
-        $fork = @(Invoke-BFGit -Repo $MainWorkspace -GitArgs @('merge-base', $target, $c))[0]
-        $base = Get-BFContentPin -Repo $MainWorkspace -Commit $fork
-        if (-not $base) { continue }
-        $mine = @(Get-BFContentChanges @clones -From $base -To $x)
-        if ($mine.Count -eq 0) { continue }
-        $now = Get-BFContentChanges @clones -From $base -To $result
-        $gone = @($mine | Where-Object { $now -cnotcontains $_ })
-        if ($gone.Count -gt 0) { return [pscustomobject]@{ Commit = $x; Paths = $gone } }
-        return $null
-    }
-    return $null
+    $text = if ($running) { 'a merge or a release is running (lock {0}: {1})' } else { 'a merge or a release ended without deleting its lock (lock {0}: {1}; that process is gone)' }
+    return [pscustomobject]@{ Running = $running; Text = ($text -f $lock, $says) }
 }
 
 function Write-BFMergeRecord {
@@ -345,7 +380,7 @@ function Resolve-BFMergeRecord {
     if (-not $r -or $r.Live) { return $r }
     $done = if ($DryRun) { 'A real run deletes it' } else { 'Deleted it' }
     if (-not $DryRun) { Remove-Item -LiteralPath $r.Path }
-    $why = if ($r.State -eq 'ended') { 'that merge ended' } else { "$TargetBranch has nothing of it" }
+    $why = if ($r.State -eq 'ended') { 'that merge ended, or its branch is gone' } else { "$TargetBranch has nothing of it" }
     Write-Host ("  note  {0} is an old record of the merge of {1}: {2}. {3}." -f $r.Path, $r.Branch, $why, $done)
     return $null
 }
@@ -428,7 +463,7 @@ function Get-BFMainContentProblems {
     $dir = Join-Path $MainWorkspace $script:BFContentDir
     if (-not (Test-BFContentClone -Workspace $MainWorkspace)) { "$dir has no clone of its own"; return }
     $state = Get-BFContentState -Workspace $MainWorkspace
-    if (-not $state.LfsShared) { Get-BFContentProblems -State $state -IgnoreMismatch | Where-Object { $_.StartsWith('lfs.storage') } | ForEach-Object { "$_. Tools\Check-Content.ps1 -Workspace $MainWorkspace says what to do" }; return }
+    if (-not $state.LfsShared) { Get-BFContentProblems -State $state -IgnoreMismatch | Where-Object { $_.StartsWith('lfs.storage') } | ForEach-Object { "$_. Tools\Check-Content.ps1 -Workspace $(Format-BFArg $MainWorkspace) says what to do" }; return }
     if (-not (Test-BFContentAncestor -Workspace $MainWorkspace -Commit $Pin -Of ("refs/heads/" + $script:BFContentMain))) {
         "the main repository points at Content commit {0}, which is not on {1} in {2}" -f (Format-BFHash $Pin), $script:BFContentMain, $dir
         return

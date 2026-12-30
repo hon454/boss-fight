@@ -400,7 +400,8 @@ function Get-BFBranchOperationHolders {
         if ($d -ne $CommonDir -and (Test-Path -LiteralPath $gf)) { $where = Split-Path ([System.IO.File]::ReadAllText($gf)).Trim() -Parent }
         $mine = @($CheckedOutGitDirs | Where-Object { (ConvertTo-BFPath $_) -ieq (ConvertTo-BFPath $d) }).Count -gt 0
         foreach ($o in (Get-BFGitDirOperations -GitDir $d)) {
-            if ($o.Branch -ceq $Branch -or $mine) { $held += ("a {0} is in progress in {1}" -f $o.Op, $where) }
+            # Any letter case: on Windows both names are the same branch.
+            if ($o.Branch -ieq $Branch -or $mine) { $held += ("a {0} is in progress in {1}" -f $o.Op, $where) }
         }
     }
     return ,$held

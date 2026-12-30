@@ -121,7 +121,7 @@ foreach ($wt in $work) {
         if ([bool]$wtPin -ne [bool]$targetPin) { Write-Host ("{0}: Content is a submodule on only one side of the switch to {1}, not free. Switch it by hand." -f $wt.Path, $TargetBranch); continue }
         if ($wtPin) {
             $off = @(Get-BFContentProblems -State (Get-BFContentState -Workspace $wt.Path))
-            if ($off.Count -gt 0) { Write-Host ("{0}: not free. {1}. Tools\Check-Content.ps1 -Workspace {0} says what to do." -f $wt.Path, ($off -join '; ')); continue }
+            if ($off.Count -gt 0) { Write-Host ("{0}: not free. {1}. Tools\Check-Content.ps1 -Workspace {2} says what to do." -f $wt.Path, ($off -join '; '), (Format-BFArg $wt.Path)); continue }
         }
         if ($editor.Count -gt 0) {
             # The editor may stay open when the switch to the new branch changes no file it reads.
@@ -194,7 +194,7 @@ if ($Worktree) {
 if ($pick.IsMain -or $pick.Path -ieq $MainWorkspace) { Exit-BF "Refusing to assign the main workspace." 2 }
 
 if ($targetPin -and (Get-BFContentBranchTip -Workspace $pick.Path -Branch $branch)) {
-    Exit-BF ("{0}\Content already has a branch {1}, left from earlier work. Look at it first, then delete it there: git -C {0}\Content branch -d {1}" -f $pick.Path, $branch) 2
+    Exit-BF ("{0}\Content already has a branch {1}, left from earlier work. Look at it first, then delete it there: git -C {2} branch -d {1}" -f $pick.Path, $branch, (Format-BFArg "$($pick.Path)\Content")) 2
 }
 
 # The context folder to empty. Only inside the picked work worktree.

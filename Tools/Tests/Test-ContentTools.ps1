@@ -18,9 +18,13 @@
   M an interrupted merge is given up and undone. N Content is ahead without a merge record, behind, or the record is old,
   unreadable or passed. O the check after the merge fails. P what to do, by direction. Q Set-ContentConfig on a new clone.
   R a switch or a fast-forward fails halfway. S main and a worktree disagree on whether Content is a submodule.
-  T GIT_LFS_SKIP_SMUDGE and a damaged LFS file. U the merge of an item is undone and the item is tried again.
-  V the Content pointer of a stopped merge is committed by hand. W git submodule update during a stopped merge, a release
-  without a record or in another letter case, and the messages while a merge runs.
+  T GIT_LFS_SKIP_SMUDGE and a damaged LFS file. U the merge of an item is undone: nothing lands before its release, and then
+  the item is put in again. V the Content pointer of a stopped merge is committed by hand. W git submodule update during a
+  stopped merge, a release without a record or in another letter case, and the messages while a lock is there. X an undo that
+  is not whole, and changes of the same files after an undo. Y files that an item took in from main are deleted, put back or
+  undone there. Z an item with nothing left to land, a merge record written again by hand, and paths with spaces.
+  AA the merge record is lost and the merge is undone all the same. AB an undone item is released and its branch is made
+  again, and a branch that was merged with -KeepBranch goes on.
 
   Prints "ok" or "FAIL" for each check and one line for each scene. Exit 0 when all pass, 1 otherwise.
   It deletes only -Root (default <repository>\context\out\content-tools-test), and only when this script made that folder.
@@ -62,7 +66,7 @@ function Set-EnvValue([string]$Name, $Value) {
     # [Environment]::SetEnvironmentVariable gets $null as an empty string from PowerShell, and git takes an empty GIT_DIR as a path.
     if ($null -eq $Value) { Remove-Item -LiteralPath "Env:$Name" -ErrorAction SilentlyContinue } else { Set-Item -LiteralPath "Env:$Name" -Value $Value }
 }
-function G([string]$Repo, [string[]]$GitArgs) { return Invoke-BFGit -Repo $Repo -GitArgs $GitArgs }
+function G([string]$Repo, [string[]]$GitArgs, [switch]$AllowFail) { return Invoke-BFGit -Repo $Repo -GitArgs $GitArgs -AllowFail:$AllowFail }
 function Rev([string]$Repo, [string]$Name = 'HEAD') { return @(G $Repo @('rev-parse', $Name))[0] }
 function Write-Text([string]$Path, [string]$Text) {
     $null = New-Item -ItemType Directory -Force -Path (Split-Path $Path -Parent)
@@ -117,15 +121,38 @@ function Join-MainContent([string]$Workspace, [string]$Commit) {
     $null = G $Workspace @('commit', '-q', '-m', 'point at the merged Content')
     $null = G $Workspace @('merge', '-q', '--no-edit', 'main')
 }
-function Undo-Merge {
-    # The order of docs/developing/workspaces.md for a stopped merge, with the commit that Check-Content.ps1 names.
+function Undo-Merge([string]$From) {
+    # The order of docs/developing/workspaces.md for a stopped merge, with the commit that Check-Content.ps1 names. -From is for
+    # an undo without a merge record, which that document forbids.
     $staged = @(G $main @('diff', '--cached', '--name-only'))
     if ($staged.Count -gt 0) { $null = G $main (@('restore', '--staged', '--worktree', '--no-recurse-submodules', '--') + $staged) }
-    $m = [regex]::Match((Tool 'Check-Content' @('-Workspace', $main)).Text, 'Before it main pointed at ([0-9a-f]{40})')
-    if (-not $m.Success) { throw 'Check-Content does not name the commit from before the merge.' }
-    $null = G "$main\Content" @('restore', "--source=$($m.Groups[1].Value)", '--staged', '--worktree', '--', ':/')
+    if (-not $From) {
+        $m = [regex]::Match((Tool 'Check-Content' @('-Workspace', $main)).Text, 'Before it main pointed at ([0-9a-f]{40})')
+        if (-not $m.Success) { throw 'Check-Content does not name the commit from before the merge.' }
+        $From = $m.Groups[1].Value
+    }
+    $null = G "$main\Content" @('restore', "--source=$From", '--staged', '--worktree', '--', ':/')
     $null = G "$main\Content" @('commit', '-q', '-m', 'undo the stopped merge')
     $null = G $main @('commit', '-q', '-m', 'point at the undone Content', '--', 'Content')
+}
+function Save-CodeFile([string]$Workspace, [string]$File, [string]$Text) {
+    Write-Text "$Workspace\Source\$File" "// $Text`n"
+    $null = G $Workspace @('add', "Source/$File")
+    $null = G $Workspace @('commit', '-q', '-m', "code $Text")
+}
+function Take-Pointer {
+    # A session commits a document on main with commit -a during a stopped merge, and takes the Content pointer along.
+    Write-Text "$main\docs\note.md" "note $([guid]::NewGuid())`n"
+    $null = G $main @('add', 'docs/note.md')
+    $null = G $main @('commit', '-q', '-a', '-m', 'docs: a note')
+}
+function Test-Apart([string]$What, [string]$Code, [string]$File, [string]$Text) {
+    # Main holds the code of an item and its asset together, or neither. Read from the commit of main, not from the folders.
+    $source = @(G $main @('grep', '-h', '-F', $Code, 'main', '--', 'Source') -AllowFail) -join ' '
+    $asset = @(G "$main\Content" @('show', ("{0}:_BossFight/{1}" -f (Get-BFContentPin -Repo $main -Commit 'refs/heads/main'), $File)) -AllowFail) -join "`n"
+    $object = Get-Object $Text
+    $has = [bool]($object -and $asset.Contains($object.Name))
+    Check "$What`: main has the code and the asset of the item together, or neither" ([bool]$source -eq $has) "code: $source`nasset: $has"
 }
 function Get-Snapshot([string]$Dir) {
     # Name and hash of every file, without what git keeps.
@@ -167,7 +194,7 @@ function Read-Asset([string]$Workspace, [string]$File) {
 
 function New-Engine {
     # A Build.bat that succeeds, and an UnrealEditor-Cmd.exe that logs one passing test. When BF_FAKE_TOUCH names a file, the
-    # program writes it: an asset that appears while the tests run.
+    # program writes it: an asset that appears while the tests run. With -fakeopen it only waits, as an open editor.
     $script:engine = Join-Path $Root 'engine'
     Write-Text (Join-Path $script:engine 'Engine\Build\BatchFiles\Build.bat') "@exit /b 0`r`n"
     $source = Join-Path $script:engine 'fake.cs'
@@ -175,6 +202,7 @@ function New-Engine {
 using System; using System.IO; using System.Text.RegularExpressions;
 static class Fake {
     static int Main() {
+        if (Environment.CommandLine.Contains("-fakeopen")) { System.Threading.Thread.Sleep(600000); return 0; }
         string log = Regex.Match(Environment.CommandLine, "-abslog=\"([^\"]+)\"").Groups[1].Value;
         string touch = Environment.GetEnvironmentVariable("BF_FAKE_TOUCH");
         if (!String.IsNullOrEmpty(touch)) File.WriteAllText(touch, "made while the tests ran");
@@ -209,12 +237,12 @@ function New-World([string]$Name, [switch]$Plain) {
     Write-Text "$($script:main)\Source\Fake.cpp" "// fake`n"
     Write-Text "$($script:main)\.gitignore" "/context/`n"
     Write-Text "$($script:main)\.gitattributes" $attributes
-    $items = foreach ($n in 1, 2) {
+    $items = foreach ($n in 1, 2, 3) {
         $id = "Q-00$n"
         Write-Text "$($script:main)\context\specs\$id.md" ("| {0} | ``Content/_BossFight/Item{1}/`` |`n" -f $script:BFWord.AssetFolders, $n)
         [ordered]@{ id = $id; work = @('TL-01'); title = 'fake'; stage = $null; status = 'approved'; spec = @("context/specs/$id.md"); runIn = 'worker'; worktree = $null; blockedBy = @(); note = $null }
     }
-    Write-Text "$($script:main)\docs\queue.json" ([ordered]@{ mode = 'attended'; nextId = 'Q-003'; items = @($items) } | ConvertTo-Json -Depth 5)
+    Write-Text "$($script:main)\docs\queue.json" ([ordered]@{ mode = 'attended'; nextId = 'Q-004'; items = @($items) } | ConvertTo-Json -Depth 5)
 
     if ($Plain) {
         Save-Asset $script:main 'Item1\A.uasset' 'a0'
@@ -558,6 +586,17 @@ function Scene-J {
     $env:CLAUDE_PROJECT_DIR = $main
     try { $hook = Tool 'SessionStart' @() } finally { $env:CLAUDE_PROJECT_DIR = $null }
     Check 'the session hook has no Content warning' ($hook.Code -eq 0 -and $hook.Text -notmatch 'warning: Content') $hook.Text
+    # A squash with nothing to commit is not foreseen here, unlike with a submodule.
+    Expect 'Q-001 is assigned again' (Assign 'Q-001' @('-Worktree', 'BossFightWorkTree1')) 0
+    Save-Code $wt1 'one'
+    Save-Code $wt1 'fake'
+    Expect 'its tests pass' (RunTests 'BossFightWorkTree1') 0
+    Expect 'an empty squash fails at the commit' (Merge 'Q-001') 4 'commit failed'
+    # A rebase holds the branch, whatever the letter case of the name.
+    $env:GIT_SEQUENCE_EDITOR = 'sed -i 1s/pick/edit/'
+    try { $null = G $wt1 @('rebase', '-q', '-i', 'HEAD~2') } finally { $env:GIT_SEQUENCE_EDITOR = $null }
+    foreach ($n in 'item/Q-001', 'ITEM/Q-001', 'Item/q-001') { Expect "$n is not released during a rebase" (Release $n @('-DiscardUnmerged')) 2 'a rebase is in progress' }
+    Check 'the branch is still there' (@(G $main @('branch', '--list', 'item/Q-001')).Count -eq 1)
 }
 
 function Scene-K {
@@ -653,12 +692,15 @@ function Scene-M {
     Test-Landed 'after the undo'
     Check 'the assets are those of before' (@(G "$main\Content" @('diff', '--name-only', $pin, 'HEAD')).Count -eq 0 -and (Read-Asset $main 'Item1\A.uasset') -eq 'a0')
     Check 'the record is still there' ([bool](Get-Record))
-    Expect 'Check-Content passes' (Tool 'Check-Content' @('-Workspace', $main)) 0 '' 'stopped halfway'
-    Expect 'a dry run of the release keeps the old record' (Release 'Q-001' @('-DryRun', '-DiscardUnmerged')) 0 'old record of the merge of item/Q-001'
-    Check 'it did' ([bool](Get-Record))
+    $undone = 'the merge of item/Q-001 was undone, and that branch is still there'
+    Expect 'Check-Content passes, and names the release' (Tool 'Check-Content' @('-Workspace', $main)) 0 "note  $undone(?s:.*)Release-Item\.ps1 -Item Q-001 -DiscardUnmerged(?s:.*)\n  ok" 'stopped halfway'
+    Expect 'a worktree gets the note only' (Tool 'Check-Content' @('-Workspace', $wt2)) 0 "note  $undone" 'Release-Item'
+    Test-HookLine 'the session hook says it, and gives no order' (Get-HookLine $main) $undone
+    Expect 'a dry run of the release' (Release 'Q-001' @('-DryRun', '-DiscardUnmerged')) 0 "$undone(?s:.*)Would delete .*bossfight-merge-content\.json"
     Expect 'Q-001 does not count as merged' (Release 'Q-001') 5
-    Check 'the release deleted the old record' (-not (Get-Record))
-    Expect 'Q-001 is released with -DiscardUnmerged' (Release 'Q-001' @('-DiscardUnmerged')) 0
+    Check 'neither deleted the record' ((Get-Record).item -eq 'Q-001')
+    Expect 'Q-001 is released with -DiscardUnmerged' (Release 'Q-001' @('-DiscardUnmerged')) 0 'its branch is gone\. Deleted it(?s:.*)the branch cannot be merged any more' 'git branch item/'
+    Check 'the release deleted the record' (-not (Get-Record))
 
     Join-MainContent $wt2 (Rev "$main\Content")
     Expect 'Q-002 passes its tests' (RunTests 'BossFightWorkTree2') 0
@@ -742,9 +784,11 @@ function Get-HookLine([string]$Workspace) {
     return (@($hook.Text -split "`n" | Where-Object { $_ -match 'warning: Content' }) -join "`n")
 }
 function Test-HookLine([string]$What, [string]$Line, [string]$Pattern) {
-    # The hook gives the state and the name of Check-Content.ps1, and tells nobody to do anything.
+    # The hook gives the state and the name of Check-Content.ps1, and tells nobody to do anything. Its line has paths of the
+    # world, and a word in the name of -Root is no order.
     $orders = '(?i)\b(commit (in|the)|run|switch|merge --|finish|move|fetch|ask|do not|then)\b|Merge-Item|Set-ContentConfig|git '
-    Check $What (@($Line -split "`n").Count -eq 1 -and $Line -match $Pattern -and $Line -match 'Tools\\Check-Content\.ps1' -and $Line -notmatch $orders) $Line
+    $says = $Line -replace ('(?i)' + ([regex]::Escape($Root) -replace '\\\\', '[\\/]')), '(root)'
+    Check $What (@($Line -split "`n").Count -eq 1 -and $Line -match $Pattern -and $Line -match 'Tools\\Check-Content\.ps1' -and $says -notmatch $orders) $Line
 }
 
 function Scene-P {
@@ -771,7 +815,7 @@ function Scene-P {
     Expect 'a worktree that is all right passes, with a note' (Tool 'Check-Content' $check2) 0 'note  the merge of item/Q-001 stopped halfway'
     $file = "$main\.git\bossfight-merge-content.json"
     Rename-Item -LiteralPath $file -NewName 'away.json'
-    Expect 'without a record: ask the user' (Tool 'Check-Content' $checkMain) 1 'Nobody knows(?s:.*)ask the user(?s:.*)Do not commit the Content pointer by hand' 'Merge-Item'
+    Expect 'without a record: ask the user' (Tool 'Check-Content' $checkMain) 1 'Nobody knows(?s:.*)ask the user\. When it was a merge that stopped, docs/developing/workspaces\.md(?s:.*)Do not commit the Content pointer by hand' 'Merge-Item'
     Rename-Item -LiteralPath "$main\.git\away.json" -NewName (Split-Path $file -Leaf)
     # The branch of Q-001 loses the commit that its merge moved Content to.
     $stopped = Rev "$main\Content"
@@ -972,62 +1016,76 @@ function Scene-U {
     Save-AssetCommit $wt1 'Item1\New.uasset' 'n1'
     Save-AssetCommit $wt1 'Item1\A.uasset' 'a1'
     Save-Code $wt1 'code of Q-001'
-    Write-Text "$wt2\Source\Two.cpp" "// code of Q-002`n"
-    $null = G $wt2 @('add', 'Source'); $null = G $wt2 @('commit', '-q', '-m', 'code only')
+    Save-CodeFile $wt1 'One.cpp' 'more code of Q-001'
+    Save-AssetCommit $wt2 'Item2\B.uasset' 'b1'
+    Save-CodeFile $wt2 'Two.cpp' 'code of Q-002'
     Expect 'Q-001 passes its tests' (RunTests 'BossFightWorkTree1') 0
     Expect 'Q-002 passes its tests' (RunTests 'BossFightWorkTree2') 0
     Expect 'the merge of Q-001 stops halfway' (Merge-StopCommit 'Q-001') 4
     Undo-Merge
     Test-Landed 'after the undo'
     $undo = Rev "$main\Content"; $start = Rev $main
-    $gone = 'is already in the history of [0-9a-f]+ that main points at, but \d file\(s\)(?s:.*)bring the assets back in a new Content commit'
-    $advice = 'cannot be fast-forwarded|git -C Content merge|Merge main into item/Q-001 in its worktree'
+    $wait = 'the merge of item/Q-001 was undone, and that branch is still there.*No item can be merged before that is settled(?s:.*)Release-Item\.ps1 -Item Q-001 -DiscardUnmerged'
+    $advice = 'cannot be fast-forwarded|git -C Content merge|[Mm]erge main into|Finish that merge first|old record'
+    $again = 'git branch item/|makes the branch again|make it again'
 
-    # 1. The item was not released, and its merge is tried again.
-    Expect 'Q-001 is refused, and not told to take in the undo' (Merge 'Q-001') 2 $gone $advice
-    Expect 'Q-002 changed no asset, and is told to' (Merge 'Q-002') 2 "Content comes first(?s:.*)cannot be fast-forwarded(?s:.*)merge $undo;" 'is already in the history|Merge main into item/Q-002 in its worktree'
+    # 1. Before the release no item lands, also when it took in the undo and passed its tests.
+    Expect 'Q-001 is refused' (Merge 'Q-001') 2 $wait $advice
+    Expect 'a dry run says the same' (Merge 'Q-001' @('-DryRun')) 2 $wait $advice
+    Expect 'Q-002 is refused' (Merge 'Q-002') 2 $wait 'Finish that merge first|old record'
+    Join-MainContent $wt2 $undo
+    Expect 'Q-002 passes its tests on the undo' (RunTests 'BossFightWorkTree2') 0
+    Expect 'Q-002 is still refused' (Merge 'Q-002') 2 $wait 'Finish that merge first|old record'
 
-    # 2. A new asset on top of the commit that was undone. Its Content and the undo have both moved on.
+    # 2. Q-001 takes in the undo in the usual order. Its assets are gone, and only the record knows.
     $tip = Rev $wt1; $x = Rev "$wt1\Content"
-    Save-AssetCommit $wt1 'Item1\Later.uasset' 'l1'
-    Expect 'Q-001 is refused with a newer asset too' (Merge 'Q-001') 2 $gone $advice
     Join-MainContent $wt1 $undo
-    Check 'the undo took the old assets out of the item' ((Read-Asset $wt1 'Item1\A.uasset') -eq 'a0' -and (Read-Asset $wt1 'Item1\Later.uasset') -eq 'l1')
+    Check 'the undo took the assets out of the item' ((Read-Asset $wt1 'Item1\A.uasset') -eq 'a0' -and $null -eq (Read-Asset $wt1 'Item1\New.uasset'))
     Expect 'Q-001 passes its tests without them' (RunTests 'BossFightWorkTree1') 0
-    Expect 'Q-001 is refused after it took in the undo' (Merge 'Q-001') 2 $gone $advice
-
-    # 3. The same with git merge main first: git moves the pointer to the undo by itself.
+    Expect 'Q-001 is refused after it took in the undo' (Merge 'Q-001') 2 $wait $advice
+    # The same with git merge main first: git moves the pointer to the undo by itself. Then a new asset.
     $null = G "$wt1\Content" @('switch', '-q', '-C', 'item/Q-001', $x)
     $null = G $wt1 @('switch', '-q', '--no-recurse-submodules', '-C', 'item/Q-001', $tip)
     $null = G $wt1 @('merge', '-q', '--no-edit', 'main')
     $null = G "$wt1\Content" @('merge', '-q', '--ff-only', $undo)
-    Check 'the item points at the undo' ((Get-BFContentPin -Repo $wt1 -Commit 'HEAD') -eq $undo -and (Get-BFContentState -Workspace $wt1).Clean)
-    Expect 'Q-001 passes its tests on the undo' (RunTests 'BossFightWorkTree1') 0
-    Expect 'Q-001 is refused on the undo' (Merge 'Q-001') 2 $gone $advice
-    Check 'nothing of Q-001 is on main' ((Rev $main) -eq $start -and (Rev "$main\Content") -eq $undo -and (Read-Code $main) -notmatch 'Q-001')
+    Save-AssetCommit $wt1 'Item1\Later.uasset' 'l1'
+    Expect 'Q-001 passes its tests with a newer asset' (RunTests 'BossFightWorkTree1') 0
+    Expect 'Q-001 is refused with it' (Merge 'Q-001') 2 $wait $advice
+    Check 'nothing moved on main, and the record is there' ((Rev $main) -eq $start -and (Rev "$main\Content") -eq $undo -and (Get-Record).item -eq 'Q-001')
 
-    # 4. The order of docs/developing/workspaces.md for landing it after all. An asset changes once more on the way.
+    # 3. After the release another item lands as usual.
+    $null = G "$wt1\Content" @('switch', '-q', '-C', 'item/Q-001', $x)
+    $null = G $wt1 @('switch', '-q', '--no-recurse-submodules', '-C', 'item/Q-001', $tip)
+    $r = Release 'Q-001' @('-DiscardUnmerged')
+    Expect 'Q-001 is released' $r 0 "Branch tip: $tip(?s:.*)Old Content commit: $x(?s:.*)Content branch tip: $x" $again
+    Check 'the record is gone' (-not (Get-Record))
+    Expect 'Q-002 is merged' (Merge 'Q-002') 0 'can be fast-forwarded' 'old record'
+    Test-Landed 'after Q-002'
+    Check 'nothing of Q-001 is on main' ((Read-Code $main) -notmatch 'Q-001' -and (Read-Asset $main 'Item1\A.uasset') -eq 'a0' -and (Read-Asset $main 'Item2\B.uasset') -eq 'b1')
+
+    # 4. The item is put in again, in the order of docs/developing/workspaces.md.
+    $start = Rev $main
+    Expect 'Q-001 is assigned again' (Assign 'Q-001' @('-Worktree', 'BossFightWorkTree1')) 0
+    $null = G $wt1 @('merge', '-q', '--squash', $tip)
+    $null = G $wt1 @('commit', '-q', '-m', 'the code of Q-001 again')
+    Check 'the code is back, and Content did not move' ((Read-Code $wt1) -match 'code of Q-001' -and (Test-Path -LiteralPath "$wt1\Source\One.cpp") -and (Get-BFContentState -Workspace $wt1).Clean -and (Get-BFContentPin -Repo $wt1 -Commit 'HEAD') -eq (Rev "$main\Content"))
     $null = G "$wt1\Content" @('revert', '--no-edit', $undo)
-    Save-AssetCommit $wt1 'Item1\A.uasset' 'a2'
+    Check 'the files of the item are those of its old Content commit' ((@(G "$wt1\Content" @('diff', '--name-only', $x, 'HEAD')) -join ',') -ceq '_BossFight/Item2/B.uasset')
+    $null = G $wt1 @('add', 'Content')
+    $null = G $wt1 @('commit', '-q', '-m', 'the assets of Q-001 again')
     Expect 'Q-001 passes its tests with its assets' (RunTests 'BossFightWorkTree1') 0
     Expect 'Q-001 is merged' (Merge 'Q-001') 0
     Test-Landed 'after Q-001'
-    Check 'the assets and the code of Q-001 are on main' ((Read-Asset $main 'Item1\A.uasset') -eq 'a2' -and (Read-Asset $main 'Item1\New.uasset') -eq 'n1' -and (Read-Code $main) -match 'code of Q-001')
-
-    # 5. The item without assets takes in Content twice, and goes in.
-    Join-MainContent $wt2 (Rev "$main\Content")
-    Save-AssetCommit $main 'Item1\A.uasset' 'a3'
-    Expect 'Q-002 is told to take in Content again' (Merge 'Q-002') 2 'cannot be fast-forwarded' 'is already in the history'
-    Join-MainContent $wt2 (Rev "$main\Content")
-    Expect 'Q-002 passes its tests again' (RunTests 'BossFightWorkTree2') 0
-    Expect 'Q-002 is merged' (Merge 'Q-002') 0
-    Test-Landed 'after Q-002'
+    Check 'the assets and the code of Q-001 are on main, in one commit' ((Read-Asset $main 'Item1\A.uasset') -eq 'a1' -and (Read-Asset $main 'Item1\New.uasset') -eq 'n1' -and (Read-Code $main) -match 'code of Q-001' -and @(G $main @('rev-list', "$start..main")).Count -eq 1)
+    Check 'the asset of Q-002 is still there' ((Read-Asset $main 'Item2\B.uasset') -eq 'b1')
 }
 
 function Scene-V {
     New-World 'V'
     Expect 'Q-001 is assigned' (Assign 'Q-001') 0
     Expect 'Q-002 is assigned' (Assign 'Q-002') 0
+    # Main never points at the first of the two commits. The record says that this item goes on, so it is not taken for undone.
+    Save-AssetCommit $wt1 'Item1\A.uasset' 'a first try'
     Save-AssetCommit $wt1 'Item1\A.uasset' 'a1'
     Save-Code $wt1 'code of Q-001'
     Write-Text "$wt2\Source\Two.cpp" "// code of Q-002`n"
@@ -1036,9 +1094,7 @@ function Scene-V {
     $before = Rev "$main\Content"
     Expect 'the merge of Q-001 stops halfway' (Merge-StopSquash 'Q-001') 4
     # A session commits a document on main and takes the pointer along.
-    Write-Text "$main\docs\note.md" "note`n"
-    $null = G $main @('add', 'docs/note.md')
-    $null = G $main @('commit', '-q', '-a', '-m', 'docs: a note')
+    Take-Pointer
     Test-Landed 'after that commit'
     $half = 'the Content of item/Q-001 is on main without the merge of that branch'
     Expect 'Check-Content fails in the main workspace' (Tool 'Check-Content' @('-Workspace', $main)) 1 "FAIL  $half(?s:.*)Merge-Item\.ps1 -Item Q-001" 'stopped halfway|\n  ok'
@@ -1048,7 +1104,7 @@ function Scene-V {
     Expect 'Q-002 passes its tests on it' (RunTests 'BossFightWorkTree2') 0
     Expect 'Q-002 is refused' (Merge 'Q-002') 2 "$half.*Finish that merge first" 'can be fast-forwarded'
     Expect 'Q-001 is not released' (Release 'Q-001' @('-DiscardUnmerged')) 2 $half
-    Expect 'Q-001 is told to take in main' (Merge 'Q-001') 2 'Merge main into item/Q-001 in its worktree' 'Content comes first|is already in the history|Finish that merge'
+    Expect 'Q-001 is told to take in main' (Merge 'Q-001') 2 'Merge main into item/Q-001 in its worktree' 'Content comes first|Finish that merge|cannot be fast-forwarded'
     Check 'the record is kept' ((Get-Record).item -eq 'Q-001')
 
     # The item goes on with a new asset and stops again. Somebody puts Content back: the first asset is still on main without code.
@@ -1074,20 +1130,28 @@ function Scene-V {
     Expect 'the merge of Q-001 stops halfway once more' (Merge-StopSquash 'Q-001') 4
     $null = G $main @('commit', '-q', '-a', '-m', 'docs: takes the pointer along')
     Undo-Merge
-    Expect 'Check-Content passes after the undo' (Tool 'Check-Content' @('-Workspace', $main)) 0 '' 'item/Q-001'
+    $undone = 'the merge of item/Q-001 was undone, and that branch is still there'
+    Expect 'Check-Content passes after the undo' (Tool 'Check-Content' @('-Workspace', $main)) 0 "note  $undone" 'on main without the merge'
     Check 'the asset is the one from before' ((Read-Asset $main 'Item1\A.uasset') -eq 'a1')
-    # The only file of the item gets a third state on main. It is still the item's commit that git would drop.
-    Save-AssetCommit $main 'Item1\A.uasset' 'a9'
-    Expect 'Q-001 cannot land without its asset' (Merge 'Q-001') 2 'has nothing of it\. Deleted it(?s:.*)is already in the history' 'cannot be fast-forwarded'
+    Expect 'Q-001 is refused' (Merge 'Q-001') 2 "$undone.*No item can be merged"
     Expect 'Q-001 is released' (Release 'Q-001' @('-DiscardUnmerged')) 0
+    Check 'the record is gone with it' (-not (Get-Record))
 
     # The branch is gone, or landed: the record is old.
     $file = "$main\.git\bossfight-merge-content.json"
     foreach ($b in 'item/Q-009', 'landed') {
         if ($b -eq 'landed') { $null = G $main @('branch', $b, 'main') }
         Write-Text $file ([ordered]@{ item = 'Q-009'; branch = $b; from = $before; to = (Rev "$main\Content"); started = '2026-12-30T00:00:00' } | ConvertTo-Json)
-        Expect "the record of $b is old" (Merge 'Q-002' @('-DryRun')) 2 'that merge ended\. A real run deletes it' 'Finish that merge first'
+        Expect "the record of $b is old" (Merge 'Q-002' @('-DryRun')) 2 'that merge ended, or its branch is gone\. A real run deletes it' 'Finish that merge first'
     }
+    # The record of a merge that ended was left, and a file of the item changed later. There is nothing to put back.
+    $null = G $main @('branch', 'item/Q-009', 'landed')
+    Write-Text $file ([ordered]@{ item = 'Q-009'; branch = 'item/Q-009'; from = $before; to = (Rev "$main\Content"); started = '2026-12-30T00:00:00' } | ConvertTo-Json)
+    Save-AssetCommit $main 'Item1\A.uasset' 'a10'
+    Expect 'the branch has to go' (Merge 'Q-002' @('-DryRun')) 2 'the merge of item/Q-009 ended, and that branch is still there(?s:.*)Release-Item\.ps1 -Item Q-009\.' 'undone|Neither merge nor release|DiscardUnmerged|Finish that merge first'
+    Expect 'Check-Content says the same' (Tool 'Check-Content' @('-Workspace', $main)) 0 'the merge of item/Q-009 ended(?s:.*)Release-Item\.ps1 -Item Q-009\.' 'undone'
+    Expect 'a dry run would delete the record' (Release 'Q-009' @('-DryRun')) 0 'Would delete .*bossfight-merge-content\.json'
+    Expect 'and it is released' (Release 'Q-009') 0 'its branch is gone\. Deleted it' 'undone|Old Content commit'
 }
 
 function Scene-W {
@@ -1104,14 +1168,25 @@ function Scene-W {
     $stopped = 'the merge of item/Q-001 stopped halfway'
     $check = @('-Workspace', $main)
 
-    # 1. While a merge runs, nothing has stopped.
+    # 1. While a merge runs, nothing has stopped. This process stands in for it.
     $lock = "$main\.git\bossfight-merge.lock"
-    Write-Text $lock "2026-12-30T00:00:00 item/Q-001 pid 1`n"
+    Write-Text $lock ("{0} item/Q-001 pid {1}`n" -f (Get-Date -Format s), $PID)
     try {
-        Expect 'Check-Content says that a merge is running' (Tool 'Check-Content' $check) 1 'a merge or a release is running .*item/Q-001 pid 1(?s:.*)Wait until it ends' 'stopped halfway|Merge-Item|by hand'
+        Expect 'Check-Content says that a merge is running' (Tool 'Check-Content' $check) 1 "a merge or a release is running .*item/Q-001 pid $PID(?s:.*)Wait until it ends" 'stopped halfway|Merge-Item|by hand|ended without'
         $line = Get-HookLine $main
-        Test-HookLine 'the session hook says so too' $line 'a merge or a release is running .*item/Q-001 pid 1'
+        Test-HookLine 'the session hook says so too' $line "a merge or a release is running .*item/Q-001 pid $PID"
         Check 'and not that it stopped' ($line -notmatch 'stopped') $line
+        # The lock of a process that is gone: no process has its number, or a later one got it.
+        $gone = Start-Process -FilePath $hostExe -ArgumentList '-NoProfile', '-Command', 'exit' -WindowStyle Hidden -PassThru
+        $gone.WaitForExit()
+        foreach ($text in ("{0} release item/Q-001 pid {1}`n" -f (Get-Date -Format s), $gone.Id), "2020-01-01T00:00:00 item/Q-001 pid $PID`n") {
+            Write-Text $lock $text
+            $left = "a merge or a release ended without deleting its lock .*$($text.Trim())"
+            Expect 'a lock that was left does not hide the stopped merge' (Tool 'Check-Content' $check) 1 "$left(?s:.*)says when to delete the lock(?s:.*)$stopped(?s:.*)Merge-Item\.ps1 -Item Q-001 again" 'is running|Wait until'
+            Test-HookLine 'the session hook names both' (Get-HookLine $main) "$stopped.*$left"
+        }
+        Write-Text $lock ''
+        Expect 'a lock without a process counts as running' (Tool 'Check-Content' $check) 1 'a merge or a release is running'
     } finally { Remove-Item -LiteralPath $lock }
 
     # 2. git submodule update takes HEAD of Content back. Its branch main keeps the commit of the stopped merge.
@@ -1147,7 +1222,329 @@ function Scene-W {
     Check 'its branch is gone in both repositories' (@(G $main @('branch', '--list', 'item/Q-002')).Count -eq 0 -and -not (Get-BFContentBranchTip -Workspace $wt2 -Branch 'item/Q-002'))
 }
 
-$scenes = @('A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J', 'K', 'L', 'M', 'N', 'O', 'P', 'Q', 'R', 'S', 'T', 'U', 'V', 'W')
+function Scene-X {
+    New-World 'X'
+    Expect 'Q-001 is assigned' (Assign 'Q-001') 0
+    Expect 'Q-002 is assigned' (Assign 'Q-002') 0
+    Save-AssetCommit $wt1 'Item1\A.uasset' 'a1'
+    Save-AssetCommit $wt1 'Item1\New.uasset' 'n1'
+    Save-Code $wt1 'code of Q-001'
+    Save-CodeFile $wt2 'Two.cpp' 'code of Q-002'
+    Expect 'Q-001 passes its tests' (RunTests 'BossFightWorkTree1') 0
+    $from = Rev "$main\Content"
+    Expect 'the merge of Q-001 stops halfway' (Merge-StopSquash 'Q-001') 4
+    Take-Pointer
+
+    # 1. A commit by hand that does not touch the files of the item. The item can still be finished. The commit started before
+    # the merge, so the files of the item are in the old state there. That is not an undo.
+    $null = G "$main\Content" @('switch', '-q', '-c', 'side', $from)
+    Save-Asset $main 'Item2\B.uasset' 'by hand'
+    $null = G "$main\Content" @('commit', '-q', '-a', '-m', 'by hand')
+    $null = G "$main\Content" @('switch', '-q', 'main')
+    $null = G "$main\Content" @('merge', '-q', '--no-edit', 'side')
+    $null = G $main @('commit', '-q', '-m', 'the pointer', '--', 'Content')
+    Expect 'Q-001 can still go on' (Tool 'Check-Content' @('-Workspace', $main)) 1 'on main without the merge(?s:.*)Merge-Item\.ps1 -Item Q-001' 'changed there later|was undone'
+
+    # 2. Only one of its two files is put back. With "finish the merge" the code would land without that asset, and a release
+    # would leave the other asset on main.
+    Save-AssetCommit $main 'Item1\A.uasset' 'a0'
+    $partly = 'the Content of item/Q-001 is on main without the merge of that branch, and files of it were changed there later'
+    Expect 'Check-Content fails, and says how to end it' (Tool 'Check-Content' @('-Workspace', $main)) 1 "FAIL  $partly(?s:.*)Neither merge nor release(?s:.*)as it was in $from" 'Merge-Item|\n  ok'
+    Test-HookLine 'the session hook says it, and gives no order' (Get-HookLine $main) $partly
+    Join-MainContent $wt1 (Rev "$main\Content")
+    Check 'the item lost that asset' ((Read-Asset $wt1 'Item1\A.uasset') -eq 'a0' -and (Read-Asset $wt1 'Item1\New.uasset') -eq 'n1')
+    Expect 'Q-001 passes its tests without it' (RunTests 'BossFightWorkTree1') 0
+    Join-MainContent $wt2 (Rev "$main\Content")
+    Expect 'Q-002 passes its tests' (RunTests 'BossFightWorkTree2') 0
+    foreach ($q in 'Q-001', 'Q-002') { Expect "$q is refused" (Merge $q) 2 "$partly.*No item can be merged before that is settled(?s:.*)Neither merge nor release" 'Finish that merge first|old record' }
+    Expect 'Q-001 is not released' (Release 'Q-001' @('-DiscardUnmerged')) 2 $partly
+    # Every file has another state than the merge left, and one was never put back.
+    Save-AssetCommit $main 'Item1\New.uasset' 'n9'
+    Expect 'changed is not undone' (Merge 'Q-002') 2 $partly
+    Test-Apart 'after the refusals' 'code of Q-001' 'Item1\A.uasset' 'a1'
+
+    # 3. The undo is made whole. After it somebody changes the same files once more: it stays undone.
+    Undo-Merge
+    $undone = 'the merge of item/Q-001 was undone, and that branch is still there'
+    Expect 'Check-Content passes' (Tool 'Check-Content' @('-Workspace', $main)) 0 "note  $undone"
+    Save-AssetCommit $main 'Item1\A.uasset' 'a9'
+    foreach ($q in 'Q-001', 'Q-002') { Expect "$q is refused after the same file changed again" (Merge $q) 2 "$undone.*No item can be merged" 'old record' }
+    # A record without the first pointer is nobody's. With a pointer that git does not know, what the item changed is not known.
+    # Nothing goes on with either.
+    $file = "$main\.git\bossfight-merge-content.json"
+    $r = Get-Record
+    Write-Text $file ([ordered]@{ item = $r.item; branch = $r.branch; to = $r.to } | ConvertTo-Json)
+    Expect 'Q-001 is refused when the record does not have it' (Merge 'Q-001') 2 'its record cannot be read'
+    Write-Text $file ([ordered]@{ item = $r.item; branch = $r.branch; from = ('0' * 39 + '1'); to = $r.to } | ConvertTo-Json)
+    Expect 'Q-001 is refused when git does not know it' (Merge 'Q-001') 2 "$partly.*No item can be merged"
+    Write-Text $file ($r | ConvertTo-Json)
+    Expect 'Q-001 is released' (Release 'Q-001' @('-DiscardUnmerged')) 0 $undone
+    Check 'the record is gone' (-not (Get-Record))
+
+    # 4. An item with assets only. When its pointer is on main it counts as merged, but after the undo it has to go too: new code
+    # on that branch would land without the assets.
+    Expect 'Q-001 is assigned again' (Assign 'Q-001' @('-Worktree', 'BossFightWorkTree1')) 0
+    Save-AssetCommit $wt1 'Item1\A.uasset' 'a5'
+    Expect 'Q-001 passes its tests' (RunTests 'BossFightWorkTree1') 0
+    Expect 'the merge of Q-001 stops halfway' (Merge-StopSquash 'Q-001') 4
+    Take-Pointer
+    $null = G "$main\Content" @('restore', "--source=$((Get-Record).from)", '--staged', '--worktree', '--', ':/')
+    $null = G "$main\Content" @('commit', '-q', '-m', 'undo the assets')
+    $null = G $main @('commit', '-q', '-m', 'point at the undone Content', '--', 'Content')
+    Join-MainContent $wt2 (Rev "$main\Content")
+    Expect 'Q-002 passes its tests again' (RunTests 'BossFightWorkTree2') 0
+    Expect 'Q-002 waits for the release' (Merge 'Q-002') 2 "$undone.*No item can be merged"
+    Join-MainContent $wt1 (Rev "$main\Content")
+    Save-Code $wt1 'late code of Q-001'
+    Expect 'Q-001 passes its tests with code' (RunTests 'BossFightWorkTree1') 0
+    Expect 'Q-001 is refused' (Merge 'Q-001') 2 "$undone.*No item can be merged"
+    # A branch that is deleted by hand takes the record out of the way as well.
+    $null = G $wt1 @('switch', '-q', '--detach')
+    $null = G $main @('branch', '-q', '-D', 'item/Q-001')
+    Expect 'Q-002 is merged' (Merge 'Q-002') 0 'that merge ended, or its branch is gone\. Deleted it'
+    Test-Landed 'after Q-002'
+}
+
+function Scene-Y {
+    New-World 'Y'
+    # What an item took in from main belongs to others. That it is gone from main later says nothing about the item.
+    Expect 'Q-002 is assigned' (Assign 'Q-002' @('-Worktree', 'BossFightWorkTree2')) 0
+    Save-CodeFile $wt2 'Two.cpp' 'code of Q-002'
+    $refused = 'cannot be fast-forwarded'
+    $wrong = 'undone|bring|Release-Item'
+    $round = {
+        param([string]$Why, [scriptblock]$Change)
+        Expect "Q-001 is assigned ($Why)" (Assign 'Q-001' @('-Worktree', 'BossFightWorkTree1')) 0
+        & $Change
+        Expect 'Q-001 passes its tests' (RunTests 'BossFightWorkTree1') 0
+        Expect 'Q-001 is merged' (Merge 'Q-001') 0
+        Expect 'Q-002 is told that another item landed first' (Merge 'Q-002') 2 $refused $wrong
+        Join-MainContent $wt2 (Rev "$main\Content")
+    }
+    & $round 'adds a file and changes one' { Save-AssetCommit $wt1 'Item1\New.uasset' 'n1'; Save-AssetCommit $wt1 'Item1\A.uasset' 'a1' }
+    & $round 'deletes the new file, puts the other back' {
+        $null = G "$wt1\Content" @('rm', '-q', '_BossFight/Item1/New.uasset')
+        Save-AssetCommit $wt1 'Item1\A.uasset' 'a0'
+    }
+    & $round 'renames a file' {
+        $null = G "$wt1\Content" @('mv', '_BossFight/Item1/A.uasset', '_BossFight/Item1/B.uasset')
+        Save-AssetCommit $wt1 'Item1\C.uasset' 'c1'
+    }
+
+    # The merge of Q-001 stops, its pointer goes along with a document, Q-002 takes it in, and Q-001 is undone and released.
+    Expect 'Q-001 is assigned once more' (Assign 'Q-001' @('-Worktree', 'BossFightWorkTree1')) 0
+    Save-AssetCommit $wt1 'Item1\B.uasset' 'b9'
+    Save-Code $wt1 'code of Q-001'
+    Expect 'Q-001 passes its tests' (RunTests 'BossFightWorkTree1') 0
+    Expect 'the merge of Q-001 stops halfway' (Merge-StopSquash 'Q-001') 4
+    Take-Pointer
+    Join-MainContent $wt2 (Rev "$main\Content")
+    Undo-Merge
+    Expect 'Q-001 is released' (Release 'Q-001' @('-DiscardUnmerged')) 0
+    Expect 'Q-002 passes its tests on what was undone' (RunTests 'BossFightWorkTree2') 0
+    Expect 'Q-002 is told that Content moved on' (Merge 'Q-002') 2 $refused $wrong
+    Join-MainContent $wt2 (Rev "$main\Content")
+    Expect 'Q-002 passes its tests' (RunTests 'BossFightWorkTree2') 0
+    Expect 'Q-002 is merged' (Merge 'Q-002') 0
+    Test-Landed 'after Q-002'
+    Check 'main has the code of Q-002 and nothing of Q-001' ((Test-Path -LiteralPath "$main\Source\Two.cpp") -and (Read-Asset $main 'Item1\B.uasset') -eq 'a0' -and $null -eq (Read-Asset $main 'Item1\New.uasset') -and (Read-Code $main) -notmatch 'Q-001')
+}
+
+function Scene-Z {
+    New-World 'Z z'
+    Expect 'Q-001 is assigned' (Assign 'Q-001') 0
+    Expect 'Q-002 is assigned' (Assign 'Q-002') 0
+    # 1. The pointer of an item with assets only went to main by hand. Nothing is left to commit.
+    Save-AssetCommit $wt1 'Item1\A.uasset' 'a1'
+    Expect 'Q-001 passes its tests' (RunTests 'BossFightWorkTree1') 0
+    Expect 'the merge of Q-001 stops halfway' (Merge-StopSquash 'Q-001') 4
+    Take-Pointer
+    $nothing = 'has every change of item/Q-001 already, so there is nothing to commit(?s:.*)Release-Item\.ps1 -Item Q-001'
+    Expect 'Q-001 has nothing to land' (Merge 'Q-001') 2 $nothing 'Merge main into'
+    $null = G $wt1 @('merge', '-q', '--no-edit', 'main')
+    Expect 'Q-001 passes its tests on main' (RunTests 'BossFightWorkTree1') 0
+    $start = Rev $main; $content = Rev "$main\Content"
+    Expect 'Q-001 still has nothing to land, and the commit is not tried' (Merge 'Q-001') 2 $nothing 'commit failed'
+    Check 'nothing moved and no record was written' ((Rev $main) -eq $start -and (Rev "$main\Content") -eq $content -and -not (Get-Record))
+    Expect 'Q-001 is released without -DiscardUnmerged' (Release 'Q-001') 0
+
+    # 2. The merge record is lost, or cannot be read. It is written again by hand, in the way of docs/developing/workspaces.md.
+    Save-AssetCommit $wt2 'Item2\B.uasset' 'b1'
+    Save-CodeFile $wt2 'Two.cpp' 'code of Q-002'
+    Join-MainContent $wt2 (Rev "$main\Content")
+    Expect 'Q-002 passes its tests' (RunTests 'BossFightWorkTree2') 0
+    Expect 'the merge of Q-002 stops halfway' (Merge-StopSquash 'Q-002') 4
+    $file = "$main\.git\bossfight-merge-content.json"
+    $was = Get-Record
+    Write-Text $file 'cut sho'
+    Expect 'a record that cannot be read stops the item' (Merge 'Q-002') 2 'its record cannot be read(?s:.*)says how to write it again'
+    $r = Tool 'Check-Content' @('-Workspace', $main)
+    $from = [regex]::Match($r.Text, 'points at\s+([0-9a-f]{40})').Groups[1].Value
+    $to = [regex]::Match($r.Text, 'is on\s+([0-9a-f]{40})').Groups[1].Value
+    [ordered]@{ item = 'Q-002'; branch = 'item/Q-002'; from = $from; to = $to } | ConvertTo-Json | Set-Content -LiteralPath $file -Encoding ascii
+    Check 'the record is as it was, without the time' ($from -eq $was.from -and $to -eq $was.to)
+    Expect 'the state is known again' (Tool 'Check-Content' @('-Workspace', $main)) 1 "the merge of item/Q-002 stopped halfway(?s:.*)Before it main pointed at $from" 'started'
+    Expect 'Q-002 goes on' (Merge 'Q-002') 0 'goes on from there'
+    Test-Landed 'after Q-002'
+    Check 'its asset and its code are on main' ((Read-Asset $main 'Item2\B.uasset') -eq 'b1' -and (Test-Path -LiteralPath "$main\Source\Two.cpp"))
+
+    # 3. The world of this scene lies in a folder with a space. A command in a message can be pasted as it is.
+    Save-Asset $wt1 'Item1\A.uasset' 'x'
+    $null = G "$wt1\Content" @('commit', '-q', '-a', '-m', 'on no branch')
+    $r = Tool 'Check-Content' @('-Workspace', $wt1)
+    $m = [regex]::Match($r.Text, 'git -C ("[^"]+\\Z z\\BossFightWorkTree1\\Content") switch --detach [0-9a-f]{40}')
+    Check 'the command has the path in quotes' $m.Success $r.Text
+    if ($m.Success) {
+        # Git reports on stderr that it leaves a commit behind. Windows PowerShell 5.1 would stop at that.
+        $ErrorActionPreference = 'Continue'
+        $null = Invoke-Expression "$($m.Value) 2>&1"
+        $ErrorActionPreference = 'Stop'
+        Check 'and it runs' ((Get-BFContentState -Workspace $wt1).Clean)
+    }
+    Expect 'Q-003 is assigned' (Assign 'Q-003' @('-Worktree', 'BossFightWorkTree1')) 0
+    $r = Release 'Q-003' @('-DryRun')
+    Expect 'the commands of a dry run have their paths in quotes' $r 0 'git -C "[^"]+\\BossFightWorkTree1" switch --detach(?s:.*)git -C "[^"]+\\BossFightWorkTree1\\Content" update-ref -d'
+
+    # 4. The same for Content as a plain folder, with an editor that has the worktree open.
+    New-World 'Z plain' -Plain
+    Expect 'Q-001 is assigned' (Assign 'Q-001') 0
+    Save-Code $wt1 'code of Q-001'
+    Write-Text "$main\Source\notes.md" "notes`n"
+    $null = G $main @('add', 'Source/notes.md')
+    $null = G $main @('commit', '-q', '-m', 'docs: a note beside the code')
+    Expect 'Q-001 passes its tests' (RunTests 'BossFightWorkTree1') 0
+    Expect 'a commit that fails after the squash is finished with a quoted path' (Merge-StopCommit 'Q-001') 4 'git -C "[^"]+\\Z plain\\BossFight" commit -F'
+    $null = G $main @('restore', '--staged', '--worktree', '--', 'Source')
+    $editor = Start-Process -FilePath (Get-ChildItem -LiteralPath $engine -Recurse -Filter 'UnrealEditor-Cmd.exe')[0].FullName -ArgumentList "`"$wt1\BossFight.uproject`"", '-fakeopen' -WindowStyle Hidden -PassThru
+    try { Expect 'the warning about the open editor has the path in quotes' (Merge 'Q-001') 0 'git -C "[^"]+\\Z plain\\BossFightWorkTree1" switch --detach main; git branch -D item/Q-001' }
+    finally { Stop-Process -InputObject $editor -Force; $editor.WaitForExit() }
+}
+
+function Scene-AA {
+    New-World 'AA'
+    Expect 'Q-001 is assigned' (Assign 'Q-001') 0
+    Expect 'Q-002 is assigned' (Assign 'Q-002') 0
+    Save-AssetCommit $wt2 'Item2\B.uasset' 'b1'
+    Expect 'Q-002 passes its tests' (RunTests 'BossFightWorkTree2') 0
+    Save-AssetCommit $wt1 'Item1\A.uasset' 'a1'
+    Save-Code $wt1 'code of Q-001'
+    Expect 'Q-002 is merged' (Merge 'Q-002') 0
+    # Q-001 takes main in, and only the merge commit points at its last Content commit.
+    $null = G "$wt1\Content" @('fetch', '-q', "$main\Content", 'main')
+    $null = G "$wt1\Content" @('merge', '-q', '--no-edit', 'FETCH_HEAD')
+    $x = Rev "$wt1\Content"
+    $null = G $wt1 @('merge', '-q', '--no-edit', 'main') -AllowFail
+    $null = G "$wt1\Content" @('switch', '-q', '-C', 'item/Q-001', $x)
+    $null = G $wt1 @('add', 'Content')
+    $null = G $wt1 @('commit', '-q', '-m', 'merge main')
+    Expect 'Q-001 passes its tests' (RunTests 'BossFightWorkTree1') 0
+    Expect 'the merge of Q-001 stops halfway' (Merge-StopSquash 'Q-001') 4
+    $from = (Get-Record).from
+    Remove-Item -LiteralPath "$main\.git\bossfight-merge-content.json"
+    Expect 'without its record it does not go on' (Merge 'Q-001') 2 'no merge left a record' 'no merge record says why'
+    Undo-Merge -From $from
+    Test-Landed 'after the undo'
+    Expect 'Check-Content has nothing to say' (Tool 'Check-Content' @('-Workspace', $main)) 0
+    $undo = Rev "$main\Content"; $start = Rev $main; $tip = Rev $wt1
+    $short = $x.Substring(0, 9)
+    $wait = "Content commit $short of item/Q-001 is in the history of what main points at already, and no merge record says why(?s:.*)Do not merge this branch(?s:.*)Release-Item\.ps1 -Item Q-001(?s:.*)Its old Content commit is $x"
+    $advice = 'cannot be fast-forwarded|git -C Content (fetch|merge)|[Mm]erge main into|Content comes first'
+
+    Expect 'Q-001 is refused' (Merge 'Q-001') 2 $wait $advice
+    Expect 'a dry run says the same' (Merge 'Q-001' @('-DryRun')) 2 $wait $advice
+    # It follows the order for an item that landed later.
+    Join-MainContent $wt1 $undo
+    Check 'the undo took the asset out of the item' ((Read-Asset $wt1 'Item1\A.uasset') -eq 'a0')
+    Expect 'Q-001 passes its tests without it' (RunTests 'BossFightWorkTree1') 0
+    Expect 'Q-001 is refused after it took in the undo' (Merge 'Q-001') 2 $wait $advice
+    # The same with git merge main first: the merge commit has the same pointer as main.
+    $null = G "$wt1\Content" @('switch', '-q', '-C', 'item/Q-001', $x)
+    $null = G $wt1 @('switch', '-q', '--no-recurse-submodules', '-C', 'item/Q-001', $tip)
+    $null = G $wt1 @('merge', '-q', '--no-edit', 'main')
+    $null = G "$wt1\Content" @('merge', '-q', '--ff-only', $undo)
+    Expect 'Q-001 passes its tests on main' (RunTests 'BossFightWorkTree1') 0
+    Expect 'Q-001 is refused with it' (Merge 'Q-001') 2 $wait $advice
+    Save-AssetCommit $wt1 'Item1\Later.uasset' 'l1'
+    Expect 'Q-001 passes its tests with a newer asset' (RunTests 'BossFightWorkTree1') 0
+    Expect 'Q-001 is refused with that too' (Merge 'Q-001' @('-DryRun')) 2 $wait $advice
+    Check 'nothing moved on main' ((Rev $main) -eq $start -and (Rev "$main\Content") -eq $undo -and (Read-Code $main) -notmatch 'Q-001')
+
+    # Another item is not held up, and what it lands does not hide Q-001.
+    Expect 'Q-003 is assigned' (Assign 'Q-003') 0
+    Save-AssetCommit $wt2 'Item2\B.uasset' 'b3'
+    Expect 'Q-003 passes its tests' (RunTests 'BossFightWorkTree2') 0
+    Expect 'Q-003 is merged' (Merge 'Q-003') 0
+    Expect 'Q-001 is still refused' (Merge 'Q-001') 2 $wait $advice
+    Expect 'Q-001 is released, and its branch is not to be made again' (Release 'Q-001' @('-DiscardUnmerged')) 0 "Old Content commit: $x(?s:.*)the branch cannot be merged any more" 'git branch item/'
+}
+
+function Restore-Branch([string]$Tip, [string]$Content) {
+    # Makes the branch item/Q-001 again after its release, in the first worktree.
+    $null = G $main @('branch', 'item/Q-001', $Tip)
+    $null = G "$wt1\Content" @('switch', '-q', '-C', 'item/Q-001', $Content)
+    $null = G $wt1 @('switch', '-q', '--no-recurse-submodules', 'item/Q-001')
+}
+
+function Scene-AB {
+    New-World 'AB'
+    Expect 'Q-001 is assigned' (Assign 'Q-001') 0
+    $stranded = 'is in the history of what main points at already, and no merge record says why'
+    $advice = 'cannot be fast-forwarded|git -C Content (fetch|merge)|[Mm]erge main into|Content comes first'
+
+    # 1. The worker took the undo in before the release, so the Content branch no longer ends at the old commit.
+    Save-AssetCommit $wt1 'Item1\A.uasset' 'a1'
+    Save-Code $wt1 'code of Q-001'
+    Expect 'Q-001 passes its tests' (RunTests 'BossFightWorkTree1') 0
+    Expect 'the merge of Q-001 stops halfway' (Merge-StopSquash 'Q-001') 4
+    # The pointer goes along with a document, so main points at the commit of the item for a while.
+    Take-Pointer
+    Undo-Merge
+    $undo = Rev "$main\Content"; $start = Rev $main; $tip = Rev $wt1; $x = Rev "$wt1\Content"
+    Join-MainContent $wt1 $undo
+    Expect 'a dry run of the release gives the old Content commit' (Release 'Q-001' @('-DiscardUnmerged', '-DryRun')) 0 "Old Content commit: $x" 'git branch item/'
+    Expect 'Q-001 is released' (Release 'Q-001' @('-DiscardUnmerged')) 0 "Old Content commit: $x(?s:.*)Content branch tip: $undo" 'git branch item/|makes the branch again|make it again'
+    Check 'the record is gone' (-not (Get-Record))
+    Restore-Branch $tip $x
+    Expect 'the branch that was made again is refused' (Merge 'Q-001') 2 $stranded $advice
+    Expect 'a dry run says the same' (Merge 'Q-001' @('-DryRun')) 2 $stranded $advice
+    Join-MainContent $wt1 $undo
+    Expect 'it passes its tests on the undo' (RunTests 'BossFightWorkTree1') 0
+    Expect 'and is still refused' (Merge 'Q-001') 2 $stranded $advice
+    Check 'nothing moved on main' ((Rev $main) -eq $start -and (Rev "$main\Content") -eq $undo -and (Read-Code $main) -notmatch 'Q-001')
+    Expect 'it is released again' (Release 'Q-001' @('-DiscardUnmerged')) 0 "Old Content commit: $x" 'git branch item/|makes the branch again|make it again'
+
+    # 2. A branch that was merged and kept goes on while main points at its last Content commit.
+    Expect 'Q-003 is assigned' (Assign 'Q-003' @('-Worktree', 'BossFightWorkTree1')) 0
+    Save-AssetCommit $wt1 'Item1\C1.uasset' 'c1'
+    Save-CodeFile $wt1 'One.cpp' 'code of Q-003'
+    Expect 'Q-003 passes its tests' (RunTests 'BossFightWorkTree1') 0
+    Expect 'Q-003 is merged and its branch kept' (Merge 'Q-003' @('-KeepBranch')) 0 'Kept the branch'
+    Save-AssetCommit $wt1 'Item1\C2.uasset' 'c2'
+    Save-CodeFile $wt1 'Two.cpp' 'more code of Q-003'
+    $null = G $wt1 @('merge', '-q', '--no-edit', 'main')
+    Expect 'Q-003 passes its tests again' (RunTests 'BossFightWorkTree1') 0
+    Expect 'Q-003 is merged once more' (Merge 'Q-003' @('-KeepBranch')) 0 'Kept the branch' $stranded
+    Test-Landed 'after Q-003'
+    # Now main points at a later commit than the first one of the branch. That looks like an undo, and the document has the way out.
+    Save-AssetCommit $wt1 'Item1\C3.uasset' 'c3'
+    Save-CodeFile $wt1 'Three.cpp' 'the last code of Q-003'
+    $null = G $wt1 @('merge', '-q', '--no-edit', 'main')
+    Expect 'Q-003 passes its tests a third time' (RunTests 'BossFightWorkTree1') 0
+    Expect 'Q-003 is refused' (Merge 'Q-003') 2 $stranded $advice
+    $tip = Rev $wt1; $x = Rev "$wt1\Content"
+    Expect 'Q-003 is released' (Release 'Q-003' @('-DiscardUnmerged')) 0 "Branch tip: $tip(?s:.*)Content branch tip: $x"
+    Expect 'Q-003 is assigned again' (Assign 'Q-003' @('-Worktree', 'BossFightWorkTree1')) 0
+    $null = G "$wt1\Content" @('merge', '-q', '--no-edit', $x)
+    $null = G $wt1 @('commit', '-q', '-a', '-m', 'the assets of Q-003 again')
+    $null = G $wt1 @('merge', '-q', '--squash', $tip)
+    $null = G $wt1 @('commit', '-q', '-m', 'the code of Q-003 again')
+    Expect 'it passes its tests' (RunTests 'BossFightWorkTree1') 0
+    Expect 'and is merged' (Merge 'Q-003') 0 '' $stranded
+    Test-Landed 'after the last part of Q-003'
+    Check 'all of Q-003 is on main' ((Read-Asset $main 'Item1\C1.uasset') -eq 'c1' -and (Read-Asset $main 'Item1\C2.uasset') -eq 'c2' -and (Read-Asset $main 'Item1\C3.uasset') -eq 'c3' -and (Test-Path -LiteralPath "$main\Source\Three.cpp"))
+}
+
+$scenes = @('A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J', 'K', 'L', 'M', 'N', 'O', 'P', 'Q', 'R', 'S', 'T', 'U', 'V', 'W', 'X', 'Y', 'Z', 'AA', 'AB')
 if ($Scene) { $scenes = @($Scene.ToUpperInvariant() -split '[, ]+' | Where-Object { $_ }) }
 
 # The worlds must not see the user's git settings or the environment of a surrounding git or session.
