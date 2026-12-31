@@ -5,7 +5,7 @@
 # Layout rules (docs/developing/workspaces.md):
 #   <Main>              main workspace, always on main, editor port 8000
 #   <Main>WorkTree<N>   work worktree N, editor port 8000 + N
-#   G:\BossFightShared  shared folder outside the repository
+#   <Shared>            shared folder outside the repository: BOSSFIGHT_SHARED, or the default of Get-BFSharedRoot
 
 Set-StrictMode -Version 2.0
 
@@ -255,6 +255,13 @@ function Get-BFRecordingLockLine {
     # The one line a capture lock holds: "<session> | <workspace> | <local time> | pid <PID of the capturing editor>".
     param([string]$Session, [string]$Workspace, [int]$ProcessId)
     return ('{0} | {1} | {2} | pid {3}' -f $Session, $Workspace, (Get-Date -Format s), $ProcessId)
+}
+
+function Get-BFRecordingLockPath {
+    # The capture lock that the scripts here take. Makes its folder, which a new shared folder does not have.
+    $notes = Join-Path (Get-BFSharedRoot) 'Notes'
+    $null = New-Item -ItemType Directory -Force $notes
+    return (Join-Path $notes 'RECORDING.lock')
 }
 
 function Get-BFRecordingLocks {

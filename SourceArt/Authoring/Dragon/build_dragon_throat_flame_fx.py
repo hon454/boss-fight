@@ -1,15 +1,15 @@
 # Builds the dragon's flames that start deep in the throat, from copies of NS_DragonFlame_Fire01 (Fab):
-#   NS_Dragon_SweepFlame, FlameSweep (spec Q-037). The user drew it on 2026-12-23: bright fire from deep in the throat, narrow there,
+#   NS_Dragon_SweepFlame, FlameSweep (Q-037). The user drew it on 2026-12-23: bright fire from deep in the throat, narrow there,
 #     widening to 14 degrees in side view.
-#   NS_Dragon_LineFlame, LineBreath (spec Q-051).
-#   NS_Dragon_BackJumpFlame, BackJumpBreath (spec Q-040). One of the seven lines of its fan. It arrives with the hit spheres.
-#   NS_Dragon_RushFlame, RushCombo (spec Q-042). A puff that starts the attack and hits nobody. It stops close in front of the mouth.
+#   NS_Dragon_LineFlame, LineBreath (Q-051).
+#   NS_Dragon_BackJumpFlame, BackJumpBreath (Q-040). One of the seven lines of its fan. It arrives with the hit spheres.
+#   NS_Dragon_RushFlame, RushCombo (Q-042). A puff that starts the attack and hits nobody. It stops close in front of the mouth.
 # Run in the editor through the MCP's execute_python, which provides call_tool:
 #     exec(open(<this file>).read()); await build(call_tool, 'NS_Dragon_LineFlame')
 # A copy is made once, because its GameplayCue points at it. Every run writes all the values below again. A flame takes about five minutes.
-# After a flame is made from the Fab one, run build_dragon_wind.py too: the embers get their push from the wind there (spec Q-117), not here.
+# After a flame is made from the Fab one, run build_dragon_wind.py too: the embers get their push from the wind there (Q-117), not here.
 #
-# The sizes below are the first version's. BREATH_SCALE (breath_scale.py, spec Q-099) makes the fire larger once it has left the mouth: the
+# The sizes below are the first version's. BREATH_SCALE (breath_scale.py, Q-099) makes the fire larger once it has left the mouth: the
 # sprites grow, and their speed across the breath grows with them, so the flame opens wider and stays as dense. In the mouth it keeps the first
 # size, because the head and the jaw have room for no more. The scale does not change the number of particles. FlameSweep's fire on the
 # ground ('floor') and the fire that flies on to the end of its hits ('far') are emitters of their own on top of the flame.
@@ -21,7 +21,7 @@
 #     stick to the cheek and the neck.
 #   - Its opacity rises from 0 at birth to 1 at a third of its life, which is over 15 m from the mouth. The start is pale.
 #
-# Ground_Burn, the soot the fire leaves where it hits, is the emitter that dropped black scraps after a breath (spec Q-079; turned off alone,
+# Ground_Burn, the soot the fire leaves where it hits, is the emitter that dropped black scraps after a breath (Q-079; turned off alone,
 # the scraps were gone). It drew masked sprites up to 37 cm above the floor or on a body and let them sink for two seconds. Here it draws
 # decals where the fire hit a level floor, and nothing where it hit a body.
 
@@ -56,15 +56,15 @@ COLLISION_START = 0.1
 # the head red through the skin.
 LIGHT_SCALE = 0.015
 # The Fab flame gives every particle of Main_Flame and Ground_fire a light of its own. BackJumpFlame plays seven times at once and had up to 2700
-# lights, and each is a draw call of its own or more: the render thread took 25 ms and the breath ran at 35 fps (spec Q-078). 'lights' of a
+# lights, and each is a draw call of its own or more: the render thread took 25 ms and the breath ran at 35 fps (Q-078). 'lights' of a
 # shape thins them out, for each emitter:
 #   every is how many particles share one light, a power of 2. The light is wide times as large. In a cloud of particles the light that falls on a
 #   place is the number of lights times radius^3 times strength, so with wide^3 = every the scene is as bright at the same strength.
 #   near is the age, s, up to which every particle keeps its light. Larger lights at the mouth paint the smoke there red.
 #   air is whether the lights light the smoke. Fewer and larger ones make red clouds of it.
 #   In the Fab flame the lights of Ground_fire light the smoke too. Here they do not: each such light is one more pass for every part of the volume
-#   that it reaches, and the user approved the breaths without it on 2026-12-29 (spec Q-149).
-# The light of the fire on the ground and on the knight (spec Q-109), lights of its own next to the ones above. They cast no shadow, so they
+#   that it reaches, and the user approved the breaths without it on 2026-12-29 (Q-149).
+# The light of the fire on the ground and on the knight (Q-109), lights of its own next to the ones above. They cast no shadow, so they
 # must not reach the head: a light that is lit is smaller than its way to the throat, less GLOW_CLEAR.
 # GLOW_RADIUS is the largest radius, cm. 800 is the variant with a small pool of light. Nothing else changes with it: a smaller light is
 # brighter by GLOW_EVENS, so the ground at the fire is as bright. GLOW_BRIGHT is the strength at GLOW_FULL.
@@ -132,7 +132,7 @@ FLAME_ALPHA = [(0.0, 1.0), (0.344, 1.0), (1.0, 0.0)]
 # green replaces the green of an emitter's colour: (share of the particle's life, value) keys. Only the light of that emitter shows it. The sprites take
 # just the red of the particle's colour into the core (see CORE), and the glow has a colour of its own.
 # LineFlame and SweepFlame play once, not seven times, and have about 400 lights. On a free machine the frame has room for them. While other programs
-# fill the processor the render thread takes twice as long, and with these lights it was over the frame (spec Q-149).
+# fill the processor the render thread takes twice as long, and with these lights it was over the frame (Q-149).
 ONE_FLAME_LIGHTS = {'Main_Flame': {'every': 8, 'wide': 2.0, 'near': 0.12, 'air': True}, 'Ground_fire': {'every': 4, 'wide': 1.587, 'near': 0.0, 'air': False}}
 SHAPES = {
     'NS_Dragon_SweepFlame': {'cone': 15.0, 'mouth': 0.05, 'leaves': 0.055, 'size': [(0.0, 0.12), (0.05, 0.22), (0.28, 0.75), (0.6, 1.2)],
@@ -172,7 +172,7 @@ SHAPES = {
                             'flight': {'speed': (900.0, 1700.0), 'drag': (3.5, 5.5), 'life': 1.0}},
 }
 # The emitters whose sprites are drawn only where they show. When BackJumpFlame comes down on the player the sprites lie over the whole screen in many
-# layers, and drawing them took 9 ms on the GPU (spec Q-149). Two parts are left out: sprites with an opacity of next to nothing, which 'late' makes
+# layers, and drawing them took 9 ms on the GPU (Q-149). Two parts are left out: sprites with an opacity of next to nothing, which 'late' makes
 # many of, and the rim of each picture, outside an outline of eight points round everything over SEEN_RIM.
 # {emitter: (texture, channel)}, what the material makes the opacity of. The renderer finds the texture by itself but not the channel: the fire's texture has
 # an alpha of 1 everywhere, and an outline of its alpha cuts nothing. The outline leaves 39 to 49 % of a fire picture, and the opacity it cuts off is 0.03
@@ -200,7 +200,7 @@ MATERIALS = {
     'BreathSmoke': ('/Game/_ThirdParty/DragonAndFlameFX/Materials/M_Master/M_Smoke', None, ('Smoke',),
                     {'FadeFrom': 450.0, 'FadeTo': 900.0, 'NearShare': 0.05, 'EdgeShare': 0.25, 'CutFrom': 100.0, 'CutTo': 250.0}),
 }
-# The inside of the fire (spec Q-116). The Fab flame's own colours went to red and yellow without a dark place in between. The core picks a colour
+# The inside of the fire (Q-116). The Fab flame's own colours went to red and yellow without a dark place in between. The core picks a colour
 # from dark red over orange to yellow by the fire's own light and dark, leaves yellow only near the mouth and in the middle, and puts dark gaps
 # between the flames. It leaves the opacity alone: with thinner gaps the fire covered less of the screen. The user chose it on
 # 2026-12-29 from three drafts (all three are at the tag q116-drafts).
@@ -242,7 +242,7 @@ SOOT_SIZE = ('normalize(Particles.SpriteFacing).z > 0.9 && %s ? '
 # In the Fab flame Ground_Burn sinks under GravityForce, 20 cm/s2.
 # The Collision module traces twice a frame and hands over the point of the second trace, even when only the first one hit. It then puts the
 # plane 1e16 cm below, and the point comes out about 1e23 cm away. From there the soot sends NaN to Ground_fire, which traces with it: an
-# ensure, and a stall of 8 s the first time (spec Q-096). About a fifth of the hits are like that. They send no event.
+# ensure, and a stall of 8 s the first time (Q-096). About a fifth of the hits are like that. They send no event.
 SOOT_EVENTS = (
     ('Main_Flame', 'GenerateCollisionEvent', 'Event Generation Enabled', 'Transient.CollisionDistanceToCollision < 1e15'),
     ('Main_Flame', 'GenerateCollisionEvent', 'Vector to Send as Vector 1 (Position)', 'Transient.CollisionWorldPosition'),

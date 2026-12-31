@@ -1,4 +1,4 @@
-# Builds DA_SlashEffects, the flash and the blood of a hit that cuts (spec Q-089), in Content/_BossFight/Shared/FX/Hit and gives it to the cue
+# Builds DA_SlashEffects, the flash and the blood of a hit that cuts (Q-089), in Content/_BossFight/Shared/FX/Hit and gives it to the cue
 # Content/_BossFight/Shared/GC_Hit_Slash (UBFGameplayCueNotify_Slash). The flash is NS_Hit_Slash, a copy of the Fab effect NS_Hit_01 that stands
 # HIT_TOWARD_CAMERA nearer to the camera.
 # HitSounds/build_hit_sounds.py makes the cue and gives it its sound; run that first. Blood/build_blood_fx.py makes the blood.

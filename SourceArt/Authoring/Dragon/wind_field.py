@@ -1,4 +1,4 @@
-# The dragon's wind as the materials and the particles read it (spec Q-117). build_dragon_wind.py makes the collection, UBFBossWindComponent writes it.
+# The dragon's wind as the materials and the particles read it (Q-117). build_dragon_wind.py makes the collection, UBFBossWindComponent writes it.
 # Source/BossFight/Boss/BFBossWindRules.cpp holds the same sum for the game. Change both.
 FOLDER = '/Game/_BossFight/Dragon/FX/Wind'
 COLLECTION = FOLDER + '/MPC_DragonWind'

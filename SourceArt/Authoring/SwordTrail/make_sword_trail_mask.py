@@ -1,4 +1,4 @@
-# Writes the sword trail mask to SourceArt/Generated/SwordTrail/T_SwordTrail_Mask.png. Run with system Python (numpy, Pillow):
+# Writes the sword trail mask T_SwordTrail_Mask.png to the generated sources (shared_sources.py). Run with system Python (numpy, Pillow):
 #   python SourceArt/Authoring/SwordTrail/make_sword_trail_mask.py
 # U (x) runs along the ribbon: 0 is the newest edge at the blade, 1 is the tail. V (y) runs across the blade:
 # row 0 is the hilt side, the last row is the tip side.
@@ -6,9 +6,13 @@
 #      and the tail breaks up into ragged ends instead of a straight fade.
 #   G  tip edge line. A thin bright band just inside the tip edge.
 import pathlib
+import sys
 
 import numpy as np
 from PIL import Image
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
+import shared_sources
 
 WIDTH, HEIGHT = 256, 64
 TAIL_POWER = 1.3        # how fast the sheet fades toward the tail
@@ -47,8 +51,6 @@ def build():
 
 
 if __name__ == '__main__':
-    root = pathlib.Path(__file__).resolve().parents[3]
-    out = root / 'SourceArt' / 'Generated' / 'SwordTrail' / 'T_SwordTrail_Mask.png'
-    out.parent.mkdir(parents=True, exist_ok=True)
+    out = shared_sources.generated_folder('SwordTrail') + '/T_SwordTrail_Mask.png'
     build().save(out)
     print(out)

@@ -153,7 +153,7 @@ bool FBFControlsGuideRowsTest::RunTest(const FString& Parameters)
 	Context->UnmapKey(Move, EKeys::Gamepad_Left2D);
 	TestFalse(TEXT("An action without a gamepad button has no key there"), Find(*Move, true).IsValid());
 
-	// Spec Q-015 AC2 and Q-018 AC1: keyboard and mouse keys are written as text with a separator between them; pictures carry gamepad buttons only.
+	// Q-015 and Q-018: keyboard and mouse keys are written as text with a separator between them; pictures carry gamepad buttons only.
 	const TArray<FBFKeyGlyph> Table = { MakeGlyph(EKeys::LeftMouseButton, TEXT("Mouse L")), MakeGlyph(EKeys::Gamepad_RightTrigger, TEXT("RT")) };
 	FSlateBrush KeyboardBrush;
 	KeyboardBrush.ImageSize = FVector2D(10.f, 10.f);

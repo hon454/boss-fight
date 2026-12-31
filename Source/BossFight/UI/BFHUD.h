@@ -71,9 +71,9 @@ public:
 	UBFBlackCoverWidget* GetOpeningCover() const { return OpeningCover; }
 	bool IsPlayerHUDHidden() const { return HideReasons.IsHidden(); }
 
-	// What the pause key does: skips the boss intro while it runs (spec Q-008 AC3), and opens the pause menu in the fight.
+	// What the pause key does: skips the boss intro while it runs (Q-008), and opens the pause menu in the fight.
 	void HandlePausePressed();
-	// Opens the pause menu and pauses the game, unless the menu may not open now (spec Q-007 AC4).
+	// Opens the pause menu and pauses the game, unless the menu may not open now (Q-007).
 	bool TryOpenPauseMenu();
 
 	// For the tests: a banner's sound starts, with its volume, or starts to fade out, with the seconds it takes.

@@ -12,15 +12,15 @@
 #include "UI/BFMenuSelectionRules.h"
 #include "UI/BFMenuSoundSettings.h"
 
-// Spec Q-022 AC2: only the selected button is highlighted. A button under the mouse draws what it draws without the mouse, selected or not,
+// Q-022: only the selected button is highlighted. A button under the mouse draws what it draws without the mouse, selected or not,
 // and the engine draws no outline of its own around the focus.
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFMenuButtonStyleTest, "BossFight.UI.Menu.ButtonStyles",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
-// Spec Q-022 AC1: only a move of the player's mouse selects the button under it. Spec Q-023 AC1: the move sound marks a selection that goes
+// Q-022: only a move of the player's mouse selects the button under it. Q-023: the move sound marks a selection that goes
 // from one button to another.
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFMenuMouseMoveTest, "BossFight.UI.Menu.MouseMove",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
-// Spec Q-023 AC4: every menu takes its sounds and their volumes from the same data asset.
+// Q-023: every menu takes its sounds and their volumes from the same data asset.
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFMenuSoundAssetTest, "BossFight.UI.Menu.SoundAsset",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
 

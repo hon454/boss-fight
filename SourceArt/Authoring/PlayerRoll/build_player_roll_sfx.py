@@ -5,8 +5,18 @@
 # Run in the editor with Tools\Editor.ps1 python:
 #   exec(open(unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_dir())+'SourceArt/Authoring/PlayerRoll/build_player_roll_sfx.py', encoding='utf-8').read())
 #   result = await build_player_roll_sfx(call_tool)
-# The waves are generated with ElevenLabs, see SourceArt/Generated/PlayerRoll/README.md and SourceArt/Generated/PlayerBackstep/README.md.
+# The waves are generated with ElevenLabs. A dodge's source is its path under the generated sources (shared_sources.py).
+import importlib
+import sys
+
 import unreal
+
+AUTHORING = unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_dir()) + 'SourceArt/Authoring'
+if AUTHORING not in sys.path:
+    sys.path.insert(0, AUTHORING)
+import shared_sources
+
+importlib.reload(shared_sources)
 
 PLAYER = '/Game/_BossFight/Player'
 CUE_FOLDER = PLAYER + '/Cues'
@@ -15,10 +25,10 @@ NOTIFY_TIME = 0.0
 # Both waves peak at -1 dBFS. -14 dB puts them where the user picked them against the -9 dB landing footsteps (2026-12-17).
 SOUND_VOLUME = 0.2
 DODGES = [
-    {'sound_folder': PLAYER + '/Audio/Roll', 'sound': 'SW_Player_DodgeRoll', 'source': 'SourceArt/Generated/PlayerRoll/SW_Player_DodgeRoll.wav',
+    {'sound_folder': PLAYER + '/Audio/Roll', 'sound': 'SW_Player_DodgeRoll', 'source': 'PlayerRoll/SW_Player_DodgeRoll.wav',
      'cue': 'GC_Player_DodgeRoll', 'tag': 'GameplayCue.Player.DodgeRoll',
      'montages': [PLAYER + '/Montages/AM_Player_DodgeRoll_%s' % d for d in ('F', 'L', 'R', 'BL', 'BR')]},
-    {'sound_folder': PLAYER + '/Audio/Backstep', 'sound': 'SW_Player_Backstep', 'source': 'SourceArt/Generated/PlayerBackstep/SW_Player_Backstep.wav',
+    {'sound_folder': PLAYER + '/Audio/Backstep', 'sound': 'SW_Player_Backstep', 'source': 'PlayerBackstep/SW_Player_Backstep.wav',
      'cue': 'GC_Player_Backstep', 'tag': 'GameplayCue.Player.Backstep',
      'montages': [PLAYER + '/Montages/AM_Player_Backstep']},
 ]
@@ -42,7 +52,7 @@ def _tag(name):
 
 
 async def _import_sound(call_tool, dodge):
-    source = unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_dir()) + dodge['source']
+    source = shared_sources.generated([dodge['source']])[0]
     await call_tool('EditorToolset.SoundWaveToolset.ImportFile', folderPath=dodge['sound_folder'], assetName=dodge['sound'], sourceFile=source,
                     bReplaceExisting=True, bSave=False)
     sound = unreal.load_asset(dodge['sound_folder'] + '/' + dodge['sound'])
@@ -89,6 +99,7 @@ def _set_notify(dodge, path):
 
 
 async def build_player_roll_sfx(call_tool):
+    shared_sources.generated([dodge['source'] for dodge in DODGES])
     result = {}
     for dodge in DODGES:
         sound = await _import_sound(call_tool, dodge)

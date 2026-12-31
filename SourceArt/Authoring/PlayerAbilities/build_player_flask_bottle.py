@@ -2,7 +2,7 @@
 # DA_Player_Flask (UBFFlaskDefinition: mesh, socket, materials per slot, and the heal height from build_player_flask_cues.py), the
 # flask_r socket on SK_DarkKnight, and the definition on BP_PlayerCharacter. ABFPlayerCharacter attaches the bottle to the socket at
 # BeginPlay and shows it while State.FlaskVisible is open (the window is built by build_player_flask.py).
-# Source: this project's own bottle (Q-154), made by make_player_flask_bottle.py into SourceArt/Generated/PlayerFlaskBottle. The FBX is
+# Source: this project's own bottle (Q-154), made by make_player_flask_bottle.py into the generated sources (shared_sources.py). The FBX is
 # at its game size, with the pivot in the fist.
 # Slots: Flask_Scale (the scales, the mouth ring and the inside of the neck), Flask_Glass (the thick cloudy body), Flask_Liquid (the
 # surface of the contents in the mouth).
@@ -13,7 +13,7 @@
 # Substrate's legacy conversion.
 # Building the materials drops the camera fade in them. Run fade_player_flask of build_player_camera_fade.py right after this script.
 # Socket: flask_r on the weapon_r bone (a child of hand_r that the drink clip animates as the grip). FLASK_SOCKET was found together with
-# the open hand around the bottle in SourceArt/Generated/PlayerFlaskGrip/grip_keys.py, and the two belong together. The script writes it
+# the open hand around the bottle in grip_keys.py, and the two belong together. The script writes it
 # when it creates the socket or when the socket still holds a value listed in REPLACED_SOCKETS. Any other value was set by hand and is
 # kept: copy it into FLASK_SOCKET with read_flask_socket(). The socket scale is 1.
 # The drink clips bring the mouth of the bottle to the helmet by this socket and the height of the mesh: run build_player_flask.py after a
@@ -23,11 +23,20 @@
 #   result = await build_player_flask_bottle(call_tool)
 # To place the socket by hand: open SK_DarkKnight and pause the preview on the drink clip.
 #   prepare_socket_placement()
+import importlib
 import json
+import sys
 
 import unreal
 
-SOURCE_FOLDER = unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_dir()) + 'SourceArt/Generated/PlayerFlaskBottle'
+AUTHORING = unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_dir()) + 'SourceArt/Authoring'
+if AUTHORING not in sys.path:
+    sys.path.insert(0, AUTHORING)
+import shared_sources
+
+importlib.reload(shared_sources)
+
+SOURCE_FOLDER = 'PlayerFlaskBottle/'
 FOLDER = '/Game/_BossFight/Player/Flask'
 PLAYER = '/Game/_BossFight/Player/BP_PlayerCharacter'
 PLAYER_MESH = '/Game/_BossFight/Player/Mesh/SK_DarkKnight'
@@ -85,7 +94,7 @@ def _path(name):
 
 def _import(filename, options=None):
     task = unreal.AssetImportTask()
-    task.filename = '%s/%s' % (SOURCE_FOLDER, filename)
+    task.filename = shared_sources.generated([SOURCE_FOLDER + filename])[0]
     task.destination_path = FOLDER
     task.automated = True
     task.save = False
@@ -390,6 +399,7 @@ async def _assign_to_player(call_tool, definition, report):
 
 
 async def build_player_flask_bottle(call_tool):
+    shared_sources.generated([SOURCE_FOLDER + name for name in [MESH + '.fbx', *(texture[0] + '.png' for texture in TEXTURES)]])
     report = {}
     textures = _import_textures(report)
     mesh = _import_mesh(report)

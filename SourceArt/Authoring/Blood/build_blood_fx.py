@@ -1,4 +1,4 @@
-# Builds the blood of a hit (spec Q-088) in Content/_BossFight/Shared/FX/Blood: the system NS_Blood_Stream, jets with a little mist, and its
+# Builds the blood of a hit (Q-088) in Content/_BossFight/Shared/FX/Blood: the system NS_Blood_Stream, jets with a little mist, and its
 # materials. The user chose it among three drafts on 2026-12-25.
 # Run in the editor with Tools\Editor.ps1 python after the editor target is built:
 #   g = {}; exec(open(PATH, encoding='utf-8').read(), g); await g['build'](call_tool)

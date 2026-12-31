@@ -1,4 +1,4 @@
-# Imports the meshes and textures of the arena and builds its materials in Content/_BossFight/Arena (spec Q-046).
+# Imports the meshes and textures of the arena and builds its materials in Content/_BossFight/Arena (Q-046).
 # Before it, once: export_arena_blend.py and bake_arena_textures.py write their files to context/out/arena/export of this workspace.
 # Run in the editor (execute_python), outside PIE:
 #   g = {}; exec(open(PATH, encoding='utf-8').read(), g); g['build']()
@@ -16,7 +16,7 @@ ROOT = '/Game/_BossFight/Arena'
 PROJECT = unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_dir())
 HERE = PROJECT + 'SourceArt/Authoring/Arena/'
 EXPORT = PROJECT + 'context/out/arena/export/'
-# The dragon's wind moves the sand on the floor and the grass (spec Q-117). Its collection is made by Dragon/build_dragon_wind.py, before this script.
+# The dragon's wind moves the sand on the floor and the grass (Q-117). Its collection is made by Dragon/build_dragon_wind.py, before this script.
 if PROJECT + 'SourceArt/Authoring/Dragon' not in sys.path:
     sys.path.insert(0, PROJECT + 'SourceArt/Authoring/Dragon')
 import wind_field
@@ -29,7 +29,7 @@ MIST_ALPHAS = (0.55, 0.45, 0.5, 0.5, 0.3, 0.3, 0.3, 0.3)
 # The mesh that a boss projectile hits is the coarse one that stands in where Nanite does not draw.
 ROCK_FALLBACK_TRIANGLES = 0.02
 TUFT_LEAN, TUFT_TALLEST = 1.1, 75.0
-# How far the normals of the stones and the grass turn up, from 0 to 1 (spec Q-125). The sun pools are steep. Toward the sun the camera sees only the sides that
+# How far the normals of the stones and the grass turn up, from 0 to 1 (Q-125). The sun pools are steep. Toward the sun the camera sees only the sides that
 # are turned away from it: they were nearly black on the bright floor. With the normals turned up they take the light like the floor under them.
 STONE_UP, TUFT_UP = 0.35, 0.3
 NODE_COLUMN, NODE_ROW = 400, 250

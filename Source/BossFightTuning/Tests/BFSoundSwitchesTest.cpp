@@ -26,7 +26,7 @@
 #include "Widgets/SWindow.h"
 #include "Widgets/Text/STextBlock.h"
 
-// A switch that turns off the wrong sounds, or that stays off after the game, shows nowhere on the screen (spec Q-095 AC5 to AC7).
+// A switch that turns off the wrong sounds, or that stays off after the game, shows nowhere on the screen (Q-095).
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFSoundSwitchStateTest, "BossFight.Tuning.Sound.State", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFSoundSwitchHeardTest, "BossFight.Tuning.Sound.Heard", EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
 

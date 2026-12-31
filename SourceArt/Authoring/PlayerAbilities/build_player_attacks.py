@@ -3,13 +3,13 @@
 # Run in the editor with Tools\Editor.ps1 python after duplicate_player_clips.py:
 #   exec(open(unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_dir())+'SourceArt/Authoring/PlayerAbilities/build_player_attacks.py', encoding='utf-8').read())
 #   result = await build_player_attacks(call_tool)
-# The values are the proposals of spec 2026-12-08-melee-attack-foundation ("제안값"). The user tunes them at the M1 gate.
+# The values are start values for the user to tune.
 # Window times are clip times. Every Cancel Window lasts to the montage end.
 # The attack Cancel Window values were tuned by the user in play (2026-12-09): attacks 1 and 2 open 0.083 s and
 # attack 3 opens 0.2 s after the hit window ends.
-# The dodge and move Cancel Windows keep the values of spec 2026-12-08-melee-attack-foundation.
-# The guard Cancel Window opens with the move Cancel Window (spec 2026-12-09-guard-and-guard-break AC1).
-# The Flask Cancel Window opens with the move Cancel Window too (spec 2026-12-09-flask-stamina-bar AC1).
+# The dodge and move Cancel Windows still have their start values.
+# The guard Cancel Window opens with the move Cancel Window.
+# The Flask Cancel Window opens with the move Cancel Window too.
 # The dodge input window runs from the attack's start position to the dodge Cancel Window.
 # Each window is a UBFAnimNotifyState_GrantTag on its own track. The hit window is its subclass UBFAnimNotifyState_HitWindow.
 # Running it again rewrites the tracks and the values.

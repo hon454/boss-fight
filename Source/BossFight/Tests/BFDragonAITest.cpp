@@ -379,7 +379,7 @@ namespace BFDragonAITestData
 			MaxTravel <= LocationTolerance && MaxYaw <= YawTolerance);
 	}
 
-	// Spec Q-032 AC3. The longest time without an attack is the user's 8 s and one 90-degree turn (2.58 s) that is under way when they end.
+	// Q-032. The longest time without an attack is the user's 8 s and one 90-degree turn (2.58 s) that is under way when they end.
 	constexpr float NoAttackSeconds = 8.f;
 	constexpr float NoAttackMaxSeconds = 10.7f;
 	const FName IdleRoar = TEXT("RoarWhenIdle");
@@ -639,7 +639,7 @@ bool FBFDragonRushComboRoomTest::RunTest(const FString& Parameters)
 	return true;
 }
 
-// Spec Q-043 AC1: nothing about a place tells which of the two attacks comes.
+// Q-043: nothing about a place tells which of the two attacks comes.
 bool FBFDragonDiveSlamPlacesTest::RunTest(const FString& Parameters)
 {
 	using namespace BFDragonAITestData;
@@ -666,7 +666,7 @@ bool FBFDragonDiveSlamPlacesTest::RunTest(const FString& Parameters)
 	return true;
 }
 
-// Spec Q-040 AC1, Q-043 AC1: after any jump back all of them wait 15 s, also for a player who changes places between them.
+// Q-040, Q-043: after any jump back all of them wait 15 s, also for a player who changes places between them.
 bool FBFDragonBackJumpCooldownTest::RunTest(const FString& Parameters)
 {
 	using namespace BFDragonAITestData;
@@ -744,7 +744,7 @@ bool FBFDragonBackJumpCooldownTest::RunTest(const FString& Parameters)
 	return true;
 }
 
-// Spec Q-040 AC2: the distance the tree checks is the distance the clip goes. If one changes without the other, one side of the edge fails.
+// Q-040: the distance the tree checks is the distance the clip goes. If one changes without the other, one side of the edge fails.
 // With no room behind, the dragon does something else.
 bool FBFDragonBackJumpRoomTest::RunTest(const FString& Parameters)
 {
@@ -808,7 +808,7 @@ bool FBFDragonBackJumpRoomTest::RunTest(const FString& Parameters)
 	return true;
 }
 
-// Spec Q-101 AC2: two breaths follow each other only where the dive has no room.
+// Q-101: two breaths follow each other only where the dive has no room.
 bool FBFDragonBreathThenDiveTest::RunTest(const FString& Parameters)
 {
 	using namespace BFDragonAITestData;
@@ -901,7 +901,7 @@ bool FBFDragonBreathThenDiveTest::RunTest(const FString& Parameters)
 	return true;
 }
 
-// Spec Q-101 AC1: a dragon that has come to a place stays there for the whole time first, whether it was moved there or walked there itself.
+// Q-101: a dragon that has come to a place stays there for the whole time first, whether it was moved there or walked there itself.
 // The time after the awakening is over in both, so only the stay keeps the dragon in its place.
 bool FBFDragonStayStartsAgainTest::RunTest(const FString& Parameters)
 {
@@ -958,7 +958,7 @@ bool FBFDragonStayStartsAgainTest::RunTest(const FString& Parameters)
 	return true;
 }
 
-// Spec Q-101 AC1. The player stands where nothing but a jump back fits, so the dragon waits in its place until it has stayed there long enough.
+// Q-101. The player stands where nothing but a jump back fits, so the dragon waits in its place until it has stayed there long enough.
 bool FBFDragonRelocateTest::RunTest(const FString& Parameters)
 {
 	using namespace BFDragonAITestData;
@@ -1134,7 +1134,7 @@ bool FBFDragonRelocateTest::RunTest(const FString& Parameters)
 	return true;
 }
 
-// Spec Q-035 AC2: the clip's 135 degrees become the dragon's facing, and neither the end of the montage nor Recover moves it back.
+// Q-035: the clip's 135 degrees become the dragon's facing, and neither the end of the montage nor Recover moves it back.
 bool FBFDragonTurningClawFacingTest::RunTest(const FString& Parameters)
 {
 	using namespace BFDragonAITestData;
@@ -1201,7 +1201,7 @@ bool FBFDragonTurningClawFacingTest::RunTest(const FString& Parameters)
 	return true;
 }
 
-// Spec Q-035 AC3: a player who stays 8 m away at 90 degrees is attacked, and the dragon never turns in place.
+// Q-035: a player who stays 8 m away at 90 degrees is attacked, and the dragon never turns in place.
 bool FBFDragonSideNoTurnTest::RunTest(const FString& Parameters)
 {
 	using namespace BFDragonAITestData;
@@ -1367,7 +1367,7 @@ bool FBFDragonDeathFromAnyStateTest::RunTest(const FString& Parameters)
 	return true;
 }
 
-// Spec Q-029 AC2: the banner covers the middle of the screen, so it waits until the body is down. The body is down when the pelvis and the
+// Q-029: the banner covers the middle of the screen, so it waits until the body is down. The body is down when the pelvis and the
 // chest are at the height they lie at, and stay there.
 bool FBFDragonDeathFallTest::RunTest(const FString& Parameters)
 {
@@ -1451,7 +1451,7 @@ bool FBFDragonDeathFallTest::RunTest(const FString& Parameters)
 	return true;
 }
 
-// Spec Q-141 AC3: the death clip starts on the floor, so a dragon that dies high up has to fall there and not blend there.
+// Q-141: the death clip starts on the floor, so a dragon that dies high up has to fall there and not blend there.
 bool FBFDragonDeathInTheAirTest::RunTest(const FString& Parameters)
 {
 	using namespace BFDragonAITestData;
@@ -1733,7 +1733,7 @@ bool FBFDragonPlayerDiesInMoveTest::RunTest(const FString& Parameters)
 	return true;
 }
 
-// Spec Q-032 AC2: the turn hands over to the attack in the tick in which it can be left.
+// Q-032: the turn hands over to the attack in the tick in which it can be left.
 bool FBFDragonTurnToAttackTest::RunTest(const FString& Parameters)
 {
 	using namespace BFDragonAITestData;
@@ -1788,7 +1788,7 @@ bool FBFDragonTurnToAttackTest::RunTest(const FString& Parameters)
 	return true;
 }
 
-// Spec Q-032 AC3: the time without an attack counts from the end of the awakening, of a roar and of any other attack, and starts again when the
+// Q-032: the time without an attack counts from the end of the awakening, of a roar and of any other attack, and starts again when the
 // player leaves the roar's 1500 cm. No attack fits close to the side or close in front, and the awakening has put Roar on its 60 s cooldown.
 bool FBFDragonNoAttackRoarTest::RunTest(const FString& Parameters)
 {

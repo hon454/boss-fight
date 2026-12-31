@@ -15,29 +15,53 @@
   versions. The script moves and deletes no file.
   It refuses (exit 2) while Content is a plain folder. -DryRun prints what it would set.
 
+  Two switches set the guard of the public repository (Check-PublicGuard.ps1) instead. They set nothing else, and one can be
+  given without the other.
+  -Hooks    core.hooksPath of the main repository=<main workspace>/Tools/Hooks, as an absolute path. Every worktree then runs
+            these hooks, also one that has the page branch checked out. To turn them off: git config --unset core.hooksPath.
+  -NoReply  user.email of the main repository=the address in <shared folder>\Private\PublicGuard\noreply.txt. The script does
+            not print the address.
+
   A new clone for a workspace, without a download:
     set GIT_LFS_SKIP_SMUDGE=1, run git submodule update --init in the workspace, unset it, run this script,
     then run git lfs checkout in the workspace's Content.
 
 .EXAMPLE
   powershell -NoProfile -ExecutionPolicy Bypass -File Tools\Set-ContentConfig.ps1 -DryRun
+.EXAMPLE
+  powershell -NoProfile -ExecutionPolicy Bypass -File Tools\Set-ContentConfig.ps1 -NoReply
 #>
 [CmdletBinding()]
-param([string]$MainWorkspace, [switch]$DryRun)
+param([string]$MainWorkspace, [switch]$DryRun, [switch]$Hooks, [switch]$NoReply)
 
 $ErrorActionPreference = 'Stop'
-. (Join-Path $PSScriptRoot 'lib\BossFightTools.ps1')
+. (Join-Path $PSScriptRoot 'lib\BossFightGuard.ps1')
 
 if (-not $MainWorkspace) { $MainWorkspace = (Get-BFWorkspace -Path (Join-Path $PSScriptRoot '..')).Main.Path }
 $MainWorkspace = ConvertTo-BFPath $MainWorkspace
 if (-not (Test-BFContentSubmodule -Workspace $MainWorkspace)) { Exit-BF "Content is a plain folder in $MainWorkspace. Nothing was set." 2 }
 
-function Set-Value([string]$Repo, [string]$Key, [string]$Value) {
+function Set-Value([string]$Repo, [string]$Key, [string]$Value, [switch]$Private) {
+    # The value of a private setting is not printed.
     $now = @(Invoke-BFGit -Repo $Repo -GitArgs @('config', '--local', '--get', $Key) -AllowFail) -join ''
-    if ($now -ceq $Value) { Write-Host ("  ok    {0}: {1}={2}" -f $Repo, $Key, $Value); return }
-    if ($DryRun) { Write-Host ("  would set {0}: {1}={2} (now '{3}')" -f $Repo, $Key, $Value, $now); return }
+    $show = if ($Private) { '(not shown)' } else { $Value }
+    if ($now -ceq $Value) { Write-Host ("  ok    {0}: {1}={2}" -f $Repo, $Key, $show); return }
+    if ($Private -and $now) { $now = 'another value' }
+    if ($DryRun) { Write-Host ("  would set {0}: {1}={2} (now '{3}')" -f $Repo, $Key, $show, $now); return }
     $null = Invoke-BFGit -Repo $Repo -GitArgs @('config', '--local', $Key, $Value)
-    Write-Host ("  set   {0}: {1}={2}" -f $Repo, $Key, $Value)
+    Write-Host ("  set   {0}: {1}={2}" -f $Repo, $Key, $show)
+}
+
+if ($Hooks -or $NoReply) {
+    # Both are checked before either is set.
+    if ($Hooks -and -not (Test-Path -LiteralPath (Join-Path $MainWorkspace 'Tools\Hooks\pre-push') -PathType Leaf)) { Exit-BF "There are no hooks in $MainWorkspace\Tools\Hooks. Nothing was set." 2 }
+    if ($NoReply) {
+        $list = Read-BFGuardList
+        if (-not $list.Address) { Exit-BF ("There is no usable noreply.txt in {0}. It holds the one address, on one line. Nothing was set." -f $list.Folder) 2 }
+        Set-Value $MainWorkspace 'user.email' $list.Address -Private
+    }
+    if ($Hooks) { Set-Value $MainWorkspace 'core.hooksPath' (Get-BFGuardHooksPath $MainWorkspace) }
+    exit 0
 }
 
 Set-Value $MainWorkspace 'submodule.recurse' 'true'

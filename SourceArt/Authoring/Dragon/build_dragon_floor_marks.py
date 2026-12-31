@@ -1,18 +1,25 @@
-# Builds the marks that the dragon's fight leaves on the floor until it ends (spec Q-053): the textures Textures/T_Dragon_FloorMark_*, the decal material
+# Builds the marks that the dragon's fight leaves on the floor until it ends (Q-053): the textures Textures/T_Dragon_FloorMark_*, the decal material
 # Materials/M_Dragon_FloorMark with an instance for each kind of mark, and FX/DA_Dragon_FloorMarks, which says which cue leaves which mark. Then it
 # gives the settings to the cues and makes the burst cues children of BFGameplayCueNotify_FloorMark.
 # Run SourceArt/Authoring/FloorMarks/make_floor_marks.py first for the pictures. A cue that another script makes anew needs this script after it.
 # Run in the editor with Tools\Editor.ps1 python, outside PIE. A second run writes the values below over tuned ones:
 #   g = {}; exec(open(PATH, encoding='utf-8').read(), g); g['build']()
+import importlib
+import sys
+
 import unreal
 
 PROJECT = unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_dir())
+if PROJECT + 'SourceArt/Authoring' not in sys.path:
+    sys.path.insert(0, PROJECT + 'SourceArt/Authoring')
+import shared_sources
+
+importlib.reload(shared_sources)
 ASSETS = {'__name__': 'build_arena_assets'}
 exec(open(PROJECT + 'SourceArt/Authoring/Arena/build_arena_assets.py', encoding='utf-8').read(), ASSETS)
 EAL, MEL, MP = unreal.EditorAssetLibrary, unreal.MaterialEditingLibrary, unreal.MaterialProperty
 TOOLS = unreal.AssetToolsHelpers.get_asset_tools()
 D = '/Game/_BossFight/Dragon'
-PICTURES = PROJECT + 'SourceArt/Generated/FloorMarks/'
 MATERIAL = 'M_Dragon_FloorMark'
 SETTINGS = D + '/FX/DA_Dragon_FloorMarks'
 CLAWS = D + '/ClawTrail/DA_Dragon_ClawTrail'
@@ -24,6 +31,8 @@ KINDS = {
     'Crack': {'Color': (0.018, 0.014, 0.011), 'Pale': (0.17, 0.135, 0.095), 'Strength': 0.85, 'Bumps': 1.5},
     'Claw': {'Color': (0.03, 0.024, 0.018), 'Pale': (0.2, 0.155, 0.105), 'Strength': 1.0, 'Bumps': 1.5},
 }
+# Under the generated sources (shared_sources.py).
+PICTURES = ['FloorMarks/T_Dragon_FloorMark_%s.png' % kind for kind in KINDS]
 MAX_MARKS, FADE_OUT, HALF_HEIGHT = 40, 8.0, 28.0
 # cue, bone, kind, half length, half width, opacity, seconds to appear
 SPOTS = (
@@ -66,10 +75,10 @@ def instance_path(kind):
 
 def textures():
     tasks = []
-    for kind in KINDS:
+    for kind, picture in zip(KINDS, shared_sources.generated(PICTURES)):
         task = unreal.AssetImportTask()
         folder, name = texture_path(kind).rsplit('/', 1)
-        task.set_editor_properties({'filename': PICTURES + name + '.png', 'destination_path': folder, 'destination_name': name, 'replace_existing': True, 'automated': True, 'save': False})
+        task.set_editor_properties({'filename': picture, 'destination_path': folder, 'destination_name': name, 'replace_existing': True, 'automated': True, 'save': False})
         tasks.append(task)
     TOOLS.import_asset_tasks(tasks)
     for kind in KINDS:
@@ -167,6 +176,7 @@ def cues(marks):
 
 
 def build():
+    shared_sources.generated(PICTURES)
     textures()
     instances(material())
     marks = settings()

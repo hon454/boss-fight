@@ -295,7 +295,7 @@ namespace BFFightFlowTestData
 			&& FMath::Abs(FMath::FindDeltaAngleDegrees(Dragon.GetActorRotation().Yaw, DragonStart.Rotator().Yaw)) <= YawTolerance;
 	}
 
-	// AC3 of Q-004: everything the reset puts back, read without a tick after the retry.
+	// Q-004: everything the reset puts back, read without a tick after the retry.
 	void ExpectDragonReset(FAutomationTestBase& Test, const FFlowScene& Scene, const FString& Case)
 	{
 		const ABFBossCharacter& Dragon = *Scene.Dragon;
@@ -342,7 +342,7 @@ namespace BFFightFlowTestData
 		Test.TestEqual(FString::Printf(TEXT("%s: no projectile is sent while Dormant"), *Case), Projectiles ? Projectiles->GetLiveProjectileCount() : 0, 0);
 	}
 
-	// Kills the player, ticks through the death sequence, which starts no retry (spec Q-025 AC1), and then starts the retry as the result
+	// Kills the player, ticks through the death sequence, which starts no retry (Q-025), and then starts the retry as the result
 	// menu's Restart does. WhileDead runs before every tick and once more before the retry. False if the retry does not start.
 	bool KillPlayerAndRetry(FAutomationTestBase& Test, FFlowScene& Scene, TFunctionRef<void()> WhileDead)
 	{
@@ -702,7 +702,7 @@ bool FBFRetryAwakensAgainTest::RunTest(const FString& Parameters)
 	Scene.Tick();
 	ExpectAwakens(TEXT("Retry 2, by damage"));
 
-	// Spec Q-032 AC4: the time without an attack starts from 0 when the retried dragon is awake. The player is close through the whole
+	// Q-032: the time without an attack starts from 0 when the retried dragon is awake. The player is close through the whole
 	// awakening and until the roar, in front where no attack fits.
 	Scene.Player->SetActorLocation(Far);
 	Scene.Flow->StartRetry();

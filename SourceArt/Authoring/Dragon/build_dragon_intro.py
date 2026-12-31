@@ -1,4 +1,4 @@
-# Builds the dragon's intro (specs Q-008-intro-minimum and Q-028-longer-intro-and-eye): the level sequence of the take in Content/_BossFight/Dragon/Intro/, and
+# Builds the dragon's intro (Q-008 and Q-028): the level sequence of the take in Content/_BossFight/Dragon/Intro/, and
 # DA_Dragon_Intro, which DA_Dragon_Combat points at. TAKE below is the source of the shots.
 # Run in the editor with Tools\Editor.ps1 python after the editor target is built:
 #   g = {}; exec(open(PATH, encoding='utf-8').read(), g); g['build']()   -> builds and saves every asset, returns what it set
@@ -66,7 +66,7 @@ MOUTH = (HEAD, (0.0, 110.0, 0.0))
 EYE_CUES = [(8.2, 'GameplayCue.Dragon.Voice.Idle.Growl', False)]
 ROAR_CUES = [(17.4, 'GameplayCue.Dragon.IntroRoarWave', False), (17.6, 'GameplayCue.Dragon.IntroRoarDust', True)]
 # The ripple is strongest as the wavefront reaches the camera, and is there while it is this many cm away or closer. The front stops 3.5 m behind
-# the camera, so from its peak on the ripple also fades with the wave: it is gone when the wave is (ExpandTime, spec Q-143).
+# the camera, so from its peak on the ripple also fades with the wave: it is gone when the wave is (ExpandTime, Q-143).
 RIPPLE_WIDTH = 450.0
 
 # (Wake, cuts, eyes).

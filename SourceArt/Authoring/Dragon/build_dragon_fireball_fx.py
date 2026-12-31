@@ -1,4 +1,4 @@
-# Builds the burning ball of RearingFireballs and the burst of fire at the mouth as it leaves (spec Q-079). The ball must read as fire in
+# Builds the burning ball of RearingFireballs and the burst of fire at the mouth as it leaves (Q-079). The ball must read as fire in
 # flight: yellow, orange and red layers, white nowhere but the middle, flames and sparks flowing back, no smoke. The user chose the ball
 # made of the breath's own fire on 2026-12-25, then 1.5 times its first size and the burst that opens all round the mouth.
 # Run in the editor with Tools\Editor.ps1 python, which provides call_tool:
@@ -35,7 +35,7 @@ LIGHT_RADIUS = 100.0
 # is Active. ColorAdd does not fade with the particle, so the light goes out by its radius.
 GLOW_OUT = 0.06
 # What is left of the ball past the end of its range. UBFBossProjectileComponent takes User.FlightFade from 0 to 1 while the ball flies on.
-# The flames keep coming meanwhile: without new ones the wake, which stays in the air, looks like a fire that stopped (spec Q-143).
+# The flames keep coming meanwhile: without new ones the wake, which stays in the air, looks like a fire that stopped (Q-143).
 # Squared, because many flames lie on each other: with a plain share the ball stays dense and then goes out at once.
 LEFT = 'pow(1 - User.FlightFade, 2)'
 
@@ -230,7 +230,7 @@ async def _ball(s):
     await _fire_sprites(s, 'Ball', 'saturate(AGE * 8) * saturate((1 - AGE) * 3) * ' + LEFT, HEAT % 6, '0.7 + 0.5 * AGE', 2)
     # A hot middle behind the flames. It closes the holes between them. It comes up with them, or the ball starts as a bare disc.
     await _single(s, 'Glow', 110.0 * k)
-    # Its particle lives for 1 s, so it outlasts the ball by up to that long. It fades from when the cue stops the system (spec Q-132).
+    # Its particle lives for 1 s, so it outlasts the ball by up to that long. It fades from when the cue stops the system (Q-132).
     await s.write('Glow', SPAWN, {'Out': (FLOAT, '0.0')})
     await s.write('Glow', UPDATE, {'Out': (FLOAT, 'saturate(Particles.Out + (Engine.Owner.ExecutionState == 0 ? 0.0 : Engine.DeltaTime / %.3f))' % GLOW_OUT)})
     await s.write('Glow', UPDATE, {'Color': (COLOR, 'float4(1.8, 0.24, 0.006, 0.9) * saturate(Engine.System.Age * 10) * (1 - Particles.Out) * ' + LEFT),

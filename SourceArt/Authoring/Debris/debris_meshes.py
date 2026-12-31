@@ -1,7 +1,7 @@
 # Makes the stone debris of the dragon's impacts: eleven pieces of the arena's floor slabs and one atlas for all of them.
 #   blender -b --factory-startup --python debris_meshes.py
 # Reads one scan (rock_face_03, CC0, Poly Haven), the same one that the arena's floor uses. Everything else is computed here, with fixed seeds.
-# Writes to SourceArt/Generated/Debris/, from where Dragon/build_dragon_debris_fx.py imports:
+# Writes to Debris in the generated sources (shared_sources.py), from where Dragon/build_dragon_debris_fx.py imports:
 #   SM_Debris_<name>.fbx     the pieces, Z up, the origin in the middle of the piece, the worn top of a slab at +Z
 #   T_Debris_BC|N|ORM.png    2048, N in DirectX style. ORM: ambient occlusion, roughness, 0
 #   meshes.json              triangles and sizes
@@ -17,8 +17,11 @@ import numpy as np
 from mathutils import Matrix, Vector
 
 ROOT = os.path.dirname(os.path.abspath(__file__)).replace('\\', '/').rsplit('/SourceArt/', 1)[0]
-GENERATED, OUT = ROOT + '/SourceArt/Generated/Debris', ROOT + '/context/out/debris_meshes'
-SCAN = os.environ.get('BOSSFIGHT_SHARED', 'G:/BossFightShared').replace('\\', '/') + '/Models/DesertArena/scans/rock_face_03/'
+sys.path.insert(0, ROOT + '/SourceArt/Authoring')
+import shared_sources
+
+GENERATED, OUT = shared_sources.generated_path('Debris'), ROOT + '/context/out/debris_meshes'
+SCAN = shared_sources.shared_root() + '/Models/DesertArena/scans/rock_face_03/'
 SIZE = 2048
 
 # name: kind, seed, length x width x thickness in m, triangles, texels per m against the slabs

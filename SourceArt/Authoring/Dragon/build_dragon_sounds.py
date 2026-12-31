@@ -1,5 +1,5 @@
-# Builds the sounds of the dragon's steps and attacks (spec Q-091) and its voice with its roars (specs Q-094 and Q-097, at the end of the file):
-# - Content/_BossFight/Dragon/Audio: the waves of SourceArt/Generated/DragonSounds, the MetaSounds that play them, their attenuation and concurrency.
+# Builds the sounds of the dragon's steps and attacks (Q-091) and its voice with its roars (Q-094 and Q-097, at the end of the file):
+# - Content/_BossFight/Dragon/Audio: the waves of SOURCE, the MetaSounds that play them, their attenuation and concurrency.
 # - Dragon/Cues: the cues of a forepaw's swipe, a swing of the tail and a bite, and their notifies on the montages. The notifies have a track of
 #   their own, so build_dragon_patterns.py, which clears the track Cue, leaves them alone.
 # - The cues that show the steps, the fire and the landings play sounds too. The scripts of those cues put the sounds in with the effects:
@@ -17,20 +17,22 @@ import sys
 import unreal
 
 HERE = unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_dir()) + 'SourceArt/Authoring'
-for folder in (HERE + '/Dragon', HERE + '/HitSounds'):
+for folder in (HERE, HERE + '/Dragon', HERE + '/HitSounds'):
     if folder not in sys.path:
         sys.path.insert(0, folder)
 import build_dragon_dive_fx as dive
 import build_dragon_ground_fx as ground
 import build_hit_sounds as hits
+import shared_sources
 
-for module in (dive, ground, hits):
+for module in (shared_sources, dive, ground, hits):
     importlib.reload(module)
 landing, patterns, sfx = ground.landing, ground.patterns, hits.sfx
 EAL, LIB, D = unreal.EditorAssetLibrary, unreal.AnimationLibrary, patterns.D
 
 AUDIO = D + '/Audio'
-SOURCE = 'SourceArt/Generated/DragonSounds/'
+# Under the generated sources (shared_sources.py), as VOICE_SOURCE is.
+SOURCE = 'DragonSounds/'
 BUILDER = 'BF_DragonSound'
 
 # --- The sounds: name -> waves, gain, pitch in half tones, how far each play may stray from it, attenuation. The gains are the only thing to turn
@@ -42,7 +44,7 @@ SOUNDS = {
     'Footstep/MS_Dragon_FootstepLight': {'waves': STEPS, 'gain': 0.19, 'pitch': 0.0, 'stray': 0.3, 'far': False},
     'Footstep/MS_Dragon_FootstepHeavy': {'waves': STEPS, 'gain': 0.30, 'pitch': -2.0, 'stray': 0.3, 'far': False},
     # The intro films the awakening from 25 m. There a step is as loud as the growls of the waking dragon (loudest 0.4 s, K-weighted) and 10 dB
-    # below its roar (spec Q-106). It is 'far', so it is not louder for a player who stands closer when no intro comes before the fight.
+    # below its roar (Q-106). It is 'far', so it is not louder for a player who stands closer when no intro comes before the fight.
     'Footstep/MS_Dragon_FootstepAwaken': {'waves': STEPS, 'gain': 0.95, 'pitch': 0.0, 'stray': 0.3, 'far': True},
     'Swing/MS_Dragon_ClawSwing': {'waves': CLAWS, 'gain': 0.46, 'pitch': 0.0, 'stray': 0.3, 'far': True},
     # Its loudest moment comes a second after its start, so a larger change of pitch would move it off the tail.
@@ -172,8 +174,13 @@ async def _metasound(call_tool, path, spec):
     return sound
 
 
+def _sound_sources(sounds=SOUNDS):
+    return [SOURCE + wave + '.wav' for spec in sounds.values() for wave in spec['waves']]
+
+
 async def assets(call_tool, sounds=SOUNDS):
     """The waves and the MetaSounds. Afterwards the cues that play them have to be filled again."""
+    shared_sources.generated(_sound_sources(sounds))
     body, far = hits._attenuation('ATT_Dragon_Body', AUDIO, BODY_DISTANCE), EAL.load_asset(hits.SLAM + '/ATT_Dragon_ClawSlam')
     concurrency = _concurrency()
     if sounds is SOUNDS:
@@ -325,13 +332,13 @@ def swings():
     return check()
 
 
-# --- The voice (specs Q-094 and Q-097). One voice sounds at a time: UBFBossVoiceComponent lets the stronger one stop the weaker one, by the 'kind'.
+# --- The voice (Q-094 and Q-097). One voice sounds at a time: UBFBossVoiceComponent lets the stronger one stop the weaker one, by the 'kind'.
 # 'level' is how loud the loudest 0.4 s is in the game, in dB for each channel, with the camera within the full
 # volume of ATT_Dragon_ClawSlam. 'wave' is the same number of the wave and 'seconds' its length, both printed by make_waves.py. A voice with
 # 'variants' has that many waves, numbered from 01, and does not play one again until 'no_repeats' others have played. VOICE_DB turns all voices.
 # A voice with 'latest_start' stays silent when its montage enters it later than that. Breath and Fireball stay below or near the sound of their
-# fire (spec Q-097).
-VOICE_SOURCE = 'SourceArt/Generated/DragonVoice/'
+# fire (Q-097).
+VOICE_SOURCE = 'DragonVoice/'
 VOICE_TAG = 'GameplayCue.Dragon.Voice.'
 VOICE_DB = 0.0
 # How much quieter a voice comes out of each of the two channels than its wave times its gain (recorded in the game, 2026-12-26).
@@ -378,7 +385,7 @@ RUSH_SHOUT = 1.40
 # After the start of the last clip of the DiveSlam, in which the dragon falls.
 DIVE_SHOUT = 0.02
 # The roars: montage -> (voice, a moment at which the jaws are wide open in the roar). The roar starts as the jaws begin to open before that
-# moment and ends at the latest JAW_RING after they are shut (spec Q-097: within 0.3 s, with FADE). JAW_RINGS holds the exceptions.
+# moment and ends at the latest JAW_RING after they are shut (Q-097: within 0.3 s, with FADE). JAW_RINGS holds the exceptions.
 # The jaws are open for only 0.55 s before the flame sweep, so that roar rings on until it has died away by itself (the user, 2026-12-26).
 ROARS = {
     'AM_Dragon_Roar': ('Roar_Battle', 1.3), 'AM_Dragon_Equip': ('Roar_Awaken', 6.4), 'AM_Dragon_RearingFireballs': ('Roar_Rearing', 1.55),
@@ -409,12 +416,21 @@ def _voice_tag(name):
     return VOICE_TAG + ('Idle.' if name in IDLE else '') + name.replace('_', '.')
 
 
+def _voice_waves(name):
+    spec, wave = VOICES[name], 'SW_Dragon_Voice_' + name
+    return ['%s_%02d' % (wave, index + 1) for index in range(spec['variants'])] if 'variants' in spec else [wave]
+
+
+def _voice_sources(names=tuple(VOICES)):
+    return [VOICE_SOURCE + wave + '.wav' for name in names for wave in _voice_waves(name)]
+
+
 async def voice_assets(call_tool, names):
+    shared_sources.generated(_voice_sources(names))
     far = EAL.load_asset(hits.SLAM + '/ATT_Dragon_ClawSlam')
     _release(['%s/GC_Dragon_Voice_%s' % (patterns.CUES, name) for name in names])
     for name in names:
-        spec, wave = VOICES[name], 'SW_Dragon_Voice_' + name
-        waves = ['%s_%02d' % (wave, index + 1) for index in range(spec['variants'])] if 'variants' in spec else [wave]
+        spec, waves = VOICES[name], _voice_waves(name)
         for wave in waves:
             await sfx._import_wave(call_tool, {'folder': AUDIO + '/Voice', 'name': wave, 'source': VOICE_SOURCE + wave + '.wav', 'volume': 1.0, 'loading': hits.LOADING})
         gain = 10 ** ((spec['level'] - spec['wave'] - OUTPUT_DB + VOICE_DB) / 20.0)
@@ -531,7 +547,7 @@ async def voice(call_tool, names=tuple(VOICES)):
     return mouths([montage for montage in SPEAKING if tags & {tag for _, _, tag in voice_plan(montage)}])
 
 
-# --- The body's own movements (spec Q-097): the jump off the floor, for which the hind paws push together, and the forepaws that leave the floor
+# --- The body's own movements (Q-097): the jump off the floor, for which the hind paws push together, and the forepaws that leave the floor
 # as the dragon rears up. Montage -> (cue of CUES, the paws, which of the times that a paw leaves the floor).
 BODY_TRACK = 'Body'
 BODIES = {'AM_Dragon_BackJumpBreath': ('TakeOff', 'Hind', 0), 'AM_Dragon_DiveSlam': ('TakeOff', 'Hind', 0), 'AM_Dragon_RearingFireballs': ('RearUp', 'Fore', 0),
@@ -558,8 +574,10 @@ def bodies(names=BODIES):
 async def body(call_tool):
     """The body's sounds alone: the waves, the MetaSounds, the cues and their places."""
     names = dict.fromkeys(kind for kind, _, _ in BODIES.values())
+    sounds = {CUES[name]['sound']: SOUNDS[CUES[name]['sound']] for name in names}
+    shared_sources.generated(_sound_sources(sounds))
     _release(['%s/GC_Dragon_%s' % (patterns.CUES, name) for name in names])
-    await assets(call_tool, {CUES[name]['sound']: SOUNDS[CUES[name]['sound']] for name in names})
+    await assets(call_tool, sounds)
     for name in names:
         _sound_cue(name, CUES[name]['tag'], CUES[name]['sound'], CUES[name]['bone'])
         sfx._save(EAL.load_asset('%s/GC_Dragon_%s' % (patterns.CUES, name)))
@@ -581,6 +599,7 @@ async def awakening(call_tool):
 
 
 async def build(call_tool):
+    shared_sources.generated(_sound_sources() + _voice_sources())
     waves = await assets(call_tool)
     cues()
     return {'waves': waves, 'swings': swings(), 'voices': await voice(call_tool), 'bodies': bodies()}

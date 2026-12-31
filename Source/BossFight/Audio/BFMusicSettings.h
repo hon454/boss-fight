@@ -6,7 +6,7 @@
 class USoundBase;
 class USoundWave;
 
-// One piece of music and how it comes and goes (specs Q-082 and Q-084).
+// One piece of music and how it comes and goes (Q-082 and Q-084).
 UCLASS(BlueprintType, Const)
 class BOSSFIGHT_API UBFMusicSettings : public UDataAsset
 {

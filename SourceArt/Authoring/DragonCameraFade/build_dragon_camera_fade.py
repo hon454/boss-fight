@@ -1,16 +1,16 @@
-# Builds the dragon's camera fade (spec 2026-12-12-boss-close-range-camera AC9).
+# Builds the dragon's camera fade.
 # Run in the editor with Tools\Editor.ps1 python:
 #   exec(open(unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_dir())+'SourceArt/Authoring/DragonCameraFade/build_dragon_camera_fade.py', encoding='utf-8').read())
 #   result = await build_dragon_camera_fade(call_tool)
 # Dragon surfaces closer to the camera than Hidden Distance are not drawn. Between Hidden Distance and Fade Start Distance
 # they are dithered in by pixel depth. The shadow pass ignores the fade, so the dragon's shadow stays whole.
-# The head and the neck leave as one piece (spec Q-105). UBFBossAnimInstance writes how far they are gone to the scalar parameter
+# The head and the neck leave as one piece (Q-105). UBFBossAnimInstance writes how far they are gone to the scalar parameter
 # Head Hidden (custom primitive data) by DA_Dragon_CameraFade. The material finds them by the reference pose: ahead of Neck Start,
 # all gone from Neck End on. By pixel depth they fade much closer than the body, or holes would open in them before they go.
 # A hidden neck leaves a hole in the chest. The material is two-sided and draws the back faces of the body only while the neck is
 # hidden, so the hole shows the inside of the back instead of the sky. At all other times it drops them. The scene does not light the
 # inside. It glows a little in a color between its texture and the skin, or it would show as a black hole or as ribs and stripes.
-# The torso leaves as one piece too (spec Q-138). A camera in the flesh sees no wall around it, because the wall is back faces, and the folds
+# The torso leaves as one piece too (Q-138). A camera in the flesh sees no wall around it, because the wall is back faces, and the folds
 # that face it would hang in the air. Torso Hidden thins the torso to its outline, and the inside of the chest goes with it. Inside Torso
 # drops the outline as well while the camera is in the flesh. The anim instance writes both like Head Hidden.
 # The distances, the neck's box, the look of the inside and how much of the torso stays live in MPC_DragonCameraFade. The bounds of the

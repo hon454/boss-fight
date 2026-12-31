@@ -1,6 +1,6 @@
-# Builds the result screens (spec Q-005-victory-and-result-screen): DA_ResultScreen, WBP_ResultBanner, WBP_ResultButton with its button style,
-# WBP_ResultMenu, and points BP_HUD at them. The menu's title button and its map are spec Q-006's. The menu's blackout and its prompt band
-# low on the screen are spec Q-021's.
+# Builds the result screens (Q-005): DA_ResultScreen, WBP_ResultBanner, WBP_ResultButton with its button style,
+# WBP_ResultMenu, and points BP_HUD at them. The menu's title button and its map are Q-006's. The menu's blackout and its prompt band
+# low on the screen are Q-021's.
 # Run in the editor with Tools\Editor.ps1 python after the editor target is built:
 #   exec(open(unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_dir())+'SourceArt/Authoring/UI/build_result_screen.py', encoding='utf-8').read())
 #   result = await build_result_screen(call_tool)
@@ -17,22 +17,32 @@
 #   their width across the screen while the top and bottom fades scale with the band height.
 # - The button is T_UI_System_SquareButton, with T_UI_System_SquareButtonActive when focused. It is drawn as a box whose corners
 #   keep their size, so the button is wider than the picture and its frame stays thin.
-# - The result menu's prompt band (spec Q-021) is T_UI_System_ActiveLight, a white strip at an alpha of 38/255 whose ends fade, tinted warm
+# - The result menu's prompt band (Q-021) is T_UI_System_ActiveLight, a white strip at an alpha of 38/255 whose ends fade, tinted warm
 #   grey, between two T_UI_System_Line lines whose ends fade. T_UI_Elements_Shadow is black and does not show on the black screen.
 #   The blackout behind it is a plain black image.
 # - The banner text is the kit's EB Garamond Bold. The menu labels are the kit's EB Garamond Regular, as the kit's own menus are; screen text
-#   is English (spec Q-015, docs/game-rules.md "UI").
-# The banners' sounds (spec Q-024) are the files the user picked on 2026-12-21, unchanged, see SourceArt/Generated/ResultSounds/README.md.
+#   is English (Q-015, docs/game-rules.md "UI").
+# The banners' sounds (Q-024) are the files the user picked on 2026-12-21, unchanged.
 # BP_HUD lies outside Content/_BossFight/UI/Result/; this script sets only its three result properties.
 #
-# Until spec Q-025 (2026-12-21) the player stood up on its own about 6 s after
-# the death, and the banner had to end before that. Since then the result menu follows it, as it follows the victory banner.
+# The banner values are candidates, and the user picked one of them (RECOMMENDED).
+# The death banner had to end within about 6 s of the death: until Q-025 (2026-12-21) the player stood up on its own then. Since then
+# the result menu follows it, as it follows the victory banner.
 import asyncio
 import base64
+import importlib
 import json
 import os
+import sys
 
 import unreal
+
+AUTHORING = unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_dir()) + 'SourceArt/Authoring'
+if AUTHORING not in sys.path:
+    sys.path.insert(0, AUTHORING)
+import shared_sources
+
+importlib.reload(shared_sources)
 
 RESULT_FOLDER = '/Game/_BossFight/UI/Result'
 HUD_BLUEPRINT = '/Game/_BossFight/UI/BP_HUD'
@@ -58,6 +68,7 @@ BANNER_FONT = KIT + 'Fonts/FF_EBGaramond_Bold_Font'
 LABEL_FONT = KIT + 'Fonts/FF_EBGaramond_Regular_Font'
 LABEL_FONT_SIZE = 17
 LABEL_COLOR = (0xE8, 0xE2, 0xD0)  # sRGB, the boss name's colour
+# The prompt band (Q-021), as shares of the screen: left and top, right and bottom.
 PROMPT_BAND_ANCHORS = ((0.24, 0.73), (0.76, 0.85))
 BAND_FILL_TEXTURE = KIT + 'Textures/System/T_UI_System_ActiveLight'
 # The fill's alpha reaches its peak 160 px in from each end and 22 px in from the top and the bottom of the 953x67 picture. Slate draws a box
@@ -81,8 +92,8 @@ BUTTON_BOX_MARGINS = (0.25, 50.0 / 126.0, 0.25, 50.0 / 126.0)
 BUTTON_HEIGHT = 120
 # The button frames are about 305 units wide.
 BUTTON_WIDTH = 386
-# The prompt and the button labels. At 26 pt
-# the capitals stood about 25 px high and filled the frame (user, 2026-12-21: the letters looked pressed into the frame).
+# The prompt and the button labels. At 26 pt the capitals stood about 25 px high and filled the frame (user, 2026-12-21: the letters looked
+# pressed into the frame).
 PROMPT_FONT_SIZE = 17
 # Between the prompt's line and the button frames.
 PROMPT_GAP = 11.0
@@ -107,20 +118,21 @@ PREVIEW_BAND_HEIGHT = 64.0
 PREVIEW_LABEL = 'BUTTON'
 PREVIEW_PROMPT = 'PROMPT PREVIEW'
 MENU_DELAY_SECONDS = 0.5
-# Spec Q-021 AC1: the blackout after the victory banner, then the band's fade-in. Start values.
+# Q-021: the blackout after the victory banner, then the band's fade-in. Start values.
 BLACKOUT_SECONDS = 1.0
 PROMPT_FADE_IN_SECONDS = 0.4
-# Spec Q-075 AC2: the first start and every retry open on black, which holds and then clears. The fade is the recommended one of 0.4, 0.6, 1.0.
+# Q-075: the first start and every retry open on black, which holds and then clears. The fade is the recommended one of 0.4, 0.6, 1.0.
 OPENING_BLACK_SECONDS = 0.1
 OPENING_FADE_SECONDS = 0.6
-# Spec Q-104: the screen closes to black over this before another map opens, from the fight and from the title. The candidates were 0.6 and 1.0.
+# Q-104: the screen closes to black over this before another map opens, from the fight and from the title. The candidates were 0.6 and 1.0.
 CLOSING_FADE_SECONDS = 0.6
-# Spec Q-021 AC2: the prompt's candidates for the user's choice; the first is the start value.
+# Q-021: the prompt's candidates for the user's choice; the first is the start value.
 PROMPT_CANDIDATES = ['Choose where to go', 'What will you do?', 'The Dragon is slain. Choose your path']
 PROMPT_TEXT = PROMPT_CANDIDATES[0]
 
 SOUND_FOLDER = '/Game/_BossFight/UI/Audio'
-SOUND_SOURCE_FOLDER = 'SourceArt/Generated/ResultSounds/'
+# Under the generated sources (shared_sources.py).
+SOUND_SOURCE_FOLDER = 'ResultSounds/'
 BANNER_SOUNDS = {'DeathBanner': 'SW_UI_Result_Death', 'VictoryBanner': 'SW_UI_Result_Victory'}
 # Starting values, to be judged in the playtest.
 SOUND_VOLUMES = {'DeathBanner': 0.5, 'VictoryBanner': 0.5}
@@ -130,7 +142,7 @@ SOUND_LOADING = unreal.SoundWaveLoadingBehavior.FORCE_INLINE
 
 # Colours are sRGB with an alpha. Times are seconds. The band height is a share of the screen height; the font size is in points on a 1080 high screen.
 CANDIDATES = {
-    # A: the death delay is cut so the banner ends inside the dissolve.
+    # A: the death delay is short enough for the banner to end inside the dissolve.
     'A': {
         'DeathBanner': {'FontSize': 60, 'TextColor': (140, 18, 24, 1.0), 'TextStartScale': 1.0, 'TextEndScale': 1.1, 'BandColor': (0, 0, 0, 1.0),
                         'BandHeight': 0.16, 'DelaySeconds': 1.5, 'FadeInSeconds': 1.0, 'HoldSeconds': 1.2, 'FadeOutSeconds': 0.8},
@@ -138,7 +150,7 @@ CANDIDATES = {
                           'BandHeight': 0.16, 'DelaySeconds': 2.0, 'FadeInSeconds': 0.3, 'HoldSeconds': 2.0, 'FadeOutSeconds': 0.4},
     },
     # B: larger and longer: the text comes sooner and stays longer, the band is taller. Its victory waits until the dragon lies on the
-    # ground (user 2026-12-22, spec Q-029): the body is down 6.2 s after the killing blow (measured 2026-12-22 on AM_Dragon_Death), and at
+    # ground (user 2026-12-22, Q-029): the body is down 6.2 s after the killing blow (measured 2026-12-22 on AM_Dragon_Death), and at
     # 1.0 s the band covered the dragon while it still stood. BossFight.Dragon.AI.DeathFallsBeforeVictoryBanner compares the two.
     'B': {
         'DeathBanner': {'FontSize': 72, 'TextColor': (160, 20, 24, 1.0), 'TextStartScale': 0.95, 'TextEndScale': 1.1, 'BandColor': (0, 0, 0, 1.0),
@@ -154,7 +166,7 @@ CANDIDATES = {
                           'BandHeight': 0.15, 'DelaySeconds': 2.5, 'FadeInSeconds': 0.3, 'HoldSeconds': 1.6, 'FadeOutSeconds': 0.3},
     },
 }
-# The user chose B on 2026-12-21 (needs-human questionnaire, spec Q-015 AC4).
+# The user chose B on 2026-12-21 (needs-human questionnaire, Q-015).
 RECOMMENDED = 'B'
 
 BANNER_BINDINGS = [
@@ -229,9 +241,9 @@ def _banner_values(prefix, text, values):
 
 
 async def _import_sounds(call_tool):
-    source = unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_dir()) + SOUND_SOURCE_FOLDER
-    for name in BANNER_SOUNDS.values():
-        await call_tool('EditorToolset.SoundWaveToolset.ImportFile', folderPath=SOUND_FOLDER, assetName=name, sourceFile=source + name + '.wav', bReplaceExisting=True, bSave=False)
+    sources = shared_sources.generated([SOUND_SOURCE_FOLDER + name + '.wav' for name in BANNER_SOUNDS.values()])
+    for name, source in zip(BANNER_SOUNDS.values(), sources):
+        await call_tool('EditorToolset.SoundWaveToolset.ImportFile', folderPath=SOUND_FOLDER, assetName=name, sourceFile=source, bReplaceExisting=True, bSave=False)
         wave = unreal.load_asset(SOUND_FOLDER + '/' + name)
         wave.set_editor_property('loading_behavior', SOUND_LOADING)
         if not unreal.EditorLoadingAndSavingUtils.save_packages([wave.get_outermost()], False):

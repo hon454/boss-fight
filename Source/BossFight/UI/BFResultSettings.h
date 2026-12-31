@@ -54,7 +54,7 @@ struct BOSSFIGHT_API FBFResultBannerStyle
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Timing", meta = (ClampMin = 0.0, Units = "s"))
 	float FadeOutSeconds = 0.f;
 
-	// Played once when the banner starts to fade in (spec Q-024 AC1).
+	// Played once when the banner starts to fade in (Q-024).
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Sound")
 	TObjectPtr<USoundBase> Sound;
 
@@ -62,7 +62,7 @@ struct BOSSFIGHT_API FBFResultBannerStyle
 	float SoundVolume = 1.f;
 };
 
-// Every text and audiovisual value of the result screens (spec Q-005 AC4).
+// Every text and audiovisual value of the result screens (Q-005).
 UCLASS(BlueprintType, Const)
 class BOSSFIGHT_API UBFResultSettings : public UDataAsset
 {
@@ -79,7 +79,7 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Victory")
 	FBFResultBannerStyle VictoryBanner;
 
-	// What is left of a banner's sound fades out over this time when a new result, a retry or a chosen button cuts it (spec Q-024 AC2).
+	// What is left of a banner's sound fades out over this time when a new result, a retry or a chosen button cuts it (Q-024).
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Sound", meta = (ClampMin = 0.0, Units = "s"))
 	float SoundFadeOutSeconds = 0.f;
 
@@ -87,7 +87,7 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Menu", meta = (ClampMin = 0.0, Units = "s"))
 	float MenuDelaySeconds = 0.f;
 
-	// The result menu darkens the screen to black over this time, and its prompt band fades in after it (spec Q-021 AC1).
+	// The result menu darkens the screen to black over this time, and its prompt band fades in after it (Q-021).
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Menu", meta = (ClampMin = 0.0, Units = "s"))
 	float BlackoutSeconds = 0.f;
 
@@ -108,14 +108,14 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Menu")
 	TSoftObjectPtr<UWorld> TitleMap;
 
-	// The first start of the map and every retry open on a black screen, which stays for this time and then clears (spec Q-075 AC2).
+	// The first start of the map and every retry open on a black screen, which stays for this time and then clears (Q-075).
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Opening", meta = (ClampMin = 0.0, Units = "s"))
 	float OpeningBlackSeconds = 0.f;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Opening", meta = (ClampMin = 0.0, Units = "s"))
 	float OpeningFadeSeconds = 0.f;
 
-	// From the title button, of the result menu and of the pause menu, to black, where the title's map opens (spec Q-104).
+	// From the title button, of the result menu and of the pause menu, to black, where the title's map opens (Q-104).
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Closing", meta = (ClampMin = 0.0, Units = "s"))
 	float ClosingFadeSeconds = 0.f;
 };

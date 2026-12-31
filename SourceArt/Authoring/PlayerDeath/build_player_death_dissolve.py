@@ -1,4 +1,4 @@
-# Builds the player's death dissolve materials (spec 2026-12-09-player-death-presentation AC2).
+# Builds the player's death dissolve materials.
 # Run in the editor with Tools\Editor.ps1 python:
 #   exec(open(unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_dir())+'SourceArt/Authoring/PlayerDeath/build_player_death_dissolve.py', encoding='utf-8').read())
 #   result = await build_player_death_dissolve(call_tool)
@@ -12,8 +12,8 @@
 # wears a copy of the opaque master) and build_cape_embroidery.py (the embroidery of the cape, in the masked master).
 # Each knight material instance gets a copy whose parent is the copied master or the copied parent instance, so every
 # texture value of the original chain carries over. The original materials are not changed. The copies are brighter than the
-# originals: the knight always wears them, and Maps/Arena is dark. The steel is smoother, so its edges catch the light (spec
-# Q-046). apply_arena_look() sets only that.
+# originals: the knight always wears them, and Maps/Arena is dark. The steel is smoother, so its edges catch the light
+# (Q-046). apply_arena_look() sets only that.
 # NS_Player_DeathAsh copies NiagaraExamples NS_Player_Teleport_Out. Its mesh spawner emits ash flakes from the skinned
 # surface with the lit masked MI_SimpleDebris in User.Color (ash grey) and rises slowly. Its Glow emitter glows along
 # the bones in User.EmberColor. GC_Player_DeathDissolve holds the material map, the parameter name and the system.

@@ -5,7 +5,7 @@
 #include "UI/BFControlsGuideRules.h"
 #include "BFPauseMenuSettings.generated.h"
 
-// Every text of the pause menu and the controls guide, and how the guide draws keys (spec Q-007). The guide's action names and keys
+// Every text of the pause menu and the controls guide, and how the guide draws keys (Q-007). The guide's action names and keys
 // come from the player's mapping context, not from here.
 UCLASS(BlueprintType, Const)
 class BOSSFIGHT_API UBFPauseMenuSettings : public UDataAsset

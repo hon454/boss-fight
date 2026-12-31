@@ -5,7 +5,7 @@
 #include "HAL/IConsoleManager.h"
 #include "Misc/ConfigCacheIni.h"
 
-// Spec Q-127: the game does not tear. Only this section of the engine's settings wins over the bUseVSync=False that every PC saved before.
+// Q-127: the game does not tear. Only this section of the engine's settings wins over the bUseVSync=False that every PC saved before.
 // PIE has its own variable. It stays off, so captures and measurements in PIE do not wait for the display.
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFVSyncTest, "BossFight.Config.VSync",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)

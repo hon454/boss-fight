@@ -6,10 +6,10 @@
 #   exec(open(unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_dir())+'SourceArt/Authoring/PlayerDeath/build_player_death_sfx.py', encoding='utf-8').read())
 #   result = await build_player_death_sfx(call_tool)
 # The cue blueprint gets its tag after it is created, so restart the editor after the first run before testing the cue.
-# The waves are generated with ElevenLabs, see SourceArt/Generated/PlayerDeath/README.md.
+# The waves are generated with ElevenLabs.
 import unreal
 
-# The import, save, tag and cue helpers are shared with the hit sounds.
+# The import, save, tag and cue helpers and shared_sources are shared with the hit sounds.
 exec(open(unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_dir()) + 'SourceArt/Authoring/PlayerHit/build_player_hit_sfx.py',
           encoding='utf-8').read())
 
@@ -18,9 +18,9 @@ DEATH_MONTAGE = PLAYER + '/Montages/AM_Player_Death'
 # Every wave peaks at -1 dBFS. The voice plays at the hit sound level; the knees at -6 dB and the body fall at -3 dB under it,
 # the balance of the page the user picked from on 2026-12-17.
 DEATH_WAVES = [
-    {'folder': DEATH_FOLDER, 'name': 'SW_Player_Death_Voice', 'source': 'SourceArt/Generated/PlayerDeath/SW_Player_Death_Voice.wav', 'volume': 0.5},
-    {'folder': DEATH_FOLDER, 'name': 'SW_Player_Death_Knee', 'source': 'SourceArt/Generated/PlayerDeath/SW_Player_Death_Knee.wav', 'volume': 0.25},
-    {'folder': DEATH_FOLDER, 'name': 'SW_Player_Death_Fall', 'source': 'SourceArt/Generated/PlayerDeath/SW_Player_Death_Fall.wav', 'volume': 0.355},
+    {'folder': DEATH_FOLDER, 'name': 'SW_Player_Death_Voice', 'source': 'PlayerDeath/SW_Player_Death_Voice.wav', 'volume': 0.5},
+    {'folder': DEATH_FOLDER, 'name': 'SW_Player_Death_Knee', 'source': 'PlayerDeath/SW_Player_Death_Knee.wav', 'volume': 0.25},
+    {'folder': DEATH_FOLDER, 'name': 'SW_Player_Death_Fall', 'source': 'PlayerDeath/SW_Player_Death_Fall.wav', 'volume': 0.355},
 ]
 DEATH_CUE = {'cue': 'GC_Player_Death', 'tag': 'GameplayCue.Player.Death', 'sound': DEATH_FOLDER + '/SW_Player_Death_Voice'}
 SOUND_TRACK = 'Sound'
@@ -56,6 +56,7 @@ def _place_death_notifies():
 
 
 async def build_player_death_sfx(call_tool):
+    shared_sources.generated([wave['source'] for wave in DEATH_WAVES])
     result = {'waves': {}}
     for wave in DEATH_WAVES:
         sound = await _import_wave(call_tool, {**wave, 'loading': LOADING})

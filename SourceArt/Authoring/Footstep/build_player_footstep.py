@@ -1,22 +1,30 @@
 # Builds the player footstep data: physical materials, DA_Player_Footstep, GC_Player_Footstep, the footstep attenuation and
-# concurrency, and the footstep settings on BP_PlayerCharacter. It imports the trimmed waves from PROCESSED into SOUND_FOLDER and fills the cells with them.
+# concurrency, and the footstep settings on BP_PlayerCharacter. It imports the trimmed waves SOURCES into SOUND_FOLDER and fills the cells with them.
 # Run in the editor with Tools\Editor.ps1 python after build_footstep_dust.py and build_footstep_metasound.py:
 #   exec(open(unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_dir())+'SourceArt/Authoring/Footstep/build_player_footstep.py', encoding='utf-8').read())
 #   result = await build_player_footstep(call_tool)
-# Dust values start from the approved shape (spec 2026-12-11-knight-footstep-vfx-sfx, "승인 때 정할 것"): the NS_Footstep_Gravel
+# Dust values start from the shape the user approved: the NS_Footstep_Gravel
 # defaults are dirt Heavy (scale 1) and Medium is 0.6. Light is 0.45, so that a walk shows from the game camera. Stone is weaker. The
 # default surface is the arena's floor and has the dust of dirt without its debris.
 # Count, size and speed share the scale. A scale of 0 makes no dust. A roll lands with two Heavy steps at once, so it raises the most dust.
+import importlib
 import json
 import os
+import sys
 
 import unreal
+
+AUTHORING = unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_dir()) + 'SourceArt/Authoring'
+if AUTHORING not in sys.path:
+    sys.path.insert(0, AUTHORING)
+import shared_sources
+
+importlib.reload(shared_sources)
 
 FOOTSTEP_FOLDER = '/Game/_BossFight/Shared/Footstep'
 PLAYER = '/Game/_BossFight/Player'
 CUE_FOLDER = PLAYER + '/Cues'
 SOUND_FOLDER = PLAYER + '/Audio/Footstep'
-PROCESSED = 'SourceArt/Generated/PlayerFootstep/processed'
 SETTINGS = PLAYER + '/DA_Player_Footstep'
 CUE = CUE_FOLDER + '/GC_Player_Footstep'
 CUE_TAG = 'GameplayCue.Player.Footstep'
@@ -28,6 +36,8 @@ CONCURRENCY = FOOTSTEP_FOLDER + '/SCON_Footstep'
 
 SURFACES = {'Stone': 'SURFACE_TYPE1', 'Dirt': 'SURFACE_TYPE2', 'Default': 'SURFACE_TYPE_DEFAULT'}
 STRENGTHS = ('Light', 'Medium', 'Heavy')
+ARMOR = 'Armor'
+TAKES = 4
 
 DUST_PER_SCALE = 20
 DEBRIS_PER_SCALE = 100
@@ -38,7 +48,7 @@ DUST_SCALE = {
 }
 NO_DEBRIS = {('Dirt', 'Light'), ('Stone', 'Light'), ('Default', 'Heavy'), ('Default', 'Medium'), ('Default', 'Light')}
 # The dust is unlit, so it is as bright in the shade as in the sun. The color of Default is the arena's floor: its hue, and a brightness that
-# both the sunlit and the shaded floor have (spec Q-120). It is half of TINT in build_dragon_ground_fx.py, because the dust doubles it.
+# both the sunlit and the shaded floor have (Q-120). It is half of TINT in build_dragon_ground_fx.py, because the dust doubles it.
 DUST_COLOR = {'Stone': (0.35, 0.35, 0.35, 0.5), 'Dirt': (0.36, 0.26, 0.16, 0.5), 'Default': (0.0935, 0.085, 0.061, 0.5)}
 
 TRACE_LENGTH_CM = 30.0
@@ -52,17 +62,20 @@ FALLOFF_START_CM = 400.0
 FALLOFF_DISTANCE_CM = 2600.0
 
 
+def sound_name(layer, strength, index):
+    return 'SW_Player_Footstep_%s_%s_%02d' % (layer, strength, index)
+
+
+# Under the generated sources (shared_sources.py). process_footstep_audio.py writes them.
+SOURCES = ['PlayerFootstep/processed/%s.wav' % sound_name(layer, strength, index + 1) for layer in (*SURFACES, ARMOR) for strength in STRENGTHS for index in range(TAKES)]
+
+
 def import_sounds(names=None):
     # names limits the import to those files. None imports all of them.
-    folder = unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_dir()) + PROCESSED
     tasks = []
-    for name in sorted(os.listdir(folder)):
-        if not name.startswith('SW_Player_Footstep_') or not name.endswith('.wav'):
-            continue
-        if names is not None and name not in names:
-            continue
+    for path in shared_sources.generated([source for source in SOURCES if names is None or os.path.basename(source) in names]):
         task = unreal.AssetImportTask()
-        task.set_editor_property('filename', os.path.join(folder, name))
+        task.set_editor_property('filename', path)
         task.set_editor_property('destination_path', SOUND_FOLDER)
         task.set_editor_property('replace_existing', True)
         task.set_editor_property('automated', True)
@@ -70,10 +83,6 @@ def import_sounds(names=None):
         tasks.append(task)
     unreal.AssetToolsHelpers.get_asset_tools().import_asset_tasks(tasks)
     return [path for task in tasks for path in task.get_editor_property('imported_object_paths')]
-
-
-def sound_name(layer, strength, index):
-    return 'SW_Player_Footstep_%s_%s_%02d' % (layer, strength, index)
 
 
 def _sounds(layer, strength):
@@ -147,7 +156,7 @@ async def _settings(call_tool, attenuation, concurrency):
     surface_names = {'Stone': 'SurfaceType1', 'Dirt': 'SurfaceType2', 'Default': 'SurfaceType_Default'}
     cells = [{'Surface': surface_names[surface], 'Strength': strength, 'Sounds': _sound_paths(surface, strength), 'Dust': _dust(surface, strength)}
              for surface in SURFACES for strength in STRENGTHS]
-    armor = [{'Strength': strength, 'Sounds': _sound_paths('Armor', strength)} for strength in STRENGTHS]
+    armor = [{'Strength': strength, 'Sounds': _sound_paths(ARMOR, strength)} for strength in STRENGTHS]
     for values in ({'Cells': [], 'ArmorCells': []}, {'Cells': cells, 'ArmorCells': armor}):
         await call_tool('EditorToolset.ObjectToolset.SetProperties', instance={'refPath': settings.get_path_name()}, values=json.dumps(values))
     values = {

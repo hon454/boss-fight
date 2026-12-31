@@ -1,4 +1,4 @@
-# Builds the dragon patterns of spec 2026-12-12-dragon-phase1-patterns: clip copies, montages, attack and hit data,
+# Builds the dragon's attack patterns: clip copies, montages, attack and hit data,
 # projectile data and GameplayCue notifies. The distances, angles, cooldowns and weights of the patterns are in
 # build_dragon_statetree.py. Run in the editor's Python (Tools\Editor.ps1 python):
 #   g = {}; exec(open(unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_dir()) + 'SourceArt/Authoring/Dragon/build_dragon_patterns.py', encoding='utf-8').read(), g); g['build'](); g['save_all']()
@@ -214,13 +214,13 @@ def claw_shapes(paw):
 
 CLAW_SHAPES = claw_shapes('r')
 
-# --- RightClawAndBiteCombo (AC1, AC5). Skill2_1_Combo then Skill2_2 in one montage, both at 1.0.
-# Windows from part speeds (impl/clip_poses.json, premise poses.json):
+# --- RightClawAndBiteCombo. Skill2_1_Combo then Skill2_2 in one montage, both at 1.0.
+# Windows from part speeds:
 #   claw: the right forepaw comes down from 1.18 s and sweeps the front at 950-1,130 cm from the root, under 250 cm high,
 #   1.33-1.50 s (Hand_r 4,400-12,500 cm/s). It stops at 1.52 s. Window 1.30-1.52 s.
-#   bite: Skill2_2 0.67-0.87 s (premise P7: the mouth passes 1,270-1,700 cm ahead under 180 cm). Montage 2.67-2.87 s.
+#   bite: Skill2_2 0.67-0.87 s (the mouth passes 1,270-1,700 cm ahead under 180 cm). Montage 2.67-2.87 s.
 #   follow-through: the head stays put after the bite (Head under 600 cm/s) to Skill2_2 1.10 s, montage 3.10 s.
-# The tail swing at the end is not a hit (Q13).
+# The tail swing at the end is not a hit.
 COMBO_WINDOWS = [(1.30, 1.52), (2.67, 2.87)]
 COMBO_FOLLOW_THROUGH = 3.10
 # Bite shapes: a neck-to-head capsule and a large jaw sphere, tuned by the user in the hit shape artifact (2026-12-17). The
@@ -231,7 +231,7 @@ BITE_SHAPES = [('Neck_02', 150.0, 'Head'), ('Jaw', 250.0)]
 # is over and stands still by the end of the follow-through (user, 2026-12-27).
 COMBO_AIM = -8.0
 COMBO_HIT_TRACKING = 30.0
-# Damage and grade (spec 3 "밸런스 추천값", Q13). Guard Stamina costs are the implementation's first values: the claw part is
+# Damage and grade. Guard Stamina costs are the implementation's first values: the claw part is
 # lighter than the single claw (35), the bite heavier. The claw cuts, the bite strikes.
 COMBO_HITS = [('DA_Dragon_RightClawAndBiteComboHit', 0.12, unreal.BFHitGrade.STAGGER, 30.0, unreal.BFAttackContact.SLASH),
               ('DA_Dragon_RightClawAndBiteComboHit2', 0.22, unreal.BFHitGrade.SMALL_BLOW, 45.0, unreal.BFAttackContact.STRIKE)]
@@ -250,13 +250,13 @@ def combo():
                window_hits=hits, window_shapes=[claw_shapes, [shape(*s) for s in BITE_SHAPES]])
     return {'montage': m.get_path_name(), 'starts': starts, 'length': length, 'attack': a.get_path_name()}
 
-# --- RightClawSlam and LeftClawSlam (AC6; spec Q-077 for the second strike). build_dragon_combat.py makes the clips and the right montage.
+# --- RightClawSlam and LeftClawSlam (Q-077 for the second strike). build_dragon_combat.py makes the clips and the right montage.
 # The left clip is the right one mirrored on the same beat, so both have the same times. Part speeds (editor, 2026-12-25), 24 frames a second:
 #   first strike: the forepaw drops from 1,221 cm high at 1.73 s to the ground at frame 45, 900-960 cm ahead and 7-8 degrees to its own side.
 #   second strike: the paw stays on the ground to 2.6 s, rises 143 cm by 3.38 s and is down again on the same place at frame 83.
 # The aim turns the dragon to the other side of the target by the angle at which the paw lands.
 # The cues read the paw of the tick before, and the paw still comes in fast at frame 45. So the first cue is one tick of 60 fps after the
-# landing. A later one would start the sound more than 0.05 s after it (spec Q-083, AC4).
+# landing. A later one would start the sound more than 0.05 s after it (Q-083).
 SLAM_CUE_TIMES = (45.4 / 24.0, 83 / 24.0)
 SLAM_WINDOWS = [(1.72, 1.95), (3.44, 3.54)]
 SLAM_FOLLOW_THROUGH = 3.75
@@ -315,15 +315,15 @@ def cue_notify(name, parent, tag, setup=None):
     unreal.BlueprintEditorLibrary.compile_blueprint(bp)
     return bp
 
-# --- Roar (AC7, AC8). RearingRoar (Skill1) at 1.25 (Q7). Part speeds (impl-1/clip_poses.json): the dragon crouches to
+# --- Roar. RearingRoar (Skill1) at 1.25. Part speeds: the dragon crouches to
 # 0.9 s, the head shoots up 1.0-1.5 s (to 1,561 cm high, 4,300-5,100 cm/s at 1.2-1.3 s) and stays high, roaring, to 3.4 s.
-# The forepaws land at 3.7-3.9 s; that landing is not a hit. The roar starts at Skill1 1.2 s, montage 0.96 s (spec AC7).
+# The forepaws land at 3.7-3.9 s; that landing is not a hit. The roar starts at Skill1 1.2 s, montage 0.96 s.
 # Shockwave window: Skill1 1.2-1.5 s, montage 0.96-1.20 s. Follow-through: the head settles high by Skill1 2.0 s, montage 1.60 s.
 ROAR_RATE = 1.25
 ROAR_WINDOW = (0.96, 1.20)
 ROAR_CUE_TIME = 0.96
-ROAR_FOLLOW_THROUGH = 1.60  # The clip is still roaring here, so the head does not watch the player (spec Q-136).
-ROAR_RADIUS = 1500.0  # Q9, a sphere on Root at ground height
+ROAR_FOLLOW_THROUGH = 1.60  # The clip is still roaring here, so the head does not watch the player (Q-136).
+ROAR_RADIUS = 1500.0  # a sphere on Root at ground height
 ROAR_HIT = ('DA_Dragon_RoarHit', 0.10, unreal.BFHitGrade.LARGE_BLOW, 80.0)
 
 @writes_damage
@@ -346,20 +346,20 @@ def projectile(name, **values):
         p.set_editor_property(k, v)
     return p
 
-# Snout tip in the Head bone's space (impl-1/clip_poses.json, Skill10_Loop: the nostril midpoint holds (269, -31, 1) from Head
+# Snout tip in the Head bone's space (Skill10_Loop: the nostril midpoint holds (269, -31, 1) from Head
 # in every frame). The fireballs leave from here.
 MOUTH_OFFSET = unreal.Vector(269.0, -31.0, 0.0)
 
-# --- BreathMuzzle (옛 스펙 2026-12-15-dragon-fireball-scatter, section 3). A socket of the dragon's skeleton on the Head
+# --- BreathMuzzle. A socket of the dragon's skeleton on the Head
 # bone, inside the almost shut mouth of the breath's Fab clip. LineBreath aims its X axis at the target through the wind-up; the flames
 # of LineBreath and FlameSweep leave from the throat (BREATH_ORIGIN, SWEEP_ORIGIN). This script adds it only when the skeleton has none:
 # the user places it by hand in the skeleton editor.
-# First values, in Head's space (impl-1/clip_poses.json; Nose_l keeps one transform from Head in every frame of every clip):
+# First values, in Head's space (Nose_l keeps one transform from Head in every frame of every clip):
 #   rotation: X along the flame axis the breath had on Nose_l (the level snout pitched 3 degrees down in Skill10_Loop), Z toward
 #   the component's up in that pose.
 #   location: 215 cm along Head's X (forward), 15 cm along its Y (down), on the middle plane. In AS_Dragon_LineBreath_Loop_RootMotion
 #   (0.0 s and 0.8 s) the tongue tip Tongue_03 is at X 184-190, Y 27-56 and the nostrils Nose_l, Nose_r at X 269, Y -31: the socket
-#   is ahead of the tongue, behind the front teeth, between the jaws (impl-1/pie/muzzle_side_debug.mp4 of the fireball scatter spec).
+#   is ahead of the tongue, behind the front teeth, between the jaws.
 SKELETON = '/Game/_ThirdParty/UltimateDragonBoss/Meshes/SK_Dragon_Skeleton'
 MUZZLE = 'BreathMuzzle'
 MUZZLE_BONE = 'Head'
@@ -373,16 +373,16 @@ def muzzle():
                                                                               unreal.MathLibrary.make_rot_from_xz(MUZZLE_X, MUZZLE_Z))
     return 'added' if added else 'present'
 
-# --- RearingFireballs (AC9, AC14; direct shot 2026-12-17). Skill7_Start at 1.3 (Q19), then Skill7_Loop three times, then Skill7_End.
+# --- RearingFireballs (direct shot 2026-12-17). Skill7_Start at 1.3, then Skill7_Loop three times, then Skill7_End.
 # Sections Start, Loop1, Loop2, Loop3, End run in order: three fireballs. The optional link from Loop2 to End, chance 0.5, cuts
-# it to two (Q18). Each Loop section has its own shot notify.
-# Launch time in Skill7_Loop (impl-1/clip_poses.json): the head rises 0.1-0.85 s and snaps down 0.85-1.08 s
+# it to two. Each Loop section has its own shot notify.
+# Launch time in Skill7_Loop: the head rises 0.1-0.85 s and snaps down 0.85-1.08 s
 # (Head 6,800-12,900 cm/s at 0.90-1.00 s), then settles 650-680 cm high, 626 cm ahead of the root. The lobbed fireball left at
 # 0.95 s, the fastest frame. The direct shot leaves at 1.08 s, where the snap ends: at 0.95 s the head was still 640 cm above
 # where it stops, and from the side the ball left before the throw ended (user, 2026-12-17).
 # Landing forepaws: Skill7_End 2.13-2.35 s, the right forepaw comes down 4,000-4,400 cm/s at 2.20-2.25 s to (-356, 707) at 2.35 s;
 # the left one lands at (447, 214) by 2.15 s (P1). Follow-through: the head settles by Skill7_End 2.60 s.
-# Landing shock wave (spec Q-034): the forepaws come down 58 degrees left and 24 degrees right of the facing, and the dragon turns until
+# Landing shock wave (Q-034): the forepaws come down 58 degrees left and 24 degrees right of the facing, and the dragon turns until
 # the player is between them, so the paws alone miss. A capsule lies on the floor between the paws, and one short window as the right
 # forepaw lands sweeps it with the paws, so a landing hits once.
 # 2026-12-17 (user): the fireballs fly straight at the target instead of lobbing to its feet, a ball a little larger than the
@@ -430,7 +430,7 @@ def set_mouth(asset):
     for k, v in FIRE_MOUTH.items():
         m.set_editor_property(k, v)
     asset.set_editor_property('mouth', m)
-# Explosion: 0.15 fire, SmallBlow (Q21). Landing forepaws: 0.08, Stagger (Q15). Guard Stamina costs are the implementation's first values.
+# Explosion: 0.15 fire, SmallBlow. Landing forepaws: 0.08, Stagger. Guard Stamina costs are the implementation's first values.
 FIRE_HIT = ('DA_Dragon_RearingFireballsExplosionHit', 0.15, unreal.BFHitGrade.SMALL_BLOW, 40.0)
 LAND_HIT = ('DA_Dragon_RearingFireballsLandingHit', 0.08, unreal.BFHitGrade.STAGGER, 25.0)
 # The claws reach 200 cm past the MetaCarpals bones, so the paw spheres are that big less the player's edge.
@@ -544,20 +544,20 @@ def fireballs():
                follow_through=starts[4] + FIRE_FOLLOW_THROUGH, link=('Loop2', 'End', 0.5))
     return {'montage': m.get_path_name(), 'starts': starts, 'length': length, 'attack': a.get_path_name(), 'projectile': proj.get_path_name()}
 
-# --- LineBreath (AC10, AC3, AC14). Skill10_Start, Skill10_Loop twice (3.17 s, Q10), Skill10_End, all at 1.0. No sections: the
+# --- LineBreath. Skill10_Start, Skill10_Loop twice (3.17 s), Skill10_End, all at 1.0. No sections: the
 # montage plays straight through. The head settles at Skill10_Start 3.0 s and holds the mouth 1,227-1,251 cm ahead, 235-290 cm
-# high through both loops (P8); it rises for the roar from Skill10_End 0.4 s. Breath: from the first loop's start to the second
+# high through both loops; it rises for the roar from Skill10_End 0.4 s. Breath: from the first loop's start to the second
 # loop's end. Follow-through: Skill10_End 0.40 s.
 # Spheres: one per 0.1 s, radius LINE_BREATH_START_RADIUS -> 180 * BREATH_SCALE over the range (Q-099, Q-121). BREATH_SPEED, cm/s, is the flame's: seen from
 # the side, a player at 20 m and at 30 m is hit 0.04 s after the fire touches him. At 2,500 it was 0.15 s (PIE, Q-099). They leave from BREATH_ORIGIN along the flame's own axis, not levelled, so the hit follows the flame through the head's bob. Levelled spheres from the Head bone left at mouth height (235-290 cm) and only grazed a standing
-# player's head when the head bobbed down, once per loop (impl-1/pie/level_breath).
-# Aim (spec Q-033): the neck aims the flame's axis at the target through the wind-up. The body stops turning 0.2 s before
+# player's head when the head bobbed down, once per loop.
+# Aim (Q-033): the neck aims the flame's axis at the target through the wind-up. The body stops turning 0.2 s before
 # the flame, the neck stops following BREATH_AIM_LEAD before it. From the first flame to the last the body stands still and the head goes after
 # the target from side to side at the speed of BREATH_FOLLOW_LOOK_AT: who keeps running sideways gets out of the fire, who walks (Q-099) or stops
 # does not (Q-121). Up and down the head stays where it aimed before the flame, and it never aims lower than at BREATH_NEAREST_PITCH, so the fire
 # always goes far and passes over whoever is under the head (Q-126).
 BREATH_SPEED = 4000.0
-BREATH_FOLLOW_THROUGH_END = 0.40  # The dragon roars at the sky after this, so the head does not watch the player (spec Q-136).
+BREATH_FOLLOW_THROUGH_END = 0.40  # The dragon roars at the sky after this, so the head does not watch the player (Q-136).
 BREATH_HIT = ('DA_Dragon_LineBreathHit', 0.07, unreal.BFHitGrade.STAGGER, 20.0)
 # User.Lifetime sets where the dense flame ends. The spheres stop 2,680 cm from where the flame leaves (BREATH_RANGE + BREATH_SETBACK);
 # at 1.1 the dense flame ends at about 2,670 cm. Seen from above, level flight (2026-12-23): 2,470 cm (1.0), 2,620 cm (1.05),
@@ -588,7 +588,7 @@ def muzzle_axis():
     socket = EAL.load_asset('/Game/_ThirdParty/UltimateDragonBoss/Meshes/SK_Dragon').find_socket(MUZZLE)
     return socket.get_editor_property('relative_rotation').quaternion().rotate_vector(unreal.Vector(1.0, 0.0, 0.0))
 
-# The open mouth (spec Q-051). The Fab clip burns with the mouth almost shut: the jaw is 56 to 75 degrees less open than FlameSweep's.
+# The open mouth (Q-051). The Fab clip burns with the mouth almost shut: the jaw is 56 to 75 degrees less open than FlameSweep's.
 # The clip copies turn the lower jaw down by BREATH_JAW_OPEN more than the clip, on the jaw's own hinge, so the clip's jaw keeps its small
 # movement. The look-at lifts the upper jaw: it puts the flame, which now leaves below the snout, on the player.
 # The neck is lifted with it. A model of the pose put the open jaw's fin 11 cm into the floor without the lift (45 degrees open, player
@@ -619,7 +619,7 @@ LINE_BREATH_START_RADIUS = 60.0
 # at the first flame when the body had turned after a running player. The yaw limit is wider than the wind-up's: on a head turned far to
 # the left, the flame needs 52 degrees where the shut mouth needed 37.
 BREATH_FIRE_LOOK_AT = dict(BREATH_LOOK_AT, yaw_limit=55.0, pitch_up_limit=45.0, follow_speed=60.0)
-# While the flame burns the head goes after the player this slowly (spec Q-121). The clip's bob takes the head down 1.3 s and 2.9 s after the first
+# While the flame burns the head goes after the player this slowly (Q-121). The clip's bob takes the head down 1.3 s and 2.9 s after the first
 # flame. The neck therefore goes up by neck_lift within alpha_blend, which with the weight already full blends only the neck. Then the flame passes
 # over a player who stands up to 12.5 m away: without the lift up to 11.75 m, with 1 degree up to 12.25 m. The lowest point of the head stays 41 cm
 # or more above the floor, 19 cm without the lift (Q-126). The look-at lets go in 0.6 s, because the clip shuts the jaw close to the floor: with 0.8 s the fin went up to 92 cm into the floor,
@@ -698,7 +698,7 @@ def breath():
     a = attack('DA_Dragon_Attack_LineBreath', m, h, [], tracking=(30.0, 0.2), gathers_turn=True, follow_through=starts[3] + BREATH_FOLLOW_THROUGH_END, watch=False)
     return {'montage': m.get_path_name(), 'starts': starts, 'length': length, 'attack': a.get_path_name(), 'projectile': proj.get_path_name()}
 
-# --- FlameSweep (specs Q-037, Q-099). The whole of Skill9 in one montage, split only where its speed changes: the wind-up at 1.2, the
+# --- FlameSweep (Q-037, Q-099). The whole of Skill9 in one montage, split only where its speed changes: the wind-up at 1.2, the
 # 3.0-8.3 s the head stays on the left in 0.86 s, the sweep to the right at 1.0, the rest at 1.2. The left part starts slower, because the
 # tail whips there, and ends slower in steps, so that the head does not stop at once. The time on the left is a rule of the fight: a player who
 # runs in at once from 19 m gets behind the fire, and one who starts 3.5 s into the attack does not
@@ -794,7 +794,7 @@ def flame_sweep():
     a = attack('DA_Dragon_Attack_FlameSweep', m, h, [], tracking=(0.0, 0.2), follow_through=to_montage(SWEEP_FOLLOW_THROUGH))
     return {'montage': m.get_path_name(), 'length': m.get_play_length(), 'flame': flame, 'attack': a.get_path_name(), 'projectile': proj.get_path_name()}
 
-# --- BackJumpBreath (spec Q-040). The dragon springs 24.5 m straight back and draws a fan of fire over the ground it left, from under its
+# --- BackJumpBreath (Q-040). The dragon springs 24.5 m straight back and draws a fan of fire over the ground it left, from under its
 # own feet outward. The clip aims the flame: the head swings from 84 to 9 degrees below level while it burns (editor, 2026-12-23). So
 # nothing tracks or looks at the player, and the way the dragon jumps is the way it faced when the attack was chosen.
 # Clip times: the hind feet leave the ground at 0.71 s and land at 3.42-3.50 s, the forefeet at 3.63-3.67 s. The clip ends at 4.875 s.
@@ -865,10 +865,10 @@ BACK_JUMP_PATHS = ['/Montages/AM_Dragon_BackJumpBreath', '/Data/DA_Dragon_BackJu
 def save_back_jump_breath():
     return {p: EAL.save_asset(D + p, only_if_is_dirty=False) for p in BACK_JUMP_PATHS}
 
-# --- DiveSlam (spec Q-043). The dragon springs back as in BackJumpBreath, rises to 27 m, hangs there for no beat or one of the wings and
+# --- DiveSlam (Q-043). The dragon springs back as in BackJumpBreath, rises to 27 m, hangs there for no beat or one of the wings and
 # dives on the player's place, mouth first. Sections Start, Loop, End; the optional link from Start to End skips the hang, so the
 # moment of the dive cannot be learnt by heart.
-# End frames at 24 fps, measured on the clip (context/out/q043 of the spec, 2026-12-23): the head begins to fall at 3, the body is down at the
+# End frames at 24 fps, measured on the clip (2026-12-23): the head begins to fall at 3, the body is down at the
 # height of a person at 16, it strikes at 18 and the slide stops at 37. The body slows to 12 m/s at 33.
 DIVE_FRAME = 1 / 24.0
 DIVE_LOCK, DIVE_GLIDE_END, DIVE_IMPACT, DIVE_STOP = 3 * DIVE_FRAME, 14 * DIVE_FRAME, 18 * DIVE_FRAME, 37 * DIVE_FRAME
@@ -939,7 +939,7 @@ DIVE_PATHS = ['/Montages/AM_Dragon_DiveSlam', '/Data/DA_Dragon_DiveSlamHit', '/D
 def save_dive_slam():
     return {p: EAL.save_asset(D + p, only_if_is_dirty=False) for p in DIVE_PATHS}
 
-# --- RushCombo (spec Q-042): a leap at a far player with three claws, the right, the left and the right forepaw, and a half turn.
+# --- RushCombo (Q-042): a leap at a far player with three claws, the right, the left and the right forepaw, and a half turn.
 # The clip is v11A. Times are its frames at 24 a second.
 RUSH_FRAME = 1 / 24.0
 # The dragon turns toward the player until the leap. The clip's own turn starts at this frame. Tracking past it cancels the first degrees of
@@ -947,7 +947,7 @@ RUSH_FRAME = 1 / 24.0
 RUSH_LOCK, RUSH_TRACKING = 38 * RUSH_FRAME, 30.0
 # Each window runs while the forepaw's underside is lower than a player's head, one frame early.
 RUSH_WINDOWS = [(55 * RUSH_FRAME, 61 * RUSH_FRAME), (70 * RUSH_FRAME, 77 * RUSH_FRAME), (98 * RUSH_FRAME, 108 * RUSH_FRAME)]
-# How each claw is aimed again at the player (spec Q-100). (warp target, frames of its window, the bone about which the body turns, the place that the claw hits,
+# How each claw is aimed again at the player (Q-100). (warp target, frames of its window, the bone about which the body turns, the place that the claw hits,
 # how much shorter and longer the way may become, how far the body may turn). The place is ahead of and to the right of the clip's start, near the middle of
 # the ground that the claw covers. In each window no paw stands, or only the one of the bone, so a standing paw slides only as far as the way changes.
 RUSH_AIMS = [('BossRushClaw1', (45, 51), 'Root', (2600.0, -300.0), 850.0, 180.0, 20.0),
@@ -1038,8 +1038,8 @@ def flame_cue(name):
     return cue_notify('GC_Dragon_' + name, unreal.BFGameplayCueNotify_Looping, tag,
                       lambda cue: looping(cue, flames, {'Lifetime': lifetime}, location=origin, rotation=unreal.MathLibrary.make_rot_from_x(direction), fan=fan, sounds=flame_sound()))
 
-# --- GameplayCues (AC8, AC9, AC10). Effects are Fab Niagara systems used as they are; the cue assets set placement and user
-# parameters. Sizes measured in impl-1/fx:
+# --- GameplayCues. Effects are Fab Niagara systems used as they are; the cue assets set placement and user
+# parameters. The sizes are measured:
 #   breath flame NS_Dragon_LineFlame and sweep flame NS_Dragon_SweepFlame (build_dragon_throat_flame_fx.py), changed copies of
 #   NS_DragonFlame_Fire01 that can start in the throat.
 #   BREATH_FLAME_LIFETIME has the measured length of the line flame.
@@ -1063,7 +1063,7 @@ def particle(system, socket='None', attach=False, rule='SnapToTarget', scale=1.0
                                                                     rule, scale, scale, scale)
 
 def sound(path, socket='None', fade=None):
-    # A sound of Dragon/Audio for a cue's effects (spec Q-091). With a socket it rides that bone, without one it stays where the cue happens.
+    # A sound of Dragon/Audio for a cue's effects (Q-091). With a socket it rides that bone, without one it stays where the cue happens.
     # fade: the seconds that it takes to die away when the cue of a looping sound ends.
     asset = unreal.load_asset(D + '/Audio/' + path)
     if not asset:
@@ -1075,7 +1075,7 @@ def sound(path, socket='None', fade=None):
         text += ',LoopingFadeOutDuration=%f,LoopingFadeVolumeLevel=0.0' % fade
     return '(%s)' % text
 
-# The strikes that shake the camera (spec Q-054) share the shake CS_Dragon_Impact (build_dragon_impact_shake.py), which holds how strong it is.
+# The strikes that shake the camera (Q-054) share the shake CS_Dragon_Impact (build_dragon_impact_shake.py), which holds how strong it is.
 # scale: the strike's share of it. radii: from where the cue happens to the player, full within the first and gone at the second.
 def impact_shake(scale, radii):
     path = CUES + '/CS_Dragon_Impact'
@@ -1083,7 +1083,7 @@ def impact_shake(scale, radii):
         raise RuntimeError('missing ' + path + ': run build_dragon_impact_shake.py first')
     return 'BurstCameraShake=(CameraShake="%s.CS_Dragon_Impact_C",ShakeScale=%f,bPlayInWorld=True,WorldInnerRadius=%f,WorldOuterRadius=%f,WorldFalloffExponent=1.0)' % (path, scale, *radii)
 
-# Every flame from the mouth has the same sound. It goes on for as long as the flame pours and dies away after it (spec Q-091: within 0.4 s).
+# Every flame from the mouth has the same sound. It goes on for as long as the flame pours and dies away after it (Q-091: within 0.4 s).
 FLAME_FADE = 0.35
 
 def flame_sound():
@@ -1121,11 +1121,11 @@ def cues():
                burst(particle(FIREBALL_LAUNCH, FIRE_MOUTH['lower_jaw_bone'], True, rule='KeepWorld'), sound('Fire/MS_Dragon_FireballLaunch')))
     return {'fireball': FIREBALL}
 
-# --- Follow-through of the first two attacks (AC11). Part speeds (impl-1/clip_poses.json):
+# --- Follow-through of the first attacks. Part speeds:
 #   RightClawSwipe (Skill2_1_Single): the forepaw stops at 1.60 s; the head settles under 200 cm/s by 2.00 s.
 #   TailSwipeDouble (v35): the fastest part of the tail slows from 17,900 cm/s at 2.8 s to 3,000 cm/s at 3.80 s. Only the hind paws
 #   are down when the follow-through ends: the left front paw lands 0.03 s later and the right one 0.12 s later.
-#   LeftClawSwipe (v15a, spec 2026-12-18-dragon-left-claw-swipe): the right swipe mirrored on the same beat, so the same end.
+#   LeftClawSwipe (v15a): the right swipe mirrored on the same beat, so the same end.
 FOLLOW_THROUGH = {'DA_Dragon_Attack_RightClawSwipe': 2.00, 'DA_Dragon_Attack_LeftClawSwipe': 2.00, 'DA_Dragon_Attack_TailSwipeDouble': 3.80}
 
 def follow_through():
@@ -1136,7 +1136,7 @@ def follow_through():
         out[name] = end
     return out
 
-# BP_Dragon gets the projectile component (the hit spheres of AC14). The C++ character is not changed.
+# BP_Dragon gets the projectile component (the hit spheres). The C++ character is not changed.
 def projectile_component():
     bp = EAL.load_asset(D + '/BP_Dragon')
     sds = unreal.get_engine_subsystem(unreal.SubobjectDataSubsystem)

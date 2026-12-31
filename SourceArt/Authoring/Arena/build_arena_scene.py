@@ -1,4 +1,4 @@
-# Dresses the open level Maps/Arena with the desert arena: rocks, floor, lights, fog (spec Q-046). build_dragon_arena.py calls dress().
+# Dresses the open level Maps/Arena with the desert arena: rocks, floor, lights, fog (Q-046). build_dragon_arena.py calls dress().
 # Needs the assets of build_arena_assets.py, context/out/arena/export (export_arena_blend.py) and the drifts of build_arena_drifts.py.
 # It takes nothing from the level: every value is here or in the export folder, so a second run gives the same level.
 # The lighting channels: 0 the world, 1 the sun pools that the floor, the rocks and the knight get, 2 the lights that only the characters get.
@@ -15,7 +15,7 @@ exec(open(SCRIPTS + 'Arena/build_arena_assets.py', encoding='utf-8').read(), ASS
 ORIGIN = unreal.Vector(*ASSETS['CENTER'])
 FOLDER = 'Arena'
 BOUNDARY_SETTINGS = '/Game/_BossFight/Maps/DA_Arena_Boundary'
-# More rocks than the exported scene has: they close the ring (spec Q-047). standing() turns a row into a row of the exported scene. The columns:
+# More rocks than the exported scene has: they close the ring (Q-047). standing() turns a row into a row of the exported scene. The columns:
 # module, group, azimuth from the centre in degrees, distance from the centre in m, bottom in m, height in m, width (1 keeps the form of the module),
 # yaw, lean, azimuth it leans to, all in degrees. A group 'Far' or 'Pebble' has no collision.
 # At 142 to 194 degrees the exported ring is open to the ground. There a row of low rocks in three groups stands before buttresses and high cliffs.
@@ -190,7 +190,7 @@ CAMERA_HEIGHTS = (10.0, 600.0)
 # The small things stand this far above the plane, about the mean height of the sand.
 SCATTER_LIFT = 1.2
 SCATTER_CULL = {'Stone': 4500, 'Tuft': 9000, 'Twig': 0}
-# Blender's watts to candelas is 1/(4 pi). The rest is by eye against the Blender picture (docs in the shared folder, unreal/README.md).
+# Blender's watts to candelas is 1/(4 pi). The rest is by eye against the Blender picture.
 LIGHT_SCALE = {'Rake': 0.8, 'Flood': 0.8, 'Deep': 0.8}
 SUN_SCALE = 0.5
 # Lights for the rocks of EXTRA_ROCKS, in the form of the lights of the exported scene. They graze the high cliffs from both sides, for the world only.
@@ -202,11 +202,11 @@ EXTRA_LIGHTS = (
 COARSE_CLOUD = 0.66
 FOG_DENSITY = 0.95
 EXPOSURE = 0.98
-# The color grade: only the shade turns a little cooler. The lit sand, the fire and the eyes keep their colors (spec Q-047).
+# The color grade: only the shade turns a little cooler. The lit sand, the fire and the eyes keep their colors (Q-047).
 SHADE_BELOW = 0.15
 SHADE_GAIN = unreal.Vector4(0.95, 1.0, 1.12, 1.0)
 # Lights only the characters get, from the sides and below: direction, intensity in lux. No specular: the wet parts of the dragon's skin would sparkle.
-# FillBelow makes up for the light that the dark floor no longer throws back at them (spec Q-047).
+# FillBelow makes up for the light that the dark floor no longer throws back at them (Q-047).
 FILL_COLOR = unreal.Color(r=255, g=232, b=214)
 FILL_LIGHTS = (('FillLeft', (-1.0, 1.0, -0.35), 0.5), ('FillRight', (-1.0, -1.0, -0.35), 0.5), ('FillBack', (1.0, 0.2, -0.2), 0.4), ('FillBelow', (0.1, -1.0, 0.6), 0.6))
 # Draws the edges of the knight's armor and sword: the specular of FillLeft alone, on the channel of the sun pools, which the dragon does not get.
@@ -385,7 +385,7 @@ def place_scatter(scene):
             rows = json.load(file)
         kind = name[1:-2]
         material = {'Stone': 'MI_Arena_Stones' if int(name[-1]) < 5 else 'MI_Arena_Rocks', 'Tuft': 'M_Arena_Tuft', 'Twig': 'MI_Arena_Twigs'}[kind]
-        # The wind bends the grass (spec Q-117). Its shadow stays still: a moving one would draw the cached shadows of all the lights again.
+        # The wind bends the grass (Q-117). Its shadow stays still: a moving one would draw the cached shadows of all the lights again.
         still = {'shadow_cache_invalidation_behavior': unreal.ShadowCacheInvalidationBehavior.STATIC} if kind == 'Tuft' else {}
         counts[name] = add_instances(actor, name[1:], 'SM_' + name, material,
                                      [transform((row[0], row[1], row[2] + SCATTER_LIFT), row[3:7], [row[7]] * 3) for row in rows], cull=SCATTER_CULL[kind], **still)

@@ -5,7 +5,7 @@
 
 class UWorld;
 
-// Every text of the title screen, the map its start button opens (spec Q-006 AC4) and the fades around it (spec Q-104).
+// Every text of the title screen, the map its start button opens (Q-006) and the fades around it (Q-104).
 UCLASS(BlueprintType, Const)
 class BOSSFIGHT_API UBFTitleSettings : public UDataAsset
 {

@@ -1,6 +1,6 @@
-# Adds the pause key and names every player action for the controls guide (spec Q-007).
+# Adds the pause key and names every player action for the controls guide (Q-007).
 # IA_Pause gets Escape and the gamepad Menu button (Gamepad_Special_Right) in IMC_Player and the InputTag.Pause native mapping in
-# DA_InputConfig. Every action of IMC_Player gets the English name the pause menu's controls guide shows (ActionDescription, spec Q-015).
+# DA_InputConfig. Every action of IMC_Player gets the English name the pause menu's controls guide shows (ActionDescription, Q-015).
 # Run in the editor with Tools\Editor.ps1 python:
 #   exec(open(unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_dir())+'SourceArt/Authoring/Input/add_pause_input.py', encoding='utf-8').read())
 #   result = await add_pause_input(call_tool)
@@ -16,7 +16,7 @@ CONFIG = INPUT_FOLDER + '/DA_InputConfig'
 TAG = 'InputTag.Pause'
 KEYS = ('Escape', 'Gamepad_Special_Right')
 
-# The guide's name of each action (spec Q-015 AC2). Screen text is English (docs/game-rules.md "UI").
+# The guide's name of each action (Q-015). Screen text is English (docs/game-rules.md "UI").
 DESCRIPTIONS = {
     'IA_AttackLight': 'Light Attack',
     'IA_Move': 'Move',

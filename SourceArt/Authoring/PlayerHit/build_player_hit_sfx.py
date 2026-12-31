@@ -11,35 +11,45 @@
 #   exec(open(unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_dir())+'SourceArt/Authoring/PlayerHit/build_player_hit_sfx.py', encoding='utf-8').read())
 #   result = await build_player_hit_sfx(call_tool)
 # process_player_hit_audio.py makes the waves of a blow, SW_Player_Hit_<Grade>_<nn>, out of the raw takes.
-# The waves are generated with ElevenLabs, see SourceArt/Generated/PlayerHit/, PlayerGuardHit/, PlayerGuardBreak/ and PlayerFireHit/README.md.
+# The waves are generated with ElevenLabs. A wave's source is its path under the generated sources (shared_sources.py).
+import importlib
+import sys
+
 import unreal
+
+AUTHORING = unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_dir()) + 'SourceArt/Authoring'
+if AUTHORING not in sys.path:
+    sys.path.insert(0, AUTHORING)
+import shared_sources
+
+importlib.reload(shared_sources)
 
 PLAYER = '/Game/_BossFight/Player'
 CUE_FOLDER = PLAYER + '/Cues'
 # Every wave but those of a blow peaks at -1 dBFS. The level against the -9 dB footsteps and the -14 dB dodge sounds is a first guess to check in game.
 SOUND_VOLUME = 0.5
-# The waves of a blow have the level the user chose by ear (spec Q-151), so the game must not turn them down.
+# The waves of a blow have the level the user chose by ear (Q-151), so the game must not turn them down.
 BLOW_VOLUME = 1.0
 BLOW_GRADES = ('Stagger', 'SmallBlow', 'LargeBlow')
 BLOW_VARIATIONS = range(1, 4)
-# Voice 1 alone. The value comes from the blow of a stagger before spec Q-151, whose voice it matched.
+# Voice 1 alone. The value comes from the blow of a stagger before Q-151, whose voice it matched.
 CUT_VOICE_VOLUME = 0.45
-# As loud as the large blow was before spec Q-151, by momentary loudness.
+# As loud as the large blow was before Q-151, by momentary loudness.
 FIRE_HIT_VOLUME = 0.4
 # The whole wave loads with its cue. With the engine's default, load on demand, the first hit after the game started sounded about 0.1 s late
-# (spec Q-143), as the first slam did (HitSounds/build_hit_sounds.py). The guard and death sounds load the same way; how late they were was not measured (spec Q-147).
+# (Q-143), as the first slam did (HitSounds/build_hit_sounds.py). The guard and death sounds load the same way; how late they were was not measured (Q-147).
 LOADING = unreal.SoundWaveLoadingBehavior.FORCE_INLINE
 WAVES = [
-    {'folder': PLAYER + '/Audio/Guard', 'name': 'SW_Player_GuardBreak', 'source': 'SourceArt/Generated/PlayerGuardBreak/SW_Player_GuardBreak.wav'},
-    {'folder': PLAYER + '/Audio/Hit', 'name': 'SW_Player_Grunt_Pain', 'source': 'SourceArt/Generated/PlayerHit/SW_Player_Grunt_Pain.wav'},
-    {'folder': PLAYER + '/Audio/Hit', 'name': 'SW_Player_Grunt_Heavy', 'source': 'SourceArt/Generated/PlayerHit/SW_Player_Grunt_Heavy.wav'},
-    {'folder': PLAYER + '/Audio/Hit', 'name': 'SW_Player_Hit_Fire', 'source': 'SourceArt/Generated/PlayerFireHit/SW_Player_Hit_Fire.wav', 'volume': FIRE_HIT_VOLUME},
-] + [{'folder': PLAYER + '/Audio/Guard', 'name': 'SW_Player_GuardHit_%02d' % i, 'source': 'SourceArt/Generated/PlayerGuardHit/SW_Player_GuardHit_%02d.wav' % i}
+    {'folder': PLAYER + '/Audio/Guard', 'name': 'SW_Player_GuardBreak', 'source': 'PlayerGuardBreak/SW_Player_GuardBreak.wav'},
+    {'folder': PLAYER + '/Audio/Hit', 'name': 'SW_Player_Grunt_Pain', 'source': 'PlayerHit/SW_Player_Grunt_Pain.wav'},
+    {'folder': PLAYER + '/Audio/Hit', 'name': 'SW_Player_Grunt_Heavy', 'source': 'PlayerHit/SW_Player_Grunt_Heavy.wav'},
+    {'folder': PLAYER + '/Audio/Hit', 'name': 'SW_Player_Hit_Fire', 'source': 'PlayerFireHit/SW_Player_Hit_Fire.wav', 'volume': FIRE_HIT_VOLUME},
+] + [{'folder': PLAYER + '/Audio/Guard', 'name': 'SW_Player_GuardHit_%02d' % i, 'source': 'PlayerGuardHit/SW_Player_GuardHit_%02d.wav' % i}
      for i in range(1, 5)] \
-  + [{'folder': PLAYER + '/Audio/Hit', 'name': 'SW_Player_Grunt_Light_%02d' % i, 'source': 'SourceArt/Generated/PlayerHit/SW_Player_Grunt_Light_%02d.wav' % i,
+  + [{'folder': PLAYER + '/Audio/Hit', 'name': 'SW_Player_Grunt_Light_%02d' % i, 'source': 'PlayerHit/SW_Player_Grunt_Light_%02d.wav' % i,
       'volume': CUT_VOICE_VOLUME if i == 1 else SOUND_VOLUME}
      for i in range(1, 5)] \
-  + [{'folder': PLAYER + '/Audio/Hit', 'name': 'SW_Player_Hit_%s_%02d' % (grade, i), 'source': 'SourceArt/Generated/PlayerHit/SW_Player_Hit_%s_%02d.wav' % (grade, i),
+  + [{'folder': PLAYER + '/Audio/Hit', 'name': 'SW_Player_Hit_%s_%02d' % (grade, i), 'source': 'PlayerHit/SW_Player_Hit_%s_%02d.wav' % (grade, i),
       'volume': BLOW_VOLUME}
      for grade in BLOW_GRADES for i in BLOW_VARIATIONS]
 RANDOM_METASOUNDS = [
@@ -94,7 +104,7 @@ def _check(report, step):
 
 
 async def _import_wave(call_tool, wave):
-    source = unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_dir()) + wave['source']
+    source = shared_sources.generated([wave['source']])[0]
     await call_tool('EditorToolset.SoundWaveToolset.ImportFile', folderPath=wave['folder'], assetName=wave['name'], sourceFile=source,
                     bReplaceExisting=True, bSave=False)
     sound = unreal.load_asset(wave['folder'] + '/' + wave['name'])
@@ -190,6 +200,7 @@ def _build_cue(spec):
 
 
 async def build_player_hit_sfx(call_tool):
+    shared_sources.generated([wave['source'] for wave in WAVES])
     result = {'waves': {}}
     for wave in WAVES:
         sound = await _import_wave(call_tool, {**wave, 'loading': LOADING})

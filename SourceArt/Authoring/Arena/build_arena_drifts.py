@@ -1,4 +1,4 @@
-# Heaps sand against the foot of the rocks of the arena and strews small stones over it (spec Q-125). The rocks met the floor in a ruled line.
+# Heaps sand against the foot of the rocks of the arena and strews small stones over it (Q-125). The rocks met the floor in a ruled line.
 # Makes one mesh, SM_Arena_Drifts, a ring of sand that is computed from the rocks themselves, so no heap comes twice. Its material is M_Arena_Drift
 # (build_arena_assets.py). The places of the stones go to context/out/arena/export/drifts.json. build_arena_scene.py places both, without collision.
 # Run it after a change of the rocks in build_arena_scene.py, before build_dragon_arena.py, in the editor (execute_python), outside PIE:

@@ -1,13 +1,13 @@
 # Builds the look-at trial of the 2026-12-10 night (S4): a Control Rig that aims the neck chain and the head,
 # and the Control Rig node between the montage slot and the output pose of ABP_Dragon.
-# Between attacks (spec Q-093) the neck bones turn only sideways from the clip's pose and the neck goes up at its root. The head aims in both ways.
+# Between attacks (Q-093) the neck bones turn only sideways from the clip's pose and the neck goes up at its root. The head aims in both ways.
 # The decisions (limits, speeds, shares, what happens behind) live in UBFBossAnimInstance and its settings asset.
 # Run in the editor with Tools\Editor.ps1 python from the workspace that should own the result:
 #   exec(open(unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_dir()) + 'SourceArt/Authoring/Dragon/build_dragon_lookat.py', encoding='utf-8').read())
 #   result = build_lookat_control_rig()
 #   result = await insert_lookat_node(call_tool)
 #   result = await build_watch_settings(call_tool)
-# build_watch_settings makes the values of the look between attacks (spec Q-093) and puts them in the WatchSettings slot of ABP_Dragon.
+# build_watch_settings makes the values of the look between attacks (Q-093) and puts them in the WatchSettings slot of ABP_Dragon.
 # Saves only the assets it builds, by path. Re-running rebuilds the rig graph and the node.
 # A rerun puts the new node in the place of the old one. The nodes of build_dragon_eyelids.py and build_dragon_hit_reaction.py stay.
 import json
@@ -173,7 +173,7 @@ def build_lookat_control_rig():
     }
 
 
-# The look between attacks (spec Q-093). PIVOT, SHARES and AIM_DISTANCE are the fireball's (FIRE_LOOK_AT in build_dragon_patterns.py).
+# The look between attacks (Q-093). PIVOT, SHARES and AIM_DISTANCE are the fireball's (FIRE_LOOK_AT in build_dragon_patterns.py).
 # The head turns 67 degrees at most: the yaw limit by the weight.
 # The 200 deg/s of max_turn is the fireball's follow speed, the fastest look-at the user has approved.
 # steady, close, far: the head's turn and the breathing move the Head bone 3 m sideways. A target that close to it pulled the head from side to side.

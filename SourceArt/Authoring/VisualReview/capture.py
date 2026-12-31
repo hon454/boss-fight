@@ -49,14 +49,14 @@ TAP_ATTEMPTS = 3
 SIDE_FOV = 50.0
 # Side frames: (square side in cm at the aim point, aim height above the capsule centre in cm).
 # The centre square of the video (side = video height) holds the move: 'full' fits the light combo, rolls and the backstep;
-# 'body' fits run and the backstep only (walk was not measured). Measured 2026-12-08 (G:/BossFightShared/Archive/Evidence/2026-12-08-capture-side-framing).
+# 'body' fits run and the backstep only (walk was not measured). Measured 2026-12-08.
 # 'dragon' rides on the anchor actor (see ANCHOR_FRAMES) and its aim height is measured from the anchor's floor instead.
 SIDE_FRAMES = {'full': (430.0, 45.0), 'body': (310.0, 25.0), 'dragon': (6000.0, None)}
 # Frames that need an anchor actor: (side square cm, side aim height above the floor cm, top square cm, aim along the anchor's
 # forward cm). The dragon's head reaches 1450 cm in front of its root and the tail mesh 3230 cm behind it (top view; the last tail bone
 # is at 2150 cm), so the aim sits 900 cm behind the root. A 5000 cm square on the root cut the tail off in Walk and the 90-degree
 # turns; 6000 cm holds idle, Walk (the camera follows the root) and the turns. Wings spread to 6334 cm (Skill11) do not fit.
-# Measured 2026-12-09 (Saved/Evidence/2026-12-09-dragon-setup/probe-1/framing in the main workspace; not archived).
+# Measured 2026-12-09.
 ANCHOR_FRAMES = {'dragon': (6000.0, 500.0, 6000.0, -900.0)}
 SIDE_DOWN_DEGREES = 8.3
 CAMERA_ASPECT = 16.0 / 9.0
@@ -66,7 +66,7 @@ TOP_FRAMES = {'dragon': ANCHOR_FRAMES['dragon'][2]}
 ZOOM_FOV = 40.0
 # Zoom frames: square side in cm at the aim. The camera stays on the capsule, so the side must hold how far the part travels from
 # its start: feet reach 0.75 x 90 cm in run, backstep and the light combo; hands 0.95 x 90 cm in the light combo. Rolls do not fit
-# (feet 1.44, hands 1.25 x 90 cm): use the side view. Measured 2026-12-09 (G:/BossFightShared/Archive/Evidence/2026-12-09-capture-top-zoom-fov).
+# (feet 1.44, hands 1.25 x 90 cm): use the side view. Measured 2026-12-09.
 ZOOM_FRAMES = {'foot': 150.0, 'hand': 200.0}
 FOOT_NEAR_FLOOR = 40.0  # a zoom bone this close to the floor at the start counts as a foot
 ZOOM_DOWN_DEGREES = 12.0

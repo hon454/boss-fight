@@ -15,6 +15,8 @@
   line follows line 2. It says what is off (a merge that runs, stopped halfway, landed only its Content pointer, or was undone
   while its branch is still there; a lock that a dead process left) and names
   Tools\Check-Content.ps1, which says what to do.
+  When the Git hooks of the public guard (Tools\Check-PublicGuard.ps1) are not set, or the main repository or a Content clone
+  does not have the noreply address, one more warning line follows.
   It reads the files through Tools\lib\BossFightPlanning.ps1, the parser Check-Planning.ps1 uses.
   It shows state only, never instructions (ADR 0028).
 #>
@@ -25,6 +27,7 @@ function Out-Line([string]$s) { [Console]::Out.WriteLine($s) }
 
 try {
     . (Join-Path $PSScriptRoot 'lib\BossFightPlanning.ps1')
+    . (Join-Path $PSScriptRoot 'lib\BossFightGuard.ps1')
     $root = $env:CLAUDE_PROJECT_DIR
     if (-not $root) { $root = Join-Path $PSScriptRoot '..' }
 
@@ -64,6 +67,12 @@ try {
             }
             if ($off.Count -gt 0) { Out-Line ("warning: Content: {0} (Tools\Check-Content.ps1)" -f ($off -join '; ')) }
         } catch { Out-Line ("warning: Content: error: {0}" -f ($_.Exception.Message -replace "`r?`n", ' ')) }
+
+        # The guard of the public repository.
+        try {
+            $off = @(Get-BFGuardSetupProblems -Worktrees $ws.All)
+            if ($off.Count -gt 0) { Out-Line ("warning: public guard: {0}" -f ($off -join '; ')) }
+        } catch { Out-Line ("warning: public guard: error: {0}" -f ($_.Exception.Message -replace "`r?`n", ' ')) }
     }
 
     # 3-5. Planning files in the main workspace (main holds the shared documents). ADR 0027.

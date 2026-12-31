@@ -4,7 +4,7 @@
 #   exec(open(unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_dir())+'SourceArt/Authoring/SwordTrail/build_sword_trail.py', encoding='utf-8').read())
 #   result = await build_sword_trail(call_tool)
 # The look: a pale sheet over the whole blade, visible only
-# while the blade is fastest, gone about 0.15 s later, no glow, the tip edge slightly brighter; its tip edge is a clean arc.
+# while the blade is fastest, gone LIFETIME later, no glow, the tip edge slightly brighter; its tip edge is a clean arc.
 #   T_SwordTrail_Mask      R opacity, G tip edge line (make_sword_trail_mask.py).
 #   M_Player_SwordTrail    translucent unlit material for UBFSwordTrailComponent's mesh. Vertex color is the sheet color,
 #                          its alpha the strength. U is age (0 newest), V runs hilt (0) to tip (1).
@@ -15,13 +15,24 @@
 #                          1 and 3).
 # The trail is drawn in C++ (Source/BossFight/Combat/BFSwordTrailComponent) rather than as a Niagara ribbon: the blade turns
 # 30-40 degrees between frames in a light attack, and a ribbon joins frames with straight chords, so its edges zigzag.
+import importlib
 import json
 import math
+import sys
 
 import unreal
 
+AUTHORING = unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_dir()) + 'SourceArt/Authoring'
+if AUTHORING not in sys.path:
+    sys.path.insert(0, AUTHORING)
+import shared_sources
+
+importlib.reload(shared_sources)
+
 FOLDER = '/Game/_BossFight/Player/FX/SwordTrail'
 TEXTURE = FOLDER + '/T_SwordTrail_Mask'
+# Under the generated sources (shared_sources.py).
+MASK = 'SwordTrail/T_SwordTrail_Mask.png'
 MATERIAL = FOLDER + '/M_Player_SwordTrail'
 WEAPON = '/Game/_BossFight/Player/Data/DA_Player_Sword'
 MONTAGES = ['/Game/_BossFight/Player/Montages/AM_Player_AttackLight_%d' % i for i in (1, 2, 3)]
@@ -41,7 +52,7 @@ BODY_MESH = '/Game/_BossFight/Player/Mesh/SK_DarkKnight'
 
 def _import_texture(call_tool):
     return call_tool('EditorToolset.TextureToolset.ImportFile', folderPath=FOLDER, assetName='T_SwordTrail_Mask',
-                     sourceFile=unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_dir()) + 'SourceArt/Generated/SwordTrail/T_SwordTrail_Mask.png',
+                     sourceFile=shared_sources.generated([MASK])[0],
                      bReplaceExisting=True, bSave=False)
 
 
@@ -213,6 +224,7 @@ def _set_notifies():
 
 
 async def build_sword_trail(call_tool):
+    shared_sources.generated([MASK])
     await _import_texture(call_tool)
     texture = _finish_texture()
     material = _build_material(texture)

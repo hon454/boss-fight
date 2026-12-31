@@ -10,8 +10,8 @@
 # the tag is an older clip of another pack: references to it move to the new duplicate and it is deleted.
 # Guard_Hit_02 moves its root 181.5 cm back with root motion off in the source; its duplicate turns root motion on so the
 # guard hit montage carries the capsule. Knockdown_F/B/L/R fling the body about 490 cm with root motion off in the source; their
-# duplicates turn it on so the hit grade montages carry the capsule (spec 2026-12-09-player-hit-grades AC3). Guard_Begin, Guard_Idle and Guard_End play in the AnimBP's upper body layer, where a
-# clip with root motion on pinned the capsule (spec 2026-12-09-guard-and-guard-break premise), so their duplicates keep it off.
+# duplicates turn it on so the hit grade montages carry the capsule. Guard_Begin, Guard_Idle and Guard_End play in the AnimBP's upper body layer, where a
+# clip with root motion on pinned the capsule, so their duplicates keep it off.
 # Move loops turn on root motion with Force Root Lock. The capsule still moves on its own (the AnimBP takes root
 # motion from montages only), and Stride Warping in Graph mode reads the root speed from the clips.
 # Stop clips do the same and get a Distance curve (DistanceCurveModifier) for distance matching in the Stop state.

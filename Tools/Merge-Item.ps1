@@ -37,6 +37,10 @@
       first: merge the Content commit that main points at into the item's Content, commit the new pointer, merge main,
       test again.
   15. Both clones use the shared LFS folder, and it holds every LFS file of that commit, whole.
+  In every case this must hold too:
+  16. The public guard (Tools\Check-PublicGuard.ps1) finds nothing in the message file, in what the branch adds since its merge
+     base with main, and in the e-mail address of the main repository. The Git hooks would refuse the squash commit for the
+     same reasons, but only after Content was moved. Without the private lists the script warns and checks only the kinds of file.
   The script then first fast-forwards the main workspace's Content (commits come from the worktree by path, nothing is pushed
   or downloaded) and squashes main after that. When the squash or the commit fails (exit 4), fix the cause and run the
   script again: it goes on from there. Staged changes are accepted then only when they are exactly this squash.
@@ -80,6 +84,7 @@ param(
 
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'lib\BossFightPlanning.ps1')
+. (Join-Path $PSScriptRoot 'lib\BossFightGuard.ps1')
 
 # The message is checked before anything is staged: a failed commit after the squash would leave main half-merged.
 if (-not $DryRun) {
@@ -87,6 +92,17 @@ if (-not $DryRun) {
     if (-not (Test-Path -LiteralPath $MessageFile -PathType Leaf)) { Exit-BF "Message file not found: $MessageFile" 2 }
     if (-not ((Get-Content -Raw -LiteralPath $MessageFile) -match '\S')) { Exit-BF "Message file is empty: $MessageFile" 2 }
     $MessageFile = (Resolve-Path -LiteralPath $MessageFile).Path
+}
+$guardList = Read-BFGuardList
+$guardNote = Get-BFGuardListNote $guardList
+if ($guardNote) { [Console]::Error.WriteLine("Public guard: warning: $guardNote. Not everything was checked.") }
+if (-not $DryRun) {
+    $guardReport = New-BFGuardReport $guardList
+    Test-BFGuardMessage $guardReport $guardList (Read-BFUtf8 $MessageFile)
+    if ($guardReport.Findings.Count -gt 0) {
+        Write-BFGuardFindings $guardReport
+        Exit-BF "The public guard refuses the message file $MessageFile. Nothing was merged." 2
+    }
 }
 if (-not $MainWorkspace) { $MainWorkspace = (Get-BFWorkspace -Path (Join-Path $PSScriptRoot '..')).Main.Path }
 $MainWorkspace = ConvertTo-BFPath $MainWorkspace
@@ -223,6 +239,15 @@ try {
         $factory = @($touched | Where-Object { $script:BFFactoryFiles -contains $_ })
         if ($factory.Count -gt 0) { Add-Problem ("{0} changes factory files: {1}. Only the factory manager edits them, on {2}. Revert them on the branch." -f $branch, ($factory -join ', '), $TargetBranch) }
         else { Add-Pass "$branch does not change a factory file" }
+
+        # 16. The public guard, before Content moves.
+        $guardReport = New-BFGuardReport $guardList
+        Test-BFGuardIdentity $guardReport $guardList $MainWorkspace
+        Test-BFGuardDiff $guardReport $guardList $MainWorkspace "diff $mb refs/heads/$branch" -PlainContent:(-not $content)
+        if ($guardReport.Findings.Count -gt 0) {
+            Add-Problem ("the public guard found {0} thing(s) that must not become public" -f $guardReport.Findings.Count)
+            Add-Guide @($guardReport.Findings | Select-Object -First 20)
+        } else { Add-Pass 'the public guard finds nothing in what the branch adds' }
     }
 
     # 7. The branch's worktree.

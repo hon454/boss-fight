@@ -1,4 +1,4 @@
-# Builds the burst of flame and the sound of an unblocked fire hit on the player (spec Q-098): NS_Hit_Fire, a copy of the Fab effect HIT_SOURCE
+# Builds the burst of flame and the sound of an unblocked fire hit on the player (Q-098): NS_Hit_Fire, a copy of the Fab effect HIT_SOURCE
 # with the values below as its defaults, and the cue GC_Hit_Fire (GameplayCue.Hit.Fire) that plays it with SW_Player_Hit_Fire on the body.
 # BFDamageApplication::ApplyAttackDamage executes the cue. The pain voice stays with GameplayCue.Player.Hit.Fire.<Grade>.
 # PlayerHit/build_player_hit_sfx.py imports the wave; run that first.

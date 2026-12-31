@@ -1,0 +1,4 @@
+#!/bin/sh
+# core.hooksPath turns off the hook that Git LFS put into .git/hooks. This does its work.
+command -v git-lfs >/dev/null 2>&1 || exit 0
+git lfs post-checkout "$@"

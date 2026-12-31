@@ -1,4 +1,4 @@
-# Builds the dust of the two strikes of RightClawSlam and LeftClawSlam (spec Q-077, AC2) in Content/_BossFight/Dragon: the systems
+# Builds the dust of the two strikes of RightClawSlam and LeftClawSlam (Q-077) in Content/_BossFight/Dragon: the systems
 # FX/Slam/NS_Dragon_ClawSlamDust and FX/Slam/NS_Dragon_ClawSlamPressDust and the cues Cues/GC_Dragon_ClawSlam and Cues/GC_Dragon_ClawSlamPress.
 # The cues also play the sounds that HitSounds/build_hit_sounds.py imports, so run that script first. They shake the camera
 # with the shake of build_dragon_impact_shake.py. Both throw the stone debris of build_dragon_debris_fx.py: run that script first.
@@ -39,7 +39,7 @@ STRIKES = {
 }
 
 
-# The second strike only presses down, so it shakes the camera less than the first, which comes down from 12 m (spec Q-054).
+# The second strike only presses down, so it shakes the camera less than the first, which comes down from 12 m (Q-054).
 SHAKE_SCALES = {'ClawSlam': 1.0, 'ClawSlamPress': 0.6}
 SHAKE_RADII = (1000.0, 3000.0)
 

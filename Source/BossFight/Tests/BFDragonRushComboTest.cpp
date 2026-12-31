@@ -366,7 +366,7 @@ bool FBFBossAimRulesTest::RunTest(const FString& Parameters)
 	return true;
 }
 
-// Spec Q-100 AC1.
+// Q-100.
 bool FBFDragonRushComboRunnerTest::RunTest(const FString& Parameters)
 {
 	using namespace BFDragonRushComboTestData;
@@ -406,7 +406,7 @@ bool FBFDragonRushComboRunnerTest::RunTest(const FString& Parameters)
 	return true;
 }
 
-// Spec Q-100 AC1, AC2.
+// Q-100.
 bool FBFDragonRushComboLockTest::RunTest(const FString& Parameters)
 {
 	using namespace BFDragonRushComboTestData;
@@ -458,7 +458,7 @@ bool FBFDragonRushComboLockTest::RunTest(const FString& Parameters)
 	return true;
 }
 
-// Spec Q-100 AC4: where the clip's own way still fits, a player who runs on to the wall.
+// Q-100: where the clip's own way still fits, a player who runs on to the wall.
 bool FBFDragonRushComboBoundaryTest::RunTest(const FString& Parameters)
 {
 	using namespace BFDragonRushComboTestData;

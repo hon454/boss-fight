@@ -1,4 +1,4 @@
-# Builds the skip line of the boss intro (spec Q-008-intro-minimum AC3): WBP_IntroSkip, and points BP_HUD at it.
+# Builds the skip line of the boss intro (Q-008): WBP_IntroSkip, and points BP_HUD at it.
 # Run in the editor with Tools\Editor.ps1 python after the editor target is built and build_pause_menu.py has run:
 #   exec(open(unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_dir())+'SourceArt/Authoring/UI/build_intro_skip.py', encoding='utf-8').read())
 #   result = await build_intro_skip(call_tool)

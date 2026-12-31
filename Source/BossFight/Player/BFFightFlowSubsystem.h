@@ -16,7 +16,7 @@ class BOSSFIGHT_API UBFFightFlowSubsystem : public UWorldSubsystem
 	GENERATED_BODY()
 
 public:
-	// Stands up the first player pawn, dead or alive, if it is an ABFPlayerCharacter. Nothing starts it on its own (spec Q-025 AC1).
+	// Stands up the first player pawn, dead or alive, if it is an ABFPlayerCharacter. Nothing starts it on its own (Q-025).
 	void StartRetry();
 	int32 GetRetryCount() const { return RetryCount; }
 

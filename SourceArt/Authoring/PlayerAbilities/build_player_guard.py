@@ -1,6 +1,5 @@
 # Builds the guard: the guard hit and Guard Break montages, IA_Guard and its keys,
-# the guard abilities, DA_Player_Shield, the guard half angle in DA_DamageReaction, and grants them to BP_PlayerCharacter
-# (spec 2026-12-09-guard-and-guard-break AC1, AC3 ~ AC5).
+# the guard abilities, DA_Player_Shield, the guard half angle in DA_DamageReaction, and grants them to BP_PlayerCharacter.
 # Run in the editor with Tools\Editor.ps1 python after duplicate_player_clips.py, then build_player_stamina.py for the guard effects
 # and build_player_locomotion.py build_player_anim_blueprint for the upper body layer:
 #   exec(open(unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_dir())+'SourceArt/Authoring/PlayerAbilities/build_player_guard.py', encoding='utf-8').read())
@@ -54,7 +53,7 @@ KEYS = ['RightMouseButton', 'Gamepad_LeftShoulder']
 
 SHIELD_DATA = 'DA_Player_Shield'
 GUARD_NEGATION_PHYSICAL = 0.8
-# Half of the physical one, so the shield does not stop the breath (approved balance value, spec 2026-12-12-dragon-phase1-patterns).
+# Half of the physical one, so the shield does not stop the breath (the user approved the value).
 GUARD_NEGATION_FIRE = GUARD_NEGATION_PHYSICAL * 0.5
 SHIELD_VALUES = {'GuardedDamageNegationPhysical': GUARD_NEGATION_PHYSICAL, 'GuardedDamageNegationFire': GUARD_NEGATION_FIRE}
 DAMAGE_REACTION_DATA = 'DA_DamageReaction'

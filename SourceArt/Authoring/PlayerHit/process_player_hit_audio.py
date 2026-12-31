@@ -1,19 +1,23 @@
-# Makes the sounds of an unguarded blow on the player from the raw takes in SourceArt/Generated/PlayerHit/raw/: three waves for each hit grade.
+# Makes the sounds of an unguarded blow on the player from the raw takes in PlayerHit/raw of the generated sources (shared_sources.py): three waves for each hit grade.
 # Run in a shell, with ffmpeg on the path and numpy and scipy in Python:
 #   python SourceArt/Authoring/PlayerHit/process_player_hit_audio.py
-# It writes SW_Player_Hit_<Grade>_<nn>.wav next to the README there and prints the measured values. build_player_hit_sfx.py imports the waves.
+# It writes SW_Player_Hit_<Grade>_<nn>.wav to PlayerHit and prints the measured values. build_player_hit_sfx.py imports the waves.
 #
 # Each wave is an armor impact, a short low tone under it and a pain voice after it. The user chose the 01 of every grade by ear on 2026-12-29
-# (spec Q-151), with its loudness, its low tone and its voice. The others get the same steps, so every value below belongs to that choice.
+# (Q-151), with its loudness, its low tone and its voice. The others get the same steps, so every value below belongs to that choice.
 # The files have the level at which the game plays them: build_player_hit_sfx.py gives them the volume 1.
 import pathlib
 import subprocess
+import sys
 
 import numpy as np
 from scipy.io import wavfile
 from scipy.signal import lfilter, resample_poly
 
-ROOT = pathlib.Path(__file__).resolve().parents[3] / 'SourceArt' / 'Generated' / 'PlayerHit'
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
+import shared_sources
+
+ROOT = pathlib.Path(shared_sources.generated_path('PlayerHit'))
 RATE = 48000
 
 # loudness: the loudest 0.1 s of the wave, K-weighted, in dB. low_tone: dB against the impact. voice_ms: where the voice starts.
@@ -136,6 +140,7 @@ def make(grade, impact, impact_speed, voice, voice_speed):
 
 
 def main():
+    shared_sources.generated(['PlayerHit/raw/%s.mp3' % take for variations in VARIATIONS.values() for impact, _, voice, _ in variations for take in (impact, voice)])
     for grade, variations in VARIATIONS.items():
         for number, takes in enumerate(variations, 1):
             wave, measured = make(grade, *takes)

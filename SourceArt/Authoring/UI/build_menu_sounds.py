@@ -1,14 +1,24 @@
-# Builds the menu sounds (spec Q-023-menu-sounds): the four waves, DA_MenuSounds, which holds each sound with its volume, and points the
+# Builds the menu sounds (Q-023): the four waves, DA_MenuSounds, which holds each sound with its volume, and points the
 # four menus at it.
 # Run in the editor with Tools\Editor.ps1 python after the editor target is built:
 #   exec(open(unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_dir())+'SourceArt/Authoring/UI/build_menu_sounds.py', encoding='utf-8').read())
 #   result = await build_menu_sounds(call_tool)
 # The menus come from build_title_screen.py, build_pause_menu.py and build_result_screen.py. A rerun of those keeps the class default this
 # script sets; run this script again after one of them made its menu for the first time.
-# The waves are the files the user picked on 2026-12-21, unchanged, see SourceArt/Generated/MenuSounds/README.md. Their levels against
+# The waves are the files the user picked on 2026-12-21, unchanged. Their levels against
 # each other are part of that choice, so the four start with one volume.
 # The generic helpers come from build_result_screen.py, which defines only constants and functions when it is run.
+import importlib
+import sys
+
 import unreal
+
+AUTHORING = unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_dir()) + 'SourceArt/Authoring'
+if AUTHORING not in sys.path:
+    sys.path.insert(0, AUTHORING)
+import shared_sources
+
+importlib.reload(shared_sources)
 
 _RESULT_SCRIPT = unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_dir()) + 'SourceArt/Authoring/UI/build_result_screen.py'
 _HELPERS = {}
@@ -18,7 +28,8 @@ _get = _HELPERS['_get']
 
 UI_FOLDER = '/Game/_BossFight/UI'
 FOLDER = UI_FOLDER + '/Audio'
-SOURCE_FOLDER = 'SourceArt/Generated/MenuSounds/'
+# Under the generated sources (shared_sources.py).
+SOURCE_FOLDER = 'MenuSounds/'
 SETTINGS = 'DA_MenuSounds'
 # Starting value, to be judged in the playtest.
 VOLUME = 0.5
@@ -35,10 +46,10 @@ def _save(asset):
 
 
 async def _import_sounds(call_tool):
-    source = unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_dir()) + SOURCE_FOLDER
+    sources = shared_sources.generated([SOURCE_FOLDER + name + '.wav' for name in SOUNDS.values()])
     waves = {}
-    for key, name in SOUNDS.items():
-        await call_tool('EditorToolset.SoundWaveToolset.ImportFile', folderPath=FOLDER, assetName=name, sourceFile=source + name + '.wav', bReplaceExisting=True, bSave=False)
+    for (key, name), source in zip(SOUNDS.items(), sources):
+        await call_tool('EditorToolset.SoundWaveToolset.ImportFile', folderPath=FOLDER, assetName=name, sourceFile=source, bReplaceExisting=True, bSave=False)
         waves[key] = unreal.load_asset(FOLDER + '/' + name)
         waves[key].set_editor_property('loading_behavior', LOADING)
         _save(waves[key])

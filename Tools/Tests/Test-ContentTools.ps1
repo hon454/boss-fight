@@ -9,7 +9,7 @@
   tried to download or push would fail.
   Run-Tests.ps1 runs for real too, with a fake engine: a Build.bat that succeeds and a small UnrealEditor-Cmd.exe, compiled
   here with the C# compiler of Windows, that writes the log lines of one passing test.
-  The real workspaces, their Content and G:\BossFightShared are not touched.
+  The real workspaces, their Content and the shared folder (BOSSFIGHT_SHARED) are not touched.
 
   Scenes: A two items change different assets. B uncommitted new asset. C pointer and Content disagree. D the record is for
   another Content commit. E an interrupted merge goes on. F assignment. G release. H one copy of each LFS file.
@@ -24,7 +24,8 @@
   is not whole, and changes of the same files after an undo. Y files that an item took in from main are deleted, put back or
   undone there. Z an item with nothing left to land, a merge record written again by hand, and paths with spaces.
   AA the merge record is lost and the merge is undone all the same. AB an undone item is released and its branch is made
-  again, and a branch that was merged with -KeepBranch goes on.
+  again, and a branch that was merged with -KeepBranch goes on. AC a message that the public guard refuses. AD a branch that
+  adds what the public guard refuses, and an address that it refuses.
 
   Prints "ok" or "FAIL" for each check and one line for each scene. Exit 0 when all pass, 1 otherwise.
   It deletes only -Root (default <repository>\context\out\content-tools-test), and only when this script made that folder.
@@ -1544,7 +1545,56 @@ function Scene-AB {
     Check 'all of Q-003 is on main' ((Read-Asset $main 'Item1\C1.uasset') -eq 'c1' -and (Read-Asset $main 'Item1\C2.uasset') -eq 'c2' -and (Read-Asset $main 'Item1\C3.uasset') -eq 'c3' -and (Test-Path -LiteralPath "$main\Source\Three.cpp"))
 }
 
-$scenes = @('A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J', 'K', 'L', 'M', 'N', 'O', 'P', 'Q', 'R', 'S', 'T', 'U', 'V', 'W', 'X', 'Y', 'Z', 'AA', 'AB')
+function Write-GuardList([string]$Address = 'test@example.com') {
+    # Made-up lists for the public guard. The word is put together from parts, so that this file does not hold it.
+    $script:guardWord = 'zor' + 'blax'
+    Write-Text "$shared\Private\PublicGuard\words.txt" "$($script:guardWord)`n"
+    Write-Text "$shared\Private\PublicGuard\noreply.txt" "$Address`n"
+}
+function Get-MainStand {
+    # Where main and its Content are, and what is staged there.
+    return ((Rev $main), (Rev "$main\Content"), (@(G $main @('diff', '--cached', '--name-only')) -join ','), (@(G "$main\Content" @('diff', '--cached', '--name-only')) -join ',')) -join '|'
+}
+
+function Scene-AC {
+    New-World 'AC'
+    Expect 'Q-001 is assigned' (Assign 'Q-001') 0
+    Save-AssetCommit $wt1 'Item1\A.uasset' 'a1'
+    Expect 'Q-001 passes its tests' (RunTests 'BossFightWorkTree1') 0
+    $before = Get-MainStand
+    Expect 'without the lists a dry run warns and is mergeable' (Merge 'Q-001' @('-DryRun')) 0 'warning: words\.txt and noreply\.txt missing'
+    Write-GuardList
+    $good = Read-BFUtf8 $message
+    Write-Text $message ($good + "- like $guardWord`n")
+    Expect 'a message with a blocked word is refused, and the word is not shown' (Merge 'Q-001') 2 'the commit message, line 4: it holds the word of line 1 of words\.txt' $guardWord
+    Check 'main, its Content and what is staged stay as they were' ((Get-MainStand) -eq $before -and -not (Get-Record)) "$before`n$(Get-MainStand)"
+    Write-Text $message $good
+    Expect 'with another message Q-001 is merged' (Merge 'Q-001') 0
+    Test-Landed 'after Q-001'
+}
+
+function Scene-AD {
+    New-World 'AD'
+    Write-GuardList
+    Expect 'Q-001 is assigned' (Assign 'Q-001') 0
+    Save-AssetCommit $wt1 'Item1\A.uasset' 'a1'
+    Save-Code $wt1 "like $guardWord"
+    Expect 'Q-001 passes its tests' (RunTests 'BossFightWorkTree1') 0
+    $before = Get-MainStand
+    Expect 'a branch that adds a blocked word is refused, and the word is not shown' (Merge 'Q-001') 2 'Source/Fake\.cpp:1: it holds the word of line 1 of words\.txt' $guardWord
+    Expect 'a dry run says the same' (Merge 'Q-001' @('-DryRun')) 2 'Source/Fake\.cpp:1: '
+    Check 'main, its Content and what is staged stay as they were' ((Get-MainStand) -eq $before -and -not (Get-Record)) "$before`n$(Get-MainStand)"
+    Save-Code $wt1 'nothing special'
+    Expect 'Q-001 passes its tests again' (RunTests 'BossFightWorkTree1') 0
+    Write-GuardList '1+other@users.noreply.github.com'
+    Expect 'an address that is not the one of the list is refused, and not shown' (Merge 'Q-001') 2 'the author: the e-mail address is not the one' 'test@example\.com|1\+other'
+    Check 'main, its Content and what is staged stay as they were again' ((Get-MainStand) -eq $before -and -not (Get-Record)) "$before`n$(Get-MainStand)"
+    Write-GuardList
+    Expect 'without the word, and with the right address, Q-001 is merged' (Merge 'Q-001') 0
+    Test-Landed 'after Q-001'
+}
+
+$scenes = @('A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J', 'K', 'L', 'M', 'N', 'O', 'P', 'Q', 'R', 'S', 'T', 'U', 'V', 'W', 'X', 'Y', 'Z', 'AA', 'AB', 'AC', 'AD')
 if ($Scene) { $scenes = @($Scene.ToUpperInvariant() -split '[, ]+' | Where-Object { $_ }) }
 
 # The worlds must not see the user's git settings or the environment of a surrounding git or session.

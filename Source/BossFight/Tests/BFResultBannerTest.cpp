@@ -103,7 +103,7 @@ bool FBFResultPhaseTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("Death replaces the result menu"), GetPhaseAfterPlayerDeath(EBFResultPhase::VictoryMenu) == EBFResultPhase::Death);
 	TestTrue(TEXT("Death stays death"), GetPhaseAfterPlayerDeath(EBFResultPhase::Death) == EBFResultPhase::Death);
 
-	// The menu opens once, from either banner, and only when it is due (spec Q-025 AC1).
+	// The menu opens once, from either banner, and only when it is due (Q-025).
 	TestFalse(TEXT("No menu before it is due"), ShouldOpenMenu(EBFResultPhase::Victory, Timing, MenuDelay, MenuDue - 0.01f));
 	TestTrue(TEXT("The menu opens from the victory banner when due"), ShouldOpenMenu(EBFResultPhase::Victory, Timing, MenuDelay, MenuDue));
 	TestFalse(TEXT("No second menu once it is open"), ShouldOpenMenu(EBFResultPhase::VictoryMenu, Timing, MenuDelay, MenuDue + 1.f));

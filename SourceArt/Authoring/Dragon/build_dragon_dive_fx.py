@@ -1,11 +1,11 @@
-# Builds the dust and the camera shake of DiveSlam's impact (spec Q-043, AC6) in Content/_BossFight/Dragon: the system FX/NS_Dragon_DiveSlamDust,
+# Builds the dust and the camera shake of DiveSlam's impact (Q-043) in Content/_BossFight/Dragon: the system FX/NS_Dragon_DiveSlamDust,
 # the shake Cues/CS_Dragon_DiveSlam and the cue Cues/GC_Dragon_DiveSlam. build_dragon_patterns.py puts the cue on the montage from the
 # impact until the slide ends.
 # Run in the editor with Tools\Editor.ps1 python after the editor target is built:
 #   g = {}; exec(open(PATH, encoding='utf-8').read(), g); await g['build'](call_tool)
 # The cue also plays the sound of the impact (build_dragon_sounds.py) and throws the stone debris of build_dragon_debris_fx.py: run that script first.
 # A rerun fills the same assets again. The ring of the impact is the landing's (build_dragon_landing_fx.py). The materials are copies of the
-# roar's dust that go thin in front of the camera (spec Q-135): FX/M_Dragon_DiveSlamDust and FX/M_Dragon_DiveSlamDustStreak.
+# roar's dust that go thin in front of the camera (Q-135): FX/M_Dragon_DiveSlamDust and FX/M_Dragon_DiveSlamDustStreak.
 import importlib
 import sys
 

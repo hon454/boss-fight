@@ -815,7 +815,7 @@ bool FBFHitGradeRollOpensTest::RunTest(const FString& Parameters)
 		PressInFrame(Fixture, DodgeInput);
 		TestFalse(FString::Printf(TEXT("%s: the dodge does not start before its window"), *Path), Fixture.Has(BFGameplayTags::State_Dodge));
 		// The buffered dodge starts in the pre-physics part of a tick, before the mesh advances the montage. So the montage
-		// position when it starts is the one read before that tick, and the tick before ends one frame earlier. AC7 passes when
+		// position when it starts is the one read before that tick, and the tick before ends one frame earlier. The check passes when
 		// the dodge time lies between those two positions.
 		float EarlierPosition = MontagePosition(Fixture, Montage);
 		float StartPosition = EarlierPosition;

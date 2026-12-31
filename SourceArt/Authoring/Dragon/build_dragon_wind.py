@@ -1,4 +1,4 @@
-# Builds the dragon's wind (spec Q-117): the collection that carries it to the materials and the particles, its numbers, the moments on the montages
+# Builds the dragon's wind (Q-117): the collection that carries it to the materials and the particles, its numbers, the moments on the montages
 # that blow it, and the push on the embers of the breaths.
 # Run in the editor with Tools\Editor.ps1 python after the editor target is built:
 #   g = {}; exec(open(PATH, encoding='utf-8').read(), g); await g['build'](call_tool)
@@ -26,7 +26,7 @@ PARTICLES = field.FOLDER + '/NPC_DragonWind'
 SPACE = 'DragonWind'
 SETTINGS = 'DA_Dragon_Wind'
 
-# --- Numbers. STRENGTH turns everything up and down: 0 is none, 1 the middle, 1.8 strong (the three of the spec's review).
+# --- Numbers. STRENGTH turns everything up and down: 0 is none, 1 the middle, 1.8 strong (the three the user compared).
 STRENGTH = 1.0
 WAVE = {'FrontSpeed': 10000.0, 'RiseSeconds': 0.08, 'FallSeconds': 0.45}
 # A wind from higher over the floor than WholeBelow is weaker on it, and from NoneAbove on there is none. In cm.

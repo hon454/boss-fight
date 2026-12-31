@@ -25,7 +25,7 @@ struct BOSSFIGHT_API FBFMenuSoundStyle
 	float Volume = 1.f;
 };
 
-// The sounds every menu shares (spec Q-023 AC4).
+// The sounds every menu shares (Q-023).
 UCLASS(BlueprintType, Const)
 class BOSSFIGHT_API UBFMenuSoundSettings : public UDataAsset
 {

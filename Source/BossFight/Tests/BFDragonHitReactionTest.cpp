@@ -82,7 +82,7 @@ namespace BFDragonHitReactionTestData
 	const FName LegEnds[] = { TEXT("Hand_l"), TEXT("Hand_r"), TEXT("Tarsus_l"), TEXT("Tarsus_r") };
 
 	// One way to hit the dragon: the struck bone, where the attacker stands from a bone (level, ahead and to the right of the dragon),
-	// the bone the spec measures, and how far light attacks 1 and 3 move it there. A distance of 0 is not in the spec's table.
+	// the measured bone, and how far light attacks 1 and 3 move it there. A distance of 0 is not checked.
 	struct FPart
 	{
 		const TCHAR* Name;
@@ -972,7 +972,7 @@ bool FBFDragonHitReactionSweepTest::RunTest(const FString& Parameters)
 	using namespace BFDragonHitReactionTestData;
 
 	constexpr int32 PartCount = UE_ARRAY_COUNT(Parts);
-	// The spec allows 10 cm. A flinch that ends as the window opens, not a frame before, already stays under that: it is 2.3 cm off.
+	// 10 cm is allowed. A flinch that ends as the window opens, not a frame before, already stays under that: it is 2.3 cm off.
 	constexpr double SweepTolerance = 0.5;
 	// The flinch is near its largest when the window opens.
 	constexpr double Lead = 0.2;

@@ -1,4 +1,4 @@
-# Builds the shock wave of the dragon's Roar attack (spec Q-038) in Content/_BossFight/Dragon: FX/NS_Dragon_RoarBlast bursts at the mouth and holds
+# Builds the shock wave of the dragon's Roar attack (Q-038) in Content/_BossFight/Dragon: FX/NS_Dragon_RoarBlast bursts at the mouth and holds
 # shells of vapour, a shell that bends the picture and a jolt of the screen. FX/NS_Dragon_RoarBlastDust bursts at the root and pushes dust over the
 # floor. The cue Cues/GC_Dragon_Roar brings both, with the camera shake Cues/CS_Dragon_Roar. build_dragon_patterns.py puts the cue on the
 # montage, and the roar's sound is a cue of the dragon's voice (build_dragon_sounds.py). The effects of the intro's roar are others (build_dragon_roar_fx.py); this script uses its helpers, sphere, dust textures and M_Dragon_RoarWave.

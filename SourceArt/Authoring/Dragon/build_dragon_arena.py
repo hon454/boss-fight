@@ -1,5 +1,5 @@
-# Builds Maps/Arena, the level of the dragon fight (옛 스펙 2026-12-14-dragon-combat-ai): the plane everyone stands on, the player start, one coiled
-# dragon that starts with its AI on, the boundary the fight stays in (spec Q-036) and the desert around it (spec Q-046, Arena/build_arena_scene.py).
+# Builds Maps/Arena, the level of the dragon fight: the plane everyone stands on, the player start, one coiled
+# dragon that starts with its AI on, the boundary the fight stays in (Q-036) and the desert around it (Q-046, Arena/build_arena_scene.py).
 # The first run copies Maps/Sandbox for its floor plane. Later runs keep that plane and place everything else again.
 # The boundary's values live in Maps/DA_Arena_Boundary. The script creates that asset once and never writes over it: the radius is tuned by play.
 # Before the first run in a workspace: the export and the bake of Arena/, then Arena/build_arena_assets.py if its assets are not there,
@@ -19,7 +19,7 @@ FLOOR_HALF_SIZE = 20000.0
 # The actors stand at the height they have in Sandbox. The dragon faces the player start.
 DRAGON_LOCATION = unreal.Vector(0.0, 0.0, 88.0)
 DRAGON_YAW = 180.0
-# Farther from the dragon than Combat.AwakenDistance (3500 cm): the player runs 3.5 s before the intro (spec Q-028).
+# Farther from the dragon than Combat.AwakenDistance (3500 cm): the player runs 3.5 s before the intro (Q-028).
 PLAYER_START_LOCATION = unreal.Vector(-5000.0, 0.0, 92.0)
 PLAYER_START_YAW = 0.0
 # 10 m from the dragon toward the player start, the middle of the desert's floor.

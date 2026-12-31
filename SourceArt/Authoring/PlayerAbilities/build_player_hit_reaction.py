@@ -1,5 +1,5 @@
 # Builds the player's hit reaction and death montages, their abilities and DA_DamageReaction, and grants the abilities to
-# BP_PlayerCharacter (spec 2026-12-09-player-hit-reaction-death-hp-bar AC2, AC4, AC5).
+# BP_PlayerCharacter.
 # Run in the editor with Tools\Editor.ps1 python after duplicate_player_clips.py:
 #   exec(open(unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_dir())+'SourceArt/Authoring/PlayerAbilities/build_player_hit_reaction.py', encoding='utf-8').read())
 #   result = await build_player_hit_reaction(call_tool)
@@ -7,11 +7,11 @@
 # hit frame shows the hit pose. Each has dodge and guard Cancel Windows from 0.5 s, attack and move Cancel Windows from 0.7 s,
 # and a dodge input window from the start to the dodge Cancel Window. Each window is a UBFAnimNotifyState_GrantTag on its own track.
 # The guard opens with the dodge, not with the attack: the dragon's breath hits every 0.75 s and the hit stop slows the montage,
-# so a guard opening at 0.7 s would not be up for the next hit (spec Q-030). build_hit_reaction_montages builds only these four.
+# so a guard opening at 0.7 s would not be up for the next hit (Q-030). build_hit_reaction_montages builds only these four.
 # The death montage plays Die_01 at DEATH_RATE_SCALE with auto blend out off, so it holds the last pose until the retry
 # stops it. Its Montage Notify DEATH_REST_NOTIFY marks where the body comes to rest; the death ability starts the
-# lie and dissolve times from it (spec 2026-12-09-player-death-presentation AC1, AC3).
-# The hit grade montages (spec 2026-12-09-player-hit-grades AC2-AC7) put three segments on one slot track: the fall clip,
+# lie and dissolve times from it.
+# The hit grade montages put three segments on one slot track: the fall clip,
 # the fall clip's last 1/60 s stretched over HIT_GRADE_LIE_SECONDS, and the get-up clip. No blend out runs between them,
 # so the body stays down until the get-up. State.IFrames runs from 0 s to the get-up's dodge time, the dodge Cancel Window
 # from there to the end, and the dodge input window from the get-up start to the dodge time.

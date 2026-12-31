@@ -1,9 +1,9 @@
-# Builds the stone debris of the dragon's impacts (spec Q-156) in Content/_BossFight/Dragon/FX/Debris: the pieces SM_Debris_* and their atlas
+# Builds the stone debris of the dragon's impacts (Q-156) in Content/_BossFight/Dragon/FX/Debris: the pieces SM_Debris_* and their atlas
 # T_Debris_*, the material M_Dragon_Debris and the systems NS_Dragon_Debris*: Large, Medium and Small, and Small's
 # kin Blast (the fireball) and Step (a paw).
 # The cues that throw the debris are in build_dragon_slam_fx.py, build_dragon_dive_fx.py, build_dragon_landing_fx.py, build_dragon_ground_fx.py and
 # build_dragon_patterns.py: run those after a new system.
-# SourceArt/Authoring/Debris/debris_meshes.py makes the pieces and the atlas in SourceArt/Generated/Debris.
+# SourceArt/Authoring/Debris/debris_meshes.py makes the pieces and the atlas, in the generated sources (shared_sources.py).
 # Run in the editor with Tools\Editor.ps1 python after the editor target is built:
 #   g = {}; exec(open(PATH, encoding='utf-8').read(), g); await g['build'](call_tool)
 # A rerun fills the same assets again.
@@ -23,16 +23,18 @@ if HERE not in sys.path:
 import build_dragon_roar_fx as roar
 
 importlib.reload(roar)
+shared_sources = roar.shared_sources
 
 EAL = unreal.EditorAssetLibrary
-SOURCE = roar.PROJECT + 'SourceArt/Generated/Debris/'
 FOLDER = roar.FX + '/Debris'
 SYSTEM = FOLDER + '/NS_Dragon_Debris'
 MATERIAL = 'M_Dragon_Debris'
-# The dust of the dive goes thin in front of the camera: gone up to 3 m, whole from 10 m (spec Q-135).
+# The dust of the dive goes thin in front of the camera: gone up to 3 m, whole from 10 m (Q-135).
 DUST = roar.FX + '/M_Dragon_DiveSlamDust'
-PIECES = json.load(open(SOURCE + 'meshes.json', encoding='utf-8'))
 SLABS, BLOCKS, CHIPS = [['SM_Debris_%s_%s' % (kind, end) for end in ends] for kind, ends in (('Slab', 'ABCD'), ('Block', 'ABC'), ('Chip', 'ABCD'))]
+SOURCE = 'Debris/%s'
+SOURCES = [SOURCE % name for name in ['meshes.json', *('T_Debris_%s.png' % end for end in ('BC', 'N', 'ORM')), *(name + '.fbx' for name in SLABS + BLOCKS + CHIPS)]]
+PIECES = json.load(open(shared_sources.generated(SOURCES)[0], encoding='utf-8'))
 
 # --- Values. Lengths in m, times in s, angles in degrees, pairs are (from, to). Meshes, Count, Scale, Ring: how far from the middle a piece leaves the
 # floor. Speed, Up: how fast and how steeply. Life: at its end the piece is gone. Small pieces go first, and each at a time of its own.
@@ -99,7 +101,7 @@ def textures():
     settings = unreal.TextureCompressionSettings
     out = {}
     for end, srgb, compression in (('BC', True, settings.TC_DEFAULT), ('N', False, settings.TC_NORMALMAP), ('ORM', False, settings.TC_MASKS)):
-        texture = roar._import(SOURCE + 'T_Debris_%s.png' % end, FOLDER, 'T_Debris_' + end)
+        texture = roar._import(shared_sources.generated([SOURCE % ('T_Debris_%s.png' % end)])[0], FOLDER, 'T_Debris_' + end)
         for key, value in {'compression_settings': compression, 'srgb': srgb, 'flip_green_channel': False, 'never_stream': True}.items():
             texture.set_editor_property(key, value)
         EAL.save_loaded_asset(texture, False)
@@ -135,7 +137,7 @@ def meshes(stone):
         data = options.static_mesh_import_data
         for key, value in {'combine_meshes': True, 'auto_generate_collision': False, 'generate_lightmap_u_vs': False, 'normal_import_method': unreal.FBXNormalImportMethod.FBXNIM_IMPORT_NORMALS}.items():
             data.set_editor_property(key, value)
-        for key, value in {'filename': SOURCE + name + '.fbx', 'destination_path': FOLDER, 'destination_name': name, 'replace_existing': True, 'automated': True, 'save': False, 'options': options}.items():
+        for key, value in {'filename': shared_sources.generated([SOURCE % (name + '.fbx')])[0], 'destination_path': FOLDER, 'destination_name': name, 'replace_existing': True, 'automated': True, 'save': False, 'options': options}.items():
             task.set_editor_property(key, value)
         roar.AT.import_asset_tasks([task])
         mesh = EAL.load_asset(FOLDER + '/' + name)
@@ -347,6 +349,7 @@ async def system(call_tool, name):
 
 
 async def build(call_tool, names=tuple(CLASSES)):
+    shared_sources.generated(SOURCES)
     maps = textures()
     out = {'material': material(maps).get_name()}
     out['triangles'] = meshes(EAL.load_asset(FOLDER + '/' + MATERIAL))

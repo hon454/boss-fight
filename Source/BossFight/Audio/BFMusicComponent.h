@@ -7,8 +7,8 @@
 class UAudioComponent;
 class UBFMusicSettings;
 
-// Plays one track. The fight's game mode has one that plays while the fight is on (spec Q-082), and the title's HUD one that plays from the
-// title's first frame (spec Q-084).
+// Plays one track. The fight's game mode has one that plays while the fight is on (Q-082), and the title's HUD one that plays from the
+// title's first frame (Q-084).
 UCLASS()
 class BOSSFIGHT_API UBFMusicComponent : public UActorComponent
 {

@@ -1,28 +1,37 @@
-# Builds the title screen (spec Q-006-title-screen-and-default-map): DA_TitleScreen, WBP_TitleButton with its button style, WBP_TitleScreen,
+# Builds the title screen (Q-006): DA_TitleScreen, WBP_TitleButton with its button style, WBP_TitleScreen,
 # BP_TitleHUD, BP_TitleGameMode and the Title map that uses that game mode.
 # Run in the editor with Tools\Editor.ps1 python after the editor target is built:
 #   exec(open(unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_dir())+'SourceArt/Authoring/UI/build_title_screen.py', encoding='utf-8').read())
 #   result = await build_title_screen(call_tool)
 # build_title_screen(call_tool, set_map=False) leaves BP_TitleGameMode and the Title map alone when they already exist.
 # build_title_screen(call_tool, layout=(0.90, 0.45, 18)) builds with another logo width, logo centre and label size than the constants below,
-# for the layout candidates of spec Q-019.
+# for the layout candidates of Q-019.
 # The widget trees are made again on every run so a rerun gives the same trees and the same bindings. The map is made once; a rerun only
 # sets its game mode again.
 # The generic widget helpers come from build_result_screen.py, which defines only constants and functions when it is run.
-# The screen is plain black with the logo and the menu (user 2026-12-21, spec Q-016):
+# The screen is plain black with the logo and the menu (user 2026-12-21, Q-016):
 # - A black image fills the screen. The Title map draws nothing behind it. The kit's background picture and its lights, smoke and line are gone.
 # - The logo T_UI_Title_Logo stands where the name was. It is a generated picture (ElevenLabs, user 2026-12-21), imported from
-#   SourceArt/Generated/TitleLogo on every run.
-# - The logo is wide and a little above the middle, and the menu stands close under it in small, tight lines (spec Q-019).
+#   the generated sources (shared_sources.py) on every run.
+# - The logo is wide and a little above the middle, and the menu stands close under it in small, tight lines (Q-019).
 # - The focused button shows MI_UI_Title_ActiveLightPulse, the kit's glow under the chosen title entry, a band that spreads
 #   sideways. Its label turns from a dim to a bright colour through the button style's text styles.
-#   The labels are English in the kit's EB Garamond Regular, the font of the kit's own title entries (spec Q-015).
+#   The labels are English in the kit's EB Garamond Regular, the font of the kit's own title entries (Q-015).
 # capture_title(call_tool, out_dir, name, size) starts PIE in a floating window of that size and saves the screen with its UI to a PNG.
 import base64
+import importlib
 import json
 import os
+import sys
 
 import unreal
+
+AUTHORING = unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_dir()) + 'SourceArt/Authoring'
+if AUTHORING not in sys.path:
+    sys.path.insert(0, AUTHORING)
+import shared_sources
+
+importlib.reload(shared_sources)
 
 _RESULT_SCRIPT = unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_dir()) + 'SourceArt/Authoring/UI/build_result_screen.py'
 _HELPERS = {}
@@ -57,11 +66,11 @@ SCREEN_CLASS = '/Script/BossFight.BFTitleScreenWidget'
 HUD_CLASS = unreal.BFTitleHUD
 GAME_MODE_CLASS = unreal.BFTitleGameMode
 
-# The game's name stays in the data asset for the title HUD's log line. The screen shows the logo instead (spec Q-016 AC1).
+# The game's name stays in the data asset for the title HUD's log line. The screen shows the logo instead (Q-016).
 GAME_NAME = 'BossFight'
 START_LABEL = 'Start'
 QUIT_LABEL = 'Quit'
-# Spec Q-104: the title clears from black, and Start closes it as long as the fight closes on the way back.
+# Q-104: the title clears from black, and Start closes it as long as the fight closes on the way back.
 OPENING_FADE_SECONDS = 0.6
 CLOSING_FADE_SECONDS = _HELPERS['CLOSING_FADE_SECONDS']
 # Designer preview value of the bound labels. It differs from the data asset's, so a test that reads the data asset's value off a running
@@ -76,10 +85,10 @@ LABEL_FONT = KIT + 'Fonts/FF_EBGaramond_Regular_Font'
 SCREEN_SIZE = (1920.0, 1080.0)
 BACKGROUND_COLOR = (0.0, 0.0, 0.0, 1.0)  # linear, plain black
 LOGO = 'T_UI_Title_Logo'
-LOGO_SOURCE = 'SourceArt/Generated/TitleLogo/T_UI_Title_Logo.png'
+LOGO_SOURCE = 'TitleLogo/T_UI_Title_Logo.png'
 # The logo's width as a fraction of the screen's width and its centre as a fraction of the screen's height. Its height follows the picture's
 # aspect: 1632 x 229.5 on a 1920 x 1080 screen. The picture is 2560 x 360, made from the 2x upscale of the generated logo (user 2026-12-21,
-# spec Q-019), so it is drawn smaller than its pixels up to a 2560 x 1440 screen (0.85 times there).
+# Q-019), so it is drawn smaller than its pixels up to a 2560 x 1440 screen (0.85 times there).
 LOGO_WIDTH_FRACTION = 0.85
 LOGO_CENTRE_FRACTION = 0.43
 # From the logo picture's bottom edge to the menu's top. The picture's lowest sixth is glow and margin under the letters.
@@ -244,7 +253,7 @@ def _image(image_info, texture, size):
 
 async def _import_logo(call_tool):
     # A UI texture: UserInterface2D compression, no mips, UI group, as the HUD icons.
-    source = unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_dir()) + LOGO_SOURCE
+    source = shared_sources.generated([LOGO_SOURCE])[0]
     await call_tool('EditorToolset.TextureToolset.ImportFile', folderPath=TITLE_FOLDER, assetName=LOGO, sourceFile=source, bReplaceExisting=True)
     texture = unreal.load_asset(_asset_path(TITLE_FOLDER, LOGO))
     texture.set_editor_property('compression_settings', unreal.TextureCompressionSettings.TC_EDITOR_ICON)
@@ -395,6 +404,7 @@ async def capture_title(call_tool, out_dir, name, size=(1600, 900)):
 
 
 async def build_title_screen(call_tool, set_map=True, layout=None):
+    shared_sources.generated([LOGO_SOURCE])
     # layout: (logo width fraction, logo centre fraction, label font size). None builds with the constants above.
     logo_width_fraction, logo_centre_fraction, font_size = layout or (LOGO_WIDTH_FRACTION, LOGO_CENTRE_FRACTION, LABEL_FONT_SIZE)
     report = {'layout': (logo_width_fraction, logo_centre_fraction, font_size)}

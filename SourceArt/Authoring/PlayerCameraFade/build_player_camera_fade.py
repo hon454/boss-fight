@@ -1,4 +1,4 @@
-# Builds the player's camera fade (spec 2026-12-12-boss-close-range-camera AC11).
+# Builds the player's camera fade.
 # Run in the editor with Tools\Editor.ps1 python after build_player_death_dissolve.py:
 #   exec(open(unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_dir())+'SourceArt/Authoring/PlayerCameraFade/build_player_camera_fade.py', encoding='utf-8').read())
 #   result = await build_player_camera_fade(call_tool)

@@ -1,4 +1,4 @@
-# Builds what the player sees and hears of a Flask drink (spec Q-090): the gulp and the heal.
+# Builds what the player sees and hears of a Flask drink (Q-090): the gulp and the heal.
 #   Player/Cues/GC_Player_Flask_Drink   GameplayCue.Player.Flask.Drink. The DRINK_TRACK notify state of AM_Player_Flask holds it from the time the
 #                                       bottle is at the mouth, once per drink. Taking it away early fades the gulp out: the montage of an interrupted
 #                                       drink closes its notify states at once.
@@ -12,9 +12,18 @@
 # build_player_flask.py rebuilds the montage and places the drink notify with this file. build_player_flask_bottle.py builds DA_Player_Flask and
 # places the heal height with this file.
 import asyncio
+import importlib
 import json
+import sys
 
 import unreal
+
+AUTHORING = unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_dir()) + 'SourceArt/Authoring'
+if AUTHORING not in sys.path:
+    sys.path.insert(0, AUTHORING)
+import shared_sources
+
+importlib.reload(shared_sources)
 
 PLAYER = '/Game/_BossFight/Player'
 CUE_FOLDER = PLAYER + '/Cues'
@@ -22,8 +31,8 @@ AUDIO = PLAYER + '/Audio/Flask'
 MONTAGE_PATH = PLAYER + '/Montages/AM_Player_Flask'
 DEFINITION_PATH = PLAYER + '/Flask/DA_Player_Flask'
 
-# Files relative to the project folder. With two or more takes each gulp plays another take than the one before. The user chose one take (2026-12-25).
-DRINK_SOUNDS = ['SourceArt/Generated/PlayerFlask/SW_Player_Flask_Drink_01.wav']
+# Files under the generated sources (shared_sources.py). With two or more takes each gulp plays another take than the one before. The user chose one take (2026-12-25).
+DRINK_SOUNDS = ['PlayerFlask/SW_Player_Flask_Drink_01.wav']
 # The user chose the level of the gulp against the heal by ear on 2026-12-25: 7.4 dB below it. Then the level of both
 # in the game with the battle music: 4 dB above the first build. Change DRINK_VOLUME and HEAL_VOLUME together.
 DRINK_VOLUME = 0.336
@@ -35,7 +44,7 @@ DRINK_END_SECONDS = 1.70
 DRINK_FADE_SECONDS = 0.1
 DRINK_TRACK = 'FlaskDrinkSfx'
 
-HEAL_SOUND = 'SourceArt/Generated/PlayerFlask/SW_Player_Flask_Heal.wav'
+HEAL_SOUND = 'PlayerFlask/SW_Player_Flask_Heal.wav'
 HEAL_VOLUME = 0.792
 HEAL_HEIGHT = 15.0
 HEAL_SOURCE = '/Game/_ThirdParty/DarkSoulsFX/FX/Buff/NS_Buff_09'
@@ -102,10 +111,14 @@ def _build_heal_cue(effect, sound):
                       '(BurstParticles=((NiagaraSystem="%s"))%s)' % (effect.get_path_name(), sounds))
 
 
+def _sources(names):
+    # An absolute path stays as it is and is checked with the others.
+    full = [name if ':' in name else shared_sources.generated_path(name) for name in names]
+    return shared_sources.check(full)
+
+
 async def _import_wave(call_tool, source, name, volume):
-    if ':' not in source:
-        source = unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_dir()) + source
-    await call_tool('EditorToolset.SoundWaveToolset.ImportFile', folderPath=AUDIO, assetName=name, sourceFile=source, bReplaceExisting=True, bSave=False)
+    await call_tool('EditorToolset.SoundWaveToolset.ImportFile', folderPath=AUDIO, assetName=name, sourceFile=_sources([source])[0], bReplaceExisting=True, bSave=False)
     sound = unreal.load_asset(AUDIO + '/' + name)
     sound.set_editor_property('volume', volume)
     sound.set_editor_property('loading_behavior', LOADING)
@@ -215,6 +228,7 @@ async def build_player_flask_cues(call_tool, drink_sounds=None, heal_sound=None)
     # The two arguments try sounds that are not in the project, by absolute path.
     drink_sounds = drink_sounds or DRINK_SOUNDS
     heal_sound = heal_sound or HEAL_SOUND
+    _sources([*drink_sounds, *([heal_sound] if heal_sound else [])])
     waves = [await _import_wave(call_tool, source, 'SW_Player_Flask_Drink_%02d' % (i + 1), DRINK_VOLUME) for i, source in enumerate(drink_sounds)]
     drink = await _build_drink_metasound(call_tool, waves) if waves else None
     heal = await _import_wave(call_tool, heal_sound, 'SW_Player_Flask_Heal', HEAL_VOLUME) if heal_sound else None

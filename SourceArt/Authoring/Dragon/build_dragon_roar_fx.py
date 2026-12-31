@@ -1,21 +1,28 @@
-# Builds the effects of the roar in the dragon's intro (spec Q-028-longer-intro-and-eye, AC6) in Content/_BossFight/Dragon: a refraction
+# Builds the effects of the roar in the dragon's intro (Q-028) in Content/_BossFight/Dragon: a refraction
 # wavefront that grows from the mouth (NS_Dragon_RoarWave), low dust on the floor (NS_Dragon_RoarDust), a screen ripple for the camera
 # (M_Dragon_RoarRipple, which build_dragon_intro.py puts on the roar's camera and drives) and the two cues that hold the systems.
 # Run in the editor with Tools\Editor.ps1 python after the editor target is built, then build_dragon_intro.py:
 #   g = {}; exec(open(PATH, encoding='utf-8').read(), g); await g['build'](call_tool)
-# A rerun fills the same assets again. The textures and where they come from are in SourceArt/Generated/DragonRoar/.
+# A rerun fills the same assets again. The textures come from the generated sources (shared_sources.py).
 #
 # The first versions were drafts of 2026-12-12 in Content/_BossFight/Scratch/Roar. The user chose the parts on 2026-12-22.
 import asyncio
+import importlib
 import json
 import math
 import os
+import sys
 
 import unreal
 
 EAL, MEL, AT = unreal.EditorAssetLibrary, unreal.MaterialEditingLibrary, unreal.AssetToolsHelpers.get_asset_tools()
 PROJECT = unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_dir())
-SOURCE = PROJECT + 'SourceArt/Generated/DragonRoar/'
+if PROJECT + 'SourceArt/Authoring' not in sys.path:
+    sys.path.insert(0, PROJECT + 'SourceArt/Authoring')
+import shared_sources
+
+importlib.reload(shared_sources)
+SOURCES = ['DragonRoar/T_Dragon_RoarDust.png', 'DragonRoar/T_Dragon_RoarDustStreak.png']
 D = '/Game/_BossFight/Dragon'
 TEXTURES, MATERIALS, MESHES, FX, CUES = D + '/Textures', D + '/Materials', D + '/Meshes', D + '/FX', D + '/Cues'
 T = 'NiagaraToolsets.NiagaraToolset_System.'
@@ -66,8 +73,9 @@ def _import(filename, folder, name):
     return asset
 
 
-def _texture(name, srgb, compression):
-    texture = _import(SOURCE + name + '.png', TEXTURES, name)
+def _texture(source, srgb, compression):
+    name = os.path.splitext(os.path.basename(source))[0]
+    texture = _import(source, TEXTURES, name)
     texture.set_editor_property('srgb', srgb)
     texture.set_editor_property('compression_settings', compression)
     EAL.save_loaded_asset(texture, False)
@@ -76,7 +84,7 @@ def _texture(name, srgb, compression):
 
 def textures():
     settings = unreal.TextureCompressionSettings
-    return [_texture('T_Dragon_RoarDust', True, settings.TC_DEFAULT), _texture('T_Dragon_RoarDustStreak', True, settings.TC_DEFAULT)]
+    return [_texture(source, True, settings.TC_DEFAULT) for source in shared_sources.generated(SOURCES)]
 
 
 def sphere():
@@ -235,7 +243,7 @@ def ripple_material():
                      {'UV': uv, 'Away': away, 'Pulse': pulse, 'Push': v['Push'], 'Blur': v['Blur']})
         color = (g.node('SceneTexture', {'UVs': tap}, scene_texture_id=unreal.SceneTextureId.PPI_POST_PROCESS_INPUT0), 'Color')
         total = g.node('Add', {'A': total, 'B': color}) if total else color
-    # The change is zero at black and at white, so the dark wings are not cut to black (spec Q-134).
+    # The change is zero at black and at white, so the dark wings are not cut to black (Q-134).
     result = g.code('float3 Color = saturate(Total.rgb / %d.0);\nreturn Color + 4 * Color * (1 - Color) * (Color - Middle) * Contrast * Pulse;' % RIPPLE_TAPS, 3,
                     {'Total': total, 'Contrast': v['Contrast'], 'Middle': v['Middle'], 'Pulse': pulse})
     return g.finish({'MP_EMISSIVE_COLOR': result}).get_name()
@@ -473,5 +481,6 @@ def cues():
 
 
 async def build(call_tool):
+    shared_sources.generated(SOURCES)
     return {'textures': [t.get_name() for t in textures()], 'sphere_triangles': sphere(), 'wave_material': wave_material(), 'dust_materials': dust_materials(),
             'ripple_material': ripple_material(), 'wave': await wave_system(call_tool), 'dust': await dust_system(call_tool), 'cues': cues()}

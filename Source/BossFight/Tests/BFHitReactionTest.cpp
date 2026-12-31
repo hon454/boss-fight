@@ -808,7 +808,7 @@ bool FBFPlayerRespawnTest::RunTest(const FString& Parameters)
 	Fixture.AdvanceTo(DiedAt + Expected.DissolveEndSeconds + 0.1);
 	TestEqual(TEXT("The body is gone after rest, lying and dissolve"), BFTestDissolve::GetLowestAmount(*Fixture.Player), 1.f);
 
-	// Spec Q-025 AC1: nothing stands the player up on its own, and the body does not come back.
+	// Q-025: nothing stands the player up on its own, and the body does not come back.
 	const FVector RestSpot = Fixture.Player->GetActorLocation();
 	bool bStayedDead = true;
 	float LowestAmount = 1.f;

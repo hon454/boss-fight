@@ -1,4 +1,4 @@
-# Builds the dust of the forepaws' landing after RearingFireballs (spec Q-034, AC3) in Content/_BossFight/Dragon: the system
+# Builds the dust of the forepaws' landing after RearingFireballs (Q-034) in Content/_BossFight/Dragon: the system
 # FX/NS_Dragon_LandingDust and the cue Cues/GC_Dragon_RearingFireballsLanding. The dust fills the ground that the landing hits, so its size comes
 # from the LAND_WAVE_* values of build_dragon_patterns.py. That script puts the cue on the montage.
 # Run in the editor with Tools\Editor.ps1 python after the editor target is built:
@@ -31,7 +31,7 @@ LAYERS = {
     'Streak': {'Count': 280, 'RimFrom': 0.7, 'StartFraction': 0.4, 'Inset': 60.0, 'Drag': 20.0, 'Lift': 0.0, 'Size': 150.0, 'Grow': 1.6, 'Life': 0.9, 'Opacity': 0.6},
 }
 FLAT_LAYERS = ('Streak',)
-# From the dragon's root, which is 5.6 m behind the middle of the landing (spec Q-054).
+# From the dragon's root, which is 5.6 m behind the middle of the landing (Q-054).
 SHAKE_RADII = (1500.0, 3500.0)
 
 

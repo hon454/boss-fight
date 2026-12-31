@@ -15,7 +15,7 @@
 #include "UI/BFResultSettings.h"
 #include "UI/BFTitleSettings.h"
 
-// Spec Q-015: every text of the title screen, the pause menu with its controls guide and the result screens is English, and drawn in
+// Q-015: every text of the title screen, the pause menu with its controls guide and the result screens is English, and drawn in
 // the UI kit's EB Garamond (docs/game-rules.md "UI").
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFUITextLabelsTest, "BossFight.UI.Text.Labels",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
@@ -102,7 +102,7 @@ bool FBFUITextLabelsTest::RunTest(const FString& Parameters)
 	return true;
 }
 
-// AC1: every text block of the title, pause and result widgets, and the result banners, use an EB Garamond font of the UI kit.
+// Every text block of the title, pause and result widgets, and the result banners, use an EB Garamond font of the UI kit.
 bool FBFUITextFontsTest::RunTest(const FString& Parameters)
 {
 	using namespace BFUITextTestData;

@@ -100,7 +100,7 @@ public:
 
 	// The mouth's line is taken with the lower jaw at this turn from its reference pose, in the upper jaw bone's space, such as
 	// the opening at the frame a shot leaves. A fixed opening holds the head still while the jaw snaps open; following the live jaw
-	// swings the head by Lean of every snap (impl-1, 2026-12-17: 47 degrees in 0.25 s before the first shot).
+	// swings the head by Lean of every snap (2026-12-17: 47 degrees in 0.25 s before the first shot).
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Look At")
 	FRotator MouthOpening = FRotator::ZeroRotator;
 

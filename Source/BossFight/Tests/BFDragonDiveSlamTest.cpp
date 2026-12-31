@@ -58,7 +58,7 @@ namespace BFDragonDiveSlamTestData
 	const TCHAR* const DustPath = TEXT("/Game/_BossFight/Dragon/FX/NS_Dragon_DiveSlamDust.NS_Dragon_DiveSlamDust");
 	const TCHAR* const CuePath = TEXT("/Game/_BossFight/Dragon/Cues/GC_Dragon_DiveSlam.GC_Dragon_DiveSlam_C");
 	const FName EndSection = TEXT("End");
-	// How far the jump takes the root back, and how far short of the player the root is as the dragon strikes (spec Q-043).
+	// How far the jump takes the root back, and how far short of the player the root is as the dragon strikes (Q-043).
 	constexpr float JumpDistance = 3000.f;
 	constexpr float StrikeGap = 1270.f;
 	constexpr float StrikeGapTolerance = 50.f;
@@ -348,7 +348,7 @@ bool FBFBossDiveRulesTest::RunTest(const FString& Parameters)
 	return true;
 }
 
-// Spec Q-043 AC2, AC3: near and far, with and without the beat in the air, at 60 and 30 fps, each of them twice.
+// Q-043: near and far, with and without the beat in the air, at 60 and 30 fps, each of them twice.
 bool FBFDragonDiveSlamReachTest::RunTest(const FString& Parameters)
 {
 	using namespace BFDragonDiveSlamTestData;
@@ -379,7 +379,7 @@ bool FBFDragonDiveSlamReachTest::RunTest(const FString& Parameters)
 	return true;
 }
 
-// Spec Q-043 AC2: a player who stands to the side, then runs after the lock.
+// Q-043: a player who stands to the side, then runs after the lock.
 bool FBFDragonDiveSlamLockTest::RunTest(const FString& Parameters)
 {
 	using namespace BFDragonDiveSlamTestData;
@@ -409,7 +409,7 @@ bool FBFDragonDiveSlamLockTest::RunTest(const FString& Parameters)
 	return true;
 }
 
-// Spec Q-043 AC3: a player inside the body before the window opens and after the slide.
+// Q-043: a player inside the body before the window opens and after the slide.
 bool FBFDragonDiveSlamWindowTest::RunTest(const FString& Parameters)
 {
 	using namespace BFDragonDiveSlamTestData;
@@ -441,7 +441,7 @@ bool FBFDragonDiveSlamWindowTest::RunTest(const FString& Parameters)
 	return true;
 }
 
-// Spec Q-043 AC5: the dragon faces straight out. The first player has no wall near, the second stands right before it.
+// Q-043: the dragon faces straight out. The first player has no wall near, the second stands right before it.
 bool FBFDragonDiveSlamBoundaryTest::RunTest(const FString& Parameters)
 {
 	using namespace BFDragonDiveSlamTestData;
@@ -484,7 +484,7 @@ bool FBFDragonDiveSlamBoundaryTest::RunTest(const FString& Parameters)
 	return true;
 }
 
-// Spec Q-043 AC2: whatever ends the dive takes the targets with it, so no later montage warps to them.
+// Q-043: whatever ends the dive takes the targets with it, so no later montage warps to them.
 bool FBFDragonDiveSlamForgetTest::RunTest(const FString& Parameters)
 {
 	using namespace BFDragonDiveSlamTestData;
@@ -533,7 +533,7 @@ bool FBFDragonDiveSlamForgetTest::RunTest(const FString& Parameters)
 	return true;
 }
 
-// Spec Q-043, the user's change of 2026-12-24: the ground around the root is hit at the strike, for a moment, once.
+// Q-043, the user's change of 2026-12-24: the ground around the root is hit at the strike, for a moment, once.
 bool FBFDragonDiveSlamShockwaveTest::RunTest(const FString& Parameters)
 {
 	using namespace BFDragonDiveSlamTestData;
@@ -601,7 +601,7 @@ bool FBFDragonDiveSlamShockwaveTest::RunTest(const FString& Parameters)
 	return true;
 }
 
-// Spec Q-043, the user's change of 2026-12-24: the forelegs bend beside a player who sprints past them. Short frames keep the pose of the frame close to that of the hit.
+// Q-043, the user's change of 2026-12-24: the forelegs bend beside a player who sprints past them. Short frames keep the pose of the frame close to that of the hit.
 bool FBFDragonDiveSlamGapTest::RunTest(const FString& Parameters)
 {
 	using namespace BFDragonDiveSlamTestData;
@@ -677,7 +677,7 @@ bool FBFDragonDiveSlamGapTest::RunTest(const FString& Parameters)
 	return true;
 }
 
-// Spec Q-043 AC6: a player stands a metre inside and a metre outside each edge of the dust, first that of the slide, then that of the shockwave.
+// Q-043: a player stands a metre inside and a metre outside each edge of the dust, first that of the slide, then that of the shockwave.
 bool FBFDragonDiveSlamDustTest::RunTest(const FString& Parameters)
 {
 	using namespace BFDragonDiveSlamTestData;

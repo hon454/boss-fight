@@ -1,18 +1,27 @@
-# Builds the music: SW_Music_Battle and DA_BattleMusic for the fight (specs Q-082 and Q-092), SW_Music_Title and DA_TitleMusic for the title
-# screen (spec Q-084), and the MetaSound MS_Music that plays and loops either. Points BP_GameMode and BP_TitleHUD at their data assets.
+# Builds the music: SW_Music_Battle and DA_BattleMusic for the fight (Q-082 and Q-092), SW_Music_Title and DA_TitleMusic for the title
+# screen (Q-084), and the MetaSound MS_Music that plays and loops either. Points BP_GameMode and BP_TitleHUD at their data assets.
 # Run in the editor with Tools\Editor.ps1 python after the editor target is built:
 #   exec(open(unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_dir())+'SourceArt/Authoring/Music/build_music.py', encoding='utf-8').read())
 #   result = await build_music(call_tool)
 # For one track without the MetaSound: result = await build_track(call_tool, TITLE)
 # For the sound class alone: result = set_class()
-# The waves are the files the user picked, unchanged, see the README.md of each in SourceArt/Generated.
+# The waves are the files the user picked, unchanged.
 # MS_Music knows no track: UBFMusicComponent passes the wave, the loop and the gain from the data asset, so another track needs only another
 # entry like BATTLE and TITLE. The graph changes the gain itself, on the audio render thread. An audio component's own fade stands still while
 # a map loads, and after the load it jumps by the length of the first frame.
 # The generic helpers come from build_result_screen.py, which defines only constants and functions when it is run.
 import asyncio
+import importlib
+import sys
 
 import unreal
+
+AUTHORING = unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_dir()) + 'SourceArt/Authoring'
+if AUTHORING not in sys.path:
+    sys.path.insert(0, AUTHORING)
+import shared_sources
+
+importlib.reload(shared_sources)
 
 _RESULT_SCRIPT = unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_dir()) + 'SourceArt/Authoring/UI/build_result_screen.py'
 _HELPERS = {}
@@ -21,9 +30,8 @@ _set = _HELPERS['_set']
 _get = _HELPERS['_get']
 
 FOLDER = '/Game/_BossFight/Shared/Music'
-SOURCE_FOLDER = 'SourceArt/Generated/'
 SOUND = 'MS_Music'
-# Tells the music from every other sound, which has no class of its own (spec Q-095). The sound switches of BossFightTuning load it by its path.
+# Tells the music from every other sound, which has no class of its own (Q-095). The sound switches of BossFightTuning load it by its path.
 CLASS = 'SC_Music'
 DEFAULT_CLASS = '/Engine/EngineSounds/Master'
 # The whole wave stays in memory, compressed, so neither the start nor the jump back to the loop start waits for the disk.
@@ -40,19 +48,19 @@ def _loop(start_sample, end_sample):
     return {'LoopStartSeconds': (start_sample - 1 + 0.5) / SAMPLE_RATE, 'LoopSeconds': (end_sample - start_sample + 0.5) / SAMPLE_RATE}
 
 
+# source: under the generated sources (shared_sources.py).
 BATTLE = {
-    'source': 'BattleMusic/', 'wave': 'SW_Music_Battle', 'settings': 'DA_BattleMusic',
+    'source': 'BattleMusic/SW_Music_Battle.wav', 'wave': 'SW_Music_Battle', 'settings': 'DA_BattleMusic',
     'owner': '/Game/_BossFight/Player/BP_GameMode', 'component': 'BattleMusic',
     'values': {
         **_loop(83246, 7735817),
-        # The user picked the volume with the dragon's sounds in (spec Q-092), see SourceArt/Generated/BattleMusic/README.md. The rest is
-        # spec Q-082's.
+        # The user picked the volume with the dragon's sounds in (Q-092). The rest is Q-082's.
         'Volume': 0.143,
         'PausedShare': 0.3,
         'FadeInSeconds': 0.0,
         'PauseFadeSeconds': 0.3,
         'VictoryFadeSeconds': 2.0,
-        # The spec proposed 2.0, but the death banner's sound comes 1.0 s after the death (DA_ResultScreen), and AC3 wants the music gone by then.
+        # The death banner's sound comes 1.0 s after the death (DA_ResultScreen), and the music has to be gone by then.
         'DeathFadeSeconds': 0.8,
         # As long as the screen stays black at a restart, and as the wait before the title's map loads, where the title's own music starts.
         # BossFight.Music.EndsInTime checks it.
@@ -60,16 +68,16 @@ BATTLE = {
     },
 }
 TITLE = {
-    'source': 'TitleMusic/', 'wave': 'SW_Music_Title', 'settings': 'DA_TitleMusic',
+    'source': 'TitleMusic/SW_Music_Title.wav', 'wave': 'SW_Music_Title', 'settings': 'DA_TitleMusic',
     'owner': '/Game/_BossFight/UI/Title/BP_TitleHUD', 'component': 'TitleMusic',
     # The title has no pause, victory or death.
     'values': {
         **_loop(144000, 2448000),
-        # The user picked 4 dB over the 0.129 of spec Q-084 (spec Q-104), see SourceArt/Generated/TitleMusic/README.md.
+        # The user picked 4 dB over the 0.129 of Q-084 (Q-104).
         'Volume': 0.204,
-        # The user picked it over 1.5 and 0.1 (spec Q-104): the music is up when the screen is, which clears in 0.6 s.
+        # The user picked it over 1.5 and 0.1 (Q-104): the music is up when the screen is, which clears in 0.6 s.
         'FadeInSeconds': 0.5,
-        # As long as the title's screen closes to black (spec Q-104). BossFight.Music.EndsInTime checks that it is over before the fight shows.
+        # As long as the title's screen closes to black (Q-104). BossFight.Music.EndsInTime checks that it is over before the fight shows.
         'LeaveFadeSeconds': _HELPERS['CLOSING_FADE_SECONDS'],
     },
 }
@@ -104,7 +112,7 @@ def _check(report, step):
 
 
 async def _import_wave(call_tool, track):
-    source = unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_dir()) + SOURCE_FOLDER + track['source'] + track['wave'] + '.wav'
+    source = shared_sources.generated([track['source']])[0]
     await call_tool('EditorToolset.SoundWaveToolset.ImportFile', folderPath=FOLDER, assetName=track['wave'], sourceFile=source, bReplaceExisting=True, bSave=False)
     wave = unreal.load_asset(FOLDER + '/' + track['wave'])
     wave.set_editor_property('loading_behavior', LOADING)
@@ -200,5 +208,6 @@ async def build_track(call_tool, track):
 
 
 async def build_music(call_tool):
+    shared_sources.generated([track['source'] for track in (BATTLE, TITLE)])
     sound = await _build_metasound(call_tool)
     return {'sound': sound.get_path_name(), 'battle': await build_track(call_tool, BATTLE), 'title': await build_track(call_tool, TITLE)}

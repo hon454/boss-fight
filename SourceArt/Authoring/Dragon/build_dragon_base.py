@@ -1,4 +1,4 @@
-# Builds the dragon base of spec 2026-12-09-dragon-setup (AC1 without lock-on data, AC2 without the walk path).
+# Builds the dragon base: ABP_Dragon and BP_Dragon. The lock-on data and the walk path are not made here.
 # Run in the editor with Tools\Editor.ps1 python from the workspace that should own the result:
 #   exec(open(unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_dir()) + 'SourceArt/Authoring/Dragon/build_dragon_base.py', encoding='utf-8').read())
 #   result = await build_dragon_anim_blueprint(call_tool)

@@ -1,4 +1,4 @@
-# Builds ST_Dragon, the dragon's StateTree (옛 스펙 2026-12-14-dragon-combat-ai). This file is the text source of the
+# Builds ST_Dragon, the dragon's StateTree. This file is the text source of the
 # tree: one run clears the asset in place and rebuilds it, so BP_Dragon keeps its reference.
 # The montages come from build_dragon_encounter.py, the attacks from build_dragon_combat.py and build_dragon_patterns.py.
 # Before a build that renames or removes a node or instance data struct this tree uses, take the node out of the saved tree:
@@ -87,7 +87,7 @@ DUMP_FILE = 'SourceArt/Authoring/Dragon/ST_Dragon.dump.txt'
 # COOLDOWNS names another.
 PATTERNS = [
     ('RightClawSwipe', 950.0, 1250.0, 0.0, 60.0, 2.0, 2.0, 0.0),
-    # 2026-12-18: the left forepaw's swipe, the right swipe's row as it is (spec 2026-12-18-dragon-left-claw-swipe). The two swipes
+    # 2026-12-18: the left forepaw's swipe, the right swipe's row as it is. The two swipes
     # come up equally often at the same distance, so the player has to read which forepaw comes.
     ('LeftClawSwipe', 950.0, 1250.0, 0.0, 60.0, 2.0, 2.0, 0.0),
     # 2026-12-22: widened from 900 cm and 150 degrees to reach a player at the hind feet (Q-031). Closer than 550 cm the body push can
@@ -95,7 +95,7 @@ PATTERNS = [
     ('TailSwipeDouble', 550.0, 1950.0, 120.0, 180.0, 2.0, 2.0, 0.0),
     ('RightClawAndBiteCombo', 950.0, 1250.0, 0.0, 60.0, 6.0, 1.5, 0.0),
     ('RightClawSlam', 700.0, 950.0, 0.0, 30.0, 8.0, 1.0, 0.0),
-    # 2026-12-18: the left forepaw's slam, the right slam's row as it is (spec 2026-12-18-dragon-left-claw-slam). The two slams
+    # 2026-12-18: the left forepaw's slam, the right slam's row as it is. The two slams
     # come up equally often at the same distance, so the player has to read which forepaw comes down.
     ('LeftClawSlam', 700.0, 950.0, 0.0, 30.0, 8.0, 1.0, 0.0),
     # 2026-12-26: the cooldown went from 30 to 60 s: the user heard the roar too often (Q-101).

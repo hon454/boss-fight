@@ -41,7 +41,7 @@ namespace BFResultBannerRules
 	BOSSFIGHT_API bool ShouldStartVictory(EBFResultPhase Phase, bool bPlayerDead);
 	// The player's death always starts the death banner. It covers the victory banner and closes the result menu.
 	BOSSFIGHT_API EBFResultPhase GetPhaseAfterPlayerDeath(EBFResultPhase Phase);
-	// The result menu opens once, from either banner, when the menu is due (spec Q-025 AC1).
+	// The result menu opens once, from either banner, when the menu is due (Q-025).
 	BOSSFIGHT_API bool ShouldOpenMenu(EBFResultPhase Phase, const FBFResultBannerTiming& Timing, float MenuDelaySeconds, float ElapsedSeconds);
 	BOSSFIGHT_API EBFResultPhase GetMenuPhase(EBFResultPhase BannerPhase);
 

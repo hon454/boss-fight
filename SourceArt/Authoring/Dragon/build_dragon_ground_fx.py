@@ -1,4 +1,4 @@
-# Builds the dust under the dragon's paws (spec Q-086) in Content/_BossFight/Dragon/FX/Ground: a system and a cue for a paw that pushes off or
+# Builds the dust under the dragon's paws (Q-086) in Content/_BossFight/Dragon/FX/Ground: a system and a cue for a paw that pushes off or
 # lands hard (FootfallHeavy) and for a step of a walk or a turn (FootfallLight). It also puts the cues on the montages, on a notify track of
 # their own, so build_dragon_patterns.py, which clears the track Cue, leaves them alone.
 # Run in the editor with Tools\Editor.ps1 python after the editor target is built:
@@ -22,9 +22,9 @@ EAL, LIB, D = unreal.EditorAssetLibrary, unreal.AnimationLibrary, patterns.D
 
 FOLDER = roar.FX + '/Ground'
 TAGS = {'Heavy': 'GameplayCue.Dragon.Footfall.Heavy', 'Light': 'GameplayCue.Dragon.Footfall.Light', 'Awaken': 'GameplayCue.Dragon.Footfall.Awaken'}
-# The steps of the awakening have a sound of their own, for the far cameras of the intro (spec Q-106). Their dust is that of a light step.
+# The steps of the awakening have a sound of their own, for the far cameras of the intro (Q-106). Their dust is that of a light step.
 DUST_OF = {'Heavy': 'Heavy', 'Light': 'Light', 'Awaken': 'Light'}
-# A hard step also throws a few stones (spec Q-156). build_dragon_debris_fx.py builds them: run that script first.
+# A hard step also throws a few stones (Q-156). build_dragon_debris_fx.py builds them: run that script first.
 DEBRIS = {'Heavy': roar.FX + '/Debris/NS_Dragon_DebrisStep'}
 # A forepaw that slides after a hard landing leaves the marks of its claws: build_dragon_floor_marks.py gives the cue its marks.
 PARENTS = {'Heavy': unreal.BFGameplayCueNotify_FloorMark}
@@ -40,7 +40,7 @@ DUST = {
         'Rim': {'Count': 34, 'RimFrom': 0.15, 'StartFraction': 0.6, 'Inset': 30.0, 'Drag': 6.0, 'Lift': 60.0, 'Size': 58.0, 'Grow': 1.5, 'Life': 0.72, 'Opacity': 0.36},
         'Streak': {'Count': 20, 'RimFrom': 0.1, 'StartFraction': 0.55, 'Inset': 40.0, 'Drag': 7.0, 'Lift': 0.0, 'Size': 100.0, 'Grow': 1.5, 'Life': 0.68, 'Opacity': 0.32}}},
 }
-# The color of the arena's floor, as a factor on the texture's sand (spec Q-120). The dust is unlit, so it is as bright in the shade as in the
+# The color of the arena's floor, as a factor on the texture's sand (Q-120). The dust is unlit, so it is as bright in the shade as in the
 # sun: this is a brightness that both the sunlit and the shaded floor have. The knight's dust has the same (build_player_footstep.py).
 TINT = (0.187, 0.17, 0.122)
 

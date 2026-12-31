@@ -1,5 +1,5 @@
 # Builds the player HUD: DA_PlayerHealthBar, DA_PlayerStaminaBar, M_UI_LockOnReticle, DA_LockOnReticle, WBP_PlayerHUD with its MVVM bindings, BP_HUD, and sets
-# BP_GameMode's HUD class (spec 2026-12-09-player-hit-reaction-death-hp-bar AC6, AC7; spec 2026-12-09-flask-stamina-bar AC7, AC8).
+# BP_GameMode's HUD class.
 # Run in the editor with Tools\Editor.ps1 python after the editor target is built:
 #   exec(open(unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_dir())+'SourceArt/Authoring/UI/build_player_hud.py', encoding='utf-8').read())
 #   result = await build_player_hud(call_tool)
@@ -10,8 +10,8 @@
 # Box brush with 21/500 side margins so its end caps keep their size when the bar length changes. The frame sits below
 # the fills. The delayed fill is drawn under the HP fill in a plain colour.
 # The Stamina bar sits under the HP bar with the same frame (T_UI_Battle_BarFrameL, Box margins 21/500) and the same fill
-# padding, so the left ends of the two frames and fills line up and only the fill colour differs (user 2026-12-10, spec
-# 2026-12-10-flask-draw-drink-stow AC7). Its fill is MI_UI_PlayerStaminaFill, a child of the Fab MI_UI_Battle_SP (left unchanged)
+# padding, so the left ends of the two frames and fills line up and only the fill colour differs (user 2026-12-10).
+# Its fill is MI_UI_PlayerStaminaFill, a child of the Fab MI_UI_Battle_SP (left unchanged)
 # that sets its Tint parameter to STAMINA_FILL_TINT: the gauge colour is in the fill texture, so the tint turns its yellow green.
 # Length is MaxStamina x 3.0 px (DA_PlayerStaminaBar).
 # Layout: the HP and Stamina
@@ -19,21 +19,30 @@
 # The cross boxes are T_UI_Battle_WeaponBox* (164x182 with a transparent rim: the opaque frame starts 2 px in and the dark box 38 px in), drawn at
 # CROSS_SCALE. The Flask count is the only text of the HUD, at the lower right of the lower box. The Flask picture shows the bottle full,
 # half, a quarter or empty (UBFFlaskViewModel::Icon from DA_PlayerFlaskIcons, bound to SetBrushResourceObject of one image; 2026-12-15).
-# The four textures are imported from SourceArt/Generated/PlayerHudIcons/out on every run.
+# The four textures are imported from the generated sources (shared_sources.py) on every run.
 # The ViewModels are Manual: ABFHUD creates them and sets them on the widget with UMVVMView::SetViewModelByClass. HP and Stamina
 # use two classes of the same gauge ViewModel, so each class appears once in the widget.
-# The lock-on reticle (spec 2026-12-14-lock-on-reticle) is one image under every other HUD element. M_UI_LockOnReticle draws the core and
+# The lock-on reticle is one image under every other HUD element. M_UI_LockOnReticle draws the core and
 # the halo from parameters, and DA_LockOnReticle holds every value: UBFLockOnReticleViewModel puts them on a dynamic instance of the material.
 # The size box is centred on the canvas origin, so its render translation is the screen position. Pixel snapping is off: snapping would
 # step the reticle while the point moves.
-# The boss health bar (spec 2026-12-15-boss-health-bar-and-hud-tuning) sits at the bottom centre: the frame T_UI_Battle_BarFrameEnemy (942x35, the
+# The boss health bar sits at the bottom centre: the frame T_UI_Battle_BarFrameEnemy (942x35, the
 # opaque rim ends at column 18 and row 4) under the delayed fill and the fill MI_UI_Battle_EnemyHP, with the boss name above its left end. The
-# user chose every value on the HTML mock-up G:/BossFightShared/Review/2026-12-15-boss-health-bar-and-hud-mock/hud-mock.html (preset A).
+# user chose every value on an HTML mock-up (2026-12-15).
 # The bar has a fixed length. UBFBossHealthBarViewModel gives the fills, the name, the opacity and the visibility; DA_BossHealthBar holds the
 # height, the delayed fill times and the fade time.
+import importlib
 import json
+import sys
 
 import unreal
+
+AUTHORING = unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_dir()) + 'SourceArt/Authoring'
+if AUTHORING not in sys.path:
+    sys.path.insert(0, AUTHORING)
+import shared_sources
+
+importlib.reload(shared_sources)
 
 UI_FOLDER = '/Game/_BossFight/UI'
 GAME_MODE = '/Game/_BossFight/Player/BP_GameMode'
@@ -46,7 +55,7 @@ RETICLE_VIEW_MODEL_CLASS = '/Script/BossFight.BFLockOnReticleViewModel'
 BOSS_VIEW_MODEL_CLASS = '/Script/BossFight.BFBossHealthBarViewModel'
 STAMINA_FILL_SOURCE = '/Game/_ThirdParty/DarkFantasyUI/Materials/Gauges/MI_UI_Battle_SP'
 STAMINA_FILL = 'MI_UI_PlayerStaminaFill'
-# Linear Tint multiplied into the yellow T_UI_Battle_SPFill.
+# Linear Tint multiplied into the yellow T_UI_Battle_SPFill, which makes it green (2026-12-10).
 # A starting value the user tunes.
 STAMINA_FILL_TINT = (0.12, 1.0, 0.22, 1.0)
 BATTLE_TEXTURES = '/Game/_ThirdParty/DarkFantasyUI/Textures/Battle/'
@@ -54,7 +63,7 @@ ICON_SHIELD = UI_FOLDER + '/T_UI_Icon_Shield'
 ICON_SWORD = UI_FOLDER + '/T_UI_Icon_Sword'
 FLASK_FILLS = ('Full', 'Half', 'Quarter', 'Empty')
 ICON_FLASK = UI_FOLDER + '/T_UI_Icon_Flask_Full'
-FLASK_ICON_SOURCE = 'SourceArt/Generated/PlayerHudIcons/out/'
+FLASK_ICON_SOURCES = ['PlayerHudIcons/out/T_UI_Icon_Flask_%s.png' % fill for fill in FLASK_FILLS]
 FLASK_ICON_SETTINGS = 'DA_PlayerFlaskIcons'
 
 SETTINGS = 'DA_PlayerHealthBar'
@@ -124,7 +133,7 @@ HUD = 'BP_HUD'
 BAR_POSITION = (48.0, 48.0)
 FRAME_SIDE_MARGIN = 21.0 / 500.0
 FILL_PADDING = (19.0, 6.0, 19.0, 4.0)
-# Linear colour of the delayed fill: the mustard yellow (2026-12-11). First try (0.3208, 0.2251, 0.0237) drew 12% darker in PIE (the frame shading sits over the fill), so it is raised by 1.3x.
+# Linear colour of the delayed fill, a mustard yellow (2026-12-11). The first try (0.3208, 0.2251, 0.0237) drew 12% darker in PIE (the frame shading sits over the fill), so it is raised by 1.3x.
 DELAYED_FILL_COLOR = (0.417, 0.293, 0.031, 1.0)
 STAMINA_BAR_POSITION = (48.0, 66.0)
 FRAME_SIZE = (500.0, 20.0)
@@ -648,11 +657,10 @@ async def _bind_view_model(call_tool, widget, targets, view_model_class, binding
 
 async def _import_flask_icons(call_tool):
     # UI textures: UserInterface2D compression, no mips, UI group, as the other HUD icons.
-    source = unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_dir()) + FLASK_ICON_SOURCE
     icons = {}
-    for fill in FLASK_FILLS:
+    for fill, source in zip(FLASK_FILLS, shared_sources.generated(FLASK_ICON_SOURCES)):
         name = 'T_UI_Icon_Flask_' + fill
-        await call_tool('EditorToolset.TextureToolset.ImportFile', folderPath=UI_FOLDER, assetName=name, sourceFile=source + name + '.png',
+        await call_tool('EditorToolset.TextureToolset.ImportFile', folderPath=UI_FOLDER, assetName=name, sourceFile=source,
                         bReplaceExisting=True)
         texture = unreal.load_asset('%s/%s' % (UI_FOLDER, name))
         texture.set_editor_property('compression_settings', unreal.TextureCompressionSettings.TC_EDITOR_ICON)
@@ -676,6 +684,7 @@ def _find_or_create_hud():
 
 
 async def build_player_hud(call_tool):
+    shared_sources.generated(FLASK_ICON_SOURCES)
     saved = []
     report = {}
 

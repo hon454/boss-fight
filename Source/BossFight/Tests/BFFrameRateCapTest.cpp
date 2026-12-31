@@ -4,7 +4,7 @@
 
 #include "Engine/GameEngine.h"
 
-// Spec Q-044: the game runs at 60 fps at most (docs/PRD.md). The cap is the engine's frame rate range, so a saved user setting without a
+// Q-044: the game runs at 60 fps at most (docs/PRD.md). The cap is the engine's frame rate range, so a saved user setting without a
 // limit does not lift it. The editor keeps its own range, so it does not slow PIE and the automation tests.
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFFrameRateCapTest, "BossFight.Config.FrameRateCap",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)

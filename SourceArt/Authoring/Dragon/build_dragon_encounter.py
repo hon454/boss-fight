@@ -1,4 +1,4 @@
-# Builds the montages of the dragon's encounter states (옛 스펙 2026-12-14-dragon-combat-ai): Dormant, Awaken and Dead of
+# Builds the montages of the dragon's encounter states: Dormant, Awaken and Dead of
 # ST_Dragon play them. Run it before build_dragon_statetree.py, which points the states at them.
 # Run in the editor (execute_python):
 #   g = {}; exec(open(PATH, encoding='utf-8').read(), g); g['build']()   -> builds and saves the montages, returns their values
@@ -15,7 +15,7 @@ EAL = unreal.EditorAssetLibrary
 CLIPS = '/Game/_ThirdParty/UltimateDragonBoss/Animations/AS_Dragon_'
 MONTAGES = '/Game/_BossFight/Dragon/Montages'
 # clip, blend in (s), auto blend out. Death has none: the montage stops on its last pose.
-# Stand has no blend in (spec Q-075, 2026-12-25): a retry stops the last montage at once, so a blend would show the standing base pose.
+# Stand has no blend in (Q-075, 2026-12-25): a retry stops the last montage at once, so a blend would show the standing base pose.
 ENCOUNTER = [('Stand', 0.0, True), ('Equip', 0.25, True), ('Death', 0.25, False)]
 
 

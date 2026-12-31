@@ -3,8 +3,8 @@
 # Run in the editor with Tools\Editor.ps1 python after PlayerAbilities/build_player_attacks.py:
 #   exec(open(unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_dir())+'SourceArt/Authoring/Combat/build_damage_and_hit_feel.py', encoding='utf-8').read())
 #   result = await build_damage_and_hit_feel(call_tool)
-# The values are the proposals of spec 2026-12-08-melee-attack-foundation ("제안값"). The user tunes them at the M1 gate.
-# HIT_SHAKE_FREQUENCY is not in the proposal table. It is provisional. 0 gives a single decaying push.
+# The values are start values for the user to tune.
+# HIT_SHAKE_FREQUENCY: 0 gives a single decaying push.
 # Running it again keeps one asset each and writes the same values.
 import json
 

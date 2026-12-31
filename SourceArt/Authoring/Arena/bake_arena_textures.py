@@ -1,6 +1,6 @@
 """Bakes the textures of the arena: python bake_arena_textures.py <export folder>. Run export_arena_blend.py into the same folder first.
 
-The sources in the shared folder (floor/hd, scans) are only read. The outputs go to <export folder>/tex/ue. The random numbers are seeded, so a second
+The sources, Models/DesertArena (floor/hd, scans) in the shared folder (BOSSFIGHT_SHARED), are only read. The outputs go to <export folder>/tex/ue. The random numbers are seeded, so a second
 run bakes the same pixels. A slope map holds (-dh/dx, -dh/dy) of a surface moved to [0, 1]. x is the texture's u, y points up in the image.
 """
 import glob

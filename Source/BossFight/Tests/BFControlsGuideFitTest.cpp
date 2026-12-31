@@ -12,7 +12,7 @@
 #include "UI/BFControlsGuideRules.h"
 #include "UI/BFPauseMenuSettings.h"
 
-// Spec Q-020 AC1: the keys of a row fit their column. The real widgets are laid out by Slate at the 1920 x 1080 design scale.
+// Q-020: the keys of a row fit their column. The real widgets are laid out by Slate at the 1920 x 1080 design scale.
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFControlsGuideColumnFitTest, "BossFight.UI.Pause.ControlsGuide.Fit.Columns",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
 

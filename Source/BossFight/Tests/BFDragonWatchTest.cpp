@@ -302,7 +302,7 @@ bool FBFDragonWatchRecoveryTest::RunTest(const FString& Parameters)
 {
 	using namespace BFDragonWatchTestData;
 
-	// The user picked these two (spec Q-136, 2026-12-28): the head comes down from the sky, or looks down in the middle of the roar.
+	// The user picked these two (Q-136, 2026-12-28): the head comes down from the sky, or looks down in the middle of the roar.
 	const TSet<FString> StaysOnTheClip = { TEXT("DA_Dragon_Attack_LineBreath"), TEXT("DA_Dragon_Attack_Roar") };
 	constexpr double SamePlace = 0.1;
 	constexpr int32 FramesAfterAttack = 30;

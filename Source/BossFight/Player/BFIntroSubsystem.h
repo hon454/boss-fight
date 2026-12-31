@@ -11,7 +11,7 @@ class UBFBossIntroSettings;
 class UBFIntroCameraPlayer;
 struct FGameplayTag;
 
-// The boss intro of the first meeting in a level (spec Q-008): notices the player, plays the take, and gives the fight back behind a black
+// The boss intro of the first meeting in a level (Q-008): notices the player, plays the take, and gives the fight back behind a black
 // screen. Its end and a skip are one path. A retry ends it, and the level that opens next has a new one. The HUD reads it every frame.
 UCLASS()
 class BOSSFIGHT_API UBFIntroSubsystem : public UTickableWorldSubsystem

@@ -4,7 +4,7 @@
 #include "UI/BFResultBannerRules.h"
 #include "BFBlackCoverWidget.generated.h"
 
-// The black screen a fight opens from (spec Q-075), at the first start of the map and every retry, and a map change closes into (spec Q-104).
+// The black screen a fight opens from (Q-075), at the first start of the map and every retry, and a map change closes into (Q-104).
 // It clears by its own tick, so it also clears under a pause. It takes no input. The widget has no asset: its only child is the black picture.
 UCLASS()
 class BOSSFIGHT_API UBFBlackCoverWidget : public UUserWidget

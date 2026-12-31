@@ -14,7 +14,7 @@ bool FBFBossMouthGapTest::RunTest(const FString& Parameters)
 	const FVector Upper = FVector(1.f, 0.f, 0.f);
 	TestTrue(TEXT("A closed mouth points along the upper jaw"), GapDirection(Upper, FQuat::Identity).Equals(Upper, 1.e-4f));
 
-	// The lower jaw drops 46 degrees, as the dragon's does when the fireball leaves (impl-1, 2026-12-17).
+	// The lower jaw drops 46 degrees, as the dragon's does when the fireball leaves (2026-12-17).
 	const FQuat Drop(FVector(0.f, 1.f, 0.f), FMath::DegreesToRadians(46.f));
 	const FVector Lower = Drop.RotateVector(Upper);
 	const FVector Gap = GapDirection(Upper * 300.f, Drop);

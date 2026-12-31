@@ -1,7 +1,7 @@
 # Rebuilds the player locomotion blend spaces, writes DA_PlayerMovement and rebuilds the ABP_Player anim graph.
 # Free movement is the state machine Locomotion (Idle, Move, Stop). Lock-on is a directional blend space beside it,
 # picked by a blend by bool on IsStrafing, then the default slot and an Inertialization node before the output pose.
-# Between the strafe blend and the slot sits the upper body layer (spec 2026-12-09-guard-and-guard-break AC2): the locomotion
+# Between the strafe blend and the slot sits the upper body layer: the locomotion
 # pose is cached once, and a Layered blend per bone (spine_01 and its children, mesh space rotation) puts the Guard state
 # machine over it with a fixed weight of 1. A weight bound to a slot weight left the upper body unchanged in the premise check,
 # because a branch at weight 0 is not updated. The Guard machine's Down state plays the cached locomotion pose, so the layer
@@ -11,15 +11,15 @@
 # pose difference decays, instead of a cut or a crossfade that delays the clip. Raising works the same way: the locomotion
 # idle drifts up to 7 cm from Guard_Begin's first pose. Begin and End hand over when their clip ends,
 # and End hands back to the locomotion pose by inertialization too. The legs keep the locomotion below the layer. Full body montages (guard hit, Guard Break, attacks)
-# play on the default slot after the layer, which keeps updating the pose under it. After the Guard layer sits the Flask layer
-# (spec 2026-12-09-flask-stamina-bar AC2): the Guard layer's pose is cached once, and a second Layered blend per bone
+# play on the default slot after the layer, which keeps updating the pose under it. After the Guard layer sits the Flask layer:
+# the Guard layer's pose is cached once, and a second Layered blend per bone
 # (spine_01 and its children, mesh space rotation with a ramp of weights up the spine, see FLASK_LAYER_BLEND_DEPTH) puts the slot
 # UPPER_BODY_SLOT over it, so the Flask montage reaches only spine_01 and its children and the legs keep walking. With no montage
 # on the slot both inputs are the same pose, so the Guard layer passes through unchanged. The Flask clip is mirrored, so its hips
 # stand 50 degrees from the locomotion Idle hips (25 degrees from walking hips). Mesh space at full weight from spine_01 put that
-# whole difference into the pelvis-spine_01 joint (48 degrees, impl-3); local space kept the clip's bend but turned the chest and
-# head with the locomotion hips, so the character drank looking to the side (chest 21, head 36-43 degrees off the front, impl-4).
-# The ramp keeps the head on the clip's facing and spreads the twist over the spine (G:/BossFightShared/Archive/Evidence/2026-12-09-flask-stamina-bar/impl-4).
+# whole difference into the pelvis-spine_01 joint (48 degrees); local space kept the clip's bend but turned the chest and
+# head with the locomotion hips, so the character drank looking to the side (chest 21, head 36-43 degrees off the front).
+# The ramp keeps the head on the clip's facing and spreads the twist over the spine.
 # The slot is in the skeleton's DefaultGroup, so a full body montage started on the
 # default slot stops it, as a Dodge Roll should.
 # The machine's transitions are standard crossfades, so a state keeps updating while it blends out. Lyra ABP_Mannequin_Base
@@ -38,16 +38,16 @@
 #   result = await build_player_locomotion(call_tool)
 #   result = await apply_player_movement(call_tool)
 #   result = await build_player_anim_blueprint(call_tool)
-# Capsule speeds are the user's pick (spec 2026-12-06-locomotion-speed-stop-state-machine, AC1).
+# Capsule speeds are the user's pick.
 # Walk and run use the mixed method: the clip plays at the square root of capsule speed / clip root speed and
 # Stride Warping (Graph mode) lengthens the stride for the rest. Clip root speeds are read from the duplicated clips.
-# Sprint is Run_01 with the mixed method too, the user's pick of three configurations (AC1, 2026-12-07).
+# Sprint is Run_01 with the mixed method too, the user's pick of three configurations (2026-12-07).
 # Stop braking is constant deceleration per gait (friction 0). Walk and run stop where their stop clip's root stops
-# from full speed (AC7); sprint stops at SPRINT_STOP_DISTANCE, short of Run_Stop_01, as a tuning value.
+# from full speed; sprint stops at SPRINT_STOP_DISTANCE, short of Run_Stop_01, as a tuning value.
 # The character blends these by the speed at release, so a stop between two gait speeds brakes in between.
 # The loops keep their root track with Force Root Lock, so the capsule carries the character.
 # Lock-on samples use the four cardinal loops at the free walk and run speeds. The BR and BL loops are side steps
-# with the body turned back, so they are not used (spec 2026-12-06-player-animation-on-essential, AC4).
+# with the body turned back, so they are not used.
 # MESH_Z puts the lowest idle boot vertex on the floor. It is read from posed PIE vertices (GeometryScript
 # copy_mesh_from_component), not from bone positions: the skinned toe sits several cm below the ball bone.
 # A speed axis ends at the top sample rounded up: the axis max is a float, and a sample above it is dropped as out of bounds.
@@ -110,7 +110,7 @@ UPPER_BODY_CACHE = 'UpperBodyBase'
 # UpperBodyLowerBodySplitMask, mesh space rotation: spine_01..05 0.2..0.6, clavicles and neck_01 0.75, arms and head 1.0).
 # Here spine_01 at depth 6 gives spine_01..05 1/6..5/6 and 1.0 from the clavicles and neck_01 up. Lyra's 0.75 on the clavicles
 # and neck moved the drinking hand against the head (hand_r in the Head frame 4.3 cm off the clip, nearest hand to Head 28.4 ->
-# 23.0 cm, impl-4), so every bone above spine_05 takes the clip at full weight: arms, neck and head keep the clip's pose to each
+# 23.0 cm), so every bone above spine_05 takes the clip at full weight: arms, neck and head keep the clip's pose to each
 # other (0.6 cm) and the flask stays where the clip puts it. The head keeps the clip's facing (front), and the twist between the locomotion hips and the clip chest is spread over
 # spine_01..05 (8-11 deg a joint standing). The clip itself drinks with the chest 24 deg off the front and the head turned to the
 # front, so the chest stays 15 deg (standing) to 18 deg (walking) off the front; turning it to the front would turn the head away.

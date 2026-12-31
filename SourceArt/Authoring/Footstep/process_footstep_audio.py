@@ -1,24 +1,27 @@
 # Trims the ElevenLabs footstep downloads for import. Run with the system Python from the repository root:
 #   python SourceArt/Authoring/Footstep/process_footstep_audio.py
-# Reads SourceArt/Generated/PlayerFootstep/raw/<Cell>_v<n>.wav and writes processed/SW_Player_Footstep_<Cell>_<nn>.wav plus
+# In PlayerFootstep of the generated sources (shared_sources.py), reads raw/<Cell>_v<n>.wav and writes processed/SW_Player_Footstep_<Cell>_<nn>.wav plus
 # processed/measurements.json. Each file is mixed to mono, has leading and trailing silence below SILENCE_DB removed, gets a
 # FADE_OUT_SECONDS fade, and is scaled so its peak sits at the target of its strength. Heavy aims at -1.1dBFS to leave room
 # for 16-bit rounding under the -1dBFS limit. The targets keep Light quieter than
 # Heavy because the cue applies one volume per layer. Files with the same peak can still sound up to 6dB apart, so the
-# variants of a cell are then brought within CELL_SPREAD_DB of each other by their loudest 0.1s. Spec 2026-12-11-knight-footstep-vfx-sfx AC8: lead silence <= 10ms,
+# variants of a cell are then brought within CELL_SPREAD_DB of each other by their loudest 0.1s. The limits: lead silence <= 10ms,
 # peak <= -1dBFS.
 import json
 import pathlib
 import re
 import statistics
 import subprocess
+import sys
 import wave
 
 import numpy as np
 
-ROOT = pathlib.Path(__file__).resolve().parents[3]
-RAW = ROOT / 'SourceArt/Generated/PlayerFootstep/raw'
-PROCESSED = ROOT / 'SourceArt/Generated/PlayerFootstep/processed'
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
+import shared_sources
+
+RAW = pathlib.Path(shared_sources.generated_path('PlayerFootstep/raw'))
+PROCESSED = RAW.parent / 'processed'
 
 SILENCE_DB = -50
 FADE_OUT_SECONDS = 0.03
@@ -97,8 +100,10 @@ def cell_gains(rows):
 
 
 def main():
-    PROCESSED.mkdir(parents=True, exist_ok=True)
     raws = sorted(RAW.glob('*_v*.wav'))
+    if not raws:
+        sys.exit('no raw takes: %s/<Cell>_v<n>.wav' % RAW.as_posix())
+    PROCESSED.mkdir(parents=True, exist_ok=True)
     rows = [process(raw) for raw in raws]
     cells = {}
     for index, raw in enumerate(raws):

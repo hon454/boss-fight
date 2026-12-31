@@ -3,23 +3,22 @@
 #   exec(open(unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_dir())+'SourceArt/Authoring/PlayerAbilities/build_player_stamina.py', encoding='utf-8').read())
 #   result = await build_player_stamina(call_tool)
 # rebuild_stamina_pool(call_tool) rebuilds only MaxStamina and the two regen effects.
-# The values are provisional. The user raised the maximum by 20% on 2026-12-25.
+# The user tunes the values below. The user raised the maximum by 20% on 2026-12-25.
 # Spending Stamina restarts GE_Player_StaminaRegenDelay from ABFPlayerCharacter. While it is active the target
 # carries State.StaminaRegenDelay and GE_Player_StaminaRegen is inhibited by its ongoing tag requirement.
 # While the player carries one of REGEN_HOLD_TAGS (an attack, Dodge Roll or Backstep in progress), ABFPlayerCharacter also
-# keeps State.StaminaRegenDelay, and restarts the delay when the last of them goes (spec 2026-12-08-melee-attack-foundation AC18).
+# keeps State.StaminaRegenDelay, and restarts the delay when the last of them goes.
 # The Light Attack spends GE_Player_AttackCost once per attack with the attack definition's StaminaCost as SetByCaller.StaminaCost.
 # A blocked hit spends GE_Player_GuardCost from ABFPlayerCharacter with the attack definition's GuardStaminaCost the same way.
 # While the player guards (State.Guard), GE_Player_StaminaRegen is inhibited and GE_Player_StaminaRegenGuard ticks at
 # GUARD_REGEN_SCALE of the rate. It is also inhibited by the regen delay, and resets its period when it resumes (no tick on
 # raising the guard). GE_Player_StaminaRegen uses NeverReset: its 0.1 s ticks stay on one fixed schedule and a tick that falls
 # while it is inhibited is skipped. With ExecuteAndResetPeriod every release of the guard ticked at once, so tapping the guard
-# refilled faster than standing still (spec 2026-12-09-flask-stamina-bar AC9). With NeverReset a guard tick (half the amount)
+# refilled faster than standing still. With NeverReset a guard tick (half the amount)
 # needs 0.1 s of guarding and takes the place of one full tick, so guarding never refills faster than idle. The first tick after
 # the regen delay now comes within 0.1 s of its end instead of at once.
 # A guard hit holds the regen like an attack. A Guard Break does not: its regen delay counts from the hit that emptied Stamina,
-# so Stamina comes back during Guard Break and its dodge window can be used (user, 2026-12-09)
-# (spec 2026-12-09-guard-and-guard-break AC1, AC4, AC5).
+# so Stamina comes back during Guard Break and its dodge window can be used (user, 2026-12-09).
 import json
 
 import unreal

@@ -1,17 +1,20 @@
-# Computes the textures of the marks that a fight leaves on the floor (spec Q-053) and writes them to SourceArt/Generated/FloorMarks. Nothing in them
+# Computes the textures of the marks that a fight leaves on the floor (Q-053) and writes them to the generated sources (shared_sources.py). Nothing in them
 # comes from another picture. Run with system Python (numpy, scipy, Pillow):
 #   python SourceArt/Authoring/FloorMarks/make_floor_marks.py
 # R and G hold the slope of the surface along U and V (0.5 is level), B how dark the mark is, A how much of the floor it covers. U runs along the
 # mark's length, the way the fire or the claws went. Every mark is 0 at the border of the picture.
 import pathlib
+import sys
 
 import numpy as np
 from PIL import Image
 from scipy import ndimage
 from scipy.spatial import cKDTree
 
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
+import shared_sources
+
 SIZE = 1024
-OUT = pathlib.Path(__file__).resolve().parents[3] / 'SourceArt' / 'Generated' / 'FloorMarks'
 
 
 def smooth(x, a, b):
@@ -47,9 +50,8 @@ def save(name, height, dark, cover):
     border = np.minimum(np.minimum(u, v), SIZE - 1 - np.maximum(u, v)) / SIZE
     cover = np.clip(cover, 0.0, 1.0) * smooth(border, 0.005, 0.05)
     channels = [0.5 - 0.5 * along / length, 0.5 - 0.5 * down / length, np.clip(dark, 0.0, 1.0), cover]
-    OUT.mkdir(parents=True, exist_ok=True)
     picture = np.stack([np.round(255.0 * c) for c in channels], axis=-1).astype(np.uint8)
-    Image.fromarray(picture, 'RGBA').save(OUT / (name + '.png'))
+    Image.fromarray(picture, 'RGBA').save('%s/%s.png' % (shared_sources.generated_folder('FloorMarks'), name))
     print('%s: covers %.1f %% of the picture, %.2f at most' % (name, 100.0 * cover.mean(), cover.max()))
 
 

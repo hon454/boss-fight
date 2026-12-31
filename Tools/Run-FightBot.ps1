@@ -6,7 +6,7 @@
   The bot fights by itself, writes one JSON record and ends the game. One fight in the middle is without invulnerability,
   so that the bot dies and retries. The script checks how the game ended and the record, and prints one line per fight.
   The game gets its own user folder, so the settings and saves of the user stay as they are, and it plays no sound.
-  It holds the capture lock (G:\BossFightShared\Notes\RECORDING.lock) while the game runs.
+  It holds the capture lock (Notes\RECORDING.lock in the shared folder, BOSSFIGHT_SHARED) while the game runs.
 
   Exit codes
     0   All fights are done and recorded at the wanted settings.
@@ -91,7 +91,7 @@ $argList += $GameArgs
 
 $locks = @(Get-BFRecordingLocks)
 if ($locks.Count -gt 0) { Exit-BF ('Another capture is running: {0}' -f "$(Get-Content -Raw $locks[0].FullName)".Trim()) 2 }
-$lock = Join-Path (Get-BFSharedRoot) 'Notes\RECORDING.lock'
+$lock = Get-BFRecordingLockPath
 
 # CreateNew fails when the file is there, so a lock that someone took since the check above stays theirs.
 try { $stream = [System.IO.File]::Open($lock, 'CreateNew', 'Write', 'Read') } catch { Exit-BF ('The capture lock was not taken: {0}' -f $_.Exception.GetBaseException().Message) 2 }

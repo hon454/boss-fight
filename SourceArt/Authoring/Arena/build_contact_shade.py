@@ -1,4 +1,4 @@
-# Puts a soft dark spot on the floor under each foot of the dragon and the knight, and a wide faint one under the dragon's body (spec Q-046).
+# Puts a soft dark spot on the floor under each foot of the dragon and the knight, and a wide faint one under the dragon's body (Q-046).
 # Most of the arena's floor is in shade, where a cast shadow does not show, and the feet looked as if they floated.
 # Makes the decal material M_Arena_ContactShade and one DA_*_ContactShade for each character, and gives it to the ContactShade component of BP_Dragon and
 # BP_PlayerCharacter. A spot hangs on the bone and looks straight down. The material fades it by the height of the bone over the floor, so a lifted foot loses its spot. The characters themselves take no decals.

@@ -1,6 +1,6 @@
 """Exports the chosen arena scene (layout_E1_hd.blend) for build_arena_assets.py and build_arena_scene.py. The blend file is not saved.
 
-blender -b G:/BossFightShared/Models/DesertArena/blend/layout_E1_hd.blend --disable-autoexec -P export_arena_blend.py -- <export folder>
+blender -b <shared folder>/Models/DesertArena/blend/layout_E1_hd.blend --disable-autoexec -P export_arena_blend.py -- <export folder>
 Writes mesh/*.fbx, tex/* (the textures of the rock modules), scene.json (rocks, lights, mist) and one json per kind of scatter.
 Blender (x, y, z) in m becomes Unreal (x, -y, z) in cm. The placements in the json files are already in Unreal's.
 """

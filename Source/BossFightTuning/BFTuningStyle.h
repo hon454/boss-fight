@@ -2,7 +2,7 @@
 
 #include "Styling/SlateTypes.h"
 
-// The look the user chose (context/out/q059/designs, D2): a dark, slightly transparent window with orange for what is changed.
+// The look the user chose: a dark, slightly transparent window with orange for what is changed.
 struct FBFTuningStyle
 {
 	static const FBFTuningStyle& Get();

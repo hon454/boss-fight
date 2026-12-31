@@ -52,8 +52,8 @@ bool FBFMusicCueTest::RunTest(const FString& Parameters)
 	return true;
 }
 
-// A value tuned in one of the assets can bring the music into a banner's sound (spec Q-082 AC3), the title's music or the fight's first picture
-// (spec Q-084 AC2), and nothing on the screen shows it.
+// A value tuned in one of the assets can bring the music into a banner's sound (Q-082), the title's music or the fight's first picture
+// (Q-084), and nothing on the screen shows it.
 bool FBFMusicEndsInTimeTest::RunTest(const FString& Parameters)
 {
 	const UBFMusicSettings* Music = LoadObject<UBFMusicSettings>(nullptr, TEXT("/Game/_BossFight/Shared/Music/DA_BattleMusic.DA_BattleMusic"));

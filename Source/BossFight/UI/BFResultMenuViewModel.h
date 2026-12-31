@@ -22,7 +22,7 @@ public:
 	void SetTitleLabel(const FText& InLabel);
 	const FText& GetTitleLabel() const { return TitleLabel; }
 
-	// Starts the blackout from clear and the prompt band from hidden (spec Q-021 AC1).
+	// Starts the blackout from clear and the prompt band from hidden (Q-021).
 	void Open(const FBFResultMenuTiming& InTiming);
 	void Advance(float DeltaSeconds);
 	// Clears the blackout and hides the prompt band, so nothing of the menu stays on screen after it.

@@ -1,4 +1,4 @@
-# Builds the pause menu and its controls guide (spec Q-007-pause-menu): DA_PauseMenu, WBP_PauseButton and WBP_PauseBackButton with their
+# Builds the pause menu and its controls guide (Q-007): DA_PauseMenu, WBP_PauseButton and WBP_PauseBackButton with their
 # button styles, WBP_KeyGlyph, WBP_KeyText, WBP_ControlsGuideRow, WBP_PauseMenu, WBP_ControlsGuide, and points BP_HUD at them.
 # Run in the editor with Tools\Editor.ps1 python after the editor target is built and SourceArt/Authoring/Input/add_pause_input.py has run:
 #   exec(open(unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_dir())+'SourceArt/Authoring/UI/build_pause_menu.py', encoding='utf-8').read())
@@ -9,7 +9,7 @@
 # BP_HUD lies outside Content/_BossFight/UI/Pause/; this script sets only its three pause properties.
 #
 # Pictures come only from the Dark Fantasy UI kit, referenced and left unchanged. The layout follows the kit's own widgets on a
-# 1920 x 1080 canvas (context/out/pause-kit/kit-widgets.json):
+# 1920 x 1080 canvas:
 # - The pause menu is the kit's WBP_UI_Menu over the running game: T_UI_Menu_MenuBg darkens the left side, T_UI_Menu_TitleShadow and
 #   T_UI_Menu_IconMenu carry the scene title, and the entries are stacked about 70 px apart from y 176 with MI_UI_Menu_ActiveLightPulse
 #   under the focused one. The kit's grey T_UI_Menu_Background stands in for the game, so the menu leaves it out and dims the
@@ -21,10 +21,10 @@
 #   T_UI_Menu_ButtonIconBase: A, X, Y on their round bases, B on the round face button base, the shoulders, triggers, Menu and View on
 #   the L1, R1, L2, R2 pill bases, stick moves on the stick bases, stick clicks on the L3 and R3 bases. Each base gives its label an
 #   inset that keeps the label inside the button (BASES). Keyboard and mouse keys are written as plain text in the font, size and
-#   colour of the gamepad buttons' labels, with no key cap (WBP_KeyText, spec Q-015 AC2 and Q-018 AC1), and a '/' in that same style
+#   colour of the gamepad buttons' labels, with no key cap (WBP_KeyText, Q-015 and Q-018), and a '/' in that same style
 #   stands between two of them; BFControlsGuideRules::IsTextOnlyKey and SeparatesKeys decide which keys those are. _style_key_label
 #   styles both labels, so the two columns' key text cannot drift apart.
-# - Text is English in the kit's EB Garamond (spec Q-015): Regular, as the kit's menu entries and setting names are, and SemiBold for the
+# - Text is English in the kit's EB Garamond (Q-015): Regular, as the kit's menu entries and setting names are, and SemiBold for the
 #   pause menu's title, as the kit's WBP_UI_Menu has its menu name.
 import json
 import os
@@ -123,8 +123,8 @@ GUIDE_COLUMNS = (366.0, 360.0, 253.0)  # action, keyboard and mouse, gamepad
 GUIDE_HEADER_FONT_SIZE = 18
 GUIDE_ROW_HEIGHT = 44.0
 GUIDE_ACTION_FONT_SIZE = 22
-# The back button sits inside the window's lower edge, below the last row (spec Q-015 AC3). The window picture is solid from y 65 to 725
-# of its 790 px (context/out/back-button/), so its edge is at 145 + 725 = 870; the rows end at 336 + 10 x 44 = 776. The button picture's
+# The back button sits inside the window's lower edge, below the last row (Q-015). The window picture is solid from y 65 to 725
+# of its 790 px, so its edge is at 145 + 725 = 870; the rows end at 336 + 10 x 44 = 776. The button picture's
 # body is y 39 to 86 of its 126 px, 48 px high, so a top of 760 puts the body at 799 to 847, 23 px from the rows and from the edge.
 GUIDE_BACK_TOP = 760.0
 BACK_BUTTON_SIZE = (309.0, 126.0)  # the kit's square button, its glow included
@@ -144,7 +144,7 @@ ROUND = ('Image', None)
 KEY_CAP = ('Box', 0.22)
 PILL = ('Box', 0.3)
 # Room the label keeps on a picture beyond GLYPH_LABEL_PADDING, (left, top, right, bottom), so that its ink stays inside the button and
-# clear of the outline (spec Q-020 AC2). The caps' top corners curve in at the label's
+# clear of the outline (Q-020). The caps' top corners curve in at the label's
 # height, so the caps stretch wider with their label. The stick pictures draw the stick's head as a circle above the picture's middle
 # with the stick's foot as a ring below it, so the label rises onto the circle, in STICK_LABEL_FONT_SIZE: at 14 pt the R's corners
 # reach the circle, and at 13 pt its leg touches it in a 1280x720 window. Every other label keeps GLYPH_LABEL_FONT_SIZE.
@@ -173,9 +173,9 @@ BASES = {
     'Key': (ELEMENTS + 'T_UI_Elements_KeyboardKeyAt', (54.0, 54.0), KEY_CAP, NO_INSET),
 }
 # Key name, label, base. Gamepad buttons carry Xbox labels. Menu and View sit on the shoulder caps: the kit's ShoulderButtons base
-# draws the same cap with a wider transparent edge, so in 40 px its inside is too low for a 14 pt label (spec Q-020). Keyboard and
+# draws the same cap with a wider transparent edge, so in 40 px its inside is too low for a 14 pt label (Q-020). Keyboard and
 # mouse keys are text with no base; a keyboard key the table lacks (W, S, A, D, Q, R) shows its engine display name. Mouse buttons are
-# named in full (spec Q-020 AC1).
+# named in full (Q-020).
 KEY_GLYPHS = [
     ('Gamepad_FaceButton_Bottom', 'A', 'A'),
     ('Gamepad_FaceButton_Right', 'B', 'B'),

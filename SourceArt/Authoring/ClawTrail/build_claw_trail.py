@@ -1,4 +1,4 @@
-# Builds the dragon's claw trail in Content/_BossFight/Dragon/ClawTrail (spec Q-057) and gives it to BP_Dragon.
+# Builds the dragon's claw trail in Content/_BossFight/Dragon/ClawTrail (Q-057) and gives it to BP_Dragon.
 # Run in the editor with Tools\Editor.ps1 python after make_claw_trail_mask.py has written the mask PNG:
 #   exec(open(unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_dir())+'SourceArt/Authoring/ClawTrail/build_claw_trail.py', encoding='utf-8').read())
 #   result = await build_claw_trail(call_tool)
@@ -6,11 +6,21 @@
 #   M_Dragon_ClawTrail   translucent, unlit, for UBFBossClawTrailComponent's mesh. Vertex color is the trail color, its alpha the strength.
 #   MI_Dragon_ClawTrail  the material with the mask
 #   DA_Dragon_ClawTrail  UBFBossClawTrailSettings
+import importlib
+import sys
+
 import unreal
 
-ROOT = unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_dir())
+AUTHORING = unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_dir()) + 'SourceArt/Authoring'
+if AUTHORING not in sys.path:
+    sys.path.insert(0, AUTHORING)
+import shared_sources
+
+importlib.reload(shared_sources)
+
 FOLDER = '/Game/_BossFight/Dragon/ClawTrail'
-MASKS = ROOT + 'SourceArt/Generated/ClawTrail'
+# Under the generated sources (shared_sources.py).
+MASK = 'ClawTrail/T_Dragon_ClawTrail.png'
 MESH = '/Game/_ThirdParty/UltimateDragonBoss/Meshes/SK_Dragon'
 BLUEPRINT = '/Game/_BossFight/Dragon/BP_Dragon'
 DATA = '/Game/_BossFight/Dragon/Data/DA_Dragon_Attack_'
@@ -27,7 +37,8 @@ VALUES = {
     'claw_sheet_width': 70.0,
     'sheet_margin': 10.0,
     'lifetime': 0.2,
-    # At 0.4 the first claw of the rush was only 35 to 59 of 255 levels brighter than the sunlit rock behind it, at 0.65 it is 50 to 75 (spec Q-120).
+    # Bright, so that it is not lost on a sunlit floor, and thin instead: a line shows what is behind it.
+    # At 0.4 the first claw of the rush was only 35 to 59 of 255 levels brighter than the sunlit rock behind it, at 0.65 it is 50 to 75 (Q-120).
     'color': unreal.LinearColor(0.7, 0.66, 0.58, 0.65),
 }
 # The trail is gone where the claws went straight toward or away from the camera and whole where they went across. There the sheet folds
@@ -78,7 +89,7 @@ def measure_tips():
 
 async def _texture(call_tool):
     name = 'T_Dragon_ClawTrail'
-    await call_tool('EditorToolset.TextureToolset.ImportFile', folderPath=FOLDER, assetName=name, sourceFile='%s/%s.png' % (MASKS, name), bReplaceExisting=True, bSave=False)
+    await call_tool('EditorToolset.TextureToolset.ImportFile', folderPath=FOLDER, assetName=name, sourceFile=shared_sources.generated([MASK])[0], bReplaceExisting=True, bSave=False)
     texture = _load(name)
     texture.set_editor_property('srgb', False)
     texture.set_editor_property('compression_settings', unreal.TextureCompressionSettings.TC_VECTOR_DISPLACEMENTMAP)
@@ -170,6 +181,7 @@ def _give_to_dragon(settings):
 
 
 async def build_claw_trail(call_tool):
+    shared_sources.generated([MASK])
     tips = measure_tips()
     texture = await _texture(call_tool)
     material = _material(texture)

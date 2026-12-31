@@ -5,11 +5,11 @@
 # Run in the editor with Tools\Editor.ps1 python after duplicate_player_clips.py:
 #   exec(open(unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_dir())+'SourceArt/Authoring/PlayerAnimation/build_player_dodge.py', encoding='utf-8').read())
 #   result = await build_player_dodge(call_tool)
-# I-Frames start on the first frame.
+# I-Frames start on the first frame. Their lengths are DODGE_ROLL_IFRAMES_SECONDS and BACKSTEP_IFRAMES_SECONDS.
 # Clips play at rate 1.0 and keep their root motion distance (Roll about 450 cm, Dodge_03_B about 350 cm).
 # Each montage has an attack, a dodge, a move and a guard Cancel Window to the montage end, and a dodge input window from its start time to the
-# dodge Cancel Window (spec 2026-12-08-melee-attack-variants AC1, AC3, AC4). The guard Cancel Window opens with the move one
-# (spec 2026-12-09-guard-and-guard-break AC1), and so does the Flask one (spec 2026-12-09-flask-stamina-bar AC1). A dodge pressed in the input window starts
+# dodge Cancel Window. The guard Cancel Window opens with the move one,
+# and so does the Flask one. A dodge pressed in the input window starts
 # when the dodge Cancel Window opens. Each window is a UBFAnimNotifyState_GrantTag on its own track.
 # AnimMontageFactory stores the clip length without the clip RateScale, and PostLoad corrects it, so each
 # montage is reloaded once after it is saved.

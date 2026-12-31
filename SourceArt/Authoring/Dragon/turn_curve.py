@@ -1,4 +1,4 @@
-# When a dragon attack turns toward the player during its wind-up (spec Q-102): the shares of TrackingRate over the montage. The turn gathers
+# When a dragon attack turns toward the player during its wind-up (Q-102): the shares of TrackingRate over the montage. The turn gathers
 # where a forepaw swings through the air, and the dragon hardly turns while its paws stand. The times are read from the clips, so a new clip
 # needs only a new run of the function that builds its attack.
 import itertools, unreal

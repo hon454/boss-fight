@@ -1,6 +1,6 @@
 # Builds the Flask: the mirrored Potion clip AS_Player_Potion_01, its montage AM_Player_Flask on the upper body slot, the heal
 # and charge effects, IA_Flask and its keys, GA_Player_Flask, GE_Player_InitFlask (MaxFlaskCharges), and grants the ability and the
-# effect to BP_PlayerCharacter (spec 2026-12-09-flask-stamina-bar AC1 ~ AC6, reworked by 2026-12-10-flask-draw-drink-stow).
+# effect to BP_PlayerCharacter.
 # MaxFlaskCharges is set by its own startup effect after GE_Player_InitAttributes, which has no build script of its own
 # (build_player_stamina.py writes only its MaxStamina).
 # Run in the editor with Tools\Editor.ps1 python after build_player_locomotion.py build_player_anim_blueprint (it registers the
@@ -19,25 +19,25 @@
 # back with the source clip's values. The Fab original is not changed. MirrorDataTableFactory needs a skeleton that Python cannot
 # set, so the table is made by UBFAnimationAuthoringLibrary::CreateMirrorDataTable and its rows are written here.
 # The skeleton swap stretches the hand bone translations; after mirroring they get the source partner's translations back.
-# Potion_01 has no root motion but its root motion flag is on, which stops the capsule; the copy turns it off (AC2).
+# Potion_01 has no root motion but its root motion flag is on, which stops the capsule; the copy turns it off.
 # The heal is the FlaskHeal montage notify at HEAL_SECONDS. UBFFlaskAbility spends one charge and heals there.
 # Windows (BFAnimNotifyState_GrantTag):
-#   State.WeaponHidden from 0 to WEAPON_REVEAL_SECONDS: ABFPlayerCharacter hides the sword mesh while it is open (AC3).
+#   State.WeaponHidden from 0 to WEAPON_REVEAL_SECONDS: ABFPlayerCharacter hides the sword mesh while it is open.
 #   State.FlaskVisible from FLASK_SHOW_SECONDS to FLASK_HIDE_SECONDS: ABFPlayerCharacter shows the Flask bottle mesh while it
-#   is open (AC3, added by the user 2026-12-10). The bottle mesh, socket and materials come from build_player_flask_bottle.py.
+#   is open (added by the user 2026-12-10). The bottle mesh, socket and materials come from build_player_flask_bottle.py.
 #   State.InputWindow.Flask from INPUT_OPEN_SECONDS to WEAPON_REVEAL_SECONDS: a Flask press there is held by the input buffer
-#   without expiring (spec 2026-12-10-flask-draw-drink-stow AC5, AC6).
+#   without expiring.
 #   The FlaskChainOpen montage notify at CHAIN_OPEN_SECONDS: UBFFlaskAbility takes a press the buffer holds there and chains the
-#   drink. A montage notify is a branching point and fires at its position however long the frame is (impl-5: a 0.05 s cancel
+#   drink. A montage notify is a branching point and fires at its position however long the frame is (a 0.05 s cancel
 #   window pulse let a press inside it chain at once, and a 10 fps frame stepped over it).
 #   State.CancelWindow.Flask from WEAPON_REVEAL_SECONDS to the end: a press held from after CHAIN_OPEN_SECONDS runs there and draws the
 #   bottle again from 0.
-#   State.CancelWindow.Attack and .Guard from ACTION_OPEN_SECONDS to the end: attack and guard open (AC2).
+#   State.CancelWindow.Attack and .Guard from ACTION_OPEN_SECONDS to the end: attack and guard open.
 #   State.CancelWindow.Move from MOVE_OPEN_SECONDS to the end: a held move input ends the drink and running opens.
 # A chained drink plays the montage again from the FlaskChainRewind notify (CHAIN_REWIND_SECONDS) with an inertialization
 # blend in (premise 4) and heals at the FlaskHeal notify, CHAIN_OPEN_SECONDS - CHAIN_REWIND_SECONDS (1.15 s) after the previous heal.
 # The heal is HEAL_MAX_HP_FRACTION of MaxHP, an attribute based magnitude on the target's MaxHP.
-# The stow (AC3, after START_SECONDS of the key file) is baked into the upper body (the key file's CHAIN_ROOT) after a save, from the played poses of the saved
+# The stow (after START_SECONDS of the key file) is baked into the upper body (the key file's CHAIN_ROOT) after a save, from the played poses of the saved
 # clip. A played pose is not a key (the skeleton plays weapon_r at 1/6 of its key), so the translation keys written back are the
 # ones this build set. After the second save a guard (_stow_guard) checks the played poses: up to START_SECONDS every track equal
 # to the unbaked clip, every bone length and scale unchanged at all times, and the hand bones at the source's lengths. It raises
@@ -60,15 +60,15 @@ DATA_FOLDER = '/Game/_BossFight/Player/Data'
 INPUT_FOLDER = '/Game/_BossFight/Input'
 PLAYER = '/Game/_BossFight/Player/BP_PlayerCharacter'
 SKELETON = '/Game/_BossFight/Player/Mesh/SKEL_DarkKnight'
-# ADR 0014 key file of the stow path (AC3), relative to the project folder. Baked after the mirror step.
-STOW_KEYS = 'SourceArt/Generated/PlayerFlaskStow/stow_keys.py'
+# ADR 0014 key file of the stow path, relative to the project folder. Baked after the mirror step.
+STOW_KEYS = 'SourceArt/Authoring/PlayerAbilities/stow_keys.py'
 SOURCE_CLIP = '/Game/_ThirdParty/EssentialAnimation/SwordShield/Animation/UE5/Sequence/SSH/Potion/UE5_SSH_Potion_01_Seq'
 # The hand and arm around the bottle, applied after the stow.
-GRIP_KEYS = 'SourceArt/Generated/PlayerFlaskGrip/grip_keys.py'
+GRIP_KEYS = 'SourceArt/Authoring/PlayerAbilities/grip_keys.py'
 
 CLIP = 'AS_Player_Potion_01'
 CHAIN_CLIP = 'AS_Player_Potion_Chain_01'
-CHAIN_KEYS = 'SourceArt/Generated/PlayerFlaskChain/chain_keys.py'
+CHAIN_KEYS = 'SourceArt/Authoring/PlayerAbilities/chain_keys.py'
 CHAIN_CHANNELS = ('lower', 'tilt', 'head', 'chest', 'shoulder', 'elbow', 'away')
 PLAYER_MESH = '/Game/_BossFight/Player/Mesh/SK_DarkKnight'
 MIRROR_TABLE = 'MDT_Player_DarkKnight'
@@ -86,22 +86,22 @@ BLEND_IN_SECONDS = 0.25
 # The trigger keeps the start at 2.25 s so the blend out (which ends the ability and its windows) starts after WEAPON_REVEAL_SECONDS.
 # The blend out follows BLEND_OUT_CURVE: alpha(t) = integral of t^RISE (1-t)^SETTLE, normalised. The chest unwinds about 48 deg back
 # to the locomotion stance; a symmetric hermite blend (0.5 s) turned every spine joint with the same bell, peaking in the middle,
-# which read as a linear return. This curve starts from rest, peaks at RISE / (RISE + SETTLE) of the time and settles slowly
-# (impl-5). Built-in out curves (exp, circular) jumped from 20 to 400+ deg/s on the first frame.
+# which read as a linear return. This curve starts from rest, peaks at RISE / (RISE + SETTLE) of the time and settles slowly.
+# Built-in out curves (exp, circular) jumped from 20 to 400+ deg/s on the first frame.
 BLEND_OUT_SECONDS = 0.9
 BLEND_OUT_TRIGGER_SECONDS = 0.25
 BLEND_OUT_CURVE = 'Curve_Player_FlaskBlendOut'
 BLEND_OUT_CURVE_RISE = 1.5
 BLEND_OUT_CURVE_SETTLE = 3.0
 BLEND_OUT_CURVE_KEYS = 21
-# A move, attack, guard, dodge or hit cancel stops the montage with its own blend (UBFFlaskAbility::CancelBlendOut), unchanged from
-# impl-4: a 0.9 s blend would hold the arms in the drink after the cancel.
+# A move, attack, guard, dodge or hit cancel stops the montage with its own blend (UBFFlaskAbility::CancelBlendOut): a 0.9 s
+# blend would hold the arms in the drink after the cancel.
 CANCEL_BLEND_OUT_SECONDS = 0.5
 
 HEAL_NOTIFY = 'FlaskHeal'
 HEAL_SECONDS = 1.0
 CHAIN_REWIND_NOTIFY = 'FlaskChainRewind'
-# A press held before this notify chains; a press after it draws again at WEAPON_REVEAL_SECONDS (spec AC5, AC6).
+# A press held before this notify chains; a press after it draws again at WEAPON_REVEAL_SECONDS.
 CHAIN_OPEN_NOTIFY = 'FlaskChainOpen'
 # 0.60 ~ 1.75 s is one loop of the chain clip: between drinks the bottle stays near the mouth and the head does the gulp (Q-080, the
 # user's choice). The drink clip has the bottle on its way down and up at these times (Q-076). The chain heal interval is 1.15 s.
@@ -118,7 +118,7 @@ ACTION_OPEN_SECONDS = 1.65
 # The sword comes back 0.5 s after the actions open (user request 2026-12-10). An attack or guard cancel at or after
 # ACTION_OPEN_SECONDS ends the montage and its windows, so the sword shows at the cancel.
 WEAPON_REVEAL_SECONDS = 2.15
-# AC3 guard after the stow bake: the drink up to START_SECONDS stays the unbaked clip, and no arm bone changes length.
+# The guard after the stow bake: the drink up to START_SECONDS stays the unbaked clip, and no arm bone changes length.
 STOW_GUARD_CM = 0.01
 STOW_GUARD_DEGREES = 0.01
 # A held move input ends the drink from MOVE_OPEN_SECONDS (user decision 2026-12-10). Until then the drink keeps the walk speed
@@ -190,6 +190,12 @@ def _class(folder, name):
 def _delete(path):
     if EAL.does_asset_exist(path) and not EAL.delete_asset(path):
         raise RuntimeError('could not delete ' + path)
+
+
+def _read_keys(path):
+    keys_file = {}
+    exec(open(unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_dir()) + path, encoding='utf-8').read(), keys_file)
+    return keys_file
 
 
 def _cues():
@@ -602,7 +608,7 @@ def _chain_bones(sequence, root):
 
 
 def _bake_stow(sequence, report, baseline, raw_translations):
-    # AC3: the stow path from the ADR 0014 key file, baked after the mirror step so a rebuild gives the same keys.
+    # The stow path from the ADR 0014 key file, baked after the mirror step so a rebuild gives the same keys.
     # The hand follows the draw's path relative to the right hip backwards (TIME_REMAP), starting from where the drink leaves
     # it and landing on the draw's spot (plus LANDING_OFFSET) at the sword reveal. Two-bone IK on upperarm_r and lowerarm_r puts
     # it there; the elbow keeps the side of a reversed-draw pose. The hand turns in component space from the drink's
@@ -610,8 +616,7 @@ def _bake_stow(sequence, report, baseline, raw_translations):
     # (pass 3: spine_01, so the spine, neck, clavicles, both arms, fingers and weapon_r) blend their local rotations from the clip
     # to the reversed draw, so the chest turns with the arm as it does in the draw.
     # Translations stay the clip's (the arm bone lengths), so the fingers keep their length.
-    keys_file = {}
-    exec(open(unreal.Paths.project_dir() + STOW_KEYS, encoding='utf-8').read(), keys_file)
+    keys_file = _read_keys(STOW_KEYS)
     anim = unreal.AnimationLibrary
     count = anim.get_num_keys(sequence)
     fps = (count - 1) / sequence.get_play_length()
@@ -769,12 +774,11 @@ def _snapshot(sequence):
 
 
 def _stow_guard(sequence, baseline, final, source_bones):
-    # AC3: the stow changes only the arm's rotations after START_SECONDS. Played poses compared with the saved unbaked clip: every
+    # The stow changes only the arm's rotations after START_SECONDS. Played poses compared with the saved unbaked clip: every
     # track's translation, rotation and scale up to START_SECONDS, every track's translation (bone length) and scale at all times,
     # and tracks outside the arm after it. The bones whose translations the mirror fix takes from the Fab source clip (the hand
     # and fingers) are also compared with that clip, which this build never writes, so a stretched baseline is caught too.
-    keys_file = {}
-    exec(open(unreal.Paths.project_dir() + STOW_KEYS, encoding='utf-8').read(), keys_file)
+    keys_file = _read_keys(STOW_KEYS)
     anim = unreal.AnimationLibrary
     count = anim.get_num_keys(sequence)
     fps = (count - 1) / sequence.get_play_length()
@@ -853,8 +857,7 @@ def _bottle_in_grip():
 
 def _fit_bottle(sequence, report, raw_translations):
     # Writes only rotations, of the right arm, hand and fingers. Read and written after a save, as the stow is.
-    keys_file = {}
-    exec(open(unreal.Paths.project_dir() + GRIP_KEYS, encoding='utf-8').read(), keys_file)
+    keys_file = _read_keys(GRIP_KEYS)
     anim = unreal.AnimationLibrary
     count = anim.get_num_keys(sequence)
     fps = (count - 1) / sequence.get_play_length()
@@ -885,16 +888,10 @@ def _fit_bottle(sequence, report, raw_translations):
     return sequence
 
 
-def _read_chain_keys():
-    keys_file = {}
-    exec(open(unreal.Paths.project_dir() + CHAIN_KEYS, encoding='utf-8').read(), keys_file)
-    return keys_file
-
-
 def _build_chain_clip(report):
     # Every track holds the drinking pose except the bones the key file moves. The clip has the drink clip's length and rate, so the
     # montage plays both at the same times.
-    keys_file = _read_chain_keys()
+    keys_file = _read_keys(CHAIN_KEYS)
     if (keys_file['CYCLE_START'], keys_file['CYCLE_END']) != (CHAIN_REWIND_SECONDS, CHAIN_OPEN_SECONDS):
         raise RuntimeError('the loop of %s is not the chain loop of %s' % (CHAIN_KEYS, MONTAGE))
     source = unreal.load_asset('%s/%s' % (ANIMATION_FOLDER, CLIP))
@@ -962,6 +959,9 @@ def _build_chain_clip(report):
 
 
 def _build_clip(report):
+    # A key file that is missing or broken stops the build here, while the clip is still whole.
+    for keys in (STOW_KEYS, GRIP_KEYS, CHAIN_KEYS):
+        _read_keys(keys)
     path = '%s/%s' % (ANIMATION_FOLDER, CLIP)
     _delete(path)
     unreal.SystemLibrary.collect_garbage()
@@ -989,7 +989,7 @@ def _build_clip(report):
     sequence.controller.set_bone_track_keys(GRIP_BONE, [t.translation for t in grip], [t.rotation for t in grip], [t.scale3d for t in grip], True)
     written = _fix_mirrored_translations(sequence, swap_changed)
     report['translations_fixed'] = list(written)
-    # A read pose is not a key (impl-1: the stow bake wrote read translations back as keys, so weapon_r was scaled again by the
+    # A read pose is not a key (the stow bake wrote read translations back as keys, so weapon_r was scaled again by the
     # skeleton's 1/6 retargeting and the bottle left the mouth, and the right fingers were written stretched). The bake writes
     # the translation keys this build set (the mirror fix and weapon_r) and the guard checks the played poses after the save.
     raw_translations = {name: [(v.x, v.y, v.z) for v in tr] for name, (tr, _) in written.items()}
@@ -1123,7 +1123,7 @@ async def _build_montage(call_tool, clip, chain_clip, report):
 
     anim = unreal.AnimationLibrary
     length = clip.get_play_length()
-    keys_file = _read_chain_keys()
+    keys_file = _read_keys(CHAIN_KEYS)
     for name, seconds in NOTIFIES + [(CHAIN_MOTION_JOIN_NOTIFY, keys_file['JOIN']), (CHAIN_MOTION_LEAVE_NOTIFY, keys_file['LEAVE'])]:
         anim.add_animation_notify_track(montage, name)
         notify = anim.add_animation_notify_event(montage, name, seconds, unreal.AnimNotify_PlayMontageNotify)

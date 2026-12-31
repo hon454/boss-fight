@@ -4,9 +4,11 @@
 # It has no windows for the parts that do not push either: run build() of build_dragon_no_push.py after it.
 import functools, importlib, json, os, sys, unreal
 HERE = unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_dir()) + 'SourceArt/Authoring/Dragon'
-if HERE not in sys.path:
-    sys.path.insert(0, HERE)
-import turn_curve
+for folder in (HERE, os.path.dirname(HERE)):
+    if folder not in sys.path:
+        sys.path.insert(0, folder)
+import shared_sources, turn_curve
+importlib.reload(shared_sources)
 importlib.reload(turn_curve)
 AT = unreal.AssetToolsHelpers.get_asset_tools()
 EAL = unreal.EditorAssetLibrary
@@ -92,33 +94,29 @@ def montage(seq, name):
     return AT.create_asset(name, D + '/Montages', unreal.AnimMontage, f)
 
 SKELETON = '/Game/_ThirdParty/UltimateDragonBoss/Meshes/SK_Dragon_Skeleton'
-# Double tail swipe v35, authored in Blender (SourceArt/Generated/DragonTailSwipeDouble/v35). The FBX stays outside the repository.
-# v32 is v30 b with the jump of the second swing made anew (spec Q-155): the weight flies on a parabola, the legs hang, every paw lands once, and the
+# Double tail swipe v35, authored in Blender. The FBX stays outside the repository.
+# v32 is v30 b with the jump of the second swing made anew (Q-155): the weight flies on a parabola, the legs hang, every paw lands once, and the
 # tail stays on the floor from the push to after the landing. The first swing passes just above the floor.
 # v35 keeps the right hind foot down until the take off and the tail root off the right shank, and every paw leaves the floor before it travels and
 # comes down on its place. The second swing of the tail is v32's.
-TAIL_SWIPE_FBX = 'G:/BossFightShared/Clips/Dragon/TailSwipeDoubleGround/fbx/AS_Dragon_TailSwipeDouble_v35.fbx'
+TAIL_SWIPE_FBX = 'Clips/Dragon/TailSwipeDoubleGround/fbx/AS_Dragon_TailSwipeDouble_v35.fbx'
 
-# Start values the user chose on 2026-12-11 (boss attack spec questions 37, 38, 40, 41). The evidence below is what they
-# were chosen from. Earlier evidence: G:/BossFightShared/Archive/Evidence/2026-12-11-boss-attack-minimum/swap-v27/ (outside the repository).
-#   windows: first and last contact of each swing with two wide windows (W_wide_first_contact.txt): 1.125-1.930 and 2.368-2.712.
+# Start values the user chose on 2026-12-11 from what is written below.
+#   windows: first and last contact of each swing with two wide windows: 1.125-1.930 and 2.368-2.712.
 #   v30 b kept them. With wide windows, leaving out targets a shape already overlapped when a window opened, tail_03-07 first
 #   touch targets behind the dragon at 1.066-1.929 s and 2.350-2.829 s, and the tail-root shapes at 0.932-2.196 s and
-#   2.335-2.787 s (W_wide_contact_by_shape.txt). The Blender ground-skim frames (25-40, 57-66) as windows did not reduce the
-#   hits at a window's opening (19 against 18). Evidence:
-#   G:/BossFightShared/Archive/Evidence/2026-12-11-boss-attack-minimum/swap-v30b/ (outside the repository).
-#   windows (question 41): kept as they were.
-#   windows of v35 (spec Q-155), measured on the clip with the shapes below against 72 places from 120 degrees on and 550 to 1,950 cm away.
+#   2.335-2.787 s. The Blender ground-skim frames (25-40, 57-66) as windows did not reduce the
+#   hits at a window's opening (19 against 18).
+#   windows of v35 (Q-155), measured on the clip with the shapes below against 72 places from 120 degrees on and 550 to 1,950 cm away.
 #   First: 58 places. It opens at 0.98 s, when the mesh of the tail comes down to the head of a standing player 1,150-1,450 cm behind on the right, and
 #   closes as the tail leaves the floor. At -165 degrees, 1,550-1,950 cm the tail passes over the player's head as it comes down and hits about 0.3 s later, as it
-#   comes back (1.28-1.37 s). Opened at 0.92 s it would hit 1,350-1,550 cm at once, with the mesh still 183-211 cm above the floor (seen.txt;
-#   logs/seen_v33_20.txt is of a draft from before the v33 file, with a lower tail).
+#   comes back (1.28-1.37 s). Opened at 0.92 s it would hit 1,350-1,550 cm at once, with the mesh still 183-211 cm above the floor.
 #   Second: 71 places. The shapes also graze 150 degrees at 550 cm, by 0.6 cm for 10 ms: in the game that place was hit in 3 of 5 runs at 60 fps, so it
-#   does not count. The first swing hit it in all 5. Evidence: G:/BossFightShared/Clips/Dragon/TailSwipeDoubleGround/logs/v35/ (outside the repository).
+#   does not count. The first swing hit it in all 5.
 #   It opens at 2.30 s: the coiled tail then touches the places 120-135 degrees, 550-1,150 cm at 6-8 m/s, just before it lets go
 #   (76 m/s at 2.40 s). Opened at 2.40 s it missed 120 degrees at 550 cm. The jump carries it over every place by 2.85 s (peak 179 m/s at 2.8 s), and
 #   until 3.40 s (73 m/s) it still strikes whoever steps into it.
-#   damage (question 40): 15% of the player's max HP for the first swing and 25% for the second, one hit attack per window
+#   damage: 15% of the player's max HP for the first swing and 25% for the second, one hit attack per window
 #   (WindowHitAttacks). Guard values and weight on the hit attacks are not decided and stay as they are.
 #   range, cooldown and weight: the pattern table of build_dragon_statetree.py.
 #   aim yaw: standing targets straight behind are hit by both swings at 1,350-1,650 cm (v27 measurement).
@@ -127,23 +125,22 @@ SWIPE_WINDOWS = [(0.98, 1.95), (2.30, 3.40)]
 SWIPE_DAMAGE_FRACTIONS = (0.15, 0.25)  # first swing, second swing
 SWIPE_AIM_YAW = 180.0
 
-# Wind-up tracking per attack (boss attack spec, question 36: C). It used to be one shared value on DA_Dragon_Locomotion.
-#   claw: 30 deg/s and lock 0.2 s before the first window (morning questions 19 and 20). The slams' is in claw_slam() of
+# Wind-up tracking per attack. It used to be one shared value on DA_Dragon_Locomotion.
+#   claw: 30 deg/s and lock 0.2 s before the first window. The slams' is in claw_slam() of
 #   build_dragon_patterns.py, with the rest of their attacks.
 #   double tail swipe and turning claws: tracking off. The clip's own root rotation still plays. The lock lead has no effect while the rate is 0.
 TRACKING = {'DA_Dragon_Attack_RightClawSwipe': (30.0, 0.2), 'DA_Dragon_Attack_LeftClawSwipe': (30.0, 0.2), 'DA_Dragon_Attack_TailSwipeDouble': (0.0, 0.2),
             'DA_Dragon_Attack_TurnLeftClawSwipe': (0.0, 0.2), 'DA_Dragon_Attack_TurnRightClawSwipe': (0.0, 0.2)}
 
-# Tail shapes of the double tail swipe (question 37: C). tail_03-tail_07 are still the Skill4 copy's values.
+# Tail shapes of the double tail swipe. tail_03-tail_07 are still the Skill4 copy's values.
 # tail_01 and tail_02 are new, measured on the mesh (rest pose of TailSwipeDouble_v27.blend): the larger of the side and
 # underside 90th percentiles of each segment's skin, rounded to 5 cm. The radial figure is not used, because the dorsal spikes
-# inflate it. Evidence: G:/BossFightShared/Archive/Evidence/2026-12-11-boss-attack-minimum/swing-damage-tracking-root/tail_radius.md
-# Tail blade sphere (question 43: (다1) small sphere, user's answer 2026-12-11). The blade (tail_05-tail_07, flat with large
+# inflate it.
+# Tail blade sphere (the user chose the small sphere, 2026-12-11). The blade (tail_05-tail_07, flat with large
 # barbs) gets one sphere on tail_06 and no capsules; the body shapes keep their values. Centre on the spine 34 cm rootward of the
 # tail_06 head (rest pose), as an offset in tail_06 bone space. Radius 209 cm is half of the 418 cm sphere that holds 95% of the
 # blade's vertices; this one holds 27.5% of them and 11% of the barb vertices. The larger sphere also swelled 418 cm above and
-# below the flat blade and hit targets the mesh passed 80-314 cm away from. Evidence:
-# G:/BossFightShared/Archive/Evidence/2026-12-11-boss-attack-minimum/swap-v30b/tail-blade/sphere/REPORT.md (outside the repository).
+# below the flat blade and hit targets the mesh passed 80-314 cm away from.
 SWIPE_BLADE_SPHERE_OFFSET = (-33.8, 2.4, 0.0)
 SWIPE_SHAPES = [('tail_01', 115.0, 'tail_02'), ('tail_02', 105.0, 'tail_03'),
                 ('tail_03', 120.0, 'tail_04'), ('tail_04', 100.0, 'tail_05'), ('tail_05', 80.0, 'tail_06'),
@@ -157,6 +154,8 @@ def import_tail_swipe_double():
 
 def import_animation(fbx, name):
     # FBX animation onto SK_Dragon_Skeleton at the exported length, replacing an existing asset of the same name. Root motion on.
+    # fbx is a path in the shared folder. The import task says nothing about a missing file and the old clip would stay, so the path is checked here.
+    source = shared_sources.shared([fbx])[0]
     dst = D + '/Animations/' + name
     ui = unreal.FbxImportUI()
     ui.set_editor_property('import_mesh', False)
@@ -172,7 +171,7 @@ def import_animation(fbx, name):
     anim.set_editor_property('import_custom_attribute', False)
     anim.set_editor_property('remove_redundant_keys', False)
     task = unreal.AssetImportTask()
-    task.set_editor_property('filename', fbx)
+    task.set_editor_property('filename', source)
     task.set_editor_property('destination_path', D + '/Animations')
     task.set_editor_property('destination_name', name)
     task.set_editor_property('automated', True)
@@ -185,7 +184,7 @@ def import_animation(fbx, name):
     return s
 
 def montage_windows(seq, name, windows):
-    # Rebuilds the HitWindow track so re-running the script with new provisional windows replaces the old ones.
+    # Rebuilds the HitWindow track so re-running the script with new windows replaces the old ones.
     m = montage(seq, name)
     cls = unreal.load_class(None, '/Script/BossFight.BFAnimNotifyState_HitWindow')
     if 'HitWindow' in [str(t) for t in unreal.AnimationLibrary.get_animation_notify_track_names(m)]:
@@ -219,13 +218,12 @@ TURN_WARP_TARGET = 'BossTurn'
 TURN_WARP_MAX_RATE = 360.0
 
 # 45-degree turn clips (user's decision 2026-12-11 16:18: make 45-degree clips and warp them too; Blender: left v2 approved,
-# right v2 chosen). Authored in Blender (SourceArt/Generated/DragonTurn45). The FBX files stay outside the repository.
-TURN45_FBX = {'L': 'G:/BossFightShared/Clips/Dragon/DragonTurn45/Turn45L/fbx/AS_Dragon_Turn45L_v2.fbx',
-              'R': 'G:/BossFightShared/Clips/Dragon/DragonTurn45/Turn45R/fbx/AS_Dragon_Turn45R_v2.fbx'}
-# Which clip a turn plays (DA_Dragon_Locomotion). PROVISIONAL start values, not decided by the user: turns of 30-60 degrees play
+# right v2 chosen). Authored in Blender. The FBX files stay outside the repository.
+TURN45_FBX = {'L': 'Clips/Dragon/DragonTurn45/Turn45L/fbx/AS_Dragon_Turn45L_v2.fbx',
+              'R': 'Clips/Dragon/DragonTurn45/Turn45R/fbx/AS_Dragon_Turn45R_v2.fbx'}
+# Which clip a turn plays (DA_Dragon_Locomotion). Start values, not decided by the user: turns of 30-60 degrees play
 # the 45-degree clip, larger ones the 90-degree clip, and a standing boss turns from 30 degrees (it was 45). The Blender warp
-# estimate put the 45-degree clips' usable range at 30-61 degrees (left) and 30-57 degrees (right). Measurements:
-# G:/BossFightShared/Archive/Evidence/2026-12-09-dragon-setup/turn45/ (outside the repository).
+# estimate put the 45-degree clips' usable range at 30-61 degrees (left) and 30-57 degrees (right).
 TURN_START_ANGLE = 30.0
 TURN_SMALL_MAX_ANGLE = 60.0
 
@@ -245,6 +243,7 @@ def turn_montage(seq, name, like):
     return m
 
 def turn45():
+    shared_sources.shared(TURN45_FBX.values())
     res = {}
     for side in ('L', 'R'):
         seq = import_animation(TURN45_FBX[side], 'AS_Dragon_Turn45' + side)
@@ -316,9 +315,9 @@ def tracking():
     res['swipe_shapes'] = [x.export_text() for x in swipe.get_editor_property('shapes')]
     return res
 
-# Hit grade and guard Stamina cost of each boss hit (spec 2026-12-11-boss-attack-minimum, user's answers 2026-12-11 20:4x).
-# Grade: answer "A": the double tail swipe's first swing and the claw stagger, the second swing is a LargeBlow.
-# GuardStaminaCost: the recommended middle option, start values to look at again at the M2 gate.
+# Hit grade and guard Stamina cost of each boss hit (user, 2026-12-11).
+# Grade: the double tail swipe's first swing and the claw stagger, the second swing is a LargeBlow.
+# GuardStaminaCost: the recommended middle option, start values.
 # GuardHitSize is not set (left at the default, Small): the user has not chosen it. A LargeBlow is guarded as Large by
 # BFGuardRules::SelectGuardHitSize whatever this value is.
 # (grade, guard Stamina cost, whether it cuts or strikes: a cut makes the sound of GameplayCue.Hit.Slash)
@@ -340,8 +339,13 @@ def shape(bone, radius, end_bone='None', offset=(0, 0, 0), end_offset=(0, 0, 0))
     s.import_text('(Bone="%s",Offset=(X=%f,Y=%f,Z=%f),EndBone="%s",EndOffset=(X=%f,Y=%f,Z=%f),Radius=%f)' % ((bone,) + tuple(offset) + (end_bone,) + tuple(end_offset) + (radius,)))
     return s
 
+def clip_sources():
+    return [TAIL_SWIPE_FBX, *TURN45_FBX.values(), LEFT_CLAW_FBX, LEFT_SLAM_FBX, *(v['fbx'] for v in TURN_CLAWS.values()), BACK_JUMP_BREATH_FBX,
+            *(DIVE_SLAM_FBX % part for part in DIVE_SLAM_PARTS), RUSH_COMBO_FBX]
+
 @writes_damage
 def build():
+    shared_sources.shared(clip_sources())
     res = {}
     # Asset names follow the clip names the user confirmed on 2026-12-11 (glossary): Skill2_1_Single is RightClawSwipe, Skill4 is
     # RightClawSlam. Only the clip and the montage of RightClawSlam are created here. Its hit windows, hit attacks and attack are in claw_slam() of
@@ -373,7 +377,7 @@ def build():
     res['rush_combo'] = import_rush_combo()
 
     # The double tail swipe (v27, now v35) is the attack behind the dragon.
-    # Start values: see SWIPE_* above (spec 2026-12-11-boss-attack-minimum, questions 37-41).
+    # Start values: see SWIPE_* above.
     swipe_m = tail_swipe_montage()
     swipe_hit = data_asset(unreal.BFAttackDefinition, D + '/Data', 'DA_Dragon_TailSwipeDoubleHit')
     swipe_hit.set_editor_property('attack_multiplier', mult(SWIPE_DAMAGE_FRACTIONS[0]))
@@ -402,7 +406,7 @@ def build():
     res['tracking'] = tracking()
 
     combat = data_asset(unreal.BFBossCombatSettings, D + '/Data', 'DA_Dragon_Combat')
-    # A placeholder until the encounter spec names the dragon (spec 2026-12-15-boss-health-bar-and-hud-tuning). The HUD font has Latin glyphs only.
+    # A placeholder until the dragon has a name. The HUD font has Latin glyphs only.
     combat.set_editor_property('display_name', unreal.Text('Ancient Dragon'))
     combat.set_editor_property('awaken_distance', 3500.0)
     # Distances of the pattern table in build_dragon_statetree.py: RightClawSwipe and RightClawAndBiteCombo 950-1250, the band
@@ -439,8 +443,8 @@ def build():
         json.dump(res, f, indent=1, default=str)
     return res
 
-# Lock-on points of the dragon (dragon setup spec AC10). The user chose head and chest on 2026-12-11 (question 24: B), bone
-# names only (no offset). Point format and switch rules come from the lock-on point spec (2026-12-11-lock-on-point-representation).
+# Lock-on points of the dragon, the user's choice on 2026-12-11: head and chest, bone
+# names only (no offset).
 LOCK_ON_BONES = ['Head', 'Spine_03']
 
 def lock_on_points():
@@ -465,14 +469,14 @@ def assign_bp():
     unreal.BlueprintEditorLibrary.compile_blueprint(bp)
     return str(loco.get_editor_property('settings')), str(combat.get_editor_property('settings'))
 
-# Left forepaw swipe v15a (spec 2026-12-18-dragon-left-claw-swipe), authored in Blender (SourceArt/Generated/DragonLeftClawSwipe).
+# Left forepaw swipe v15a, authored in Blender.
 # The FBX stays outside the repository. The body is Skill2_1_Single (RightClawSwipe) mirrored, started and ended in BattleReady, on
 # the same beat (4.708 s, 114 keys at 24 fps). The user confirmed v15a in Blender on 2026-12-18 and approved the right swipe's values,
 # mirrored, for every number below: the same hit window, damage, grade, guard cost, tracking and follow-through end.
-LEFT_CLAW_FBX = 'G:/BossFightShared/Clips/Dragon/LeftClawSwipe/fbx/AS_Dragon_LeftClawSwipe_v15a.fbx'
-# Hit window (AC2). Blender (logs/measure_v15a.json): Hand_l starts down at frame 29 (1.21 s), sweeps 100-505 cm a frame at frames
+LEFT_CLAW_FBX = 'Clips/Dragon/LeftClawSwipe/fbx/AS_Dragon_LeftClawSwipe_v15a.fbx'
+# Hit window. Blender: Hand_l starts down at frame 29 (1.21 s), sweeps 100-505 cm a frame at frames
 # 30-36 (1.25-1.50 s), stops at 37 (1.54 s) and plants at 40 (1.67 s). Measured again in the editor with measure_left_claw_swipe()
-# on 2026-12-18: G:/BossFightShared/Archive/Evidence/2026-12-18-dragon-left-claw-swipe/impl-1/ac1-ac2_measure.json. The right
+# on 2026-12-18. The right
 # swipe's 1.2-1.6 s holds the whole sweep and ends between the stop and the plant.
 LEFT_CLAW_WINDOW = (1.2, 1.6)
 # The right swipe's shapes (2026-12-17, CLAW_SHAPES in build_dragon_patterns.py) on the left forearm and forepaw.
@@ -482,7 +486,7 @@ LEFT_CLAW_MEASURE = os.path.join(OUT_DIR, 'left_claw_swipe_measure.json')
 
 @writes_damage
 def left_claw_swipe():
-    # Imports the clip and builds its montage, hit attack and attack (AC1-AC3). Tracking comes from TRACKING. The follow-through is
+    # Imports the clip and builds its montage, hit attack and attack. Tracking comes from TRACKING. The follow-through is
     # not set here: FOLLOW_THROUGH in build_dragon_patterns.py is its only writer.
     seq = import_animation(LEFT_CLAW_FBX, 'AS_Dragon_LeftClawSwipe')
     m = montage_windows(seq, 'AM_Dragon_LeftClawSwipe', [LEFT_CLAW_WINDOW])
@@ -509,7 +513,7 @@ def left_claw_swipe():
             'right_hit': {k: str(right_attack.get_editor_property('hit_attack').get_editor_property(k)) for k in ('attack_multiplier', 'hit_grade', 'guard_stamina_cost', 'guard_hit_size', 'weight')}}
 
 def measure_left_claw_swipe(out=LEFT_CLAW_MEASURE):
-    # AC1 and AC2 measurements: length, bone tracks, the first and last poses against BattleReady's first pose, and the swiping hand's
+    # Measures the clip: length, bone tracks, the first and last poses against BattleReady's first pose, and the swiping hand's
     # speed each frame in component space, beside the right swipe's Hand_r. Writes out and returns the summary.
     import os
     ext = unreal.AnimPoseExtensions
@@ -555,13 +559,12 @@ LEFT_CLAW_PATHS = ['/Animations/AS_Dragon_LeftClawSwipe', '/Montages/AM_Dragon_L
 def save_left_claw_swipe():
     return {p: EAL.save_asset(D + p, only_if_is_dirty=False) for p in LEFT_CLAW_PATHS}
 
-# Left forepaw slam v4 (spec 2026-12-18-dragon-left-claw-slam), authored in Blender (SourceArt/Generated/DragonLeftClawSlam).
+# Left forepaw slam v4, authored in Blender.
 # The FBX stays outside the repository. The body is Skill4 (RightClawSlam) mirrored, started and ended in BattleReady: 160 keys at
 # 24 fps (6.625 s), about 0.9 s longer than Skill4 for four steps back to BattleReady. The user confirmed v4 in Blender on 2026-12-18.
 # Its montage and attack are in build_dragon_patterns.py. The montage plays the whole clip: blending out early would cut the front
-# right paw's return that v2-v4 fixed. The paw's landing was measured with measure_left_claw_slam() on 2026-12-18:
-# G:/BossFightShared/Archive/Evidence/2026-12-18-dragon-left-claw-slam/impl-1/ac1-ac3_measure.json.
-LEFT_SLAM_FBX = 'G:/BossFightShared/Clips/Dragon/LeftClawSlam/fbx/Dragon_LeftClawSlam_v4.fbx'
+# right paw's return that v2-v4 fixed. The paw's landing was measured with measure_left_claw_slam() on 2026-12-18.
+LEFT_SLAM_FBX = 'Clips/Dragon/LeftClawSlam/fbx/Dragon_LeftClawSlam_v4.fbx'
 LEFT_SLAM_MEASURE = os.path.join(OUT_DIR, 'left_claw_slam_measure.json')
 LEFT_SLAM_CLIP = D + '/Animations/AS_Dragon_LeftClawSlam'
 
@@ -571,7 +574,7 @@ def import_left_claw_slam():
     return {'length_s': seq.get_play_length(), 'root_end': str(root.rotation.rotator()), 'root_end_location': str(root.translation)}
 
 def measure_left_claw_slam(out=LEFT_SLAM_MEASURE):
-    # AC1-AC3 measurements: length, bone tracks, the first and last poses against BattleReady's first pose, the slamming paw's height and
+    # Measures the clip: length, bone tracks, the first and last poses against BattleReady's first pose, the slamming paw's height and
     # speed each frame beside the right slam's, and where each paw lands in the actor's frame (the aim yaw's sign).
     import os, math
     ext = unreal.AnimPoseExtensions
@@ -637,7 +640,7 @@ def measure_left_claw_slam(out=LEFT_SLAM_MEASURE):
 def save_left_claw_slam_clip():
     return EAL.save_asset(LEFT_SLAM_CLIP, only_if_is_dirty=False)
 
-# Turning claws (spec Q-035), authored in Blender: the user confirmed left v16 and right v8 (spec Q-071: v6 with the left hind leg made
+# Turning claws (Q-035), authored in Blender: the user confirmed left v16 and right v8 (Q-071: v6 with the left hind leg made
 # again; the paw and the Root move as in v6). From 1.1 to 2.2 s the hips also rise up to 55 cm over v6, and the tail, the waist and the
 # right thigh (up to 10.6 degrees) follow. The FBX files stay outside the repository.
 # The clip's Root turns the dragon 135 degrees toward the player, so the wind-up and the hit window track nothing (TRACKING). A player on
@@ -646,15 +649,16 @@ def save_left_claw_slam_clip():
 # Window from the paw's path in the imported clips: it drops below 3 m at 1.83 s, crosses 60 degrees at 1.88 s and 135 degrees at 2.15 s, on
 # both sides at most 0.02 s apart. The paw stops at 2.40 s (follow-through) and is planted at 2.75 s.
 TURN_CLAWS = {
-    'TurnLeftClawSwipe': {'fbx': 'G:/BossFightShared/Clips/Dragon/TurnLeftClawSwipe/fbx/AS_Dragon_TurnLeftClawSwipe_v16.fbx', 'paw': 'r',
+    'TurnLeftClawSwipe': {'fbx': 'Clips/Dragon/TurnLeftClawSwipe/fbx/AS_Dragon_TurnLeftClawSwipe_v16.fbx', 'paw': 'r',
                           'window': (1.85, 2.15), 'follow_through': 2.40},
-    'TurnRightClawSwipe': {'fbx': 'G:/BossFightShared/Clips/Dragon/TurnRightClawSwipe/fbx/AS_Dragon_TurnRightClawSwipe_v8.fbx', 'paw': 'l',
+    'TurnRightClawSwipe': {'fbx': 'Clips/Dragon/TurnRightClawSwipe/fbx/AS_Dragon_TurnRightClawSwipe_v8.fbx', 'paw': 'l',
                            'window': (1.85, 2.15), 'follow_through': 2.40},
 }
 TURN_CLAW_DAMAGE_FRACTION = 0.2
 
 @writes_damage
 def turning_claws():
+    shared_sources.shared([v['fbx'] for v in TURN_CLAWS.values()])
     return {name: turning_claw(name, v) for name, v in TURN_CLAWS.items()}
 
 @writes_damage
@@ -687,9 +691,9 @@ TURN_CLAW_PATHS = [folder % name for name in TURN_CLAWS for folder in ('/Animati
 def save_turning_claws():
     return {p: EAL.save_asset(D + p, only_if_is_dirty=False) for p in TURN_CLAW_PATHS}
 
-# Back jump breath v11 (spec Q-040): the user confirmed it on 2026-12-23. The Root goes 24.5 m straight back and does not turn. The FBX stays
+# Back jump breath v11 (Q-040): the user confirmed it on 2026-12-23. The Root goes 24.5 m straight back and does not turn. The FBX stays
 # outside the repository. Its montage and attack are in build_dragon_patterns.py.
-BACK_JUMP_BREATH_FBX = 'G:/BossFightShared/Clips/Dragon/BackJumpBreath/fbx/AS_Dragon_BackJumpBreath_v11.fbx'
+BACK_JUMP_BREATH_FBX = 'Clips/Dragon/BackJumpBreath/fbx/AS_Dragon_BackJumpBreath_v11.fbx'
 BACK_JUMP_BREATH_CLIP = D + '/Animations/AS_Dragon_BackJumpBreath'
 
 def import_back_jump_breath():
@@ -700,15 +704,16 @@ def import_back_jump_breath():
 def save_back_jump_breath_clip():
     return EAL.save_asset(BACK_JUMP_BREATH_CLIP, only_if_is_dirty=False)
 
-# Dive slam v10 (spec Q-043): the user confirmed it on 2026-12-23. The Root goes 30 m straight back in Start, holds in Loop and goes 49 m
+# Dive slam v10 (Q-043): the user confirmed it on 2026-12-23. The Root goes 30 m straight back in Start, holds in Loop and goes 49 m
 # forward in End. It does not turn. The FBX files stay outside the repository. The montage and the attack are in
 # build_dragon_patterns.py. Root Lock stays on the import's reference pose: the three clips' roots start where the clip before
 # ended, and only the reference pose takes that out of the mesh.
-DIVE_SLAM_FBX = 'G:/BossFightShared/Clips/Dragon/DiveSlam/fbx/AS_Dragon_DiveSlam_%s_v10.fbx'
+DIVE_SLAM_FBX = 'Clips/Dragon/DiveSlam/fbx/AS_Dragon_DiveSlam_%s_v10.fbx'
 DIVE_SLAM_PARTS = ('Start', 'Loop', 'End')
 DIVE_SLAM_PATHS = ['/Animations/AS_Dragon_DiveSlam_' + part for part in DIVE_SLAM_PARTS]
 
 def import_dive_slam():
+    shared_sources.shared([DIVE_SLAM_FBX % part for part in DIVE_SLAM_PARTS])
     out = {}
     for part in DIVE_SLAM_PARTS:
         seq = import_animation(DIVE_SLAM_FBX % part, 'AS_Dragon_DiveSlam_' + part)
@@ -720,9 +725,9 @@ def import_dive_slam():
 def save_dive_slam_clips():
     return {p: EAL.save_asset(D + p, only_if_is_dirty=False) for p in DIVE_SLAM_PATHS}
 
-# Rush combo v11A (spec Q-042): the user confirmed it on 2026-12-23. The Root goes 25.5 m forward, comes back to 22.35 m and turns 180
+# Rush combo v11A (Q-042): the user confirmed it on 2026-12-23. The Root goes 25.5 m forward, comes back to 22.35 m and turns 180
 # degrees. The FBX stays outside the repository. Its montage and attack are in build_dragon_patterns.py.
-RUSH_COMBO_FBX = 'G:/BossFightShared/Clips/Dragon/RushCombo/fbx/AS_Dragon_RushCombo_v11A.fbx'
+RUSH_COMBO_FBX = 'Clips/Dragon/RushCombo/fbx/AS_Dragon_RushCombo_v11A.fbx'
 RUSH_COMBO_CLIP = D + '/Animations/AS_Dragon_RushCombo'
 
 def import_rush_combo():

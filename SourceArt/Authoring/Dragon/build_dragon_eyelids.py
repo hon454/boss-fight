@@ -1,5 +1,5 @@
-# Puts the eyes of the intro into ABP_Dragon (spec Q-028-longer-intro-and-eye): the sleeping dragon opens its eyes and looks around while
-# its body still sleeps. It also sets the two upper chest bones right (spec Q-131-left-chest-bone), which is needed in every clip.
+# Puts the eyes of the intro into ABP_Dragon (Q-028): the sleeping dragon opens its eyes and looks around while
+# its body still sleeps. It also sets the two upper chest bones right (Q-131), which is needed in every clip.
 # The nodes stand between the montage slot and the look-at rig:
 #   slot -> Layered blend per bone (the four eyelid bones of AS_Dragon_Equip at 2.0 s, weight EyesOpenAlpha)
 #        -> Local To Component

@@ -1,16 +1,26 @@
-# Builds the player sword swing sounds: imports the waves in SOURCE as SW_Player_Swing_Light1..3, makes one data-only
+# Builds the player sword swing sounds: imports the waves in SOURCES (generated sources, shared_sources.py) as SW_Player_Swing_Light1..3, makes one data-only
 # GameplayCueNotify_Burst per light attack (GC_Player_Swing_Light1..3) that plays its wave on the weapon_r socket, and puts
 # one BFAnimNotify_GameplayCue per light attack montage at the start of its SwordTrail notify, so the sound starts when the
 # blade starts its fastest run. Light attack N executes GameplayCue.Player.Swing.LightN.
 # Run in the editor with Tools\Editor.ps1 python after SourceArt/Authoring/SwordTrail/build_sword_trail.py has placed the trail notifies:
 #   exec(open(unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_dir())+'SourceArt/Authoring/PlayerSwing/build_player_swing_sfx.py', encoding='utf-8').read())
 #   result = await build_player_swing_sfx(call_tool)
+import importlib
+import sys
+
 import unreal
+
+AUTHORING = unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_dir()) + 'SourceArt/Authoring'
+if AUTHORING not in sys.path:
+    sys.path.insert(0, AUTHORING)
+import shared_sources
+
+importlib.reload(shared_sources)
 
 PLAYER = '/Game/_BossFight/Player'
 CUE_FOLDER = PLAYER + '/Cues'
 SOUND_FOLDER = PLAYER + '/Audio/Swing'
-SOURCE = 'SourceArt/Generated/PlayerSwing'
+SOURCES = ['PlayerSwing/SW_Player_Swing_Light%d.wav' % i for i in (1, 2, 3)]
 MONTAGES = [PLAYER + '/Montages/AM_Player_AttackLight_%d' % i for i in (1, 2, 3)]
 TRAIL_TRACK = 'SwordTrail'
 NOTIFY_TRACK = 'SwingSfx'
@@ -27,7 +37,7 @@ def _tag(name):
 
 async def _import_sound(call_tool, index):
     name = 'SW_Player_Swing_Light%d' % index
-    source = unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_dir()) + '%s/%s.wav' % (SOURCE, name)
+    source = shared_sources.generated(SOURCES)[index - 1]
     await call_tool('EditorToolset.SoundWaveToolset.ImportFile', folderPath=SOUND_FOLDER, assetName=name, sourceFile=source,
                     bReplaceExisting=True, bSave=True)
     return unreal.load_asset(SOUND_FOLDER + '/' + name)
@@ -75,6 +85,7 @@ def _set_notify(index, path):
 
 
 async def build_player_swing_sfx(call_tool):
+    shared_sources.generated(SOURCES)
     result = {}
     for index, montage in enumerate(MONTAGES, start=1):
         sound = await _import_sound(call_tool, index)

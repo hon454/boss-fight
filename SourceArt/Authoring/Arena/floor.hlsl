@@ -70,12 +70,12 @@ float3 nw = float3(0, 0, 1);
 foot = lerp(foot, 1, wall);
 #endif
 float3 c = lerp(sd, r_, on)*lerp(foot, 1, gr.g*few); c *= lerp(1, float3(.30, .25, .21), .80*f.sm(-H, .022, .085)); c *= lerp(1, float3(.56, .51, .47), .26*mc.b);
-c = lerp(dot(c, float3(.2126, .7152, .0722)), c, .85)*float3(.69, .645, .63);   // darker than the Blender scene, less yellow: the shade is blue (spec Q-047)
+c = lerp(dot(c, float3(.2126, .7152, .0722)), c, .85)*float3(.69, .645, .63);   // darker than the Blender scene, less yellow: the shade is blue (Q-047)
 float2 sl = lerp(ssand, srock+sg*few*1.1, on); float3 n = normalize(float3(-sl, 1));
 #if WALLS
 n = normalize(lerp(n, nw, wall*on));
 #endif
-// The sand that runs over the floor (spec Q-117). A little of it always drifts one way. A gust of the dragon's wind blows streaks of it outward: Wp is the
+// The sand that runs over the floor (Q-117). A little of it always drifts one way. A gust of the dragon's wind blows streaks of it outward: Wp is the
 // place in the world in cm, and the other names are those of wind_field.py. The streaks stand on the flow: round the origin of the gust they are counted in
 // turns, and twice as many from each doubling of the distance on, so they stay as wide. The sand fades with the wind from its height on, also where it is thickest.
 float sand = 0;

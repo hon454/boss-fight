@@ -7,7 +7,7 @@
   Build\Scripts (BossFight.FightBotTest); the first run compiles it. The test fails when the game crashes, when the bot
   gets stuck and when a fight is slower than the limits.
   The game gets its own user folder, so the settings and saves of the user stay as they are, and it plays no sound.
-  It holds the capture lock (G:\BossFightShared\Notes\RECORDING.lock) while the test runs.
+  It holds the capture lock (Notes\RECORDING.lock in the shared folder, BOSSFIGHT_SHARED) while the test runs.
 
   In the output folder
     result.txt                              The result and its reason, in one line.
@@ -81,7 +81,7 @@ if ($ExecCmds) { $argList += "-ExecCmds=`"$ExecCmds`"" }
 
 $locks = @(Get-BFRecordingLocks)
 if ($locks.Count -gt 0) { Exit-BF ('Another capture is running: {0}' -f "$(Get-Content -Raw $locks[0].FullName)".Trim()) 2 }
-$lock = Join-Path (Get-BFSharedRoot) 'Notes\RECORDING.lock'
+$lock = Get-BFRecordingLockPath
 $null = New-Item -ItemType Directory -Force $Out
 
 # cmd /s takes away the outer quotes and leaves the ones inside.

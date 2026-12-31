@@ -1,4 +1,4 @@
-# Makes the dragon flinch where it is hit (spec Q-061-dragon-hit-reaction-pose, ADR 0034): the data asset with the parts and their
+# Makes the dragon flinch where it is hit (Q-061, ADR 0034): the data asset with the parts and their
 # strength, the two nodes at the end of ABP_Dragon, and the reference in BP_Dragon. The nodes stand after the look-at rig, so the rig
 # never sees the flinch:
 #   look-at rig -> Local To Component -> BF Boss Flinch -> BF Boss Hold Feet -> Component To Local -> output pose
@@ -30,7 +30,7 @@ def chain(name, rotated, end, light, medium, body=0.0, sag=0.0, up=0.0, angle=8.
 
 
 # The strengths of the trial Q-058. The user chose 1.3 times them from the videos (2026-12-24), which strength_scale holds. The distances are
-# pushes, not what the measured bone moves: the table of the spec comes from these values.
+# pushes, not what the measured bone moves. The test's table of what the bones move comes from these values.
 # The belly, the tail and the wings would reach the trial's angle limits at 1.3 times the push, so their limits are 1.3 times the trial's.
 def chains():
     made = [chain('Head', ['Neck_01', 'Neck_02', 'Neck_03'], 'Head', 45.0, 90.0, body=0.10, up=0.6),

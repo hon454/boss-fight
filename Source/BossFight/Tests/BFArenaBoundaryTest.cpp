@@ -139,7 +139,7 @@ bool FBFArenaRoomTest::RunTest(const FString& Parameters)
 	return true;
 }
 
-// Spec Q-101 AC1 and R1: the boss walks where the arena is widest in front of it, past the player at a side.
+// Q-101: the boss walks where the arena is widest in front of it, past the player at a side.
 bool FBFArenaWalkDirectionTest::RunTest(const FString& Parameters)
 {
 	using namespace BFArenaBoundaryTestData;

@@ -155,7 +155,7 @@ namespace BFBossVoiceTestData
 
 bool FBFBossVoiceOrderTest::RunTest(const FString& Parameters)
 {
-	// From the weakest to the strongest (spec Q-094 AC2).
+	// From the weakest to the strongest (Q-094).
 	const EBFBossVoice Order[] = { EBFBossVoice::Idle, EBFBossVoice::Windup, EBFBossVoice::Strike, EBFBossVoice::Shout, EBFBossVoice::Roar, EBFBossVoice::Death };
 	for (int32 Starting = 0; Starting < UE_ARRAY_COUNT(Order); ++Starting)
 	{
@@ -234,7 +234,7 @@ bool FBFDragonVoiceAttackTest::RunTest(const FString& Parameters)
 
 	const FName Rush = TEXT("DA_Dragon_Attack_RushCombo");
 	const FName Dive = TEXT("DA_Dragon_Attack_DiveSlam");
-	// The attacks of the fire and the roar have voices of their own (spec Q-097).
+	// The attacks of the fire and the roar have voices of their own (Q-097).
 	const TMap<FName, TArray<FGameplayTag>> FireAndRoar = {
 		{ TEXT("DA_Dragon_Attack_Roar"), { BFGameplayTags::GameplayCue_Dragon_Voice_Roar_Battle } },
 		{ TEXT("DA_Dragon_Attack_RearingFireballs"), { BFGameplayTags::GameplayCue_Dragon_Voice_Roar_Rearing, BFGameplayTags::GameplayCue_Dragon_Voice_Fireball,
@@ -261,7 +261,7 @@ bool FBFDragonVoiceAttackTest::RunTest(const FString& Parameters)
 			}
 		}
 	};
-	// The cue stays on until the wave is over. The user heard a roar and a breath that stop before that as cut off (spec Q-097).
+	// The cue stays on until the wave is over. The user heard a roar and a breath that stop before that as cut off (Q-097).
 	const auto CheckDiesAwayByItself = [this](const FString& Name, const TArray<FSpan>& Voices, const FGameplayTag& Tag)
 	{
 		const FString Label = Name + TEXT(": ") + Tag.ToString();

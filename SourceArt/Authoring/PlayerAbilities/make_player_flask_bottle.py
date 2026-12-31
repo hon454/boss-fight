@@ -1,6 +1,6 @@
 # Models the dragon scale Flask bottle (Q-154) and bakes its textures. Run in Blender, outside the editor:
 #   blender -b --factory-startup -P SourceArt/Authoring/PlayerAbilities/make_player_flask_bottle.py -- [--size 2048] [--out <folder>]
-# Writes SM_Player_Flask.fbx and three textures to SourceArt/Generated/PlayerFlaskBottle. build_player_flask_bottle.py imports them.
+# Writes SM_Player_Flask.fbx and three textures to the generated sources (shared_sources.py). build_player_flask_bottle.py imports them.
 # The shape follows the concept picture the user chose, concept/front.png, and the pictures of its other sides made after
 # it (right, back, left). The outline of the body is read from the first row by row, the scales in front sit where they sit in it, and the
 # four are projected onto the glass. The hand is fitted to the bottle, not the bottle to the hand.
@@ -25,16 +25,19 @@ import sys
 import bpy
 import numpy as np
 
-ROOT = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', '..'))
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+import shared_sources
+
 ARGS = sys.argv[sys.argv.index('--') + 1:] if '--' in sys.argv else []
+CONCEPT_NAMES = ('front.png', 'right.png', 'back.png', 'left.png')
 
 
 def _arg(name, default):
     return ARGS[ARGS.index(name) + 1] if name in ARGS else default
 
 
-DATA = os.path.join(ROOT, 'SourceArt', 'Generated', 'PlayerFlaskBottle')
-OUT = _arg('--out', DATA)
+CONCEPTS = dict(zip(CONCEPT_NAMES, shared_sources.generated(['PlayerFlaskBottle/concept/' + name for name in CONCEPT_NAMES])))
+OUT = _arg('--out', shared_sources.generated_path('PlayerFlaskBottle'))
 SIZE = int(_arg('--size', '2048'))
 SEED = 154
 
@@ -138,7 +141,7 @@ def _blur2(a, sigma):
 
 def load_picture(name, tilt=0.0):
     """A picture in linear color, row 0 on top, turned upright, and its outline."""
-    im = bpy.data.images.load(os.path.join(DATA, 'concept', name))
+    im = bpy.data.images.load(CONCEPTS[name])
     im.colorspace_settings.name = 'Non-Color'
     w, h = im.size
     a = np.empty(w * h * 4, np.float32)

@@ -1,4 +1,4 @@
-# Builds the camera shake of the dragon's strikes on the ground (spec Q-054) in Content/_BossFight/Dragon: Cues/CS_Dragon_Impact. Four cues play it
+# Builds the camera shake of the dragon's strikes on the ground (Q-054) in Content/_BossFight/Dragon: Cues/CS_Dragon_Impact. Four cues play it
 # with their share and distances: GC_Dragon_ClawSlam and GC_Dragon_ClawSlamPress (build_dragon_slam_fx.py), GC_Dragon_RearingFireballsLanding
 # (build_dragon_landing_fx.py) and GC_Dragon_FireballExplosion (build_dragon_patterns.py). Run this script before those.
 # Run in the editor with Tools\Editor.ps1 python after the editor target is built:

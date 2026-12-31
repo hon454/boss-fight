@@ -1,0 +1,8 @@
+#!/bin/sh
+# Checks every commit that the upload adds (Tools/Check-PublicGuard.ps1).
+refs=$(cat)
+printf '%s\n' "$refs" | powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$(dirname "$0")/../Check-PublicGuard.ps1" -Push || exit 1
+
+# core.hooksPath turns off the hook that Git LFS put into .git/hooks. This does its work.
+command -v git-lfs >/dev/null 2>&1 || exit 0
+printf '%s\n' "$refs" | git lfs pre-push "$@"
