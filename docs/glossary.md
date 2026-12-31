@@ -200,7 +200,8 @@
 | `GameplayCue.Dragon.Footfall.Light` | 드래곤이 걷거나 제자리에서 돌 때, 자세를 바꾸려고 발을 옮길 때 발마다 나는 옅은 먼지와 발소리 큐. 발 하나에 하나씩, 그 발 아래의 바닥에서 한 번 실행한다 |
 | `GameplayCue.Dragon.Footfall.Awaken` | 깨어난 드래곤이 일어서며 발을 디딜 때의 먼지와 발소리 큐. 먼지는 `Light`와 같고, 소리는 인트로의 먼 카메라에서 들리도록 크다. 발 하나에 하나씩, 그 발 아래의 바닥에서 한 번 실행한다 |
 | `GameplayCue.Dragon.Swing.ForeLeft`, `ForeRight` | 드래곤의 왼 앞발과 오른 앞발이 할퀼 때의 바람 소리 큐. 소리가 나는 동안 켜져 있고 그 앞발을 따라간다. 앞발이 가장 빠른 때에 가장 크다 |
-| `GameplayCue.Dragon.Swing.Tail` | 꼬리를 휘두를 때의 바람 소리 큐. 소리가 나는 동안 켜져 있고 꼬리를 따라간다. 꼬리가 가장 빠른 때에 가장 크다 |
+| `GameplayCue.Dragon.Swing.Tail` | 이중 꼬리 휘두르기 첫 타의 바람 소리 큐. 소리가 나는 동안 켜져 있고 꼬리를 따라간다 |
+| `GameplayCue.Dragon.Swing.TailSweep` | 이중 꼬리 휘두르기 둘째 타의 소리 큐. 바람 소리에 꼬리가 바닥을 끄는 소리가 이어진다. 소리가 나는 동안 켜져 있고 꼬리를 따라간다 |
 | `GameplayCue.Dragon.Bite` | 물기 소리 큐. 맞지 않아도 난다. 턱이 닫힐 때 깨무는 소리가 난다 |
 | `GameplayCue.Dragon.Voice.Idle.*` | 드래곤이 공격하지 않을 때 내는 그르렁과 숨소리 큐. 변주마다 하나다. 소리가 나는 동안 켜져 있고 머리를 따라간다 |
 | `GameplayCue.Dragon.Voice.Sleep.Inhale`, `Exhale` | 잠자는 드래곤의 들숨과 날숨 소리 큐. 가슴이 오르는 동안과 내려가는 동안에 맞춰 켜져 있다 |

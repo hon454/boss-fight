@@ -8,7 +8,7 @@
 #   g = {}; exec(open(PATH, encoding='utf-8').read(), g); await g['build'](call_tool)
 # After a clip changes, run g['swings'](), g['mouths']() and g['bodies'](): they measure the clips again. g['check'](), g['check_voices']() and
 # g['check_bodies']() only compare the montages with the clips. await g['voice'](call_tool) builds the voice alone, and with names only those voices
-# and the montages that hold them. await g['body'](call_tool) builds the sounds of the jump and of the rearing alone, and
+# and the montages that hold them. await g['tail'](call_tool) builds the sounds of the double tail swipe alone. await g['body'](call_tool) builds the sounds of the jump and of the rearing alone, and
 # await g['awakening'](call_tool) those of the awakening: its steps and its rearing.
 import importlib
 import math
@@ -47,8 +47,10 @@ SOUNDS = {
     # below its roar (Q-106). It is 'far', so it is not louder for a player who stands closer when no intro comes before the fight.
     'Footstep/MS_Dragon_FootstepAwaken': {'waves': STEPS, 'gain': 0.95, 'pitch': 0.0, 'stray': 0.3, 'far': True},
     'Swing/MS_Dragon_ClawSwing': {'waves': CLAWS, 'gain': 0.46, 'pitch': 0.0, 'stray': 0.3, 'far': True},
-    # Its loudest moment comes a second after its start, so a larger change of pitch would move it off the tail.
-    'Swing/MS_Dragon_TailSwing': {'waves': ['SW_Dragon_TailSwing'], 'gain': 0.62, 'pitch': 0.0, 'stray': 0.3, 'far': True},
+    # The first and the second swing of the double tail swipe (Q-157, make_tail_swipes.py beside the waves). The second one drags over the floor.
+    # The gains are the levels at which the user chose them.
+    'Swing/MS_Dragon_TailSwing': {'waves': ['SW_Dragon_TailSwipe'], 'gain': 0.422, 'pitch': 0.0, 'stray': 0.3, 'far': True},
+    'Swing/MS_Dragon_TailSweep': {'waves': ['SW_Dragon_TailSweep'], 'gain': 0.752, 'pitch': 0.0, 'stray': 0.3, 'far': True},
     'Swing/MS_Dragon_Bite': {'waves': ['SW_Dragon_Bite'], 'gain': 0.62, 'pitch': 0.0, 'stray': 0.7, 'far': True},
     'Fire/MS_Dragon_Breath': {'waves': ['SW_Dragon_Breath'], 'gain': 0.85, 'pitch': 0.0, 'stray': 0.3, 'far': False, 'loop': (66240, 119040)},
     'Fire/MS_Dragon_FireballLaunch': {'waves': ['SW_Dragon_FireballLaunch'], 'gain': 0.40, 'pitch': 0.0, 'stray': 0.7, 'far': True},
@@ -73,7 +75,10 @@ FADE = 0.12
 CUES = {
     'ClawSwingLeft': {'tag': 'GameplayCue.Dragon.Swing.ForeLeft', 'sound': 'Swing/MS_Dragon_ClawSwing', 'bone': 'MetaCarpals_l', 'lead': 0.285, 'seconds': 0.68},
     'ClawSwingRight': {'tag': 'GameplayCue.Dragon.Swing.ForeRight', 'sound': 'Swing/MS_Dragon_ClawSwing', 'bone': 'MetaCarpals_r', 'lead': 0.285, 'seconds': 0.68},
-    'TailSwing': {'tag': 'GameplayCue.Dragon.Swing.Tail', 'sound': 'Swing/MS_Dragon_TailSwing', 'bone': 'Tail_07', 'rides': 'Tail_02', 'lead': 1.005, 'seconds': 1.2},
+    # The leads of the tail are the places in the waves that the user chose in the video, not their loudest moments: the wind of the second swing
+    # is loudest 0.15 s before the tail is fastest, as it passes a player behind the dragon.
+    'TailSwing': {'tag': 'GameplayCue.Dragon.Swing.Tail', 'sound': 'Swing/MS_Dragon_TailSwing', 'bone': 'Tail_07', 'rides': 'Tail_02', 'lead': 0.488, 'seconds': 0.95},
+    'TailSweep': {'tag': 'GameplayCue.Dragon.Swing.TailSweep', 'sound': 'Swing/MS_Dragon_TailSweep', 'bone': 'Tail_07', 'rides': 'Tail_02', 'lead': 0.611, 'seconds': 1.95},
     'Bite': {'tag': 'GameplayCue.Dragon.Bite', 'sound': 'Swing/MS_Dragon_Bite', 'bone': 'Head', 'lead': 0.17, 'seconds': 0.85},
     'TakeOff': {'tag': 'GameplayCue.Dragon.TakeOff', 'sound': 'Body/MS_Dragon_TakeOff', 'bone': 'Pelvis', 'lead': 0.403, 'seconds': 2.55},
     'RearUp': {'tag': 'GameplayCue.Dragon.RearUp', 'sound': 'Body/MS_Dragon_RearUp', 'bone': 'Spine_03', 'lead': 0.419, 'seconds': 2.05},
@@ -83,10 +88,10 @@ CUES = {
 }
 TRACK = 'Swing'
 # The sound of every hit window of an attack that swings or bites, in the order of time. The slams, the landings and the fire have cues of their own.
-LEFT, RIGHT, TAIL, BITE = 'ClawSwingLeft', 'ClawSwingRight', 'TailSwing', 'Bite'
+LEFT, RIGHT, TAIL, SWEEP, BITE = 'ClawSwingLeft', 'ClawSwingRight', 'TailSwing', 'TailSweep', 'Bite'
 SWINGS = {
     'AM_Dragon_RightClawSwipe': [RIGHT], 'AM_Dragon_LeftClawSwipe': [LEFT], 'AM_Dragon_TurnRightClawSwipe': [RIGHT], 'AM_Dragon_TurnLeftClawSwipe': [LEFT],
-    'AM_Dragon_RightClawAndBiteCombo': [RIGHT, BITE], 'AM_Dragon_RushCombo': [RIGHT, LEFT, RIGHT], 'AM_Dragon_TailSwipeDouble': [TAIL, TAIL],
+    'AM_Dragon_RightClawAndBiteCombo': [RIGHT, BITE], 'AM_Dragon_RushCombo': [RIGHT, LEFT, RIGHT], 'AM_Dragon_TailSwipeDouble': [TAIL, SWEEP],
 }
 # The fastest moment is looked for this long around the window.
 AROUND = 0.15
@@ -582,6 +587,20 @@ async def body(call_tool):
         _sound_cue(name, CUES[name]['tag'], CUES[name]['sound'], CUES[name]['bone'])
         sfx._save(EAL.load_asset('%s/GC_Dragon_%s' % (patterns.CUES, name)))
     return bodies()
+
+
+async def tail(call_tool):
+    """The sounds of the double tail swipe alone: the waves, the MetaSounds, the cues and their places."""
+    names = (TAIL, SWEEP)
+    sounds = {CUES[name]['sound']: SOUNDS[CUES[name]['sound']] for name in names}
+    shared_sources.generated(_sound_sources(sounds))
+    _release(['%s/GC_Dragon_%s' % (patterns.CUES, name) for name in names])
+    await assets(call_tool, sounds)
+    for name in names:
+        _sound_cue(name, CUES[name]['tag'], CUES[name]['sound'], CUES[name]['rides'])
+        sfx._save(EAL.load_asset('%s/GC_Dragon_%s' % (patterns.CUES, name)))
+    _fill_track(TRACK, [name for name, kinds in SWINGS.items() if TAIL in kinds], plan)
+    return check()
 
 
 async def awakening(call_tool):
