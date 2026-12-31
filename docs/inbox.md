@@ -113,7 +113,8 @@
 - 2026-12-31 | 공장장(Q-169 리뷰) | `Test-ContentTools.ps1`의 장면 AE에서 `Check-PublicGuard -Staged`를 부르는 두 호출에 `-Repo`가 없다. 테스트를 띄운 폴더의 저장소를 읽는다. 읽기만 하지만 가짜 세계의 저장소를 주는 것이 맞다
 - 2026-12-31 | 공장장(Q-169 리뷰) | `Test-ContentTools.ps1`의 장면 AE에서 LFS 폴더를 견주는 패턴이 경로를 `\S+`로 받는다. 경로에 공백이 있으면 도구가 맞아도 장면이 실패한다
 - 2026-12-31 | 공장장(공개 전 읽기) | `asset-provenance.md`의 경로 칸과 입력 칸이 저장소에서 뺀 `SourceArt/Generated/`를 가리킨다. 21행이 저장소에 없다고 알리지만 `assets.md`가 적은 자리(공유 폴더의 `Private/SourceArt/Generated/`)와 말이 다르다
-- 2026-12-31 | 공장장(공개 전 읽기) | `workspaces.md`가 세션 시작 훅이 `.mcp.json`의 포트를 견준다고 적는다. `Tools/SessionStart.ps1`에는 그 코드가 없다
-- 2026-12-31 | 공장장(공개 전 읽기) | `decision-questionnaire` 스킬이 `specs.md`의 "밸런스 값과 시청각 값" 절을 가리킨다. 그 절의 이름은 "값을 정하는 법"이다
 - 2026-12-31 | 공장장(공개 전 읽기) | `.gitignore`의 `/Content/Fab/`, `/Content/_Fab/`, `/Content/_BossFight/Scratch/` 규칙은 `Content`가 서브모듈이라 듣지 않는다. 같은 일은 Content 저장소의 `.gitignore`가 한다. 주석은 듣는 것처럼 적는다
-- 2026-12-31 | 공장장(공개 전 읽기) | `workspaces.md`의 공유 폴더 그림에 `ContentLfs`, `Private`, `Builds`가 없다. 브리프의 줄 이름도 한 곳에서 "작업 워크트리"로 다르게 적는다
+- 2026-12-31 | 공장장(PO-04 연습) | 패키징 로그에 경고가 하나 있다. `AM_Player_Flask`의 Branching Point 둘이 1.2초에서 겹친다. 전부터 있던 것이다
+- 2026-12-31 | 공장장(PO-04 전환) | `Set-ContentConfig.ps1 -NoReply`는 메인 저장소의 이메일만 넣는다. 새 작업 공간의 Content 복제본에는 손으로 넣었다. `workspaces.md`의 "새 작업 공간에 Content 받기" 4번이 이 일이다
+- 2026-12-31 | 공장장(PO-04 공개) | GitHub 저장소의 설명 칸이 비어 있고 이슈와 위키가 기본값으로 켜져 있다. 사용자가 정한다
+- 2026-12-31 | 공장장(PO-04 전환) | 솔루션 파일과 `Binaries`, `Intermediate`는 새 작업 공간으로 옮기지 않았다. IDE를 쓰려면 프로젝트 파일을 다시 만든다
