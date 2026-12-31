@@ -120,3 +120,7 @@
 - 2026-12-31 | 공장장(PO-04 전환) | 솔루션 파일과 `Binaries`, `Intermediate`는 새 작업 공간으로 옮기지 않았다. IDE를 쓰려면 프로젝트 파일을 다시 만든다
 - 2026-12-31 | 공장장(Q-172 보고) | `workspaces.md`의 공유 폴더 그림에 `References`가 없다
 - 2026-12-31 | Q-167 작업자와 리뷰 | `build_player_hud.py`를 통째로 돌리면 바꾸지 않은 에셋 9개(물약 텍스처 넷, `BP_GameMode`, `BP_HUD`, `WBP_PlayerHUD`, `M_UI_LockOnReticle`, `MI_UI_PlayerStaminaFill`)가 다시 저장된다. 물약 텍스처는 임포트 기록이 옛 경로라서다. 한 번 다시 임포트해 커밋하면 줄어든다
+- 2026-12-31 | Q-158 리뷰 | `build_dragon_debris_fx.py`의 속도, 각도, 크기를 바꾸면 `build_dragon_debris_sounds.py`를 다시 돌려야 한다. 이 말이 앞 스크립트에는 없고, 어긋나도 테스트가 알리지 않는다
+- 2026-12-31 | Q-158 리뷰 | `build_dragon_debris_sounds.py`는 거리 감쇠 에셋이 없어도 그대로 저장한다. 없으면 멈추게 한다
+- 2026-12-31 | Q-158 리뷰 | 드래곤 소리를 빈 상태에서 다시 만들면 `build_dragon_sounds.py`와 `build_dragon_debris_sounds.py`가 서로의 에셋을 기다려 둘 다 멈춘다. 처음 만드는 순서를 적는다. 에셋이 있는 상태에서 뒤의 것을 다시 돌리는 일도 시험하지 않았다
+- 2026-12-31 | Q-158 작업자와 리뷰 | 화염구가 바닥에서 2.5m보다 높이 터지면 돌은 튀지 않지만 돌 소리는 난다. 날아간 플레이어가 공중에서 맞는 경우다. 게임에서 일어나는지는 보지 않았다
