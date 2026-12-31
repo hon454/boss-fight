@@ -25,7 +25,7 @@
   },
   "nextId": "Q-174",
   "items": [
-    {"id": "Q-167", "work": ["PO-04"], "title": "방패와 검 아이콘을 새 그림으로 바꾼다", "stage": "4-1", "status": "needs-human", "spec": ["context/specs/Q-167-shield-and-sword-icons.md"], "runIn": "worker", "worktree": "BossFightWorkTree1", "blockedBy": [], "note": "사용자가 시안 C를 골랐다(2026-12-31). 게임의 HUD에서 보고 판정한다. 사용자가 시작을 말했다(2026-12-31)"},
+    {"id": "Q-167", "work": ["PO-04"], "title": "방패와 검 아이콘을 새 그림으로 바꾼다", "stage": "4-1", "status": "needs-human", "spec": ["context/specs/Q-167-shield-and-sword-icons.md"], "runIn": "worker", "worktree": null, "blockedBy": [], "note": "사용자가 시안 C를 골랐다(2026-12-31). 게임의 HUD에서 보고 판정한다. 사용자가 시작을 말했다(2026-12-31)"},
     {"id": "Q-157", "work": ["AU-13"], "title": "이중 꼬리 휘두르기의 소리를 새로 만든다", "stage": "3-1", "status": "in-progress", "spec": ["context/specs/Q-157-tail-swipe-sound.md"], "runIn": "worker", "worktree": "BossFightWorkTree2", "blockedBy": [], "note": "사용자가 시작을 말했다(2026-12-31). 소리는 C로 골랐다. 게임에 넣고 영상으로 판정한다. 자료는 G:/BossFightShared/Clips/Dragon/TailSwipeDoubleGround/sound-item/HANDOFF.md"},
     {"id": "Q-158", "work": ["AU-14"], "title": "데브리 임팩트에 돌 소리를 넣는다", "stage": "3-1", "status": "approved", "spec": ["context/specs/Q-158-debris-stone-sound.md"], "runIn": "worker", "worktree": null, "blockedBy": [], "note": "사용자가 시작을 말했다(2026-12-31). 변형 23개를 골랐다. 게임에 넣고 영상으로 판정한다. 자료는 G:/BossFightShared/Sfx/DebrisStone/HANDOFF.md"},
     {"id": "Q-166", "work": ["PF-02"], "title": "1440p 성능을 다시 잰다", "stage": "4-1", "status": "blocked", "spec": ["context/specs/Q-166-measure-performance.md"], "runIn": "session", "worktree": null, "blockedBy": ["Q-167", "Q-157", "Q-158"], "note": "사용자가 시작을 말했다(2026-12-31). 앞의 셋이 들어간 main을 잰다. PC를 2시간 15분쯤 비울 때를 사용자에게 묻는다. 측정 코드와 실행 순서는 준비해 두었다"},
