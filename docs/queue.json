@@ -25,7 +25,6 @@
   },
   "nextId": "Q-173",
   "items": [
-    {"id": "Q-172", "work": ["PO-04"], "title": "수신함의 문서 어긋남 셋을 고치고 메인 저장소의 원격을 적는다", "stage": "4-1", "status": "in-progress", "spec": ["context/specs/Q-172-doc-mismatches-and-main-remote.md"], "runIn": "worker", "worktree": "BossFightWorkTree1", "blockedBy": [], "note": "문서만 고친다. 작업 저장소를 바꾼 뒤의 첫 일감이다"},
     {"id": "Q-167", "work": ["PO-04"], "title": "방패와 검 아이콘을 새 그림으로 바꾼다", "stage": "4-1", "status": "paused", "spec": ["context/specs/Q-167-shield-and-sword-icons.md"], "runIn": "worker", "worktree": null, "blockedBy": [], "note": "사용자가 시안 C를 골랐다(2026-12-31). 게임의 HUD에서 보고 판정한다. 공개 저장소를 만든 뒤에 시작한다(사용자, 2026-12-31)"},
     {"id": "Q-157", "work": ["AU-13"], "title": "이중 꼬리 휘두르기의 소리를 새로 만든다", "stage": "3-1", "status": "paused", "spec": ["context/specs/Q-157-tail-swipe-sound.md"], "runIn": "worker", "worktree": null, "blockedBy": [], "note": "사용자가 다시 말할 때 시작한다(2026-12-30). 자료와 할 일은 G:/BossFightShared/Clips/Dragon/TailSwipeDoubleGround/sound-item/HANDOFF.md. 그때까지 게임은 옛 꼬리 소리를 쓴다"},
     {"id": "Q-158", "work": ["AU-14"], "title": "데브리 임팩트에 돌 소리를 넣는다", "stage": "3-1", "status": "paused", "spec": ["context/specs/Q-158-debris-stone-sound.md"], "runIn": "worker", "worktree": null, "blockedBy": [], "note": "사용자가 다시 말할 때 시작한다(2026-12-30). 자료와 할 일은 G:/BossFightShared/Sfx/DebrisStone/HANDOFF.md. 그때까지 데브리는 지금 충격음만 난다"},
