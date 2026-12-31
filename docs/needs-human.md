@@ -82,7 +82,6 @@
 - 2026-12-30 | Q-155 | 이중 꼬리(v35)를 게임에서 본다. 둘째 타의 도약과 착지, 첫 타의 오른 뒷발, 발 둘레의 돌, 피하기 쉬운지. 병합은 승인했고 모습은 아직 판정하지 않았다 | `8814dd01` | `G:/BossFightShared/Clips/Dragon/TailSwipeDoubleGround/game-compare/v35/Q-155_v34_vs_v35_stones.mp4`
 
 ## 결정
-- 2026-12-31 | Q-157 | 이중 꼬리의 새 소리를 듣고 넣을지, 고칠지, 물릴지 정한다 | `afc460c` | `context/judge/Q-157_now_vs_new.mp4`
 
 
 ## 승인
