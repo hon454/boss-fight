@@ -3,7 +3,8 @@
 # impact until the slide ends.
 # Run in the editor with Tools\Editor.ps1 python after the editor target is built:
 #   g = {}; exec(open(PATH, encoding='utf-8').read(), g); await g['build'](call_tool)
-# The cue also plays the sound of the impact (build_dragon_sounds.py) and throws the stone debris of build_dragon_debris_fx.py: run that script first.
+# The cue also plays the sound of the impact (build_dragon_sounds.py) and throws the stone debris of build_dragon_debris_fx.py with the sound of
+# build_dragon_debris_sounds.py: run those scripts first.
 # A rerun fills the same assets again. The ring of the impact is the landing's (build_dragon_landing_fx.py). The materials are copies of the
 # roar's dust that go thin in front of the camera (Q-135): FX/M_Dragon_DiveSlamDust and FX/M_Dragon_DiveSlamDustStreak.
 import importlib
@@ -107,8 +108,9 @@ def cue():
         patterns.looping(notify, ','.join(patterns.particle(path, 'Root', True) for path in (roar.FX + '/' + SYSTEM, DEBRIS)), {'Ahead0': DEBRIS_AHEAD, 'Ahead1': DEBRIS_AHEAD}, rotation=unreal.Rotator(0, 0, 0))
         notify.set_editor_property('start_ahead_parameter', 'Ahead')
         impact = unreal.GameplayCueNotify_BurstEffects()
-        impact.import_text('(BurstSounds=(%s),BurstCameraShake=(CameraShake="%s.%s_C",ShakeScale=1.0,bPlayInWorld=True,WorldInnerRadius=%f,WorldOuterRadius=%f,WorldFalloffExponent=1.0))' % (
-            patterns.sound('Slam/MS_Dragon_DiveSlam', 'Root'), patterns.CUES + '/' + SHAKE, SHAKE, *SHAKE_RADII))
+        # The sound of the stones stays where the dragon struck, as they do.
+        impact.import_text('(BurstSounds=(%s,%s),BurstCameraShake=(CameraShake="%s.%s_C",ShakeScale=1.0,bPlayInWorld=True,WorldInnerRadius=%f,WorldOuterRadius=%f,WorldFalloffExponent=1.0))' % (
+            patterns.sound('Slam/MS_Dragon_DiveSlam', 'Root'), patterns.sound('Debris/MS_Dragon_DebrisDive'), patterns.CUES + '/' + SHAKE, SHAKE, *SHAKE_RADII))
         notify.set_editor_property('application_effects', impact)
 
     blueprint = patterns.cue_notify(CUE, unreal.BFGameplayCueNotify_Looping, patterns.DIVE_CUE, fill)

@@ -1050,6 +1050,8 @@ def flame_cue(name):
 #   (FIRE_EXPLOSION_RADIUS; scale 3 for the 400 cm blast of the lobbed fireball before 2026-12-17). The stone debris under it: build_dragon_debris_fx.py.
 EXPLOSION = '/Game/_ThirdParty/DarkSoulsFX/FX/Explosion/NS_Explosion_Fire_01'
 EXPLOSION_DEBRIS = '/Game/_BossFight/Dragon/FX/Debris/NS_Dragon_DebrisBlast'
+# The floor cracks with the explosion and its pieces come down after it (build_dragon_debris_sounds.py).
+EXPLOSION_STONES = ['Debris/MS_Dragon_DebrisBlastCrack', 'Debris/MS_Dragon_DebrisBlastFall']
 FIREBALL = '/Game/_BossFight/Dragon/FX/NS_Dragon_Fireball'
 FIREBALL_LAUNCH = '/Game/_BossFight/Dragon/FX/NS_Dragon_FireballLaunch'
 EXPLOSION_SCALE = 2.0
@@ -1115,7 +1117,7 @@ def cues():
             c.set_editor_property('burst_effects', effects)
         return fill
     cue_notify('GC_Dragon_FireballExplosion', unreal.BFGameplayCueNotify_FloorMark, 'GameplayCue.Dragon.FireballExplosion',
-               burst(particle(EXPLOSION, scale=EXPLOSION_SCALE) + ',' + particle(EXPLOSION_DEBRIS), sound('Fire/MS_Dragon_FireballExplosion'), impact_shake(1.0, EXPLOSION_SHAKE_RADII)))
+               burst(particle(EXPLOSION, scale=EXPLOSION_SCALE) + ',' + particle(EXPLOSION_DEBRIS), ','.join(sound(name) for name in ['Fire/MS_Dragon_FireballExplosion', *EXPLOSION_STONES]), impact_shake(1.0, EXPLOSION_SHAKE_RADII)))
     # The fire at the mouth starts where the ball leaves, facing its way, and then rides the bone it left from.
     cue_notify('GC_Dragon_FireballLaunch', unreal.GameplayCueNotify_Burst, 'GameplayCue.Dragon.FireballLaunch',
                burst(particle(FIREBALL_LAUNCH, FIRE_MOUTH['lower_jaw_bone'], True, rule='KeepWorld'), sound('Fire/MS_Dragon_FireballLaunch')))

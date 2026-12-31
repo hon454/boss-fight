@@ -188,13 +188,17 @@ bool FBFDragonClawSlamCueTest::RunTest(const FString& Parameters)
 			return false;
 		}
 		const TArray<const USoundBase*> Sounds = BFTestCues::ReadSounds(*FindFProperty<FStructProperty>(CueClass, TEXT("BurstEffects"))->ContainerPtrToValuePtr<FGameplayCueNotify_BurstEffects>(CueClass->GetDefaultObject()));
-		if (TestEqual(FString::Printf(TEXT("%s has one sound"), CuePath), Sounds.Num(), 1) && TestNotNull(TEXT("The sound loads"), Sounds[0]))
+		TestEqual(FString::Printf(TEXT("%s sounds of the strike and of the stones that it throws"), CuePath), Sounds.Num(), 2);
+		for (const USoundBase* const Sound : Sounds)
 		{
-			TestNotNull(FString::Printf(TEXT("%s fades with the distance"), *Sounds[0]->GetName()), Sounds[0]->AttenuationSettings.Get());
-			StrikeSounds.AddUnique(Sounds[0]);
+			if (TestNotNull(FString::Printf(TEXT("A sound of %s loads"), CuePath), Sound))
+			{
+				TestNotNull(FString::Printf(TEXT("%s fades with the distance"), *Sound->GetName()), Sound->AttenuationSettings.Get());
+				StrikeSounds.AddUnique(Sound);
+			}
 		}
 	}
-	TestEqual(TEXT("Each strike has its own sound"), StrikeSounds.Num(), 2);
+	TestEqual(TEXT("Each strike has its own two sounds"), StrikeSounds.Num(), 4);
 
 	const FGameplayTag Tags[] = { BFGameplayTags::GameplayCue_Dragon_ClawSlam, BFGameplayTags::GameplayCue_Dragon_ClawSlamPress };
 	for (const FSide& Side : Sides)

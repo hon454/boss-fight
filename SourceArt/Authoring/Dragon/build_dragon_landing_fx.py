@@ -4,7 +4,8 @@
 # Run in the editor with Tools\Editor.ps1 python after the editor target is built:
 #   g = {}; exec(open(PATH, encoding='utf-8').read(), g); await g['build'](call_tool)
 # A rerun fills the same assets again. The materials and the Niagara helpers are those of the roar's dust (build_dragon_roar_fx.py).
-# The cue also throws the stone debris of build_dragon_debris_fx.py (run that script first), plays the sound of the claw slam (HitSounds/build_hit_sounds.py) and shakes the camera with the shake of build_dragon_impact_shake.py.
+# The cue also throws the stone debris of build_dragon_debris_fx.py with the sound of build_dragon_debris_sounds.py (run those scripts first), plays the
+# sound of the claw slam (HitSounds/build_hit_sounds.py) and shakes the camera with the shake of build_dragon_impact_shake.py.
 import importlib
 import sys
 
@@ -114,9 +115,9 @@ def cue():
     notify.set_editor_property('gameplay_cue_tag', patterns.tag_of(patterns.LAND_WAVE_CUE))
     # The debris is one of the looping effects because only those get numbers from the cue. It lives on after the cue.
     patterns.looping(notify, ','.join(patterns.particle(path, 'Root', True) for path in (roar.FX + '/' + SYSTEM, DEBRIS)), DEBRIS_VALUES, rotation=unreal.Rotator(0, 0, 0))
-    # The sound is the claw slam's, from the forepaw that comes down last.
+    # The sound is the claw slam's, from the forepaw that comes down last. That of the stones stays where the dragon landed, as they do.
     landing = unreal.GameplayCueNotify_BurstEffects()
-    landing.import_text('(BurstSounds=(%s),%s)' % (patterns.sound('Slam/SW_Dragon_ClawSlam', 'MetaCarpals_r'), patterns.impact_shake(1.0, SHAKE_RADII)))
+    landing.import_text('(BurstSounds=(%s,%s),%s)' % (patterns.sound('Slam/SW_Dragon_ClawSlam', 'MetaCarpals_r'), patterns.sound('Debris/MS_Dragon_DebrisLanding'), patterns.impact_shake(1.0, SHAKE_RADII)))
     notify.set_editor_property('application_effects', landing)
     unreal.BlueprintEditorLibrary.compile_blueprint(blueprint)
     return unreal.EditorAssetLibrary.save_loaded_asset(blueprint, False)
