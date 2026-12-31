@@ -25,7 +25,8 @@
   undone there. Z an item with nothing left to land, a merge record written again by hand, and paths with spaces.
   AA the merge record is lost and the merge is undone all the same. AB an undone item is released and its branch is made
   again, and a branch that was merged with -KeepBranch goes on. AC a message that the public guard refuses. AD a branch that
-  adds what the public guard refuses, and an address that it refuses.
+  adds what the public guard refuses, and an address that it refuses. AE without BOSSFIGHT_SHARED the tools use
+  BossFightShared beside the workspace.
 
   Prints "ok" or "FAIL" for each check and one line for each scene. Exit 0 when all pass, 1 otherwise.
   It deletes only -Root (default <repository>\context\out\content-tools-test), and only when this script made that folder.
@@ -219,13 +220,13 @@ static class Fake {
     if ($LASTEXITCODE -ne 0) { throw "The fake editor did not compile: $text" }
 }
 
-function New-World([string]$Name, [switch]$Plain) {
+function New-World([string]$Name, [switch]$Plain, [string]$SharedName = 'Shared') {
     # Sets $main, $wt1, $wt2, $shared and $message for one scene.
     $world = Join-Path $Root $Name
     $script:main = Join-Path $world 'BossFight'
     $script:wt1 = Join-Path $world 'BossFightWorkTree1'
     $script:wt2 = Join-Path $world 'BossFightWorkTree2'
-    $script:shared = Join-Path $world 'Shared'
+    $script:shared = Join-Path $world $SharedName
     $script:message = Join-Path $world 'message.txt'
     $env:BOSSFIGHT_SHARED = $script:shared
     Write-Text $script:message "feat(test): merge a fake item`n`n- fake`n"
@@ -1594,7 +1595,58 @@ function Scene-AD {
     Test-Landed 'after Q-001'
 }
 
-$scenes = @('A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J', 'K', 'L', 'M', 'N', 'O', 'P', 'Q', 'R', 'S', 'T', 'U', 'V', 'W', 'X', 'Y', 'Z', 'AA', 'AB', 'AC', 'AD')
+function Scene-AE {
+    New-World 'AE' -SharedName 'BossFightShared'
+    $world = Split-Path $main -Parent
+    $show = Join-Path $world 'show.ps1'
+    Write-Text $show ". `$args[0]`nGet-BFSharedRoot`n"
+    $other = Join-Path $world 'Other'
+    try {
+        $env:BOSSFIGHT_SHARED = $other
+        Check 'with BOSSFIGHT_SHARED the shared folder is that value' ((& $hostExe -NoProfile -ExecutionPolicy Bypass -File $show "$main\Tools\lib\BossFightTools.ps1") -ceq $other)
+        Set-EnvValue 'BOSSFIGHT_SHARED' $null
+        $wrong = @()
+        foreach ($from in $Root, $wt1) {
+            Push-Location -LiteralPath $from
+            try {
+                foreach ($w in $main, $wt1, $wt2) {
+                    $value = & $hostExe -NoProfile -ExecutionPolicy Bypass -File $show "$w\Tools\lib\BossFightTools.ps1"
+                    if ($value -cne $shared) { $wrong += "$w from $from`: $value" }
+                }
+            } finally { Pop-Location }
+        }
+        Check 'without it the shared folder is beside the workspace, from any current folder' ($wrong.Count -eq 0) ($wrong -join "`n")
+        # A wrong default can name a real folder. No tool runs with it.
+        if ($wrong.Count -gt 0) { return }
+
+        Write-GuardList
+        Expect 'the LFS folder of Content is the shared one' (Tool 'Check-Content' @('-Workspace', $wt1)) 0 'lfs\.storage  \S+/BossFightShared/ContentLfs' 'Set-ContentConfig'
+        Expect 'Q-001 is assigned' (Assign 'Q-001') 0
+        Save-AssetCommit $wt1 'Item1\A.uasset' 'a1'
+        Expect 'Q-001 passes its tests' (RunTests 'BossFightWorkTree1') 0
+        $text = Read-BFUtf8 $message
+        Write-Text $message ($text + "- like $guardWord`n")
+        Expect 'the guard reads the lists there' (Merge 'Q-001') 2 'the commit message, line 4: it holds the word of line 1 of words\.txt' $guardWord
+        Write-Text $message $text
+        Expect 'Q-001 is merged' (Merge 'Q-001') 0
+        Test-Landed 'after Q-001'
+
+        Expect 'the hooks are set' (Tool 'Set-ContentConfig' @('-Hooks')) 0
+        $before = Rev $wt1
+        Write-Text "$wt1\Source\Fake.cpp" "// like $guardWord`n"
+        $null = G $wt1 @('commit', '-q', '-a', '-m', 'a blocked word') -AllowFail
+        Check 'a hook that Git runs reads the lists there too' ($global:BFLastGitExit -ne 0 -and (Rev $wt1) -eq $before)
+
+        Rename-Item -LiteralPath $shared -NewName 'Away'
+        $default = Tool 'Check-PublicGuard' @('-Staged')
+        $env:BOSSFIGHT_SHARED = $other
+        $given = Tool 'Check-PublicGuard' @('-Staged')
+        Check 'when the folder is missing, the guard says the same as for a missing folder in BOSSFIGHT_SHARED' ($default.Code -eq $given.Code -and $default.Text.Replace($shared, $other) -ceq $given.Text) "$($default.Code) $($default.Text)`n$($given.Code) $($given.Text)"
+        Check 'and it makes neither folder' (-not (Test-Path -LiteralPath $shared) -and -not (Test-Path -LiteralPath $other))
+    } finally { $env:BOSSFIGHT_SHARED = $shared }
+}
+
+$scenes = @('A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J', 'K', 'L', 'M', 'N', 'O', 'P', 'Q', 'R', 'S', 'T', 'U', 'V', 'W', 'X', 'Y', 'Z', 'AA', 'AB', 'AC', 'AD', 'AE')
 if ($Scene) { $scenes = @($Scene.ToUpperInvariant() -split '[, ]+' | Where-Object { $_ }) }
 
 # The worlds must not see the user's git settings or the environment of a surrounding git or session.

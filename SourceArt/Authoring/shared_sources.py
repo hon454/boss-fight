@@ -1,12 +1,14 @@
 # Finds the source files that the build scripts read from outside the repository: clips, sounds and pictures that are not published.
 # Plain Python without the unreal module, so that scripts run in the editor, in Blender and in system Python all use it.
-# The shared folder is the environment variable BOSSFIGHT_SHARED. It is read at every call, so a running editor sees a change in os.environ.
+# The shared folder is the environment variable BOSSFIGHT_SHARED, or BossFightShared beside the workspace that holds this file.
+# The variable is read at every call, so a running editor sees a change in os.environ.
 #   path = shared(['Clips/Dragon/RushCombo/fbx/AS_Dragon_RushCombo_v11A.fbx'])[0]
 #   paths = generated(['MenuSounds/SW_UI_Menu_Open.wav', 'MenuSounds/SW_UI_Menu_Move.wav'])
 # A script asks for all of its files before it changes the first asset. Missing files stop it with one error that names them all.
 import os
 
-DEFAULT_SHARED_ROOT = 'G:/BossFightShared'
+# <workspace>/SourceArt/Authoring, and then beside the workspace. The same default is in Tools/lib/BossFightTools.ps1.
+DEFAULT_SHARED_ROOT = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), '../../../BossFightShared'))
 # The sources that the project's own tools and generative AI made, a folder for each asset.
 GENERATED = 'Private/SourceArt/Generated/'
 

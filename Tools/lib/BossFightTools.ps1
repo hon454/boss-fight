@@ -5,7 +5,7 @@
 # Layout rules (docs/developing/workspaces.md):
 #   <Main>              main workspace, always on main, editor port 8000
 #   <Main>WorkTree<N>   work worktree N, editor port 8000 + N
-#   <Shared>            shared folder outside the repository: BOSSFIGHT_SHARED, or the default of Get-BFSharedRoot
+#   <Shared>            shared folder outside the repository: BOSSFIGHT_SHARED, or BossFightShared beside the workspace
 
 Set-StrictMode -Version 2.0
 
@@ -29,8 +29,10 @@ $script:BFWord = @{
 }
 
 function Get-BFSharedRoot {
+    # The default comes from where this file is, not from the current folder: <workspace>\Tools\lib, and then beside the workspace.
+    # The same default is in SourceArt/Authoring/shared_sources.py.
     if ($env:BOSSFIGHT_SHARED) { return $env:BOSSFIGHT_SHARED }
-    return 'G:\BossFightShared'
+    return [System.IO.Path]::GetFullPath("$PSScriptRoot\..\..\..\BossFightShared")
 }
 
 function ConvertTo-BFPath([string]$Path) {
