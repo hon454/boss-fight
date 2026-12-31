@@ -8,7 +8,7 @@
   set with the real Set-ContentConfig.ps1, so every commit and every push below goes through Git and the real hooks.
   The real workspaces, the real lists and the user's Git settings are not touched.
 
-  The groups: Setup, Commit, Picture, Message, Address, Upload, UploadAddress, Content, Lists, Page, Tree, SessionStart.
+  The groups: Setup, Commit, Picture, Message, Address, Upload, UploadAddress, Content, Lists, Page, Tree, Utf8Console, SessionStart.
   The made-up words are put together from parts, so that this file does not hold them.
 
   Prints "ok" or "FAIL" for each check. Exit 0 when all pass, 1 otherwise.
@@ -31,11 +31,12 @@ $marker = Join-Path $Root '.made-by-test-publicguard'
 $hostExe = (Get-Process -Id $PID).Path
 $script:failures = 0
 $script:checks = 0
+$script:utf8Console = $false
 
 # The made-up list.
 $word = 'zor' + 'blax'
 $korean = [regex]::Unescape('\uBD80\uC5C9\uB3C4\uAE68\uBE44')
-$setting = 'Security' + 'Token'   # A real name of an engine setting, blocked with and without a value.
+$setting = 'Wimble' + 'Latch'   # A made-up engine setting, blocked with and without a value.
 $madeKey = 'plim' + 'key='
 $allowed = $word + '-harbor'
 $good = '1234567+guard-test@users.noreply.github.com'
@@ -59,8 +60,17 @@ function Write-Bytes([string]$Path, [byte[]]$Bytes) {
     $null = New-Item -ItemType Directory -Force -Path (Split-Path $Path -Parent)
     [System.IO.File]::WriteAllBytes($Path, $Bytes)
 }
+function Run-InUtf8Console([string]$Exe, [string[]]$Arguments) {
+    # The same as Run, in a hidden console of its own whose input and output are UTF-8 (code page 65001). The console of this
+    # script stays as it is.
+    $file = Join-Path $Root 'console.txt'
+    $line = (@($Exe) + $Arguments | ForEach-Object { '"' + $_ + '"' }) -join ' '
+    $p = Start-Process -FilePath $env:ComSpec -ArgumentList ('/d /s /c "chcp 65001 >nul & {0} >"{1}" 2>&1"' -f $line, $file) -WindowStyle Hidden -Wait -PassThru
+    return [pscustomobject]@{ Code = $p.ExitCode; Text = ((Read-BFUtf8 $file) -replace "`r", '').TrimEnd("`n") }
+}
 function Run([string]$Exe, [string[]]$Arguments) {
     # Exit code and all output of a program, as one text.
+    if ($script:utf8Console) { return (Run-InUtf8Console $Exe $Arguments) }
     $prev = $ErrorActionPreference
     $encoding = [Console]::OutputEncoding
     try {
@@ -111,11 +121,11 @@ function Test-Push([string]$What, [bool]$Pass, [string]$Pattern, [string]$Remote
     Check "$What $state" (($moved -eq $Pass) -and (($r.Code -eq 0) -eq $Pass) -and $r.Text -match $Pattern) ("exit $($r.Code), wanted /$Pattern/`n" + $r.Text)
     if (-not $Pass) { Test-Private $What $r }
 }
-function New-Commit([string]$Parent, [string]$File, [string]$Text, [string]$Message = 'test: a commit', [string]$Author = $good, [string]$Committer = $good) {
-    # A commit beside the branches, made without the hooks. Without a parent it is a first commit. Returns its hash.
+function New-Commit([string]$Parent, [string]$File, $Data, [string]$Message = 'test: a commit', [string]$Author = $good, [string]$Committer = $good) {
+    # A commit beside the branches, made without the hooks. $Data is a text or bytes. Without a parent it is a first commit. Returns its hash.
     $null = G $main @('checkout', '-q', '--detach', $(if ($Parent) { $Parent } else { 'main' }))
     if (-not $Parent) { $null = G $main @('checkout', '-q', '--orphan', 'first') }
-    Write-Text (Join-Path $main $File) $Text
+    if ($Data -is [byte[]]) { Write-Bytes (Join-Path $main $File) $Data } else { Write-Text (Join-Path $main $File) $Data }
     $null = G $main @('add', '-A')
     $env:GIT_AUTHOR_EMAIL = $Author; $env:GIT_COMMITTER_EMAIL = $Committer
     try { $null = G $main @('commit', '-q', '-m', $Message) } finally { $env:GIT_AUTHOR_EMAIL = $null; $env:GIT_COMMITTER_EMAIL = $null }
@@ -369,6 +379,28 @@ try {
     Write-Text $messageFile "docs: $korean`n"
     $r = Tool 'Check-PublicGuard' @('-Repo', $main, '-MessageFile', $messageFile)
     Check 'a message file with the Korean word is blocked' ($r.Code -eq 1 -and $r.Text -match 'line 1: it holds the word of line 4 ') $r.Text
+
+    Write-Host 'Utf8Console'
+    # The hooks run Windows PowerShell. In such a console it puts a byte order mark into the input of the programs that it starts.
+    $withAddress = New-Png (New-Chunk 'tEXt' (Get-Ascii "Author`0$bad"))
+    $picture = New-Commit $next 'docs\a.png' (New-Png)
+    $film = New-Commit $picture 'docs\a.mp4' ([byte[]](0, 0, 0, 1))
+    $named = New-Commit $film 'docs\b.png' $withAddress
+    $checkTree = { param([string]$Commit) Run 'powershell.exe' @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "$main\Tools\Check-PublicGuard.ps1", '-Repo', $main, '-Tree', $Commit) }
+    $script:utf8Console = $true
+    try {
+        $r = Run 'powershell.exe' @('-NoProfile', '-Command', '[Console]::InputEncoding.GetPreamble().Length')
+        Check 'Windows PowerShell sees an input encoding with a byte order mark' ($r.Text -eq '3') $r.Text
+        Test-Commit 'a real .png and an .mp4' $true '^(?s:(?!Public guard).)*$' { Write-Bytes "$main\docs\a.png" (New-Png); Write-Bytes "$main\docs\a.mp4" ([byte[]](0, 0, 0, 1)) }
+        Test-Commit 'a .png with an e-mail address' $false 'metadata holds an e-mail address' { Write-Bytes "$main\docs\a.png" $withAddress }
+        Test-Push 'an upload with a .png and an .mp4' $true 'read 2 commit\(s\)' 'origin' $film 'refs/heads/main'
+        Test-Push 'an upload with a .png with an e-mail address' $false 'docs/b\.png: .*metadata holds an e-mail address' 'origin' $named 'refs/heads/main'
+        $r = & $checkTree $film
+        Check 'a tree with a .png and an .mp4 passes' ($r.Code -eq 0 -and -not $r.Text) $r.Text
+        $r = & $checkTree $named
+        Check 'a tree with a .png with an e-mail address is blocked' ($r.Code -eq 1 -and $r.Text -match 'docs/b\.png: .*metadata holds an e-mail address') $r.Text
+        Test-Private 'the tree check of a picture' $r
+    } finally { $script:utf8Console = $false }
 
     Write-Host 'SessionStart'
     $env:CLAUDE_PROJECT_DIR = $main

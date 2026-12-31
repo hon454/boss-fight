@@ -1,6 +1,6 @@
 """Bakes the textures of the arena: python bake_arena_textures.py <export folder>. Run export_arena_blend.py into the same folder first.
 
-The sources, Models/DesertArena (floor/hd, scans) in the shared folder (BOSSFIGHT_SHARED), are only read. The outputs go to <export folder>/tex/ue. The random numbers are seeded, so a second
+The sources, Models/DesertArena (floor/hd, scans) in the shared folder (shared_sources.py), are only read. The outputs go to <export folder>/tex/ue. The random numbers are seeded, so a second
 run bakes the same pixels. A slope map holds (-dh/dx, -dh/dy) of a surface moved to [0, 1]. x is the texture's u, y points up in the image.
 """
 import glob
@@ -12,10 +12,14 @@ import numpy as np
 import scipy.fft as sf
 from scipy.spatial import cKDTree
 from PIL import Image
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+import shared_sources
+
 Image.MAX_IMAGE_PIXELS = None
 EXPORTED = sys.argv[1].rstrip('/\\') + '/tex/'
 O = EXPORTED + 'ue/'
-R = os.environ.get('BOSSFIGHT_SHARED', 'G:/BossFightShared').replace('\\', '/') + '/Models/DesertArena/'
+R = shared_sources.shared_root() + '/Models/DesertArena/'
 MODULE_SIZE = 2048
 SCAN_SIZE = 1024
 SCANS = {'Stones': 'namaqualand_stones_01', 'Rocks': 'namaqualand_rocks_01', 'Twigs': 'dry_branches_medium_01'}

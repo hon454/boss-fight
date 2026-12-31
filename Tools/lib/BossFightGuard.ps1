@@ -116,20 +116,34 @@ function Start-BFGuardGit {
     return [System.Diagnostics.Process]::Start($info)
 }
 
-function Read-BFGuardBlob {
-    # The bytes of a blob, or $null when it is not here. $Cat is a running 'git cat-file --batch'.
-    param($Cat, [string]$Oid)
-    $request = [System.Text.Encoding]::ASCII.GetBytes("$Oid`n")
+function Start-BFGuardCat([string]$Repo) {
+    # A 'git cat-file --batch' for Read-BFGuardBlob. In a UTF-8 console .NET Framework writes a byte order mark into the input as
+    # soon as the process starts, and git would take it for a part of the first name. An empty first line uses the mark up; git
+    # answers it with one line, "missing". The console itself is not changed: others share it, and a hook may have none.
+    $cat = Start-BFGuardGit $Repo 'cat-file --batch' -Talk
+    $null = Send-BFGuardLine $cat ''
+    return $cat
+}
+
+function Send-BFGuardLine($Cat, [string]$Text) {
+    # Sends one line to 'git cat-file --batch' and returns the first line of the answer.
+    $request = [System.Text.Encoding]::ASCII.GetBytes("$Text`n")
     $Cat.StandardInput.BaseStream.Write($request, 0, $request.Length)
     $Cat.StandardInput.BaseStream.Flush()
-    $stream = $Cat.StandardOutput.BaseStream
     $head = New-Object System.Text.StringBuilder
-    while (($b = $stream.ReadByte()) -ne 10) {
+    while (($b = $Cat.StandardOutput.BaseStream.ReadByte()) -ne 10) {
         if ($b -lt 0) { throw 'git cat-file ended early.' }
         [void]$head.Append([char]$b)
     }
-    $words = $head.ToString().Split(' ')
+    return $head.ToString()
+}
+
+function Read-BFGuardBlob {
+    # The bytes of a blob, or $null when it is not here. $Cat comes from Start-BFGuardCat.
+    param($Cat, [string]$Oid)
+    $words = (Send-BFGuardLine $Cat $Oid).Split(' ')
     if ($words.Count -ne 3) { return $null }
+    $stream = $Cat.StandardOutput.BaseStream
     $size = [int]$words[2]
     $bytes = New-Object byte[] $size
     $at = 0
@@ -369,7 +383,7 @@ function Test-BFGuardDiff {
             # Only the binary kinds are read whole. The first line of a new text shows a pointer above; a changed pointer has the same first line.
             if ($why -or $f.Mode -eq '160000' -or $script:BFGuardBinary -notcontains $extension -or $Report.Seen.ContainsKey("blob $($f.Oid)")) { continue }
             $Report.Seen["blob $($f.Oid)"] = $true
-            if (-not $cat) { $cat = Start-BFGuardGit $Repo 'cat-file --batch' -Talk }
+            if (-not $cat) { $cat = Start-BFGuardCat $Repo }
             $bytes = Read-BFGuardBlob $cat $f.Oid
             if ($null -eq $bytes) { throw "git does not have the blob of $where." }
             if ($bytes.Length -lt 1024 -and [System.Text.Encoding]::ASCII.GetString($bytes).StartsWith($script:BFPointerStart, [StringComparison]::Ordinal)) {

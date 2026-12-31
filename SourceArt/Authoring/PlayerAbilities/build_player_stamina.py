@@ -3,7 +3,7 @@
 #   exec(open(unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_dir())+'SourceArt/Authoring/PlayerAbilities/build_player_stamina.py', encoding='utf-8').read())
 #   result = await build_player_stamina(call_tool)
 # rebuild_stamina_pool(call_tool) rebuilds only MaxStamina and the two regen effects.
-# The user tunes the values below. The user raised the maximum by 20% on 2026-12-25.
+# The user raised the maximum by 20% on 2026-12-25.
 # Spending Stamina restarts GE_Player_StaminaRegenDelay from ABFPlayerCharacter. While it is active the target
 # carries State.StaminaRegenDelay and GE_Player_StaminaRegen is inhibited by its ongoing tag requirement.
 # While the player carries one of REGEN_HOLD_TAGS (an attack, Dodge Roll or Backstep in progress), ABFPlayerCharacter also
