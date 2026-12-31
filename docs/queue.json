@@ -27,7 +27,7 @@
   "items": [
     {"id": "Q-166", "work": ["PF-02"], "title": "1440p 성능을 다시 잰다", "stage": "4-1", "status": "needs-human", "spec": ["context/specs/Q-166-measure-performance.md"], "runIn": "session", "worktree": null, "blockedBy": [], "note": "사용자가 시작을 말했다(2026-12-31). 앞의 셋이 들어간 main을 잰다. 사용자가 자리를 비우고 측정을 허락했다. 쟀다. 결과는 G:/BossFightShared/Review/2026-12-31-Q-166-performance/RESULT.md"},
     {"id": "Q-178", "work": ["DB-21"], "title": "기사가 앞에 있을 때 꼬리 휘두르기가 나가는 것을 조사한다", "stage": "4-1", "status": "paused", "spec": ["context/specs/Q-178-no-turning-away-from-the-knight-in-front.md"], "runIn": "worker", "worktree": null, "blockedBy": [], "note": "사용자가 더 확인한 뒤에 말하기로 했다(2027-01-01). 그때까지 다루지 않는다. 사용자는 꼬리 공격이 분명히 나갔다고 했고, 조사에서는 재현하지 못했다. 스펙 초안의 원인(몸 돌리기)은 사용자가 아니라고 했다"},
-    {"id": "Q-179", "work": ["CA-17"], "title": "드래곤 몸 밑에서 록온한 기사가 빙글빙글 도는 것을 멈추는 시험판을 만든다", "stage": "4-1", "status": "needs-human", "spec": ["context/specs/Q-179-lock-on-facing-under-the-body-trial.md"], "runIn": "worker", "worktree": null, "blockedBy": [], "note": "사용자 요청(2027-01-01). 병합 전에 사용자가 시험판을 보고 정한다"},
+    {"id": "Q-179", "work": ["CA-17"], "title": "드래곤 몸 밑에서 록온한 기사가 빙글빙글 도는 것을 멈추는 시험판을 만든다", "stage": "4-1", "status": "in-progress", "spec": ["context/specs/Q-179-lock-on-facing-under-the-body-trial.md"], "runIn": "worker", "worktree": "BossFightWorkTree1", "blockedBy": [], "note": "사용자 요청(2027-01-01). 병합 전에 사용자가 시험판을 보고 정한다"},
     {"id": "Q-176", "work": ["PO-05"], "title": "아트 디렉팅에 넘길 영상, 근접 그림, GPU 측정, UI 자료를 만든다", "stage": "4-1", "status": "in-progress", "spec": ["context/specs/Q-176-art-direction-brief.md"], "runIn": "worker", "worktree": "BossFightWorkTree2", "blockedBy": [], "note": "사용자 요청(2026-12-31). 성능 수정 둘을 병합한 뒤에 만든다. 플레이는 봇으로 대신한다"}
   ]
 }

@@ -86,7 +86,6 @@
 
 ## 결정
 - 2026-12-31 | Q-166 | 성능 측정의 결과를 보고 공개 문서에 적을 범위를 정한다. Q-174와 Q-175 뒤에 다시 볼 수 있다 | `db12ab0` | `G:/BossFightShared/Review/2026-12-31-Q-166-performance/RESULT.md`
-- 2027-01-01 | Q-179 | 몸 밑에서 록온 회전을 멈추는 시험판을 병합할지 정한다. 서 있기, 공격, 걷기는 덜 돌고, 가드를 올린 때는 260°에서 445°로 더 돈다 | `cb912e0` | `G:/BossFightShared/Review/2027-01-01-lock-on-spin/lock-on-before-after.mp4`
 
 
 ## 승인
