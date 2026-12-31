@@ -119,3 +119,4 @@
 - 2026-12-31 | 공장장(PO-04 공개) | GitHub 저장소의 설명 칸이 비어 있고 이슈와 위키가 기본값으로 켜져 있다. 사용자가 정한다
 - 2026-12-31 | 공장장(PO-04 전환) | 솔루션 파일과 `Binaries`, `Intermediate`는 새 작업 공간으로 옮기지 않았다. IDE를 쓰려면 프로젝트 파일을 다시 만든다
 - 2026-12-31 | 공장장(Q-172 보고) | `workspaces.md`의 공유 폴더 그림에 `References`가 없다
+- 2026-12-31 | Q-167 작업자와 리뷰 | `build_player_hud.py`를 통째로 돌리면 바꾸지 않은 에셋 9개(물약 텍스처 넷, `BP_GameMode`, `BP_HUD`, `WBP_PlayerHUD`, `M_UI_LockOnReticle`, `MI_UI_PlayerStaminaFill`)가 다시 저장된다. 물약 텍스처는 임포트 기록이 옛 경로라서다. 한 번 다시 임포트해 커밋하면 줄어든다
