@@ -420,6 +420,7 @@ Content가 깨끗하다는 것은 네 가지가 모두 맞다는 뜻이다. 그 
 ## 저장소
 
 - 이 저장소는 Git LFS를 쓰지 않는다. 바이너리 에셋은 `Content` 저장소에만 두고 LFS로 추적한다. 새 바이너리 확장자를 쓰면 먼저 `Content`의 `.gitattributes`에 더한다.
+- 메인 저장소의 원격은 GitHub의 공개 저장소 `hon454/boss-fight`다. 올리지 않은 커밋은 이 PC에만 있다.
 - 메인 저장소에서 원격에 올리는 브랜치는 `main`과 `page`뿐이다. 사용자가 말할 때만 올린다.
 - `Content`의 원격은 GitHub의 비공개 저장소 `hon454/boss-fight-content`다. 스크립트는 이 원격에 올리거나 이 원격에서 받지 않는다. 올리는 일은 사용자가 한다. 올리지 않은 Content 커밋은 이 PC에만 있다.
 - `Content` 저장소를 공개로 바꾸지 않는다. 이유는 [ADR 0041](decisions/0041-content-is-a-private-submodule-that-the-factory-tools-handle.md)에 있다.
@@ -535,7 +536,7 @@ feat(combat): add sweep-based melee hit detection
 
 ### 작업자 정의
 
-작업자는 정의 파일 `.claude/agents/worker.md` 하나로 띄운다. 워크트리 경로는 브리프의 "작업 워크트리" 줄로 넘긴다.
+작업자는 정의 파일 `.claude/agents/worker.md` 하나로 띄운다. 워크트리 경로는 브리프의 "워크트리" 줄로 넘긴다.
 
 - 작업자는 `git -C <워크트리>`와 절대 경로로 일한다. 에디터는 `Editor.ps1 -Workspace <워크트리>`로 다룬다.
 - 정의 파일은 세션이 시작할 때 읽힌다. 고친 뒤에는 공장장 세션을 다시 시작한다.
@@ -633,6 +634,9 @@ BossFightShared\
 ├─ Review\      질문지 작업 폴더
 ├─ Notes\       세션 공유 노트, 조사 초안, 이동 기록
 ├─ Tools\       외부 도구(video2rig)
+├─ ContentLfs\  Content 복제본이 함께 쓰는 LFS 파일. git lfs prune을 쓰지 않는다
+├─ Builds\      패키징한 빌드. Builds\<날짜>-<커밋>\
+├─ Private\     공개하지 않는 자료. 유출 방지 검사의 목록(PublicGuard)이 여기에 있다
 └─ Archive\     버린 시험, 닫은 스펙(Specs), 옛 측정 기록(Evidence)
 ```
 
@@ -650,4 +654,4 @@ BossFightShared\
 - 일감 브랜치는 `git worktree list`에서 읽는다. 공장 파일은 메인 워크스페이스의 `docs/`에서 읽는다.
 - `Content/`가 서브모듈이고 상태나 Git 설정이 어긋나 있으면 경고를 한 줄 더한다. 멈췄거나 돌고 있는 병합이 있으면 그 줄에 일감 번호를 적는다. 할 일은 적지 않고 `Check-Content.ps1`의 이름만 적는다.
 - 유출 방지 검사의 훅이 걸려 있지 않거나 메인 저장소나 Content 복제본에 noreply 주소가 없으면 경고를 한 줄 더한다.
-- 메인 워크스페이스가 `main`이 아니면 경고를 한 줄 더한다. `.mcp.json`의 포트가 작업 공간과 다르면 첫 줄에 적는다.
+- 메인 워크스페이스가 `main`이 아니면 경고를 한 줄 더한다.
