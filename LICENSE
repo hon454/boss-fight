@@ -1,0 +1,48 @@
+Copyright (c) 2026 Jihoon Jeon. 모든 권리를 보유한다.
+
+이 저장소는 포트폴리오로 보여 주려고 공개한다. 오픈 소스가 아니다.
+
+누구나 이 저장소를 GitHub에서 읽을 수 있다. 저작권자의 허락 없이 다음을
+할 수 없다.
+
+- 코드와 문서를 복제한다.
+- 코드와 문서를 수정한다.
+- 코드와 문서를 재배포한다.
+- 코드와 문서를 상업적으로 이용한다.
+
+위 문장은 저작권자의 코드와 문서에만 적용한다. 다음에는 적용하지
+않는다. 각각의 권리자와 라이선스가 정한 조건을 따른다.
+
+- 구매하거나 내려받은 에셋
+- 생성형 AI로 만든 이미지, 소리, 음악, 모델
+- 언리얼 엔진의 코드와 콘텐츠
+- CC0 자료
+
+에셋의 출처와 조건은 docs/architecture/asset-provenance.md에 있다.
+
+----------------------------------------------------------------------
+
+Copyright (c) 2026 Jihoon Jeon. All rights reserved.
+
+This repository is public so that it can be viewed as a portfolio. It is not
+open source.
+
+Anyone may read this repository on GitHub. Without permission from the
+copyright holder, you may not:
+
+- copy the code or the documents
+- modify the code or the documents
+- redistribute the code or the documents
+- use the code or the documents commercially
+
+These terms apply only to the copyright holder's code and documents. They do
+not apply to the following, which remain under the terms of their own rights
+holders and licenses:
+
+- purchased or downloaded assets
+- images, sounds, music, and models made with generative AI
+- Unreal Engine code and content
+- CC0 material
+
+The sources and terms of the assets are listed in
+docs/architecture/asset-provenance.md.

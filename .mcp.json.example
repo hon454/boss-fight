@@ -1,0 +1,10 @@
+{
+	"mcpServers":
+	{
+		"blender":
+		{
+			"command": "uv",
+			"args": ["run", "--directory", "<Blender MCP 확장 폴더>", "blender-mcp"]
+		}
+	}
+}

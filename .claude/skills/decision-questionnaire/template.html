@@ -1,0 +1,298 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>결정 질문지</title>
+<meta name="claude:search" content="여러 선택지 가운데 하나를 고르는 결정 질문지다. 질문마다 영상이나 그림을 견주어 보고 선택지를 고르고 메모를 적는다. 맨 아래에 질문지 전체에 대한 메모와 답변 모음이 있다. 영상 비교, 라디오 선택, 메모 칸으로 이루어진 결정 양식이다.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+KR:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+/* 이 파일은 고정된 틀이다. 질문 내용은 questions.json에만 쓴다. */
+:root{
+  --bg:#f3f4f1; --panel:#ffffff; --ink:#1c2126; --muted:#5d666e; --line:#d5d9d6;
+  --accent:#1f6f6b; --accent-soft:#dcecea; --rec:#8a5a00; --rec-soft:#f6ead0; --warn:#a33a2a;
+  --font-body:"IBM Plex Sans KR","Malgun Gothic","Apple SD Gothic Neo",sans-serif;
+  --font-mono:"IBM Plex Mono",Consolas,monospace;
+}
+@media (prefers-color-scheme: dark){
+  :root{
+    --bg:#15191c; --panel:#1e2428; --ink:#e6e9ea; --muted:#9aa5ab; --line:#333c42;
+    --accent:#63c2bb; --accent-soft:#1d3a39; --rec:#e3b25a; --rec-soft:#3a2f17; --warn:#f0907f;
+    color-scheme:dark;
+  }
+}
+*{box-sizing:border-box}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font-family:var(--font-body);font-size:15px;line-height:1.6}
+main{max-width:1040px;margin:0 auto;padding:28px 16px 64px;display:flex;flex-direction:column;gap:24px}
+header{display:flex;flex-direction:column;gap:10px}
+h1{font-size:24px;font-weight:600;margin:0;text-wrap:balance}
+h2{font-size:18px;font-weight:600;margin:0;text-wrap:balance}
+h3{font-size:13px;font-weight:600;margin:0;color:var(--muted);letter-spacing:.02em}
+p{margin:0;max-width:68ch}
+.lead{color:var(--muted)}
+.progress{display:flex;gap:8px;flex-wrap:wrap}
+.chip{font-size:13px;padding:3px 10px;border-radius:999px;border:1px solid var(--line);color:var(--muted);background:var(--panel);text-decoration:none}
+.chip.done{border-color:var(--accent);color:var(--accent);background:var(--accent-soft)}
+#questions{display:flex;flex-direction:column;gap:24px}
+section.q,.out{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:20px;display:flex;flex-direction:column;gap:16px}
+.out{gap:12px}
+.qhead{display:flex;flex-direction:column;gap:6px}
+.qnum{font-family:var(--font-mono);font-size:12px;color:var(--accent)}
+.videos{display:flex;gap:12px;overflow-x:auto;padding-bottom:6px}
+.vid{flex:0 0 300px;display:flex;flex-direction:column;gap:4px}
+.vid video,.vid img{width:100%;aspect-ratio:16/9;object-fit:contain;background:#000;border-radius:6px;display:block}
+.vid .cap{font-size:13px}
+.vid .sub{font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums}
+.vtools{display:flex;gap:8px;align-items:center;flex-wrap:wrap;font-size:13px;color:var(--muted)}
+button{font:inherit;cursor:pointer;border-radius:6px;border:1px solid var(--line);background:var(--panel);color:var(--ink);padding:5px 12px}
+button:hover{border-color:var(--accent)}
+button:focus-visible,input:focus-visible,textarea:focus-visible,label.opt:focus-within{outline:2px solid var(--accent);outline-offset:2px}
+button.on{background:var(--accent);border-color:var(--accent);color:var(--bg)}
+button.primary{background:var(--accent);border-color:var(--accent);color:var(--bg);font-weight:600;padding:8px 18px}
+.opts{display:flex;flex-direction:column;gap:8px}
+label.opt{display:grid;grid-template-columns:20px 1fr;gap:10px;align-items:start;border:1px solid var(--line);border-radius:8px;padding:10px 12px;cursor:pointer}
+label.opt:hover{border-color:var(--accent)}
+label.opt.sel{border-color:var(--accent);background:var(--accent-soft)}
+label.opt input{margin:4px 0 0;accent-color:var(--accent)}
+.otitle{font-weight:500;display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.key{font-family:var(--font-mono);font-size:13px;color:var(--accent)}
+.badge{font-size:12px;font-weight:600;color:var(--rec);background:var(--rec-soft);border-radius:4px;padding:1px 7px}
+.odesc{font-size:13px;color:var(--muted);font-variant-numeric:tabular-nums}
+.why{border-left:3px solid var(--rec);background:var(--rec-soft);padding:10px 14px;border-radius:0 6px 6px 0;display:flex;flex-direction:column;gap:4px}
+.why ul,.unknown ul{margin:0;padding-left:18px}
+.why li{max-width:66ch}
+.unknown{font-size:13px;color:var(--muted)}
+.unknown ul{margin-top:4px}
+textarea{width:100%;min-height:72px;font:inherit;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:8px 10px;resize:vertical}
+#result{font-family:var(--font-mono);font-size:13px;min-height:180px}
+.row{display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+#copied{font-size:13px;color:var(--accent)}
+#sync{font-size:13px;color:var(--muted)}
+#sync.ok{color:var(--accent)}
+#sync.bad,#fatal{color:var(--warn)}
+.zoom{padding:0;border:0;background:none;border-radius:6px;cursor:zoom-in;display:block;width:100%}
+#lightbox{border:0;padding:0;background:#000;color:#fff;width:100vw;height:100vh;max-width:100vw;max-height:100vh;margin:0}
+#lightbox::backdrop{background:#000}
+#lbwrap{position:absolute;inset:0 0 48px 0;overflow:auto;display:flex}
+#lbimg{margin:auto;max-width:100%;max-height:100%;cursor:zoom-in;display:block}
+#lightbox.actual #lbimg{max-width:none;max-height:none;cursor:zoom-out}
+#lbbar{position:absolute;left:0;right:0;bottom:0;height:48px;display:flex;gap:8px;align-items:center;padding:0 12px;font-size:13px;background:#111}
+#lbcap{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#lbbar button{background:#222;color:#fff;border-color:#555}
+@media (max-width:480px){.vid{flex-basis:260px} section.q,.out{padding:14px}}
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1 id="title">결정 질문지</h1>
+    <p class="lead" id="lead"></p>
+    <p id="fatal" role="alert"></p>
+    <div class="progress" id="progress"></div>
+  </header>
+  <div id="questions"></div>
+  <div class="out">
+    <h2>질문지 전체에 대한 메모</h2>
+    <p class="lead">질문 하나에 속하지 않는 의견을 적는다. 선택지가 전부 맞지 않을 때, 자료가 부족해 고를 수 없을 때가 그 예다. 질문을 고르지 않고 이 메모만 남겨도 된다.</p>
+    <textarea id="overall" placeholder="질문지 자체에 대한 의견을 적는다"></textarea>
+  </div>
+  <div class="out">
+    <h2>답변 모음</h2>
+    <p id="sync" role="status">저장 상태를 확인하고 있다.</p>
+    <textarea id="result" readonly></textarea>
+    <div class="row"><button class="primary" id="copy" type="button">답변 복사</button><span id="copied" role="status"></span></div>
+  </div>
+</main>
+<dialog id="lightbox" aria-label="그림 크게 보기">
+  <div id="lbwrap"><img id="lbimg" alt=""></div>
+  <div id="lbbar">
+    <span id="lbcap"></span>
+    <button type="button" id="lbprev" aria-label="이전 그림">‹ 이전</button>
+    <button type="button" id="lbnext" aria-label="다음 그림">다음 ›</button>
+    <button type="button" id="lbsize">원래 크기</button>
+    <button type="button" id="lbclose">닫기</button>
+  </div>
+</dialog>
+<script>
+const DOC_PATH="answers/current";
+let DATA=null, state={}, KEY="", db=null, saveTimer=null, lastSaved="";
+const $=id=>document.getElementById(id);
+function el(tag,attrs,kids){const n=document.createElement(tag);for(const k in (attrs||{})){if(k==="class")n.className=attrs[k];else if(k==="text")n.textContent=attrs[k];else n.setAttribute(k,attrs[k])}(kids||[]).forEach(c=>n.appendChild(c));return n}
+function list(items){const ul=el("ul");(items||[]).forEach(w=>ul.appendChild(el("li",{text:w})));return ul}
+function isImage(src){return /\.(png|jpe?g|gif|webp)$/i.test(src)}
+let lbGroup=[], lbIndex=0;
+function showLightbox(){
+  const m=lbGroup[lbIndex];
+  $("lbimg").src=m.src;$("lbimg").alt=m.caption||"";
+  $("lbcap").textContent=(lbIndex+1)+" / "+lbGroup.length+"  "+(m.caption||"")+(m.note?" · "+m.note:"");
+  $("lbprev").disabled=$("lbnext").disabled=lbGroup.length<2;
+}
+function setActual(on){$("lightbox").classList.toggle("actual",on);$("lbsize").textContent=on?"화면에 맞춤":"원래 크기"}
+function stepLightbox(d){lbIndex=(lbIndex+d+lbGroup.length)%lbGroup.length;showLightbox()}
+function openLightbox(group,index){lbGroup=group;lbIndex=index;setActual(false);showLightbox();$("lightbox").showModal()}
+function initLightbox(){
+  const d=$("lightbox");
+  $("lbclose").addEventListener("click",()=>d.close());
+  $("lbprev").addEventListener("click",()=>stepLightbox(-1));
+  $("lbnext").addEventListener("click",()=>stepLightbox(1));
+  $("lbsize").addEventListener("click",()=>setActual(!d.classList.contains("actual")));
+  $("lbimg").addEventListener("click",()=>setActual(!d.classList.contains("actual")));
+  $("lbwrap").addEventListener("click",e=>{if(e.target===$("lbwrap"))d.close()});
+  d.addEventListener("keydown",e=>{if(e.key==="ArrowLeft")stepLightbox(-1);else if(e.key==="ArrowRight")stepLightbox(1)});
+}
+function saveLocal(){try{localStorage.setItem(KEY,JSON.stringify(state))}catch(e){}}
+function setSync(cls,text){const s=$("sync");s.className=cls;s.textContent=text}
+
+function build(){
+  document.title=DATA.title;
+  $("title").textContent=DATA.title;
+  $("lead").textContent=DATA.lead||"";
+  const root=$("questions");
+  DATA.questions.forEach((q,i)=>{
+    state[q.id]=state[q.id]||{choice:"",memo:""};
+    const sec=el("section",{class:"q",id:q.id});
+    const num="질문 "+(i+1)+" / "+DATA.questions.length+(q.tag?" · "+q.tag:"");
+    sec.appendChild(el("div",{class:"qhead"},[el("span",{class:"qnum",text:num}),el("h2",{text:q.title}),el("p",{text:q.intro||""})]));
+    if((q.media||[]).length){
+      const vids=el("div",{class:"videos"});
+      let hasVideo=false;
+      q.media.forEach(m=>{
+        let node;
+        if(isImage(m.src)){
+          const group=q.media.filter(x=>isImage(x.src));
+          node=el("button",{type:"button",class:"zoom","aria-label":(m.caption||"그림")+" 크게 보기"},[el("img",{src:m.src,alt:m.caption||""})]);
+          node.addEventListener("click",()=>openLightbox(group,group.indexOf(m)));
+        }
+        else{hasVideo=true;node=el("video",{src:m.src,controls:"",preload:"metadata",playsinline:"",loop:""});
+          // 소리가 있는 영상은 하나씩만 낸다. 되풀이하는 영상의 소리가 겹치지 않게 한다.
+          node.addEventListener("play",()=>document.querySelectorAll("video").forEach(v=>{if(v!==node&&v.webkitAudioDecodedByteCount>0)v.pause()}))}
+        vids.appendChild(el("div",{class:"vid"},[node,el("div",{class:"cap",text:m.caption||""}),el("div",{class:"sub",text:m.note||""})]));
+      });
+      sec.appendChild(el("h3",{text:q.mediaHeading||"자료"}));sec.appendChild(vids);
+      if(hasVideo){
+        const tools=el("div",{class:"vtools"},[el("span",{text:"재생 속도"})]);
+        [1,0.5,0.25].forEach(r=>{
+          const b=el("button",{type:"button",text:r+"배"});if(r===1)b.classList.add("on");
+          b.addEventListener("click",()=>{vids.querySelectorAll("video").forEach(v=>v.playbackRate=r);tools.querySelectorAll("button").forEach(x=>x.classList.remove("on"));b.classList.add("on")});
+          tools.appendChild(b);
+        });
+        sec.appendChild(tools);
+      }
+    }
+    sec.appendChild(el("h3",{text:"선택지"}));
+    const opts=el("div",{class:"opts"});
+    q.options.concat([{key:"기타",title:"다른 것으로 한다",detail:"메모에 적는다"}]).forEach(o=>{
+      const id=q.id+"-"+o.key;
+      const input=el("input",{type:"radio",name:q.id,id:id,value:o.key});
+      const title=el("div",{class:"otitle"},[el("span",{class:"key",text:o.key}),el("span",{text:o.title})]);
+      if(o.recommended)title.appendChild(el("span",{class:"badge",text:"추천"}));
+      opts.appendChild(el("label",{class:"opt",for:id},[input,el("div",{},[title,el("div",{class:"odesc",text:o.detail||""})])]));
+      input.addEventListener("change",()=>{state[q.id].choice=o.key;changed()});
+    });
+    sec.appendChild(opts);
+    const rec=q.options.find(o=>o.recommended);
+    sec.appendChild(el("div",{class:"why"},[el("strong",{text:"추천 "+rec.key+"의 근거"}),list(q.why)]));
+    if((q.unknown||[]).length)sec.appendChild(el("div",{class:"unknown"},[el("strong",{text:"확인하지 못한 것"}),list(q.unknown)]));
+    sec.appendChild(el("h3",{text:"메모"}));
+    const ta=el("textarea",{id:q.id+"-memo",placeholder:"다른 값, 조건, 궁금한 점을 적는다"});
+    ta.addEventListener("input",()=>{state[q.id].memo=ta.value;changed()});
+    sec.appendChild(ta);
+    root.appendChild(sec);
+  });
+  $("overall").addEventListener("input",()=>{state._overall=$("overall").value;changed()});
+  $("copy").addEventListener("click",async()=>{
+    const ta=$("result"),msg=$("copied");
+    try{await navigator.clipboard.writeText(ta.value);msg.textContent="복사했다. 대화에 붙여 넣는다."}
+    catch(e){ta.focus();ta.select();msg.textContent="복사가 막혔다. 선택된 글을 직접 복사한다."}
+  });
+}
+
+function fill(){
+  DATA.questions.forEach(q=>{
+    const s=state[q.id]=state[q.id]||{choice:"",memo:""};
+    document.querySelectorAll('input[name="'+q.id+'"]').forEach(i=>{i.checked=(i.value===s.choice)});
+    const ta=$(q.id+"-memo");if(document.activeElement!==ta)ta.value=s.memo||"";
+  });
+  if(document.activeElement!==$("overall"))$("overall").value=state._overall||"";
+}
+
+function resultText(){
+  const lines=[DATA.title+" 답변"];
+  const overall=(state._overall||"").trim();
+  if(overall){lines.push("");lines.push("질문지 전체에 대한 메모: "+overall.replace(/\n/g,"\n  "))}
+  DATA.questions.forEach((q,i)=>{
+    const s=state[q.id],o=q.options.find(x=>x.key===s.choice);
+    lines.push("");
+    lines.push((i+1)+". "+q.title+(q.tag?" ("+q.tag+")":""));
+    lines.push("   선택: "+(s.choice?(s.choice+(o?" ("+o.title+")":"")):"고르지 않음"));
+    if((s.memo||"").trim())lines.push("   메모: "+s.memo.trim().replace(/\n/g,"\n         "));
+  });
+  return lines.join("\n");
+}
+
+function refresh(){
+  const prog=$("progress");prog.textContent="";
+  DATA.questions.forEach((q,i)=>{
+    const s=state[q.id];
+    document.querySelectorAll('#'+CSS.escape(q.id)+' label.opt').forEach(l=>l.classList.toggle("sel",l.querySelector("input").checked));
+    prog.appendChild(el("a",{class:"chip"+(s.choice?" done":""),href:"#"+q.id,text:"질문 "+(i+1)+": "+(s.choice||"미정")}));
+  });
+  $("result").value=resultText();
+}
+
+function changed(){
+  state._updatedAt=Date.now();
+  saveLocal();refresh();
+  if(!db)return;
+  setSync("","저장하고 있다.");
+  clearTimeout(saveTimer);saveTimer=setTimeout(push,900);
+}
+
+async function push(){
+  const body=JSON.stringify(state);
+  if(body===lastSaved)return;
+  try{
+    await db.doc(DOC_PATH).set({questionnaire:DATA.id,updatedAt:state._updatedAt||Date.now(),state:JSON.parse(body),text:resultText()});
+    lastSaved=body;
+    if(JSON.stringify(state)!==body){push();return}
+    setSync("ok","답이 저장됐다. 대화에 \"답했어\"라고 쓰면 된다. 복사하지 않아도 된다.");
+  }catch(e){setSync("bad","저장하지 못했다. 아래의 \"답변 복사\"로 대화에 붙여 넣는다.")}
+}
+
+async function connect(){
+  const noStore="이 화면에서는 답이 저장되지 않는다. 아래의 \"답변 복사\"로 대화에 붙여 넣는다.";
+  if(!(window.claude&&typeof window.claude.use==="function")){setSync("bad",noStore);return}
+  let handle=null;
+  try{handle=await Promise.race([window.claude.use("db"),new Promise(r=>setTimeout(()=>r(null),15000))])}catch(e){handle=null}
+  if(!handle){setSync("bad",noStore);return}
+  try{
+    const snap=await handle.doc(DOC_PATH).get();
+    const fromCache=snap.metadata&&snap.metadata.fromCache;
+    if(snap.exists){
+      const remote=snap.data();
+      if(remote&&remote.questionnaire===DATA.id&&remote.state&&(remote.updatedAt||0)>(state._updatedAt||0)){
+        state=JSON.parse(JSON.stringify(remote.state));saveLocal();fill();refresh();
+      }
+      lastSaved=fromCache?"":JSON.stringify(remote&&remote.state||{});
+    }
+    db=handle;
+    if(state._updatedAt&&JSON.stringify(state)!==lastSaved)push();
+    else setSync("ok",state._updatedAt?"답이 저장되어 있다. 고치면 다시 저장된다.":"고르면 답이 저장된다.");
+  }catch(e){setSync("bad",noStore)}
+}
+
+(async()=>{
+  try{
+    const r=await fetch("questions.json",{cache:"no-store"});
+    if(!r.ok)throw new Error(String(r.status));
+    DATA=await r.json();
+  }catch(e){$("fatal").textContent="questions.json을 읽지 못했다. 질문지를 올린 쪽에 알린다.";$("sync").textContent="";return}
+  KEY="dq-"+DATA.id;
+  try{state=JSON.parse(localStorage.getItem(KEY)||"{}")||{}}catch(e){state={}}
+  build();initLightbox();fill();refresh();connect();
+})();
+</script>
+</body>
+</html>

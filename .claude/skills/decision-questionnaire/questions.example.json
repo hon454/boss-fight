@@ -1,0 +1,38 @@
+{
+  "id": "example-1",
+  "title": "예시 질문지",
+  "lead": "무엇을 정하는지와 이 답이 어떻게 쓰이는지를 두세 문장으로 쓴다.",
+  "questions": [
+    {
+      "id": "roll-rate",
+      "title": "구르기의 재생 속도",
+      "tag": "선택 칸이다. 부르는 쪽의 꼬리표를 쓴다",
+      "intro": "지금 상태와 정할 것을 쓴다. 0.700초에 끊고 다시 구를 때의 자세를 재생 속도별로 견준다.",
+      "mediaHeading": "영상 (옆에서 본 화면)",
+      "media": [
+        {"src": "v/roll_100.mp4", "caption": "속도 1.00", "note": "거리 450cm"},
+        {"src": "v/roll_120.mp4", "caption": "속도 1.20", "note": "거리 450cm"}
+      ],
+      "options": [
+        {"key": "A", "title": "1.00 그대로 둔다", "detail": "한 번 구를 때의 길이 1.07초", "recommended": true},
+        {"key": "B", "title": "1.20으로 올린다", "detail": "한 번 구를 때의 길이 0.89초"}
+      ],
+      "why": [
+        "1.00에서 거리와 무적 구간이 그대로다.",
+        "속도를 올리면 다시 누르지 않은 구르기의 길이도 바뀐다."
+      ],
+      "unknown": ["자세가 어색한지는 판정하지 않았다."]
+    },
+    {
+      "id": "text-only",
+      "title": "자료 없이 묻는 질문",
+      "intro": "media를 빼면 선택지만 나온다.",
+      "options": [
+        {"key": "A", "title": "첫째 안", "detail": "잰 수치를 쓴다", "recommended": true},
+        {"key": "B", "title": "둘째 안", "detail": "잰 수치를 쓴다"}
+      ],
+      "why": ["추천의 근거를 쓴다."],
+      "unknown": []
+    }
+  ]
+}

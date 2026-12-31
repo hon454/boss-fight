@@ -1,0 +1,24 @@
+* text=auto
+
+# Unreal source and config
+*.cpp text
+*.h text
+*.cs text
+*.ini text
+*.uproject text
+*.uplugin text
+*.md text
+
+# Images and video. This repository does not use Git LFS.
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.tga binary
+*.exr binary
+*.hdr binary
+*.psd binary
+*.mp4 binary
+*.bk2 binary
+
+# Git runs the hooks with sh, which does not take CRLF.
+Tools/Hooks/* text eol=lf

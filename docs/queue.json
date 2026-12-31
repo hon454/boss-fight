@@ -1,0 +1,34 @@
+{
+  "schema": {
+    "about": "Factory queue (ADR 0027). Only the factory manager edits it, in the main workspace; item branches never change it. Order of items is the work order: the manager takes the first item that is not blocked and not waiting on the user. Tools/Check-Planning.ps1 checks the fields.",
+    "mode": "attended | autonomous (동행 모드 | 자율 모드)",
+    "autonomy": "In autonomous mode: the work IDs the user allowed, and whether self-approval of specs is allowed inside them.",
+    "item": {
+      "id": "Q-NNN, never reused",
+      "work": "worklist.md IDs this item covers",
+      "title": "one line",
+      "stage": "stage-order from worklist.md \"단계\" (0-1, 1-1, ...) or null",
+      "status": "queued | spec-draft | approved | in-progress | needs-human | blocked | paused",
+      "spec": "array of spec paths relative to the main workspace (context/specs/<name>.md; the context folder is not in Git), [] when there is none",
+      "runIn": "worker (a worker subagent in a work worktree) | session (a separate session, e.g. a production session)",
+      "worktree": "work worktree folder name while in-progress (BossFightWorkTree1), otherwise null",
+      "blockedBy": "array of item IDs that must leave the queue first, [] when none",
+      "note": "one line or null"
+    },
+    "done": "Finished items leave the queue. The factory log keeps the record.",
+    "nextId": "the next unused Q-NNN"
+  },
+  "mode": "attended",
+  "autonomy": {
+    "allowed": [],
+    "selfApproval": false
+  },
+  "nextId": "Q-172",
+  "items": [
+    {"id": "Q-167", "work": ["PO-04"], "title": "방패와 검 아이콘을 새 그림으로 바꾼다", "stage": "4-1", "status": "paused", "spec": ["context/specs/Q-167-shield-and-sword-icons.md"], "runIn": "worker", "worktree": null, "blockedBy": [], "note": "사용자가 시안 C를 골랐다(2026-12-31). 게임의 HUD에서 보고 판정한다. 공개 저장소를 만든 뒤에 시작한다(사용자, 2026-12-31)"},
+    {"id": "Q-157", "work": ["AU-13"], "title": "이중 꼬리 휘두르기의 소리를 새로 만든다", "stage": "3-1", "status": "paused", "spec": ["context/specs/Q-157-tail-swipe-sound.md"], "runIn": "worker", "worktree": null, "blockedBy": [], "note": "사용자가 다시 말할 때 시작한다(2026-12-30). 자료와 할 일은 G:/BossFightShared/Clips/Dragon/TailSwipeDoubleGround/sound-item/HANDOFF.md. 그때까지 게임은 옛 꼬리 소리를 쓴다"},
+    {"id": "Q-158", "work": ["AU-14"], "title": "데브리 임팩트에 돌 소리를 넣는다", "stage": "3-1", "status": "paused", "spec": ["context/specs/Q-158-debris-stone-sound.md"], "runIn": "worker", "worktree": null, "blockedBy": [], "note": "사용자가 다시 말할 때 시작한다(2026-12-30). 자료와 할 일은 G:/BossFightShared/Sfx/DebrisStone/HANDOFF.md. 그때까지 데브리는 지금 충격음만 난다"},
+    {"id": "Q-103", "work": ["DB-12"], "title": "돌진 3타의 클립을 다시 만든다", "stage": "2-2", "status": "queued", "spec": [], "runIn": "session", "worktree": null, "blockedBy": [], "note": "추후에 한다. 꼬리는 Q-155로 떼었다(2026-12-30). 시안과 게임 화면을 Codex의 Astra(gpt-6.3-astra)에게 검토받으며 고친다(사용자, 2026-12-26). 돌진은 Q-100의 겨누기를 넣은 뒤에 시각을 다시 맞춘다"},
+    {"id": "Q-166", "work": ["PF-02"], "title": "1440p 성능을 다시 잰다", "stage": "4-1", "status": "paused", "spec": ["context/specs/Q-166-measure-performance.md"], "runIn": "session", "worktree": null, "blockedBy": [], "note": "사용자가 시작을 알릴 때 한다. 공개 작업과 그 뒤의 추가 작업을 마친 다음이다(사용자, 2026-12-31). PC를 2시간쯤 비워야 한다. 측정 코드와 실행 순서는 준비해 두었다"}
+  ]
+}
