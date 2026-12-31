@@ -19,7 +19,7 @@
 # The cross boxes are T_UI_Battle_WeaponBox* (164x182 with a transparent rim: the opaque frame starts 2 px in and the dark box 38 px in), drawn at
 # CROSS_SCALE. The Flask count is the only text of the HUD, at the lower right of the lower box. The Flask picture shows the bottle full,
 # half, a quarter or empty (UBFFlaskViewModel::Icon from DA_PlayerFlaskIcons, bound to SetBrushResourceObject of one image; 2026-12-15).
-# The four textures are imported from the generated sources (shared_sources.py) on every run.
+# These four textures and the shield and sword icons are imported from the generated sources (shared_sources.py) on every run.
 # The ViewModels are Manual: ABFHUD creates them and sets them on the widget with UMVVMView::SetViewModelByClass. HP and Stamina
 # use two classes of the same gauge ViewModel, so each class appears once in the widget.
 # The lock-on reticle is one image under every other HUD element. M_UI_LockOnReticle draws the core and
@@ -63,6 +63,8 @@ ICON_SHIELD = UI_FOLDER + '/T_UI_Icon_Shield'
 ICON_SWORD = UI_FOLDER + '/T_UI_Icon_Sword'
 FLASK_FILLS = ('Full', 'Half', 'Quarter', 'Empty')
 ICON_FLASK = UI_FOLDER + '/T_UI_Icon_Flask_Full'
+EQUIPMENT_ICONS = ['T_UI_Icon_Shield', 'T_UI_Icon_Sword']
+EQUIPMENT_ICON_SOURCES = ['PlayerHudIcons/out/%s.png' % name for name in EQUIPMENT_ICONS]
 FLASK_ICON_SOURCES = ['PlayerHudIcons/out/T_UI_Icon_Flask_%s.png' % fill for fill in FLASK_FILLS]
 FLASK_ICON_SETTINGS = 'DA_PlayerFlaskIcons'
 
@@ -655,19 +657,31 @@ async def _bind_view_model(call_tool, widget, targets, view_model_class, binding
     return created
 
 
+async def _import_icon(call_tool, name, source):
+    # UI textures: UserInterface2D compression, no mips, UI group.
+    await call_tool('EditorToolset.TextureToolset.ImportFile', folderPath=UI_FOLDER, assetName=name, sourceFile=source,
+                    bReplaceExisting=True)
+    texture = unreal.load_asset('%s/%s' % (UI_FOLDER, name))
+    texture.set_editor_property('compression_settings', unreal.TextureCompressionSettings.TC_EDITOR_ICON)
+    texture.set_editor_property('mip_gen_settings', unreal.TextureMipGenSettings.TMGS_NO_MIPMAPS)
+    texture.set_editor_property('lod_group', unreal.TextureGroup.TEXTUREGROUP_UI)
+    return texture
+
+
+async def _import_equipment_icons(call_tool):
+    saved = []
+    for name, source in zip(EQUIPMENT_ICONS, shared_sources.generated(EQUIPMENT_ICON_SOURCES)):
+        texture = await _import_icon(call_tool, name, source)
+        texture.set_editor_property('never_stream', True)
+        saved.append(unreal.EditorAssetLibrary.save_loaded_asset(texture, False))
+    return saved
+
+
 async def _import_flask_icons(call_tool):
-    # UI textures: UserInterface2D compression, no mips, UI group, as the other HUD icons.
     icons = {}
     for fill, source in zip(FLASK_FILLS, shared_sources.generated(FLASK_ICON_SOURCES)):
-        name = 'T_UI_Icon_Flask_' + fill
-        await call_tool('EditorToolset.TextureToolset.ImportFile', folderPath=UI_FOLDER, assetName=name, sourceFile=source,
-                        bReplaceExisting=True)
-        texture = unreal.load_asset('%s/%s' % (UI_FOLDER, name))
-        texture.set_editor_property('compression_settings', unreal.TextureCompressionSettings.TC_EDITOR_ICON)
-        texture.set_editor_property('mip_gen_settings', unreal.TextureMipGenSettings.TMGS_NO_MIPMAPS)
-        texture.set_editor_property('lod_group', unreal.TextureGroup.TEXTUREGROUP_UI)
-        unreal.EditorAssetLibrary.save_loaded_asset(texture, False)
-        icons[fill] = texture
+        icons[fill] = await _import_icon(call_tool, 'T_UI_Icon_Flask_' + fill, source)
+        unreal.EditorAssetLibrary.save_loaded_asset(icons[fill], False)
     return icons
 
 
@@ -684,7 +698,7 @@ def _find_or_create_hud():
 
 
 async def build_player_hud(call_tool):
-    shared_sources.generated(FLASK_ICON_SOURCES)
+    shared_sources.generated(EQUIPMENT_ICON_SOURCES + FLASK_ICON_SOURCES)
     saved = []
     report = {}
 
@@ -714,6 +728,7 @@ async def build_player_hud(call_tool):
     report[BOSS_SETTINGS] = json.loads(await call_tool('EditorToolset.ObjectToolset.GetProperties', instance={'refPath': boss_settings.get_path_name()},
                                                        properties=list(BOSS_SETTINGS_VALUES)))
 
+    saved += await _import_equipment_icons(call_tool)
     flask_icons = await _import_flask_icons(call_tool)
     flask_settings = _find_or_create_settings(FLASK_ICON_SETTINGS, unreal.BFFlaskIconSettings)
     await _set(call_tool, flask_settings.get_path_name(), {fill + 'Icon': {'refPath': texture.get_path_name()} for fill, texture in flask_icons.items()})
