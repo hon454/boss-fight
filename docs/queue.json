@@ -26,7 +26,7 @@
   "nextId": "Q-177",
   "items": [
     {"id": "Q-166", "work": ["PF-02"], "title": "1440p 성능을 다시 잰다", "stage": "4-1", "status": "needs-human", "spec": ["context/specs/Q-166-measure-performance.md"], "runIn": "session", "worktree": null, "blockedBy": [], "note": "사용자가 시작을 말했다(2026-12-31). 앞의 셋이 들어간 main을 잰다. 사용자가 자리를 비우고 측정을 허락했다. 쟀다. 결과는 G:/BossFightShared/Review/2026-12-31-Q-166-performance/RESULT.md"},
-    {"id": "Q-174", "work": ["PF-14"], "title": "반투명 효과를 절반 해상도로 그린다", "stage": "4-1", "status": "needs-human", "spec": ["context/specs/Q-174-half-resolution-translucency.md"], "runIn": "worker", "worktree": null, "blockedBy": [], "note": "사용자가 정지 그림을 보고 하기로 했다(2026-12-31). 움직이는 영상으로 다시 판정한다"},
+    {"id": "Q-174", "work": ["PF-14"], "title": "불을 뿜는 동안 반투명 효과를 절반 해상도로 그린다", "stage": "4-1", "status": "in-progress", "spec": ["context/specs/Q-174-half-resolution-translucency.md"], "runIn": "worker", "worktree": "BossFightWorkTree1", "blockedBy": [], "note": "사용자가 영상을 보고 브레스 동안만 낮추기로 했다(2026-12-31)"},
     {"id": "Q-175", "work": ["PF-15"], "title": "처음 켠 게임의 셰이더 끊김을 엔진의 PSO 캐시 묶음으로 줄인다", "stage": "4-1", "status": "in-progress", "spec": ["context/specs/Q-175-bundled-pso-cache.md"], "runIn": "worker", "worktree": "BossFightWorkTree2", "blockedBy": [], "note": "사용자가 이 방법으로 하기로 했다(2026-12-31). Q-174가 판정을 기다리는 동안 먼저 만들고, 들어오면 목록을 다시 기록한다"},
     {"id": "Q-176", "work": ["PO-05"], "title": "아트 디렉팅에 넘길 영상, 근접 그림, GPU 측정을 만든다", "stage": "4-1", "status": "blocked", "spec": ["context/specs/Q-176-art-direction-brief.md"], "runIn": "worker", "worktree": null, "blockedBy": ["Q-174", "Q-175"], "note": "사용자 요청(2026-12-31). 성능 수정 둘을 병합한 뒤에 만든다. 플레이는 봇으로 대신한다"}
   ]
