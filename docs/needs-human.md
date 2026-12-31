@@ -82,6 +82,7 @@
 - 2026-12-30 | Q-155 | 이중 꼬리(v35)를 게임에서 본다. 둘째 타의 도약과 착지, 첫 타의 오른 뒷발, 발 둘레의 돌, 피하기 쉬운지. 병합은 승인했고 모습은 아직 판정하지 않았다 | `8814dd01` | `G:/BossFightShared/Clips/Dragon/TailSwipeDoubleGround/game-compare/v35/Q-155_v34_vs_v35_stones.mp4`
 
 ## 결정
+- 2026-12-31 | Q-173 | 느린 프레임의 원인 표를 보고 무엇을 고칠지 정한다. 추천은 반투명의 절반 해상도와 첫 이펙트를 미리 그리기다 | `7bb5aad` | `G:/BossFightShared/Review/2026-12-31-Q-173-slow-frames/REPORT.md`
 - 2026-12-31 | Q-166 | 성능 측정의 결과를 보고 공개 문서에 적을 범위를 정한다. Q-173의 원인 표와 함께 본다 | `db12ab0` | `G:/BossFightShared/Review/2026-12-31-Q-166-performance/RESULT.md`
 
 
