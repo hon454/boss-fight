@@ -30,7 +30,7 @@ public class BossFight : ModuleRules
 			"CommonInput"
 		});
 
-		PrivateDependencyModuleNames.AddRange(new string[] { "AnimationCore", "AnimGraphRuntime", "AnimationLocomotionLibraryRuntime", "Niagara", "PhysicsCore", "AudioExtensions", "ProceduralMeshComponent", "LevelSequence", "MovieScene" });
+		PrivateDependencyModuleNames.AddRange(new string[] { "AnimationCore", "AnimGraphRuntime", "AnimationLocomotionLibraryRuntime", "Niagara", "PhysicsCore", "RenderCore", "AudioExtensions", "ProceduralMeshComponent", "LevelSequence", "MovieScene" });
 
 		// Editor automation tests read the dragon body manifest, and the smoke test closes its PIE window.
 		if (Target.bBuildEditor)

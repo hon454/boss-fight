@@ -617,9 +617,10 @@ Select-String -Path "$env:TEMP\utoc-list.txt" -Pattern '\.umap"'
 Remove-Item -Recurse -Force "$ws\Saved\Packages" -ErrorAction SilentlyContinue
 ```
 
-2. 패키징한다. 2분을 넘을 수 있으므로 백그라운드로 돌린다.
+2. PSO 목록을 놓고 패키징한다. 2분을 넘을 수 있으므로 백그라운드로 돌린다. 목록은 아래 "PSO 목록"에 있다.
 
 ```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File "$ws\Tools\Update-PsoList.ps1" -Place
 & "G:\Epic Games\UE_5.9\Engine\Build\BatchFiles\RunUAT.bat" BuildCookRun "-project=$ws\BossFight.uproject" -noP4 -platform=Win64 -clientconfig=Development -build -cook -stage -pak -archive "-archivedirectory=$pkg" -unattended -utf8output *> "$out\package.log"
 ```
 
@@ -631,6 +632,34 @@ Remove-Item -Recurse -Force "$ws\Saved\Packages" -ErrorAction SilentlyContinue
 - 실행 파일은 `$pkg\BossFight.exe`다.
 - 쿠킹 중간 산물은 `Saved/Cooked/`와 `Saved/StagedBuilds/`에 남는다. Git에 올라가지 않는다.
 - 쿠킹 로그의 개수는 `Cooked packages <N> Packages Remain 0 Total <N>` 줄이다.
+
+4. 목록이 들어갔는지 본다. 종료 코드가 1이면 빠진 것이다.
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File "$ws\Tools\Update-PsoList.ps1" -Check -Package $pkg
+```
+
+### PSO 목록
+
+게임은 켤 때 PSO 목록에 있는 셰이더 조합을 미리 만든다(Q-175). 목록에는 싸움에 쓰인 조합이 모두 들어 있다. 엔진의 PSO 프리캐싱은 일부를 놓치고 일부를 늦게 만들어, 처음 그리는 프레임이 길어진다.
+
+- 목록은 `BossFightShared\PsoList\BossFight_PCD3D_SM6.spc`에 있다. 에셋 이름이 들어 있어 공개 저장소에 넣지 않는다. 쿠킹은 `Build\Windows\PipelineCaches`에서 읽는다. `-Place`가 그리로 복사한다.
+- 목록이 없거나 낡아도 패키징과 게임은 된다. 맞지 않는 항목은 빠지고, 그 조합은 처음 그릴 때 만든다.
+- 목록은 DirectX 12(SM6)와 기록한 품질 설정(Epic)에 맞는다. 다른 설정에서는 프리캐싱만 듣는다.
+- 드라이버가 만든 셰이더는 `%LOCALAPPDATA%\D3DSCache`에 실행 파일의 경로마다 따로 쌓인다. 같은 실행 파일도 새 경로에서 켜면 첫 실행이 되고, 고정한 경로에서 다시 켜면 두 번째 실행이 된다(2026-12-31, 해시가 같은 파일 셋으로 확인). 첫 실행은 새 경로에서만 잴 수 있다.
+
+머티리얼, 이펙트, 렌더링 설정(`r.`로 시작하는 값과 후처리), 엔진 버전 가운데 하나가 바뀌면 다시 기록한다. 출시할 패키지를 만들기 전에도 다시 기록한다.
+
+1. 패키징한다. 낡은 목록이 있어도 된다. 기록은 패키지 안의 목록을 쓰지 않는다.
+2. 기록한다. 봇이 다섯 판을 싸우고, 스크립트가 목록을 만들어 놓는다. 10분쯤 걸리고 촬영 잠금을 쥔다.
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File "$ws\Tools\Update-PsoList.ps1" -Record -Package $pkg
+```
+
+3. 다시 패키징하고 `-Check`로 확인한다.
+
+타이틀의 `Start`는 준비가 끝날 때까지 기다린다. 기다리는 시간의 상한은 `UBFTitleSettings::MaxShaderPrepSeconds`다. 로그의 `BFTitleHUD shader prep` 줄에 기다린 시간과 남은 수가 있다.
 
 ### 실행과 종료
 

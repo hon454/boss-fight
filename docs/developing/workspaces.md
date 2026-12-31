@@ -133,6 +133,7 @@ medium 작업자로 일감 다섯 개를 닫으면 공장 로그의 리뷰 줄�
 | `Check-Planning.ps1` | `queue.json`의 칸과 상태 낱말, worklist 표의 칸 수, needs-human 줄 형식을 검사한다 | 공장장 |
 | `SessionStart.ps1` | 세션 시작 훅. 아래 "세션 시작 훅" | 훅 |
 | `Check-Content.ps1` | 작업 공간 하나의 Content 서브모듈 상태를 검사한다. 문제가 있으면 종료 코드 1이다. 아래 "Content가 서브모듈일 때" | 공장장. 공장을 멈출 때와 다시 돌릴 때 작업 공간마다 돌린다 |
+| `Update-PsoList.ps1` | 게임이 켤 때 미리 만들 PSO의 목록을 기록하고, 놓고, 패키지에서 확인한다 | 패키징하는 사람. 순서는 [testing.md](code-standards/testing.md)의 "PSO 목록"에 있다 |
 | `Set-ContentConfig.ps1` | Content 서브모듈에 필요한 Git 설정과 공유 LFS 폴더를 넣는다 | 공장장. 서브모듈로 바꾼 뒤와 Content를 새로 복제한 뒤에 한 번 |
 | `Check-PublicGuard.ps1` | 공개하면 안 되는 말, 파일, 주소를 커밋할 때와 올릴 때 막는다. 아래 "유출 방지 검사" | Git 훅, `Merge-Item.ps1` |
 | `Tests\Test-ContentTools.ps1` | 가짜 저장소에서 배정, 테스트, 병합, 해제를 시험한다 | 이 스크립트들을 고친 세션 |
@@ -636,6 +637,7 @@ BossFightShared\
 ├─ Tools\       외부 도구(video2rig)
 ├─ ContentLfs\  Content 복제본이 함께 쓰는 LFS 파일. git lfs prune을 쓰지 않는다
 ├─ Builds\      패키징한 빌드. Builds\<날짜>-<커밋>\
+├─ PsoList\     패키지에 넣는 PSO 목록(testing.md의 "PSO 목록")
 ├─ Private\     공개하지 않는 자료. 유출 방지 검사의 목록(PublicGuard)이 여기에 있다
 └─ Archive\     버린 시험, 닫은 스펙(Specs), 옛 측정 기록(Evidence)
 ```

@@ -22,9 +22,17 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Text")
 	FText QuitLabel;
 
+	// The start button's text while the wait of MaxShaderPrepSeconds runs. {0} is the percent done.
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Text")
+	FText ShaderPrepLabel = NSLOCTEXT("BFTitle", "ShaderPrep", "Preparing shaders {0}");
+
 	// The map the start button opens.
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Start")
 	TSoftObjectPtr<UWorld> FightMap;
+
+	// Start waits this long at most for the listed pipelines and for the urgent requests of the engine's precaching. What is left then builds during the fight, as without the wait.
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Start", meta = (ClampMin = 0.0, ClampMax = 9.0, Units = "s"))
+	float MaxShaderPrepSeconds = 8.f;
 
 	// The title clears from black over this time, at the start of the game and on the way back from the fight.
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Fades", meta = (ClampMin = 0.0, Units = "s"))

@@ -9,6 +9,11 @@ void UBFTitleScreenViewModel::SetTexts(const UBFTitleSettings* Settings)
 	UE_MVVM_SET_PROPERTY_VALUE(QuitLabel, Settings ? Settings->QuitLabel : FText::GetEmpty());
 }
 
+void UBFTitleScreenViewModel::SetStartLabel(const FText& Label)
+{
+	UE_MVVM_SET_PROPERTY_VALUE(StartLabel, Label);
+}
+
 void UBFTitleScreenViewModel::RequestStart()
 {
 	OnStartRequested.Broadcast();

@@ -4,8 +4,10 @@
 #include "BossFight.h"
 #include "GameFramework/PlayerController.h"
 #include "Kismet/KismetSystemLibrary.h"
+#include "ShaderPipelineCache.h"
 #include "UI/BFBlackCoverWidget.h"
 #include "UI/BFMenuLayer.h"
+#include "UI/BFShaderPrepRules.h"
 #include "UI/BFTitleScreenViewModel.h"
 #include "UI/BFTitleScreenWidget.h"
 #include "UI/BFTitleSettings.h"
@@ -41,11 +43,41 @@ void ABFTitleHUD::HandleStartRequested()
 {
 	const TSoftObjectPtr<UWorld> FightMap = TitleSettings ? TitleSettings->FightMap : TSoftObjectPtr<UWorld>();
 	UE_LOG(LogBossFight, Log, TEXT("BFTitleHUD start requested map=%s"), *FightMap.ToString());
-	if (!FightMap.IsNull())
+	if (!FightMap.IsNull() && !ShaderPrep && !IsMapClosing())
 	{
-		TitleMusic->Leave();
-		CloseAndOpenMap(FightMap, TitleSettings->ClosingFadeSeconds);
+		ShaderPrep = FShaderPrep{FPlatformTime::Seconds(), FShaderPipelineCache::NumPrecompilesRemaining()};
+		UpdateShaderPrep();
 	}
+}
+
+void ABFTitleHUD::Tick(float DeltaSeconds)
+{
+	Super::Tick(DeltaSeconds);
+	if (ShaderPrep)
+	{
+		UpdateShaderPrep();
+	}
+}
+
+void ABFTitleHUD::UpdateShaderPrep()
+{
+	const uint32 NumRemaining = FShaderPipelineCache::NumPrecompilesRemaining();
+	const double Waited = FPlatformTime::Seconds() - ShaderPrep->StartSeconds;
+	if (BFShaderPrepRules::ShouldWait(NumRemaining, Waited, TitleSettings->MaxShaderPrepSeconds))
+	{
+		TitleScreen->SetStartLabel(FText::Format(TitleSettings->ShaderPrepLabel, FText::AsPercent(BFShaderPrepRules::GetDoneShare(ShaderPrep->NumAtStart, NumRemaining))));
+		return;
+	}
+	UE_LOG(LogBossFight, Log, TEXT("BFTitleHUD shader prep waited=%.3f at start=%u left=%u"), Waited, ShaderPrep->NumAtStart, NumRemaining);
+	ShaderPrep.Reset();
+	TitleScreen->SetStartLabel(TitleSettings->StartLabel);
+	OpenFight();
+}
+
+void ABFTitleHUD::OpenFight()
+{
+	TitleMusic->Leave();
+	CloseAndOpenMap(TitleSettings->FightMap, TitleSettings->ClosingFadeSeconds);
 }
 
 void ABFTitleHUD::HandleQuitRequested()

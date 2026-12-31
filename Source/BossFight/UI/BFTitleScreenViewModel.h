@@ -14,6 +14,7 @@ class BOSSFIGHT_API UBFTitleScreenViewModel : public UMVVMViewModelBase
 
 public:
 	void SetTexts(const UBFTitleSettings* Settings);
+	void SetStartLabel(const FText& Label);
 	const FText& GetGameName() const { return GameName; }
 	const FText& GetStartLabel() const { return StartLabel; }
 	const FText& GetQuitLabel() const { return QuitLabel; }
