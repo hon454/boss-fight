@@ -658,6 +658,7 @@ Orientation Warping은 엔진의 `AnimationWarping` 플러그인에 있다. 이 
 | `UBFBossClawTrailComponent`, `BFBossClawTrailRules`, `UBFBossClawTrailSettings` | `Boss/` | 위 "드래곤의 할퀴기 궤적"의 컴포넌트, 순수 규칙, 데이터 에셋 형식 |
 | `UBFBossWindComponent`, `BFBossWindRules`, `UBFBossWindSettings`, `UBFAnimNotify_BossWind` | `Boss/` | 위 "드래곤의 바람"의 컴포넌트, 순수 규칙, 데이터 에셋 형식(`DA_Dragon_Wind`), 노티파이 |
 | `UBFFloorMarkSubsystem`, `BFFloorMarkRules`, `UBFFloorMarkSettings`, `UBFGameplayCueNotify_FloorMark` | `Boss/` | 위 "드래곤의 바닥 자국"의 월드 서브시스템, 순수 규칙, 데이터 에셋 형식(`DA_Dragon_FloorMarks`), 큐의 형식 |
+| `UBFFireResolutionSubsystem`, `BFFireResolutionRules` | `Boss/` | 위 "불을 뿜는 동안의 해상도"의 월드 서브시스템과 순수 규칙 |
 | `UBFBossVoiceComponent`, `BFBossVoiceRules`, `UBFBossVoiceSettings`, `ABFGameplayCueNotify_BossVoice` | `Boss/`, `AbilitySystem/` | 아래 "드래곤의 목소리"의 컴포넌트, 순수 규칙, 데이터 에셋 형식(`DA_Dragon_Voice`), 목소리 큐의 부모 |
 | 보스 치트(`bf.Cheat.BossMontage`, `bf.Cheat.BossLookAt`, `bf.Cheat.BossPattern`, `bf.Cheat.BossTurn`) | `Tests/` | 에디터 빌드에만 있다. 몽타주만 재생, 바라보기 켜고 끄기, 이름으로 패턴의 공격 시작, 대상 쪽으로 한 번 회전. `BossTurn`은 트리를 먼저 끄고 쓴다 |
 | `ABFGameMode`, `ABFPlayerController` | `Player/` | 프로젝트의 게임 모드와 플레이어 컨트롤러. 컨트롤러는 `FBFHeldKeyInputProcessor`를 Slate에 등록하고, 일시 정지 메뉴와 결과 메뉴의 `Restart`에서 누르고 있던 버튼을 다시 누를 때까지 막는다(`KeepHeldButtonsInert`). 결과 메뉴의 `Restart`는 걷기 키를 막지 않는다. 이동을 일으키는 키나 스틱이 바뀌면 `BFMove` 로그를 한 줄 남긴다 |
@@ -930,6 +931,19 @@ AttributeSet은 셋으로 나뉜다.
 - 불에서 나온 그을음 `M_Dragon_FlameSoot`는 이것과 따로 있다. 불길이 지나간 모양대로 잠깐 짙게 남았다가 사라진다.
 
 테스트 `BossFight.Dragon.FloorMarks.*`와 `BossFight.Boss.FloorMarkRules`가 한도와 순서, 재도전, 드래곤이 사라진 뒤, 공격마다 남는 자국을 확인한다.
+
+### 불을 뿜는 동안의 해상도
+
+화면을 덮는 불은 GPU 시간을 많이 쓴다. 그래서 불이 화면에 있는 동안에만 반투명을 절반 해상도로 그린다(`r.SeparateTranslucencyScreenPercentage` 50). 늘 낮추면 카메라 가까이에서 사라지는 드래곤의 그물무늬가 굵어진다(Q-174).
+
+- `UBFFireResolutionSubsystem`이 켜져 있는 불을 센다. 불 하나는 큐가 켜질 때 시작하고, 큐가 꺼진 뒤 그 큐의 마지막 불꽃과 연기가 사라질 때 끝난다. 바닥의 그을음은 세지 않는다. 데칼은 이 해상도로 그리지 않고 5~7초 더 남기 때문이다. 불이 하나도 없으면 원래 값으로 돌아온다. 그래서 이어지는 불의 먼저 끝난 쪽이 값을 되돌리지 않는다.
+- `ABFGameplayCueNotify_Looping`이 켜지고 꺼질 때 알린다. 값은 불이 처음 그려지는 프레임보다 먼저 바뀐다.
+- 어느 큐의 불인지는 `Config/DefaultGame.ini`의 `[/Script/BossFight.BFFireResolutionSubsystem]`에 큐 태그로 적는다. 백점프 브레스, 직선 브레스, 화염 휩쓸기다. 돌진 연속 공격의 짧은 불은 넣지 않는다. 화면을 덮는 브레스를 더하면 이 목록에도 넣는다.
+- 값은 코드의 우선순위(`ECVF_SetByCode`)로 넣고 `Unset`으로 뺀다. 원래 값과 그 우선순위가 그대로 돌아온다.
+- 서브시스템은 월드에 속한다. 타이틀로 나가거나 PIE를 끝내면 월드와 함께 사라지면서 값을 되돌린다.
+- 50은 조정하는 값이 아니다. 엔진은 50에서만 깊이를 보고 확대해 불 앞에 선 것의 윤곽을 지킨다.
+
+테스트 `BossFight.Dragon.FireResolution.*`가 드래곤의 모든 공격, 끊긴 브레스, 남은 불꽃과 겹친 불을 확인한다. 타이틀로 나갈 때와 PIE를 끝낼 때는 `BossFight.Smoke.OneRun`이 확인한다.
 
 ### 드래곤의 몸 충돌
 

@@ -19,6 +19,7 @@
 #include "BossFight.h"
 #include "Boss/BFBossCombatComponent.h"
 #include "Boss/BFBossCombatSettings.h"
+#include "Boss/BFFireResolutionSubsystem.h"
 #include "Boss/BFFloorMarkSubsystem.h"
 #include "Camera/BFCameraRequestComponent.h"
 #include "Camera/CameraShakeBase.h"
@@ -799,6 +800,34 @@ namespace BFSmokeTestData
 			}
 			return true;
 		}));
+	}
+}
+
+// Q-174: a fire halves the resolution of the translucency, and it must not leave the level or PIE that way.
+namespace BFSmokeTestFire
+{
+	using namespace BFSmokeTestData;
+
+	float GetPercentage()
+	{
+		return IConsoleManager::Get().FindConsoleVariable(TEXT("r.SeparateTranslucencyScreenPercentage"))->GetFloat();
+	}
+
+	bool Begin(FAutomationTestBase& Test)
+	{
+		const UWorld* World = FindPIEWorld();
+		UBFFireResolutionSubsystem* Resolution = World ? World->GetSubsystem<UBFFireResolutionSubsystem>() : nullptr;
+		if (!Test.TestNotNull(TEXT("The level has the fire's resolution"), Resolution))
+		{
+			return false;
+		}
+		Resolution->BeginFire(BFGameplayTags::GameplayCue_Dragon_BackJumpBreath, *Resolution, {});
+		return Test.TestEqual(TEXT("The resolution of the translucency in a fire"), GetPercentage(), 50.f);
+	}
+
+	bool CheckGone(FAutomationTestBase& Test, const TCHAR* When)
+	{
+		return Test.TestEqual(FString::Printf(TEXT("%s: the resolution of the translucency"), When), GetPercentage(), 100.f);
 	}
 }
 
@@ -5133,6 +5162,10 @@ bool FBFSmokeOneRunTest::RunTest(const FString& Parameters)
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitFor(*this, Run, TEXT("the opening clears under the pause menu"), StateTimeout, [Run]() { return FindHUD(*Run)->GetOpeningCover()->GetRenderOpacity() < 0.9f; }));
 	AddStep(Run, [this, Run]()
 	{
+		if (!BFSmokeTestFire::Begin(*this))
+		{
+			return false;
+		}
 		Run->OpeningWhenLeaving = FindHUD(*Run)->GetOpeningCover()->GetRenderOpacity();
 		return BFSmokeTestPause::Press(*this, *Run, EKeys::Enter, TEXT("on the title button"));
 	});
@@ -5149,6 +5182,7 @@ bool FBFSmokeOneRunTest::RunTest(const FString& Parameters)
 	});
 	BFSmokeTestPause::AddPressesBeforeMapLoad(*this, Run, ArenaMap, true, TEXT("After the pause menu's title button"));
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitFor(*this, Run, TEXT("the pause menu's title button opens the Title map"), TravelTimeout, []() { return FindStartedPIEWorld(TitleMap) != nullptr; }));
+	AddStep(Run, [this]() { return BFSmokeTestFire::CheckGone(*this, TEXT("After the way to the title")); });
 	AddStep(Run, [this, Run]()
 	{
 		const float Chosen = *Run->OpeningWhenLeaving;
@@ -5359,7 +5393,7 @@ bool FBFSmokeOneRunTest::RunTest(const FString& Parameters)
 		const UBFIntroSkipWidget* Skip = FindHUD(*Run)->GetIntroSkipWidget();
 		TestTrue(TEXT("After a keyboard key the skip line writes the keyboard's key"), Skip && Skip->IsVisible() && !Skip->ShowsPicture());
 		TestEqual(TEXT("The keyboard's skip key"), Skip ? Skip->GetKeyLabel().ToString() : FString(), FString(TEXT("Esc")));
-		return TestTrue(TEXT("The run ends in the middle of the intro"), BFSmokeTestIntro::IsIn(*Run, EBFIntroPhase::Playing));
+		return TestTrue(TEXT("The run ends in the middle of the intro"), BFSmokeTestIntro::IsIn(*Run, EBFIntroPhase::Playing)) && BFSmokeTestFire::Begin(*this);
 	});
 
 	// Q-023: a map load holds the audio updates back, so a load that starts in the frame of the choice delays its sound until it ends.
@@ -5393,6 +5427,11 @@ bool FBFSmokeOneRunTest::RunTest(const FString& Parameters)
 		AddError(TEXT("PIE did not end"));
 		return true;
 	}, EndPlayTimeout));
+	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([this]()
+	{
+		BFSmokeTestFire::CheckGone(*this, TEXT("After PIE"));
+		return true;
+	}));
 	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([this, Run, SkipHeadlessDrawingBefore, PinHandle, ResultSoundPlayedHandle, ResultSoundFadingHandle, SoundHandle, MapLoadHandle]()
 	{
 		ReleaseCursor(PinHandle);

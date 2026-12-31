@@ -1,6 +1,7 @@
 #include "AbilitySystem/BFGameplayCueNotify_Looping.h"
 
 #include "Boss/BFBossProjectileRules.h"
+#include "Boss/BFFireResolutionSubsystem.h"
 #include "Boss/BFFloorMarkSettings.h"
 #include "Boss/BFFloorMarkSubsystem.h"
 #include "Components/SkeletalMeshComponent.h"
@@ -28,6 +29,10 @@ bool ABFGameplayCueNotify_Looping::WhileActive_Implementation(AActor* Target, co
 				Niagara->SetVariableFloat(FName(*(TEXT("User.") + Parameter.Key.ToString())), Parameter.Value);
 			}
 		}
+	}
+	if (UBFFireResolutionSubsystem* Resolution = UWorld::GetSubsystem<UBFFireResolutionSubsystem>(GetWorld()))
+	{
+		Resolution->BeginFire(GameplayCueTag, *this, Components);
 	}
 	UBFFloorMarkSubsystem* Marks = Target && FloorMarks ? UWorld::GetSubsystem<UBFFloorMarkSubsystem>(GetWorld()) : nullptr;
 	if (Marks)
@@ -74,6 +79,10 @@ bool ABFGameplayCueNotify_Looping::OnRemove_Implementation(AActor* Target, const
 	if (UBFFloorMarkSubsystem* Marks = UWorld::GetSubsystem<UBFFloorMarkSubsystem>(GetWorld()))
 	{
 		Marks->EndStream(*this);
+	}
+	if (UBFFireResolutionSubsystem* Resolution = UWorld::GetSubsystem<UBFFireResolutionSubsystem>(GetWorld()))
+	{
+		Resolution->EndFire(*this);
 	}
 	// The engine empties the list as it stops the effects.
 	if (bParticlesEndAtOnce)

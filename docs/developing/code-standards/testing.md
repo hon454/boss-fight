@@ -711,6 +711,13 @@ $t = Get-Date; while ((Get-OwnGame) -and ((Get-Date) - $t).TotalSeconds -lt 15) 
 - 에디터는 `[SystemSettings]`를 읽지 않아 꺼져 있다. PIE를 찢어짐 없이 보려면 콘솔에서 `r.VSyncEditor 1`과 `t.MaxFPS 60`을 부른다. 끝나면 둘 다 `0`으로 되돌린다.
 - `r.VSyncEditor`를 켠 채로 촬영하거나 프레임을 재지 않는다. 상한을 풀어도 PIE가 주사율에 묶인다. 프레임 시간의 중앙값이 10~12ms에서 16.7ms로 바뀌었다(2026-12-28, 60Hz 모니터).
 
+### 반투명의 해상도
+
+드래곤이 불을 뿜는 동안에만 반투명을 절반 해상도로 그린다. 구조는 [overview.md](../../architecture/overview.md)의 "불을 뿜는 동안의 해상도"에 있다.
+
+- 켜고 끌 때마다 로그 `BFFireResolution halved=… percentage=…`가 남는다. 그림이나 프레임을 견줄 때 이 줄로 때를 찾는다.
+- 바꾸기 전과 견주려면 콘솔에서 `r.SeparateTranslucencyScreenPercentage 100`을 부른다. 콘솔에서 정한 값이 게임의 값보다 앞서서, 그 뒤로는 불에도 낮아지지 않는다. 되돌리려면 `UnsetCVar r.SeparateTranslucencyScreenPercentage`을 부르거나 다시 켠다.
+
 ### 혼자 싸우는 봇
 
 `Tools/Run-FightBot.ps1`이 패키지를 띄우면 봇이 드래곤과 다섯 판을 싸우고 게임을 끈다. 판의 길이, 승패, 드래곤이 쓴 공격, 끊긴 프레임을 JSON 한 파일에 적는다. 에디터는 쓰지 않는다.
