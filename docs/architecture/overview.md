@@ -198,13 +198,14 @@ StateTree의 상위 상태가 전투 흐름을 이룬다. 지금 있는 상위 �
 - 맵을 떠날 때: `OnWorldEndPlay`가 시퀀스를 멈추고 끝낸다.
 - 시퀀스(`Dragon/Intro/LS_Dragon_Intro_A`)는 카메라, 카메라 컷, 표시와 카메라에 거는 효과(흔들림, 화면 물결)만 갖는다. 드래곤과 플레이어를 움직이지 않는다. 카메라의 원점은 보스 캡슐의 중심이고 X가 앞이다. `build_dragon_intro.py`가 시퀀스와 `DA_Dragon_Intro`를 만든다.
 - 표시: `EyeCut`은 눈 컷의 시작, `EyesOpen`은 눈을 뜨는 때, `Wake`는 몸이 움직이는 때, `FullSpeed`는 포효 컷의 시작이다. `Wake`부터 `FullSpeed`까지 깨어남 몽타주를 시안의 `AwakenPlayRate`로 재생한다. `EyesOpen`부터 `Wake`까지는 자는 동작의 마지막 `SleepLeftAtEyesOpen`초를 느리게 재생한다. 카메라 키가 이 속도들에 맞춰 구워져 있으므로 값을 바꾸면 시퀀스를 다시 만든다.
-- 눈: `UBFBossAnimInstance`의 `EyesOpenAlpha`와 `EyeLookRotation`을 `ABP_Dragon`의 눈꺼풀과 눈알 노드가 읽는다. 인트로가 아닐 때는 둘 다 0이고 클립의 눈이 그대로 나온다. 노드는 `build_dragon_eyelids.py`가 넣는다.
+- 눈: `UBFBossAnimInstance`의 `EyesOpenAlpha`와 `EyeLookRotation`을 `ABP_Dragon`의 눈꺼풀과 눈알 노드가 읽는다. 인트로가 아닐 때는 둘 다 0이고 눈은 클립을 따른다. 노드는 `build_dragon_eyelids.py`가 넣는다.
 - 포효의 흔들림: 포효 컷의 카메라 바인딩에 카메라 셰이크 트랙이 있다. `CS_Dragon_Intro_RoarBurst`와 `CS_Dragon_Intro_RoarTail`이 겹쳐 재생된다. 두 섹션은 행을 나눠야 둘 다 나온다. 시퀀스의 카메라만 흔들리고 플레이어 카메라는 흔들리지 않는다.
 - 포효의 이펙트: 시안의 `Cues`가 GameplayCue와 시각, 자리를 적는다. 서브시스템이 그 시각에 큐를 켜고, 플레이어에게 화면을 돌려줄 때(`GiveBackView`) 모두 끈다. 그래서 건너뛰거나 재도전해도 남지 않고, 인트로 없이 깨어날 때는 나오지 않는다. `GC_Dragon_IntroRoarWave`는 입에서 퍼지는 굴절 파면, `GC_Dragon_IntroRoarDust`는 발밑의 먼지다.
 - 화면 물결: 포효 컷의 카메라에 후처리 재질 `M_Dragon_RoarRipple`을 건다. 세기와 입의 자리는 시퀀스가 `MPC_Dragon_RoarRipple`에 키로 넣는다. 세기는 파면이 카메라에 닿을 때 가장 세고 파면이 사라질 때(`ExpandTime`) 0이 된다.
 - `build_dragon_roar_fx.py`가 이펙트와 큐를 만든다. 고친 뒤에는 `build_dragon_intro.py`도 다시 돌린다.
-- 동공: 메시의 동공은 비스듬히 누워 있다. `ABP_Dragon`이 두 눈알을 동공 축으로 늘 105도 돌려 세운다. 값은 `build_dragon_eyelids.py`의 `PUPIL_ROLLS`에 있다.
-- 윗가슴: 드래곤의 클립은 `UpperChest_l`을 쉬는 자세에서 97도 돌려 둔다. 그대로 두면 그쪽 가슴이 눌려 보인다. 거울로 뒤집은 클립에서는 `UpperChest_r`이 돌아간다. `ABP_Dragon`이 두 본의 회전을 늘 쉬는 자세로 바꾸고, 숨 쉬는 위치 변화는 클립의 것을 그대로 둔다. 노드는 눈 노드와 함께 `build_dragon_eyelids.py`가 넣는다. 본은 `CHEST`에 있다.
+- 동공: 메시의 동공은 비스듬히 누워 있다. `ABP_Dragon`이 두 눈알을 동공 축으로 늘 105도 돌려 세운다. 값은 `build_dragon_eyelids.py`의 `PUPIL_ROLLS`에 있다. 눈알의 중심은 본에서 0.5cm 벗어나 있어, 본을 축으로 돌리면 눈알이 0.8cm 옮겨진다. 왼쪽 눈알은 바깥으로 밀려 감은 눈꺼풀을 뚫었으므로, 왼쪽만 눈알의 중심(`ROLL_CENTERS`)을 축으로 돌린다. 오른쪽은 안으로 들어가므로 그대로 둔다.
+- 윗가슴: 드래곤의 클립은 `UpperChest_l`을 쉬는 자세에서 97도 돌려 둔다. 그대로 두면 그쪽 가슴이 눌려 보인다. 거울로 뒤집은 클립에서는 `UpperChest_r`이 돌아간다. `ABP_Dragon`이 두 본의 회전을 늘 쉬는 자세로 바꾸고, 숨 쉬는 위치 변화는 클립의 것을 그대로 둔다. 노드는 눈 노드와 함께 `build_dragon_eyelids.py`가 넣는다. 본은 `RESTING_BONES`에 있다.
+- 윗눈꺼풀: 드래곤의 클립은 `Eyelid_Up_l`도 쉬는 자세에서 80도 돌려 둔다. 그대로 두면 그 눈만 뜰 때 반쯤 감기고 감을 때 틈이 남는다. 거울로 뒤집은 클립에서는 `Eyelid_Up_r`이 돌아간다. 윗가슴과 같은 노드가 두 본의 회전을 늘 쉬는 자세로 바꾼다. 클립은 눈꺼풀을 위치로만 여닫으므로 깜빡이는 때는 그대로다. 노드는 인트로의 눈꺼풀 블렌드 뒤에 있어 인트로와 자는 동안에도 듣는다. `BossFight.Dragon.Eyes.LidsMatch`가 두 눈이 어긋나는 것과 자는 동안 눈알이 비치는 것을 잡는다.
 - `bf.Cheat.SkipIntro`는 이 맵의 인트로를 끝난 것으로 바꾼다.
 
 ## 경계

@@ -1,21 +1,27 @@
 # Puts the eyes of the intro into ABP_Dragon (Q-028): the sleeping dragon opens its eyes and looks around while
-# its body still sleeps. It also sets the two upper chest bones right (Q-131), which is needed in every clip.
+# its body still sleeps. It also sets the two upper chest bones (Q-131) and the two upper eyelids (Q-177) right, which is needed in every clip.
 # The nodes stand between the montage slot and the look-at rig:
 #   slot -> Layered blend per bone (the four eyelid bones of AS_Dragon_Equip at 2.0 s, weight EyesOpenAlpha)
 #        -> Local To Component
-#        -> for each of Eye_r and Eye_l: Modify Bone (EyeLookRotation, added in the bone's own space), Modify Bone (the fixed roll of PUPIL_ROLLS)
-#        -> for each of UpperChest_l and UpperChest_r: Modify Bone (the rotation of the reference pose, in the parent's space)
+#        -> for each of Eye_r and Eye_l: Modify Bone (EyeLookRotation, added in the bone's own space), Modify Bone (the fixed roll of PUPIL_ROLLS,
+#           and for Eye_l the shift that keeps its middle in place)
+#        -> for each of UpperChest_l, UpperChest_r, Eyelid_Up_l and Eyelid_Up_r: Modify Bone (the rotation of the reference pose, in the parent's space)
 #        -> Component To Local -> rig
 # UBFIntroSubsystem decides when and where to; UBFBossAnimInstance holds the two values. At 0 the lids and the gaze are the slot's.
 # The roll is always on: the mesh has the slit of the pupil lying aslant, and the roll stands it up on a level head (the user, 2026-12-22).
 # It comes after the look and after the clip, so it turns the eyeball about the pupil wherever the eye points.
+# The middle of the eyeball is half a centimeter off its bone, so a roll about the bone moves the eyeball by 0.8 cm. The left one came out through
+# its shut lid (Q-177). The right one goes in, away from the lid, and keeps the look the user accepted (2027-01-01).
 # The clips hold UpperChest_l 97 degrees off its reference rotation, which dents that side of the chest. The mirrored clips hold UpperChest_r
 # there instead, and pass from one to the other on the way in and out. No clip turns these bones on purpose. Breathing moves them, and the nodes
 # leave the clip's translation alone.
+# Eyelid_Up_l has the same fault: 80 degrees off in every clip, Eyelid_Up_r in the mirrored ones. The lid then lies askew, so that eye looks half
+# shut when it is open and shows a gap when it is shut. The clips open and shut the lids by translation only. The open lids of the intro come
+# from such a clip too, so these nodes stand after that blend.
 # Order: build_dragon_base.py, build_dragon_lookat.py, this script. Run this again after build_dragon_base.py.
 # Run in the editor with Tools\Editor.ps1 python from the workspace that should own the result:
 #   exec(open(unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_dir()) + 'SourceArt/Authoring/Dragon/build_dragon_eyelids.py', encoding='utf-8').read())
-#   result = await insert_eye_nodes(call_tool)        # the eyes and the chest
+#   result = await insert_eye_nodes(call_tool)        # the eyes, the chest and the lids
 # Saves only ABP_Dragon. A rerun deletes the nodes of the last run first. What stands after the rig (build_dragon_hit_reaction.py) stays.
 import unreal
 
@@ -26,10 +32,13 @@ OPEN_SECONDS = 2.0
 # The skeleton spells Dwon.
 EYELIDS = ('Eyelid_Up_r', 'Eyelid_Dwon_r', 'Eyelid_Up_l', 'Eyelid_Dwon_l')
 EYES = ('Eye_r', 'Eye_l')
-# The way the pupil points in the eye bone's space, measured on the mesh of the eyeball (a sphere about the bone), and the roll about it in degrees.
+# The way the pupil points in the eye bone's space, measured on the mesh of the eyeball (a sphere about half a centimeter off the bone), and the roll about it in degrees.
 PUPIL_ROLLS = {'Eye_r': ((-0.315, -0.949, -0.006), 105.0), 'Eye_l': ((0.24, 0.97, -0.006), -105.0)}
+# The point the roll turns about, in the space of the bone, in cm: the middle of the sphere of 10.5 cm fitted to the mesh. The others turn about the bone.
+ROLL_CENTERS = {'Eye_l': (-0.525, 0.015, -0.06)}
 MESH = '/Game/_ThirdParty/UltimateDragonBoss/Meshes/SK_Dragon'
-CHEST = ('UpperChest_l', 'UpperChest_r')
+# The bones the clips hold at a wrong rotation.
+RESTING_BONES = ('UpperChest_l', 'UpperChest_r', 'Eyelid_Up_l', 'Eyelid_Up_r')
 OPEN_SOURCE = 'EyesOpenAlpha'
 LOOK_SOURCE = 'EyeLookRotation'
 OWN_CLASSES = ('AnimGraphNode_SequenceEvaluator', 'AnimGraphNode_LayeredBoneBlend', 'AnimGraphNode_LocalToComponentSpace', 'AnimGraphNode_ModifyBone',
@@ -112,29 +121,33 @@ async def insert_eye_nodes(call_tool):
     last = _add_node(graph_object, unreal.AnimGraphNode_LocalToComponentSpace, -50, -350)
     await connect(lids, last)
 
-    async def turn(bone, x, mode='BMM_Additive', space='BCS_BoneSpace'):
+    async def turn(bone, x, mode='BMM_Additive', space='BCS_BoneSpace', move='BMM_Ignore'):
         node = _add_node(graph_object, unreal.AnimGraphNode_ModifyBone, x, -350,
-                         '(BoneToModify=(BoneName="%s"),TranslationMode=BMM_Ignore,RotationMode=%s,ScaleMode=BMM_Ignore,RotationSpace=%s)' % (bone, mode, space))
+                         '(BoneToModify=(BoneName="%s"),TranslationMode=%s,RotationMode=%s,ScaleMode=BMM_Ignore,TranslationSpace=BCS_BoneSpace,RotationSpace=%s)' % (bone, move, mode, space))
         node_inputs = await inputs(node)
         await connect(last, node, node_inputs['ComponentPose'])
-        return node, node_inputs['Rotation']
+        return node, node_inputs['Rotation'], node_inputs.get('Translation')
 
     async def set_rotation(node, pin, rotator):
         await call_tool(BLUEPRINT_TOOLS + 'SetPinValue', pin=_pin(node, pin, 'EGPD_Input'), value='%f,%f,%f' % (rotator.pitch, rotator.yaw, rotator.roll))
 
     for number, bone in enumerate(EYES):
         x = 150 + 700 * number
-        last, rotation = await turn(bone, x)
+        last, rotation, _ = await turn(bone, x)
         await connect(await getter(LOOK_SOURCE, x, -200), last, rotation)
-        last, rotation = await turn(bone, x + 350)
+        last, rotation, translation = await turn(bone, x + 350, move='BMM_Additive')
         axis, degrees = PUPIL_ROLLS[bone]
-        await set_rotation(last, rotation, unreal.MathLibrary.rotator_from_axis_and_angle(unreal.Vector(*axis), degrees))
+        roll = unreal.MathLibrary.rotator_from_axis_and_angle(unreal.Vector(*axis), degrees)
+        await set_rotation(last, rotation, roll)
+        center = unreal.Vector(*ROLL_CENTERS.get(bone, (0.0, 0.0, 0.0)))
+        away = center - unreal.MathLibrary.greater_greater_vector_rotator(center, roll)
+        await call_tool(BLUEPRINT_TOOLS + 'SetPinValue', pin=_pin(last, translation, 'EGPD_Input'), value='%f,%f,%f' % (away.x, away.y, away.z))
     poses = unreal.AnimPoseExtensions
     reference = poses.get_reference_pose(unreal.load_asset(MESH).skeleton)
-    for number, bone in enumerate(CHEST):
-        last, rotation = await turn(bone, 1550 + 350 * number, 'BMM_Replace', 'BCS_ParentBoneSpace')
+    for number, bone in enumerate(RESTING_BONES):
+        last, rotation, _ = await turn(bone, 1550 + 350 * number, 'BMM_Replace', 'BCS_ParentBoneSpace')
         await set_rotation(last, rotation, poses.get_ref_bone_pose(reference, bone, unreal.AnimPoseSpaces.LOCAL).rotation.rotator())
-    out = _add_node(graph_object, unreal.AnimGraphNode_ComponentToLocalSpace, 2250, -350)
+    out = _add_node(graph_object, unreal.AnimGraphNode_ComponentToLocalSpace, 1550 + 350 * len(RESTING_BONES), -350)
     await connect(last, out)
     await connect(out, rig, rig_source)
 
