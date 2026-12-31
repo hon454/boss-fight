@@ -1,7 +1,7 @@
-# Builds the dragon phase 1 patterns of spec 2026-12-12-dragon-phase1-patterns: clip copies, montages, attack and hit data,
+# Builds the dragon patterns of spec 2026-12-12-dragon-phase1-patterns: clip copies, montages, attack and hit data,
 # projectile data and GameplayCue notifies. The distances, angles, cooldowns and weights of the patterns are in
 # build_dragon_statetree.py. Run in the editor's Python (Tools\Editor.ps1 python):
-#   g = {}; exec(open(unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_dir()) + 'SourceArt/Authoring/Dragon/build_dragon_patterns_phase1.py', encoding='utf-8').read(), g); g['build'](); g['save_all']()
+#   g = {}; exec(open(unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_dir()) + 'SourceArt/Authoring/Dragon/build_dragon_patterns.py', encoding='utf-8').read(), g); g['build'](); g['save_all']()
 # build_dragon_combat.py built the first two attacks. Its build() re-imports FBX files from outside the repository, so this script
 # does not call it. It reuses only its helpers.
 # The cues play sounds that build_dragon_sounds.py makes, so on a project without them run that script's assets() first.
@@ -23,8 +23,8 @@ AT = unreal.AssetToolsHelpers.get_asset_tools()
 EAL = unreal.EditorAssetLibrary
 D = base.D
 FAB = '/Game/_ThirdParty/UltimateDragonBoss/Animations/AS_Dragon_'
-# Output goes to this worktree's context/out/build_dragon_patterns_phase1/ (gitignored). The project folder is the worktree root.
-OUT = os.path.join(unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_dir()), 'context', 'out', 'build_dragon_patterns_phase1',
+# Output goes to this worktree's context/out/build_dragon_patterns/ (gitignored). The project folder is the worktree root.
+OUT = os.path.join(unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_dir()), 'context', 'out', 'build_dragon_patterns',
                    'build_patterns.json')
 mult = base.mult
 writes_damage = base.writes_damage

@@ -1,6 +1,6 @@
 # Builds the dust under the dragon's paws (spec Q-086) in Content/_BossFight/Dragon/FX/Ground: a system and a cue for a paw that pushes off or
 # lands hard (FootfallHeavy) and for a step of a walk or a turn (FootfallLight). It also puts the cues on the montages, on a notify track of
-# their own, so build_dragon_patterns_phase1.py, which clears the track Cue, leaves them alone.
+# their own, so build_dragon_patterns.py, which clears the track Cue, leaves them alone.
 # Run in the editor with Tools\Editor.ps1 python after the editor target is built:
 #   g = {}; exec(open(PATH, encoding='utf-8').read(), g); await g['build'](call_tool)
 # After a clip changes, run g['steps'](): it measures the contacts again. g['check']() only compares the montages with the clips.

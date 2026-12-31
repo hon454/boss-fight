@@ -1,9 +1,9 @@
 # Builds the sounds of the dragon's steps and attacks (spec Q-091) and its voice with its roars (specs Q-094 and Q-097, at the end of the file):
 # - Content/_BossFight/Dragon/Audio: the waves of SourceArt/Generated/DragonSounds, the MetaSounds that play them, their attenuation and concurrency.
 # - Dragon/Cues: the cues of a forepaw's swipe, a swing of the tail and a bite, and their notifies on the montages. The notifies have a track of
-#   their own, so build_dragon_patterns_phase1.py, which clears the track Cue, leaves them alone.
+#   their own, so build_dragon_patterns.py, which clears the track Cue, leaves them alone.
 # - The cues that show the steps, the fire and the landings play sounds too. The scripts of those cues put the sounds in with the effects:
-#   build_dragon_ground_fx.py, build_dragon_patterns_phase1.py, build_dragon_landing_fx.py and build_dragon_dive_fx.py. build() runs their cue parts.
+#   build_dragon_ground_fx.py, build_dragon_patterns.py, build_dragon_landing_fx.py and build_dragon_dive_fx.py. build() runs their cue parts.
 # Run in the editor with Tools\Editor.ps1 python after the editor target is built:
 #   g = {}; exec(open(PATH, encoding='utf-8').read(), g); await g['build'](call_tool)
 # After a clip changes, run g['swings'](), g['mouths']() and g['bodies'](): they measure the clips again. g['check'](), g['check_voices']() and

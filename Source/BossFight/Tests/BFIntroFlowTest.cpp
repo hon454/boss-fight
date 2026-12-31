@@ -73,7 +73,7 @@ namespace BFIntroFlowTestData
 	const TCHAR* const AwakenMontageName = TEXT("AM_Dragon_Equip");
 	const FName Dormant(TEXT("Dormant"));
 	const FName Awaken(TEXT("Awaken"));
-	const FName Phase1(TEXT("Phase1"));
+	const FName Battle(TEXT("Battle"));
 	// The dragon on its four legs holds its head below this, from its capsule's centre.
 	constexpr float RearedHeadHeight = 700.f;
 	const FString PlayerHasEverything(TEXT("input=1 hidden=0 camera=0 fade=0 darkness=0.00"));
@@ -406,7 +406,7 @@ namespace BFIntroFlowTestData
 		Test.TestEqual(Case + TEXT(": the dragon attacks in no frame of the awakening"), AttackFrames, 0);
 		Test.TestTrue(FString::Printf(TEXT("%s: the awakening jumps nowhere (largest step %.3f s)"), *Case, LargestStep), LargestStep <= 2.f * TickSeconds);
 		Test.TestTrue(FString::Printf(TEXT("%s: it plays to its end (montage to %.2f s, %.2f s after the fight lit up)"), *Case, LastAwaken, Awake), LastAwaken > 11.f);
-		Test.TestTrue(FString::Printf(TEXT("%s: the fight follows (in %s)"), *Case, *Scene.States()), Scene.IsIn(Phase1));
+		Test.TestTrue(FString::Printf(TEXT("%s: the fight follows (in %s)"), *Case, *Scene.States()), Scene.IsIn(Battle));
 		Test.TestTrue(Case + TEXT(": the roar is on cooldown then"), Scene.DragonHas(BFGameplayTags::Cooldown_Dragon_Roar));
 		Test.TestEqual(Case + TEXT(": frames in which a state tag is missing, doubled or left over"), Scene.StateTagMismatches, 0);
 	}
@@ -1097,7 +1097,7 @@ bool FBFIntroRetryBeforeTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("The roar without an intro has none of the intro's effects, in frames"), RoarFrames, 0);
 	TestTrue(FString::Printf(TEXT("The awakening plays to its end (%.2f s, montage to %.2f s)"), Seconds, LastPosition), Seconds > 11.f && LastPosition > 11.f);
 	TestEqual(TEXT("Frames in which a state tag is missing, doubled or left over"), Scene.StateTagMismatches, 0);
-	TestTrue(FString::Printf(TEXT("The fight follows (in %s)"), *Scene.States()), Scene.IsIn(Phase1));
+	TestTrue(FString::Printf(TEXT("The fight follows (in %s)"), *Scene.States()), Scene.IsIn(Battle));
 	Scene.Tree->StopLogic(TEXT("Test end"));
 	return true;
 }
@@ -1307,8 +1307,8 @@ bool FBFIntroPupilsTest::RunTest(const FString& Parameters)
 	Scene.Intro->EndForGood();
 	Scene.Tick();
 	Scene.MovePlayer(NearDistance);
-	Scene.TickWhile([&Scene]() { return !Scene.IsIn(Phase1); });
-	if (!TestTrue(TEXT("The dragon fights without an intro"), Scene.IsIn(Phase1) && Scene.EyesAreTheClips()))
+	Scene.TickWhile([&Scene]() { return !Scene.IsIn(Battle); });
+	if (!TestTrue(TEXT("The dragon fights without an intro"), Scene.IsIn(Battle) && Scene.EyesAreTheClips()))
 	{
 		return false;
 	}

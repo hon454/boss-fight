@@ -2,7 +2,7 @@
 # T_Debris_*, the material M_Dragon_Debris and the systems NS_Dragon_Debris*: Large, Medium and Small, and Small's
 # kin Blast (the fireball) and Step (a paw).
 # The cues that throw the debris are in build_dragon_slam_fx.py, build_dragon_dive_fx.py, build_dragon_landing_fx.py, build_dragon_ground_fx.py and
-# build_dragon_patterns_phase1.py: run those after a new system.
+# build_dragon_patterns.py: run those after a new system.
 # SourceArt/Authoring/Debris/debris_meshes.py makes the pieces and the atlas in SourceArt/Generated/Debris.
 # Run in the editor with Tools\Editor.ps1 python after the editor target is built:
 #   g = {}; exec(open(PATH, encoding='utf-8').read(), g); await g['build'](call_tool)

@@ -1,6 +1,6 @@
 # Builds the dust of the forepaws' landing after RearingFireballs (spec Q-034, AC3) in Content/_BossFight/Dragon: the system
 # FX/NS_Dragon_LandingDust and the cue Cues/GC_Dragon_RearingFireballsLanding. The dust fills the ground that the landing hits, so its size comes
-# from the LAND_WAVE_* values of build_dragon_patterns_phase1.py. That script puts the cue on the montage.
+# from the LAND_WAVE_* values of build_dragon_patterns.py. That script puts the cue on the montage.
 # Run in the editor with Tools\Editor.ps1 python after the editor target is built:
 #   g = {}; exec(open(PATH, encoding='utf-8').read(), g); await g['build'](call_tool)
 # A rerun fills the same assets again. The materials and the Niagara helpers are those of the roar's dust (build_dragon_roar_fx.py).
@@ -13,7 +13,7 @@ import unreal
 HERE = unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_dir()) + 'SourceArt/Authoring/Dragon'
 if HERE not in sys.path:
     sys.path.insert(0, HERE)
-import build_dragon_patterns_phase1 as patterns
+import build_dragon_patterns as patterns
 import build_dragon_roar_fx as roar
 
 importlib.reload(patterns)

@@ -1,6 +1,6 @@
 # Builds the shock wave of the dragon's Roar attack (spec Q-038) in Content/_BossFight/Dragon: FX/NS_Dragon_RoarBlast bursts at the mouth and holds
 # shells of vapour, a shell that bends the picture and a jolt of the screen. FX/NS_Dragon_RoarBlastDust bursts at the root and pushes dust over the
-# floor. The cue Cues/GC_Dragon_Roar brings both, with the camera shake Cues/CS_Dragon_Roar. build_dragon_patterns_phase1.py puts the cue on the
+# floor. The cue Cues/GC_Dragon_Roar brings both, with the camera shake Cues/CS_Dragon_Roar. build_dragon_patterns.py puts the cue on the
 # montage, and the roar's sound is a cue of the dragon's voice (build_dragon_sounds.py). The effects of the intro's roar are others (build_dragon_roar_fx.py); this script uses its helpers, sphere, dust textures and M_Dragon_RoarWave.
 # Run in the editor with Tools\Editor.ps1 python after build_dragon_roar_fx.py:
 #   g = {}; exec(open(PATH, encoding='utf-8').read(), g); await g['build'](call_tool)
@@ -18,7 +18,7 @@ HERE = unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_dir()) + 
 if HERE not in sys.path:
     sys.path.insert(0, HERE)
 import build_dragon_intro as intro
-import build_dragon_patterns_phase1 as patterns
+import build_dragon_patterns as patterns
 import build_dragon_roar_fx as roar
 
 importlib.reload(roar)
@@ -32,7 +32,7 @@ SHAKE, CUE = 'CS_Dragon_Roar', 'GC_Dragon_Roar'
 # --- Values, cm and seconds from the cue.
 
 # The front of the wave: it grows to RadiusMax in ExpandTime, fastest at first. The attack hits everyone within 15 m in the first frame of its
-# window (build_dragon_patterns_phase1.py), so the front is 9 m away after 0.05 s and 15 m after 0.09 s. It fades out between FadeFrom and FadeTo.
+# window (build_dragon_patterns.py), so the front is 9 m away after 0.05 s and 15 m after 0.09 s. It fades out between FadeFrom and FadeTo.
 WAVE = {'RadiusMax': 4500.0, 'ExpandTime': 0.9, 'EaseExponent': 4.0}
 FADE = {'FadeFrom': 1500.0, 'FadeTo': 3800.0}
 

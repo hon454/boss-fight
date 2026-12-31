@@ -244,7 +244,7 @@ namespace BFFightFlowTestData
 		SetHP(*Scene.DragonASC, HP(*Scene.DragonASC) * 0.5f);
 	}
 
-	// Starts the tree, wakes the dragon with damage wherever the player is, and leaves it in Phase1. The rising body pushes a close
+	// Starts the tree, wakes the dragon with damage wherever the player is, and leaves it in Battle. The rising body pushes a close
 	// player away, so the player is put back every frame. Only the end of the awakening plays unless the test asks for the whole.
 	bool StartAwake(FAutomationTestBase& Test, FFlowScene& Scene, bool bWholeAwakening = false)
 	{
@@ -262,7 +262,7 @@ namespace BFFightFlowTestData
 			Scene.Player->SetActorLocation(PlayerLocation);
 			Scene.Tick();
 		}
-		return Test.TestTrue(FString::Printf(TEXT("The dragon is awake in Phase1 (in %s)"), *Scene.States()), Scene.IsIn(TEXT("Phase1")));
+		return Test.TestTrue(FString::Printf(TEXT("The dragon is awake in Battle (in %s)"), *Scene.States()), Scene.IsIn(TEXT("Battle")));
 	}
 
 	TArray<FString> ActiveMontageNames(const ABFBossCharacter& Dragon)
@@ -548,7 +548,7 @@ bool FBFRetryResetsDragonTest::RunTest(const FString& Parameters)
 		TArray<FGameplayTag> BlockedPatterns;
 	};
 	const FCase Cases[] = {
-		{ TEXT("Attacking"), TEXT("Phase1"), FVector2D(1100.f, 0.f), EReach::Attack },
+		{ TEXT("Attacking"), TEXT("Battle"), FVector2D(1100.f, 0.f), EReach::Attack },
 		{ TEXT("Turn"), TEXT("Turn"), FVector2D(0.f, 1200.f), EReach::Awake },
 		{ TEXT("Approach"), TEXT("Approach"), FVector2D(5000.f, 0.f), EReach::Awake },
 		{ TEXT("Recover"), TEXT("Recover"), FVector2D(1100.f, 0.f), EReach::PatternEnd, { BFGameplayTags::Cooldown_Dragon_RightClawSwipe, BFGameplayTags::Cooldown_Dragon_LeftClawSwipe } },
@@ -680,7 +680,7 @@ bool FBFRetryAwakensAgainTest::RunTest(const FString& Parameters)
 		TestEqual(FString::Printf(TEXT("%s: the awakening plays again"), Case), GetNameSafe(Playing), FString(AwakenMontageName));
 		TestFalse(FString::Printf(TEXT("%s: the roar cooldown waits for the awakening to end"), Case), Scene.DragonASC->HasMatchingGameplayTag(BFGameplayTags::Cooldown_Dragon_Roar));
 		const float Seconds = Scene.TickWhileIn(TEXT("Awaken"), AwakenMaxSeconds);
-		TestTrue(FString::Printf(TEXT("%s: the awakening ends in Phase1 (%.2f s, in %s)"), Case, Seconds, *Scene.States()), Scene.IsIn(TEXT("Phase1")));
+		TestTrue(FString::Printf(TEXT("%s: the awakening ends in Battle (%.2f s, in %s)"), Case, Seconds, *Scene.States()), Scene.IsIn(TEXT("Battle")));
 		TestTrue(FString::Printf(TEXT("%s: the finished awakening puts the roar on cooldown"), Case), Scene.DragonASC->HasMatchingGameplayTag(BFGameplayTags::Cooldown_Dragon_Roar));
 	};
 

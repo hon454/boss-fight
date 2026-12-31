@@ -109,7 +109,7 @@ FLAME_ALPHA = [(0.0, 1.0), (0.344, 1.0), (1.0, 0.0)]
 #   far down that is. speed is how fast it runs on along the ground, side how fast it opens, sink its speed down at the mouth and up on the ground.
 #   alpha, heat and grow are HLSL of the particle's AGE, 0 to 1.
 # far is that flame's fire beyond the floor's. The flame and the floor's fire end 28 m from the dragon's root, and a player who backs away has to be
-# caught farther out (Q-099). It flies along the ground at the flame's speed, and SWEEP_RANGE in build_dragon_patterns_phase1.py ends where it ends:
+# caught farther out (Q-099). It flies along the ground at the flame's speed, and SWEEP_RANGE in build_dragon_patterns.py ends where it ends:
 # change them together. The last hits end 35 to 39 m from the root. 39 m away the fire still covers a quarter to a half of a player for up to 0.2 s, and
 # hardly anybody is hit there. Its keys are the floor's, but for these:
 #   rate is per second, before and after the change of thicker (seconds of the breath: from, over). The end of the sweep is where the player is, and

@@ -1466,11 +1466,11 @@ bool FBFDragonHitReactionChoiceTest::RunTest(const FString& Parameters)
 		Tree->StartLogic();
 		FTreeRandom::Seed(*Tree, Seed);
 		int32 Entrance = 0;
-		for (; Entrance < MaxEntranceFrames && !Tree->GetActiveStateNames().Contains(TEXT("Phase1")); ++Entrance)
+		for (; Entrance < MaxEntranceFrames && !Tree->GetActiveStateNames().Contains(TEXT("Battle")); ++Entrance)
 		{
 			Step(Entrance);
 		}
-		if (!TestTrue(TEXT("The dragon reaches Phase1"), Tree->GetActiveStateNames().Contains(TEXT("Phase1"))))
+		if (!TestTrue(TEXT("The dragon reaches Battle"), Tree->GetActiveStateNames().Contains(TEXT("Battle"))))
 		{
 			return false;
 		}

@@ -29,7 +29,7 @@ CHECKED = [(PLAYER_INIT, 'MaxHP', 671.3333740234375), (PLAYER_INIT, 'DamageNegat
 _damage_writers = 0  # How many @writes_damage functions are running.
 
 def writes_damage(function):
-    # Every function that writes a boss damage carries this, here and in build_dragon_patterns_phase1.py: it runs check_reference() before the
+    # Every function that writes a boss damage carries this, here and in build_dragon_patterns.py: it runs check_reference() before the
     # function touches an asset. mult() refuses to count outside such a function, so an attack that leaves it out fails when it is run alone.
     @functools.wraps(function)
     def checked(*args, **kwargs):
@@ -129,7 +129,7 @@ SWIPE_AIM_YAW = 180.0
 
 # Wind-up tracking per attack (boss attack spec, question 36: C). It used to be one shared value on DA_Dragon_Locomotion.
 #   claw: 30 deg/s and lock 0.2 s before the first window (morning questions 19 and 20). The slams' is in claw_slam() of
-#   build_dragon_patterns_phase1.py, with the rest of their attacks.
+#   build_dragon_patterns.py, with the rest of their attacks.
 #   double tail swipe and turning claws: tracking off. The clip's own root rotation still plays. The lock lead has no effect while the rate is 0.
 TRACKING = {'DA_Dragon_Attack_RightClawSwipe': (30.0, 0.2), 'DA_Dragon_Attack_LeftClawSwipe': (30.0, 0.2), 'DA_Dragon_Attack_TailSwipeDouble': (0.0, 0.2),
             'DA_Dragon_Attack_TurnLeftClawSwipe': (0.0, 0.2), 'DA_Dragon_Attack_TurnRightClawSwipe': (0.0, 0.2)}
@@ -345,7 +345,7 @@ def build():
     res = {}
     # Asset names follow the clip names the user confirmed on 2026-12-11 (glossary): Skill2_1_Single is RightClawSwipe, Skill4 is
     # RightClawSlam. Only the clip and the montage of RightClawSlam are created here. Its hit windows, hit attacks and attack are in claw_slam() of
-    # build_dragon_patterns_phase1.py.
+    # build_dragon_patterns.py.
     claw_seq = copy_seq('/Game/_ThirdParty/UltimateDragonBoss/Animations/AS_Dragon_Skill2_1_Single', 'AS_Dragon_RightClawSwipe_RootMotion')
     slam_seq = copy_seq('/Game/_ThirdParty/UltimateDragonBoss/Animations/AS_Dragon_Skill4', 'AS_Dragon_RightClawSlam_RootMotion')
     claw_m = montage_windows(claw_seq, 'AM_Dragon_RightClawSwipe', [(1.2, 1.6)])
@@ -360,7 +360,7 @@ def build():
     claw = data_asset(unreal.BFBossAttackDefinition, D + '/Data', 'DA_Dragon_Attack_RightClawSwipe')
     claw.set_editor_property('montage', claw_m)
     # Forearm capsule and a large forepaw sphere, tuned by the user in the hit shape artifact (2026-12-17). The same shapes as
-    # the claw part of RightClawAndBiteCombo (CLAW_SHAPES in build_dragon_patterns_phase1.py).
+    # the claw part of RightClawAndBiteCombo (CLAW_SHAPES in build_dragon_patterns.py).
     claw.set_editor_property('shapes', [shape('Lowerarm_r', 115.0, 'Carpals_r'), shape('MetaCarpals_r', 200.0)])
     claw.set_editor_property('hit_attack', claw_hit)
     claw.set_editor_property('damage_effect', ge_class)
@@ -475,7 +475,7 @@ LEFT_CLAW_FBX = 'G:/BossFightShared/Clips/Dragon/LeftClawSwipe/fbx/AS_Dragon_Lef
 # on 2026-12-18: G:/BossFightShared/Archive/Evidence/2026-12-18-dragon-left-claw-swipe/impl-1/ac1-ac2_measure.json. The right
 # swipe's 1.2-1.6 s holds the whole sweep and ends between the stop and the plant.
 LEFT_CLAW_WINDOW = (1.2, 1.6)
-# The right swipe's shapes (2026-12-17, CLAW_SHAPES in build_dragon_patterns_phase1.py) on the left forearm and forepaw.
+# The right swipe's shapes (2026-12-17, CLAW_SHAPES in build_dragon_patterns.py) on the left forearm and forepaw.
 LEFT_CLAW_SHAPES = [('Lowerarm_l', 115.0, 'Carpals_l'), ('MetaCarpals_l', 200.0)]
 LEFT_CLAW_DAMAGE_FRACTION = 0.2
 LEFT_CLAW_MEASURE = os.path.join(OUT_DIR, 'left_claw_swipe_measure.json')
@@ -483,7 +483,7 @@ LEFT_CLAW_MEASURE = os.path.join(OUT_DIR, 'left_claw_swipe_measure.json')
 @writes_damage
 def left_claw_swipe():
     # Imports the clip and builds its montage, hit attack and attack (AC1-AC3). Tracking comes from TRACKING. The follow-through is
-    # not set here: FOLLOW_THROUGH in build_dragon_patterns_phase1.py is its only writer.
+    # not set here: FOLLOW_THROUGH in build_dragon_patterns.py is its only writer.
     seq = import_animation(LEFT_CLAW_FBX, 'AS_Dragon_LeftClawSwipe')
     m = montage_windows(seq, 'AM_Dragon_LeftClawSwipe', [LEFT_CLAW_WINDOW])
     right = EAL.load_asset(D + '/Montages/AM_Dragon_RightClawSwipe')
@@ -558,7 +558,7 @@ def save_left_claw_swipe():
 # Left forepaw slam v4 (spec 2026-12-18-dragon-left-claw-slam), authored in Blender (SourceArt/Generated/DragonLeftClawSlam).
 # The FBX stays outside the repository. The body is Skill4 (RightClawSlam) mirrored, started and ended in BattleReady: 160 keys at
 # 24 fps (6.625 s), about 0.9 s longer than Skill4 for four steps back to BattleReady. The user confirmed v4 in Blender on 2026-12-18.
-# Its montage and attack are in build_dragon_patterns_phase1.py. The montage plays the whole clip: blending out early would cut the front
+# Its montage and attack are in build_dragon_patterns.py. The montage plays the whole clip: blending out early would cut the front
 # right paw's return that v2-v4 fixed. The paw's landing was measured with measure_left_claw_slam() on 2026-12-18:
 # G:/BossFightShared/Archive/Evidence/2026-12-18-dragon-left-claw-slam/impl-1/ac1-ac3_measure.json.
 LEFT_SLAM_FBX = 'G:/BossFightShared/Clips/Dragon/LeftClawSlam/fbx/Dragon_LeftClawSlam_v4.fbx'
@@ -688,7 +688,7 @@ def save_turning_claws():
     return {p: EAL.save_asset(D + p, only_if_is_dirty=False) for p in TURN_CLAW_PATHS}
 
 # Back jump breath v11 (spec Q-040): the user confirmed it on 2026-12-23. The Root goes 24.5 m straight back and does not turn. The FBX stays
-# outside the repository. Its montage and attack are in build_dragon_patterns_phase1.py.
+# outside the repository. Its montage and attack are in build_dragon_patterns.py.
 BACK_JUMP_BREATH_FBX = 'G:/BossFightShared/Clips/Dragon/BackJumpBreath/fbx/AS_Dragon_BackJumpBreath_v11.fbx'
 BACK_JUMP_BREATH_CLIP = D + '/Animations/AS_Dragon_BackJumpBreath'
 
@@ -702,7 +702,7 @@ def save_back_jump_breath_clip():
 
 # Dive slam v10 (spec Q-043): the user confirmed it on 2026-12-23. The Root goes 30 m straight back in Start, holds in Loop and goes 49 m
 # forward in End. It does not turn. The FBX files stay outside the repository. The montage and the attack are in
-# build_dragon_patterns_phase1.py. Root Lock stays on the import's reference pose: the three clips' roots start where the clip before
+# build_dragon_patterns.py. Root Lock stays on the import's reference pose: the three clips' roots start where the clip before
 # ended, and only the reference pose takes that out of the mesh.
 DIVE_SLAM_FBX = 'G:/BossFightShared/Clips/Dragon/DiveSlam/fbx/AS_Dragon_DiveSlam_%s_v10.fbx'
 DIVE_SLAM_PARTS = ('Start', 'Loop', 'End')
@@ -721,7 +721,7 @@ def save_dive_slam_clips():
     return {p: EAL.save_asset(D + p, only_if_is_dirty=False) for p in DIVE_SLAM_PATHS}
 
 # Rush combo v11A (spec Q-042): the user confirmed it on 2026-12-23. The Root goes 25.5 m forward, comes back to 22.35 m and turns 180
-# degrees. The FBX stays outside the repository. Its montage and attack are in build_dragon_patterns_phase1.py.
+# degrees. The FBX stays outside the repository. Its montage and attack are in build_dragon_patterns.py.
 RUSH_COMBO_FBX = 'G:/BossFightShared/Clips/Dragon/RushCombo/fbx/AS_Dragon_RushCombo_v11A.fbx'
 RUSH_COMBO_CLIP = D + '/Animations/AS_Dragon_RushCombo'
 

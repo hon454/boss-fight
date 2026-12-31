@@ -26,7 +26,7 @@ FLOAT, VECTOR2, VECTOR3 = '/Script/Niagara.NiagaraFloat', '/Script/CoreUObject.V
 COLOR = '/Script/CoreUObject.LinearColor'
 EMITTER, SPAWN, UPDATE = 'EmitterUpdateScript', 'ParticleSpawnScript', 'ParticleUpdateScript'
 
-# The hit sphere has radius 100 (build_dragon_patterns_phase1.FIRE_RADIUS). The ball is about 200 cm across and its loose flames reach 260 cm.
+# The hit sphere has radius 100 (build_dragon_patterns.FIRE_RADIUS). The ball is about 200 cm across and its loose flames reach 260 cm.
 # The user chose a fire that is larger than the hit (2026-12-25).
 # The light renderer reads the particle's color plus ColorAdd, and Particles.LightRadius (unset: LIGHT_RADIUS cm) times RadiusScale.
 LIGHT = {'RadiusScale': 9.0, 'ColorAdd': {'x': 7.0, 'y': 2.5, 'z': 0.2}}

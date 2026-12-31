@@ -2,7 +2,7 @@
 # FX/Slam/NS_Dragon_ClawSlamDust and FX/Slam/NS_Dragon_ClawSlamPressDust and the cues Cues/GC_Dragon_ClawSlam and Cues/GC_Dragon_ClawSlamPress.
 # The cues also play the sounds that HitSounds/build_hit_sounds.py imports, so run that script first. They shake the camera
 # with the shake of build_dragon_impact_shake.py. Both throw the stone debris of build_dragon_debris_fx.py: run that script first.
-# build_dragon_patterns_phase1.py puts the cues on the montages, on the floor under the paw that strikes.
+# build_dragon_patterns.py puts the cues on the montages, on the floor under the paw that strikes.
 # Run in the editor with Tools\Editor.ps1 python after the editor target is built:
 #   g = {}; exec(open(PATH, encoding='utf-8').read(), g); await g['build'](call_tool)
 # A rerun fills the same assets again. The layers and the materials are those of the landing's dust (build_dragon_landing_fx.py).

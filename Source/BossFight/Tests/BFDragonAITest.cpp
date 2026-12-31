@@ -288,7 +288,7 @@ namespace BFDragonAITestData
 		SetDragonHP(Scene, Scene.DragonASC->GetNumericAttribute(UBFCombatAttributeSet::GetHPAttribute()) - 1.f);
 	}
 
-	// Plays the end of the awakening that runs and leaves the dragon in Phase1. The rising body pushes a close player away, so the player is
+	// Plays the end of the awakening that runs and leaves the dragon in Battle. The rising body pushes a close player away, so the player is
 	// put back every frame.
 	bool FinishAwakening(FAutomationTestBase& Test, FBFTestWorld& World, const FDragonAIScene& Scene)
 	{
@@ -306,7 +306,7 @@ namespace BFDragonAITestData
 			}
 			Tick(World);
 		}
-		return Test.TestTrue(FString::Printf(TEXT("The dragon is awake in Phase1 (in %s)"), *Scene.States()), Scene.IsIn(TEXT("Phase1")));
+		return Test.TestTrue(FString::Printf(TEXT("The dragon is awake in Battle (in %s)"), *Scene.States()), Scene.IsIn(TEXT("Battle")));
 	}
 
 	// Starts the tree and wakes the dragon with damage wherever the player is.
@@ -499,7 +499,7 @@ bool FBFDragonFrontPatternTest::RunTest(const FString& Parameters)
 		const float RecoverSeconds = TickWhileIn(World, Scene, TEXT("Recover"), 10.f);
 		TestTrue(FString::Printf(TEXT("Recover lasts its set time (%.2f s, set %.2f and %.2f either way)"), RecoverSeconds, Settings->RecoverSeconds, Settings->RecoverDeviationSeconds),
 			FMath::Abs(RecoverSeconds - Settings->RecoverSeconds) <= Settings->RecoverDeviationSeconds + ReadTolerance);
-		TestTrue(FString::Printf(TEXT("Recover goes back to Phase1 (in %s)"), *Scene.States()), Scene.IsIn(TEXT("Phase1")) && !Scene.IsIn(TEXT("Recover")));
+		TestTrue(FString::Printf(TEXT("Recover goes back to Battle (in %s)"), *Scene.States()), Scene.IsIn(TEXT("Battle")) && !Scene.IsIn(TEXT("Recover")));
 		Scene.Tree->StopLogic(TEXT("Test end"));
 	}
 	return true;

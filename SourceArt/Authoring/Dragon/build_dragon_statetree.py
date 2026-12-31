@@ -1,6 +1,6 @@
 # Builds ST_Dragon, the dragon's StateTree (옛 스펙 2026-12-14-dragon-combat-ai). This file is the text source of the
 # tree: one run clears the asset in place and rebuilds it, so BP_Dragon keeps its reference.
-# The montages come from build_dragon_encounter.py, the attacks from build_dragon_combat.py and build_dragon_patterns_phase1.py.
+# The montages come from build_dragon_encounter.py, the attacks from build_dragon_combat.py and build_dragon_patterns.py.
 # Before a build that renames or removes a node or instance data struct this tree uses, take the node out of the saved tree:
 # the editor asserts in UStateTree::PostLoad on a saved struct it cannot find.
 # Run in the editor (execute_python):
@@ -19,9 +19,9 @@
 #   |- Awaken   Enter: not Has Owned Tag(State.Dead). tasks: Grant Tag(State.Awaken), Play Montage(AM_Dragon_Equip), Set Tag
 #   |           Cooldown(Cooldown.Dragon.Roar, the roar's cooldown in PATTERNS: the clip has a roar of its own), Set Tag
 #   |           Cooldown(NO_ATTACK_TAG, NO_ATTACK_SECONDS), Set Tag Cooldown(RELOCATE_TAG, Combat.RelocateAfterAwakenSeconds).
-#   |           OnStateCompleted -> Phase1
+#   |           OnStateCompleted -> Battle
 #   |           Every condition to wake up is on a transition of Dormant. The intro moves this montage and sets its speed
-#   |- Phase1  Enter: not Has Owned Tag(State.Dead). OnStateCompleted -> Phase1
+#   |- Battle  Enter: not Has Owned Tag(State.Dead). OnStateCompleted -> Battle
 #   |  |- Relocate  enter: not Has Owned Tag(Target, State.Dead), Bool Compare(bHasTarget), Float Compare(StaySeconds >=
 #   |  |  |         Combat.RelocateAfterSeconds), not Has Owned Tag(RELOCATE_TAG). Selects the first child that can enter
 #   |  |  |- Relocate<pattern>  the states of the rows RELOCATE_PATTERNS, as they are under Attack
@@ -33,7 +33,7 @@
 #   |  |  |  |- RelocateTurn  task: Turn To Place(that place). OnStateCompleted: Has Owned Tag(Target, State.Dead) -> Wait, or RelocateStep
 #   |  |  |  |- RelocateStep  tasks: Walk To Place(that place, Combat.RelocateWalkMaxSeconds), Set Tag Cooldown(NO_ATTACK_TAG,
 #   |  |  |  |                NO_ATTACK_SECONDS): the time without an attack counts for a dragon that has no attack to pick, not for one
-#   |  |  |  |                that walks away. OnTick: Has Owned Tag(Target, State.Dead) -> Wait. OnStateCompleted -> Turn, or Phase1
+#   |  |  |  |                that walks away. OnTick: Has Owned Tag(Target, State.Dead) -> Wait. OnStateCompleted -> Turn, or Battle
 #   |  |  |  |                when the player is in front
 #   |  |- Attack    enter: not Has Owned Tag(Target, State.Dead). Selects a child at random, weighted by utility. One child state for each
 #   |  |  |         row of PATTERNS:
@@ -100,7 +100,7 @@ PATTERNS = [
     ('LeftClawSlam', 700.0, 950.0, 0.0, 30.0, 8.0, 1.0, 0.0),
     # 2026-12-26: the cooldown went from 30 to 60 s: the user heard the roar too often (Q-101).
     ('Roar', 0.0, 1500.0, 0.0, 180.0, 60.0, 3.0, 6.0),
-    # 2026-12-17: a straight shot from the rearing head at a target in front, 1,500-3,000 cm away (build_dragon_patterns_phase1.py,
+    # 2026-12-17: a straight shot from the rearing head at a target in front, 1,500-3,000 cm away (build_dragon_patterns.py,
     # RearingFireballs). Closer than that the head would have to look down past its limit; before, it lobbed fireballs at a
     # target under the dragon (0-950 cm, any angle).
     ('RearingFireballs', 1500.0, 3000.0, 0.0, 30.0, 8.0, 3.0, 1.5),
@@ -383,7 +383,7 @@ def build():
 
     dormant = living_state('Dormant')
     awaken = living_state('Awaken')
-    phase1 = living_state('Phase1')
+    battle = living_state('Battle')
 
     grant_tag(dormant, 'State.Dormant')
     play_montage(dormant, 'Stand', loop=True)
@@ -402,12 +402,12 @@ def build():
     cooldown_task(awaken, 'Cooldown.Dragon.Roar', ROAR_COOLDOWN)
     cooldown_task(awaken, NO_ATTACK_TAG, NO_ATTACK_SECONDS)
     _bind(ed, log, cooldown_task(awaken, RELOCATE_TAG, 0.0), 'Seconds', info, 'Combat.RelocateAfterAwakenSeconds')
-    awaken.add_transition(T.ON_STATE_COMPLETED, TT.GOTO_STATE, phase1, _tag(''))
+    awaken.add_transition(T.ON_STATE_COMPLETED, TT.GOTO_STATE, battle, _tag(''))
 
-    phase1.add_transition(T.ON_STATE_COMPLETED, TT.GOTO_STATE, phase1, _tag(''))
+    battle.add_transition(T.ON_STATE_COMPLETED, TT.GOTO_STATE, battle, _tag(''))
 
-    # Phase1 children, checked from the top.
-    relocate = phase1.add_child_state('Relocate', STT.STATE)
+    # Battle children, checked from the top.
+    relocate = battle.add_child_state('Relocate', STT.STATE)
     target_dead_condition(relocate.add_enter_condition(has_tag), invert=True)
     has_target_condition(relocate.add_enter_condition(bcmp))
     stayed = relocate.add_enter_condition(fcmp)
@@ -416,16 +416,16 @@ def build():
     _bind(ed, log, stayed, 'Right', info, 'Combat.RelocateAfterSeconds')
     tag_condition(relocate.add_enter_condition(has_tag), RELOCATE_TAG, invert=True)
 
-    attack = phase1.add_child_state('Attack', STT.STATE)
+    attack = battle.add_child_state('Attack', STT.STATE)
     attack.set_editor_property('selection_behavior', unreal.StateTreeStateSelectionBehavior.TRY_SELECT_CHILDREN_AT_RANDOM_WEIGHTED_BY_UTILITY)
     target_dead_condition(attack.add_enter_condition(has_tag), invert=True)
 
-    turn = phase1.add_child_state('Turn', STT.STATE)
+    turn = battle.add_child_state('Turn', STT.STATE)
     target_dead_condition(turn.add_enter_condition(has_tag), invert=True)
     turn_condition(turn.add_enter_condition(angle))
     turn.add_task(F(BOSS + 'BFStateTreeTask_TurnToTarget'))
 
-    approach = phase1.add_child_state('Approach', STT.STATE)
+    approach = battle.add_child_state('Approach', STT.STATE)
     target_dead_condition(approach.add_enter_condition(has_tag), invert=True)
     has_target_condition(approach.add_enter_condition(bcmp))
     far = approach.add_enter_condition(fcmp)
@@ -434,7 +434,7 @@ def build():
     _bind(ed, log, far, 'Right', info, 'Combat.ApproachStartDistance')
     walk = approach.add_task(F(BOSS + 'BFStateTreeTask_ApproachTarget'))
     _bind(ed, log, walk, 'StopDistance', info, 'Combat.ApproachStopDistance')
-    wait = phase1.add_child_state('Wait', STT.STATE)
+    wait = battle.add_child_state('Wait', STT.STATE)
     to_wait = approach.add_transition(T.ON_TICK, TT.GOTO_STATE, wait, _tag(''))
     target_dead_condition(approach.add_transition_condition(to_wait, has_tag))
     approach.add_transition(T.ON_TICK, TT.GOTO_STATE, attack, _tag(''))
@@ -443,7 +443,7 @@ def build():
 
     _bind(ed, log, wait.add_task(F(ENGINE + 'StateTreeDelayTask')), 'Duration', info, 'Combat.ReselectSeconds')
 
-    recover = phase1.add_child_state('Recover', STT.STATE)
+    recover = battle.add_child_state('Recover', STT.STATE)
     pause = recover.add_task(F(ENGINE + 'StateTreeDelayTask'))
     _bind(ed, log, pause, 'Duration', info, 'Combat.RecoverSeconds')
     _bind(ed, log, pause, 'RandomDeviation', info, 'Combat.RecoverDeviationSeconds')
@@ -538,14 +538,14 @@ def build():
     _bind(ed, log, walk, 'MaxWalkSeconds', info, 'Combat.RelocateWalkMaxSeconds')
     cooldown_task(go, NO_ATTACK_TAG, NO_ATTACK_SECONDS)
     go.add_transition(T.ON_STATE_COMPLETED, TT.GOTO_STATE, turn, _tag(''))
-    go.add_transition(T.ON_STATE_COMPLETED, TT.GOTO_STATE, phase1, _tag(''))
+    go.add_transition(T.ON_STATE_COMPLETED, TT.GOTO_STATE, battle, _tag(''))
 
     dead = root.add_child_state('Dead', STT.STATE)
     sub.set_task_considered_for_completion(st, play_montage(dead, 'Death'), False)
     # A state without a running task completes and Root would select Dead again.
     _run_forever(st, dead.add_task(F(ENGINE + 'StateTreeDelayTask')))
     death = root.add_transition(T.ON_EVENT, TT.GOTO_STATE, dead, _tag('Event.Death'))
-    # The death cancels the attack in the same frame, so Phase1's completion transition and this one meet in one tick.
+    # The death cancels the attack in the same frame, so Battle's completion transition and this one meet in one tick.
     root.set_transition_priority(death, unreal.StateTreeTransitionPriority.HIGH)
 
     sub.mark_as_modified(st)

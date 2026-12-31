@@ -1,5 +1,5 @@
 # Builds the dust and the camera shake of DiveSlam's impact (spec Q-043, AC6) in Content/_BossFight/Dragon: the system FX/NS_Dragon_DiveSlamDust,
-# the shake Cues/CS_Dragon_DiveSlam and the cue Cues/GC_Dragon_DiveSlam. build_dragon_patterns_phase1.py puts the cue on the montage from the
+# the shake Cues/CS_Dragon_DiveSlam and the cue Cues/GC_Dragon_DiveSlam. build_dragon_patterns.py puts the cue on the montage from the
 # impact until the slide ends.
 # Run in the editor with Tools\Editor.ps1 python after the editor target is built:
 #   g = {}; exec(open(PATH, encoding='utf-8').read(), g); await g['build'](call_tool)

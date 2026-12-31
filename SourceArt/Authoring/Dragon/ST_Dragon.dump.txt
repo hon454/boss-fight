@@ -19,10 +19,10 @@ Root type=STATE selection=TRY_SELECT_CHILDREN_IN_ORDER weight=1.0
     task#16 BFStateTreeTask_SetTagCooldown node=(bTaskEnabled=True,bHasTaskCompletionDelegateDispatcher=False,TransitionHandlingPriority=Normal,bConsideredForCompletion=False,bCanEditConsideredForCompletion=False,Name="") inst=(Actor=None,Tag=(TagName="Cooldown.Dragon.Roar"),Seconds=60.000000)
     task#17 BFStateTreeTask_SetTagCooldown node=(bTaskEnabled=True,bHasTaskCompletionDelegateDispatcher=False,TransitionHandlingPriority=Normal,bConsideredForCompletion=False,bCanEditConsideredForCompletion=False,Name="") inst=(Actor=None,Tag=(TagName="Cooldown.Dragon.NoAttack"),Seconds=8.000000)
     task#18 BFStateTreeTask_SetTagCooldown node=(bTaskEnabled=True,bHasTaskCompletionDelegateDispatcher=False,TransitionHandlingPriority=Normal,bConsideredForCompletion=False,bCanEditConsideredForCompletion=False,Name="") inst=(Actor=None,Tag=(TagName="Cooldown.Dragon.Relocate"),Seconds=0.000000)
-    trans trigger=ON_STATE_COMPLETED to=Phase1 priority=NORMAL event=(TagName="")
-  Phase1 type=STATE selection=TRY_SELECT_CHILDREN_IN_ORDER weight=1.0
+    trans trigger=ON_STATE_COMPLETED to=Battle priority=NORMAL event=(TagName="")
+  Battle type=STATE selection=TRY_SELECT_CHILDREN_IN_ORDER weight=1.0
     cond#21 BFStateTreeCondition_HasOwnedTag node=(bInvert=True,Operand=And,DeltaIndent=0,EvaluationMode=Evaluated,Name="") inst=(Actor=None,Tag=(TagName="State.Dead"))
-    trans trigger=ON_STATE_COMPLETED to=Phase1 priority=NORMAL event=(TagName="")
+    trans trigger=ON_STATE_COMPLETED to=Battle priority=NORMAL event=(TagName="")
     Relocate type=STATE selection=TRY_SELECT_CHILDREN_IN_ORDER weight=1.0
       cond#24 BFStateTreeCondition_HasOwnedTag node=(bInvert=True,Operand=And,DeltaIndent=0,EvaluationMode=Evaluated,Name="") inst=(Actor=None,Tag=(TagName="State.Dead"))
       cond#25 StateTreeCompareBoolCondition node=(bInvert=False,Operand=And,DeltaIndent=0,EvaluationMode=Evaluated,Name="") inst=(bLeft=False,bRight=True)
@@ -95,7 +95,7 @@ Root type=STATE selection=TRY_SELECT_CHILDREN_IN_ORDER weight=1.0
           trans trigger=ON_TICK to=Wait priority=NORMAL event=(TagName="")
             tcond#95 BFStateTreeCondition_HasOwnedTag node=(bInvert=False,Operand=And,DeltaIndent=0,EvaluationMode=Evaluated,Name="") inst=(Actor=None,Tag=(TagName="State.Dead"))
           trans trigger=ON_STATE_COMPLETED to=Turn priority=NORMAL event=(TagName="")
-          trans trigger=ON_STATE_COMPLETED to=Phase1 priority=NORMAL event=(TagName="")
+          trans trigger=ON_STATE_COMPLETED to=Battle priority=NORMAL event=(TagName="")
     Attack type=STATE selection=TRY_SELECT_CHILDREN_AT_RANDOM_WEIGHTED_BY_UTILITY weight=1.0
       cond#98 BFStateTreeCondition_HasOwnedTag node=(bInvert=True,Operand=And,DeltaIndent=0,EvaluationMode=Evaluated,Name="") inst=(Actor=None,Tag=(TagName="State.Dead"))
       RightClawSwipe type=STATE selection=TRY_SELECT_CHILDREN_IN_ORDER weight=2.0

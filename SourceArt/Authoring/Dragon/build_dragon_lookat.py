@@ -173,7 +173,7 @@ def build_lookat_control_rig():
     }
 
 
-# The look between attacks (spec Q-093). PIVOT, SHARES and AIM_DISTANCE are the fireball's (FIRE_LOOK_AT in build_dragon_patterns_phase1.py).
+# The look between attacks (spec Q-093). PIVOT, SHARES and AIM_DISTANCE are the fireball's (FIRE_LOOK_AT in build_dragon_patterns.py).
 # The head turns 67 degrees at most: the yaw limit by the weight.
 # The 200 deg/s of max_turn is the fireball's follow speed, the fastest look-at the user has approved.
 # steady, close, far: the head's turn and the breathing move the Head bone 3 m sideways. A target that close to it pulled the head from side to side.
