@@ -82,6 +82,7 @@
 - 2026-12-30 | Q-155 | 이중 꼬리(v35)를 게임에서 본다. 둘째 타의 도약과 착지, 첫 타의 오른 뒷발, 발 둘레의 돌, 피하기 쉬운지. 병합은 승인했고 모습은 아직 판정하지 않았다 | `8814dd01` | `G:/BossFightShared/Clips/Dragon/TailSwipeDoubleGround/game-compare/v35/Q-155_v34_vs_v35_stones.mp4`
 
 ## 결정
+- 2026-12-31 | Q-174 | 반투명을 절반 해상도로 그린 영상을 보고 정한다. 이대로 넣기, 브레스를 쏘는 동안만 낮추기, 되돌리기. 속도는 기준을 채웠고, 기사의 윤곽에 얇은 테가 생기고 불티와 그물무늬가 굵어진다 | `f9879d1` | `G:/BossFightShared/Review/2026-12-31-Q-174-half-translucency/Q-174_now_vs_half.mp4`
 - 2026-12-31 | Q-166 | 성능 측정의 결과를 보고 공개 문서에 적을 범위를 정한다. Q-174와 Q-175 뒤에 다시 볼 수 있다 | `db12ab0` | `G:/BossFightShared/Review/2026-12-31-Q-166-performance/RESULT.md`
 
 
