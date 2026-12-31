@@ -23,12 +23,12 @@
     "allowed": [],
     "selfApproval": false
   },
-  "nextId": "Q-173",
+  "nextId": "Q-174",
   "items": [
-    {"id": "Q-167", "work": ["PO-04"], "title": "방패와 검 아이콘을 새 그림으로 바꾼다", "stage": "4-1", "status": "paused", "spec": ["context/specs/Q-167-shield-and-sword-icons.md"], "runIn": "worker", "worktree": null, "blockedBy": [], "note": "사용자가 시안 C를 골랐다(2026-12-31). 게임의 HUD에서 보고 판정한다. 공개 저장소를 만든 뒤에 시작한다(사용자, 2026-12-31)"},
-    {"id": "Q-157", "work": ["AU-13"], "title": "이중 꼬리 휘두르기의 소리를 새로 만든다", "stage": "3-1", "status": "paused", "spec": ["context/specs/Q-157-tail-swipe-sound.md"], "runIn": "worker", "worktree": null, "blockedBy": [], "note": "사용자가 다시 말할 때 시작한다(2026-12-30). 자료와 할 일은 G:/BossFightShared/Clips/Dragon/TailSwipeDoubleGround/sound-item/HANDOFF.md. 그때까지 게임은 옛 꼬리 소리를 쓴다"},
-    {"id": "Q-158", "work": ["AU-14"], "title": "데브리 임팩트에 돌 소리를 넣는다", "stage": "3-1", "status": "paused", "spec": ["context/specs/Q-158-debris-stone-sound.md"], "runIn": "worker", "worktree": null, "blockedBy": [], "note": "사용자가 다시 말할 때 시작한다(2026-12-30). 자료와 할 일은 G:/BossFightShared/Sfx/DebrisStone/HANDOFF.md. 그때까지 데브리는 지금 충격음만 난다"},
-    {"id": "Q-103", "work": ["DB-12"], "title": "돌진 3타의 클립을 다시 만든다", "stage": "2-2", "status": "queued", "spec": [], "runIn": "session", "worktree": null, "blockedBy": [], "note": "추후에 한다. 꼬리는 Q-155로 떼었다(2026-12-30). 시안과 게임 화면을 Codex의 Astra(gpt-6.3-astra)에게 검토받으며 고친다(사용자, 2026-12-26). 돌진은 Q-100의 겨누기를 넣은 뒤에 시각을 다시 맞춘다"},
-    {"id": "Q-166", "work": ["PF-02"], "title": "1440p 성능을 다시 잰다", "stage": "4-1", "status": "paused", "spec": ["context/specs/Q-166-measure-performance.md"], "runIn": "session", "worktree": null, "blockedBy": [], "note": "사용자가 시작을 알릴 때 한다. 공개 작업과 그 뒤의 추가 작업을 마친 다음이다(사용자, 2026-12-31). PC를 2시간쯤 비워야 한다. 측정 코드와 실행 순서는 준비해 두었다"}
+    {"id": "Q-167", "work": ["PO-04"], "title": "방패와 검 아이콘을 새 그림으로 바꾼다", "stage": "4-1", "status": "in-progress", "spec": ["context/specs/Q-167-shield-and-sword-icons.md"], "runIn": "worker", "worktree": "BossFightWorkTree1", "blockedBy": [], "note": "사용자가 시안 C를 골랐다(2026-12-31). 게임의 HUD에서 보고 판정한다. 사용자가 시작을 말했다(2026-12-31)"},
+    {"id": "Q-157", "work": ["AU-13"], "title": "이중 꼬리 휘두르기의 소리를 새로 만든다", "stage": "3-1", "status": "in-progress", "spec": ["context/specs/Q-157-tail-swipe-sound.md"], "runIn": "worker", "worktree": "BossFightWorkTree2", "blockedBy": [], "note": "사용자가 시작을 말했다(2026-12-31). 소리는 C로 골랐다. 게임에 넣고 영상으로 판정한다. 자료는 G:/BossFightShared/Clips/Dragon/TailSwipeDoubleGround/sound-item/HANDOFF.md"},
+    {"id": "Q-158", "work": ["AU-14"], "title": "데브리 임팩트에 돌 소리를 넣는다", "stage": "3-1", "status": "approved", "spec": ["context/specs/Q-158-debris-stone-sound.md"], "runIn": "worker", "worktree": null, "blockedBy": [], "note": "사용자가 시작을 말했다(2026-12-31). 변형 23개를 골랐다. 게임에 넣고 영상으로 판정한다. 자료는 G:/BossFightShared/Sfx/DebrisStone/HANDOFF.md"},
+    {"id": "Q-166", "work": ["PF-02"], "title": "1440p 성능을 다시 잰다", "stage": "4-1", "status": "blocked", "spec": ["context/specs/Q-166-measure-performance.md"], "runIn": "session", "worktree": null, "blockedBy": ["Q-167", "Q-157", "Q-158"], "note": "사용자가 시작을 말했다(2026-12-31). 앞의 셋이 들어간 main을 잰다. PC를 2시간 15분쯤 비울 때를 사용자에게 묻는다. 측정 코드와 실행 순서는 준비해 두었다"},
+    {"id": "Q-173", "work": ["PF-13"], "title": "1440p에서 60fps에 못 미치는 구간의 원인을 찾는다", "stage": "4-1", "status": "blocked", "spec": ["context/specs/Q-173-find-slow-frames.md"], "runIn": "worker", "worktree": null, "blockedBy": ["Q-166"], "note": "사용자가 요청했다(2026-12-31). Q-166의 결과에서 못 미치는 구간을 고르고 원인을 찾는다. 고칠지는 사용자가 정한다"}
   ]
 }
