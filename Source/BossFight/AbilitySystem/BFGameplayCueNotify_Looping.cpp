@@ -11,6 +11,8 @@
 
 bool ABFGameplayCueNotify_Looping::WhileActive_Implementation(AActor* Target, const FGameplayCueParameters& Parameters)
 {
+	// The manager uses the actors of its cues again.
+	bSkipRemovalEffects = false;
 	const bool bResult = Super::WhileActive_Implementation(Target, Parameters);
 	const TArray<TObjectPtr<UFXSystemComponent>>& Components = LoopingSpawnResults.FxSystemComponents;
 	for (int32 Index = 0; Index < Components.Num(); ++Index)
@@ -95,5 +97,6 @@ bool ABFGameplayCueNotify_Looping::OnRemove_Implementation(AActor* Target, const
 			}
 		}
 	}
-	return Super::OnRemove_Implementation(Target, Parameters);
+	// Without a target the engine ends the looping effects and spawns no removal effects.
+	return Super::OnRemove_Implementation(bSkipRemovalEffects ? nullptr : Target, Parameters);
 }

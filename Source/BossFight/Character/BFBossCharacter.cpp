@@ -2,6 +2,7 @@
 
 #include "AbilitySystem/BFBossAttributeSet.h"
 #include "AbilitySystem/BFCombatAttributeSet.h"
+#include "AbilitySystem/BFGameplayCueNotify_Looping.h"
 #include "AbilitySystem/BFGameplayTags.h"
 #include "Animation/AnimInstance.h"
 #include "Animation/AnimMontage.h"
@@ -26,6 +27,7 @@
 #include "Components/SkeletalMeshComponent.h"
 #include "Components/StateTreeAIComponent.h"
 #include "Engine/CollisionProfile.h"
+#include "EngineUtils.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "MotionWarpingComponent.h"
 #include "Player/BFFightFlowSubsystem.h"
@@ -127,6 +129,15 @@ void ABFBossCharacter::ResetForRetry()
 	if (bTreeWasRunning)
 	{
 		StateTreeAI->StopLogic(TEXT("Retry"));
+	}
+
+	// The fight that a retry cuts off is gone: a flame of it goes out without the sound of its end. The montages take their cues off in the next frame.
+	for (TActorIterator<ABFGameplayCueNotify_Looping> It(GetWorld()); It; ++It)
+	{
+		if (It->GetOwner() == this)
+		{
+			It->EndWithoutRemovalEffects();
+		}
 	}
 
 	UBFAbilitySystemComponent* ASC = GetBFAbilitySystemComponent();

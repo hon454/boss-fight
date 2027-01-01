@@ -190,9 +190,9 @@
 | `GameplayCue.Player.Footstep` | 플레이어 발 디딤 큐. 발 디딤 노티파이가 바닥을 트레이스하고 로컬로 실행한다. 표면과 세기로 칸을 골라 발 디딤 층과 갑옷 층 소리를 내고 먼지 데이터 채널에 쓴다 |
 | `GameplayCue.Player.Swing.Light1`~`3` | 플레이어 약공격 1~3타의 휘두름 큐. 몽타주의 노티파이가 칼날이 가장 빠르게 도는 구간의 시작에서 한 번 실행한다. `weapon_r` 소켓에 휘두름 소리를 붙여 낸다 |
 | `GameplayCue.Dragon.Roar` | 드래곤 포효 큐. 포효 순간에 한 번 실행한다. 포효 VFX와 SFX를 붙일 자리다. |
-| `GameplayCue.Dragon.Breath` | 직선 화염 브레스의 불줄기와 소리 큐. 뿜는 동안 켜져 있고 목 안쪽에서 `Head` 본에 붙는다 |
-| `GameplayCue.Dragon.FlameSweep` | 화염 훑기의 불줄기와 소리 큐. 뿜는 동안 켜져 있고 `Head` 본에 붙는다. 시작점과 방향은 큐 에셋이 준다 |
-| `GameplayCue.Dragon.BackJumpBreath` | 백점프 브레스의 불줄기와 소리 큐. 뿜는 동안 켜져 있고 목 안쪽에서 `Head` 본에 붙는다. 불줄기 일곱을 부채꼴로 낸다 |
+| `GameplayCue.Dragon.Breath` | 직선 화염 브레스의 불줄기와 소리 큐. 뿜는 동안 켜져 있고, 꺼질 때 불이 끊기는 소리를 낸다. 목 안쪽에서 `Head` 본에 붙는다 |
+| `GameplayCue.Dragon.FlameSweep` | 화염 훑기의 불줄기와 소리 큐. 뿜는 동안 켜져 있고, 꺼질 때 불이 끊기는 소리를 낸다. `Head` 본에 붙는다. 시작점과 방향은 큐 에셋이 준다 |
+| `GameplayCue.Dragon.BackJumpBreath` | 백점프 브레스의 불줄기와 소리 큐. 뿜는 동안 켜져 있고, 꺼질 때 불이 끊기는 소리를 낸다. 목 안쪽에서 `Head` 본에 붙는다. 불줄기 일곱을 부채꼴로 낸다 |
 | `GameplayCue.Dragon.DiveSlam` | 고속 낙하가 땅에 부딪힐 때의 먼지, 화면 흔들림, 소리 큐. 부딪힌 때부터 미끄러져 멈출 때까지 켜져 있고 `Root` 본에 붙는다. 퍼지는 먼지의 폭은 충격파의 폭과 같고, 미끄러질 때의 먼지의 폭은 몸 판정의 폭과 같다 |
 | `GameplayCue.Dragon.ClawSlam` | 앞발 내려찍기의 첫 타가 땅에 닿을 때의 먼지, 화면 흔들림, 소리 큐. 치는 앞발 아래의 바닥에서 한 번 실행한다 |
 | `GameplayCue.Dragon.ClawSlamPress` | 앞발 내려찍기의 둘째 타가 땅을 누를 때의 먼지, 화면 흔들림, 소리 큐. 누르는 앞발 아래의 바닥에서 한 번 실행한다. 먼지가 맞는 넓이를 채운다 |
@@ -209,11 +209,14 @@
 | `GameplayCue.Dragon.TakeOff` | 백점프와 고속 낙하에서 드래곤이 땅을 차고 뛰어오를 때의 소리 큐. 뒷발이 땅을 떠나는 때에 가장 크다 |
 | `GameplayCue.Dragon.RearUp` | 화염구를 쏘려고 일어서며 앞발이 땅에서 떨어질 때의 소리 큐. 먼저 떨어지는 앞발의 때에 가장 크다 |
 | `GameplayCue.Dragon.AwakenRearUp` | 깨어난 드래곤이 포효하려고 일어서며 앞발이 땅에서 떨어질 때의 소리 큐. 먼저 떨어지는 앞발의 때에 가장 크다 |
+| `GameplayCue.Dragon.Wing.Beat` | 드래곤이 날개를 내려치는 소리 큐. 화염구를 쏘기 직전의 날갯짓과 고속 낙하의 공중 날갯짓에 하나씩 난다. 날개가 가장 빨리 내려가는 때에 가장 크다 |
+| `GameplayCue.Dragon.Wing.Open` | 화염구를 쏘려고 일어서며 날개를 펼치는 소리 큐. `Wing.Beat`보다 7dB 작고 낮다 |
+| `GameplayCue.Dragon.DeathFall` | 죽는 드래곤의 몸이 바닥에 떨어지는 소리 큐. 가슴이 닿기 직전에 한 번 실행한다. 몸통의 충격 뒤에 목과 머리의 충격이 이어진다 |
 | `GameplayCue.Dragon.Voice.Roar.Battle`, `Awaken`, `Rearing`, `AfterBreath`, `BeforeSweep` | 드래곤의 포효 소리 큐. 차례대로 전투 포효, 깨어나는 포효, 화염구 전, 직선 브레스 뒤, 화염 훑기 앞이다. 턱이 벌어져 있는 동안 켜져 있고, 화염 훑기 앞의 것은 저절로 잦아들 때까지 켜져 있다. 다른 목소리를 끊고, 사망 비명에만 끊긴다 |
 | `GameplayCue.Dragon.Voice.Breath`, `Fireball` | 불을 뿜기 시작할 때와 화염구를 한 발 쏠 때의 목소리 큐. 바로 앞의 변주를 피해서 고른다 |
 | `GameplayCue.Dragon.Voice.Windup`, `Strike`, `Rush`, `Dive`, `Death` | 드래곤의 목소리 큐. 차례대로 준비 으르렁, 때리는 외침, 돌진의 큰 외침, 고속 낙하의 큰 외침, 사망 비명이다. 몽타주가 켜고 머리를 따라간다. 한 번에 하나만 들린다 |
-| `GameplayCue.Dragon.RushCombo` | 돌진 연속 공격의 시작을 알리는 짧은 불과 소리 큐. 입을 벌리고 있는 동안 목 안쪽에서 `Head` 본에 붙는다. 피해는 없다 |
-| `GameplayCue.Dragon.Fireball` | 날아가는 화염구 큐. 화염구 하나에 하나씩, 날아가는 동안 켜져 있다 |
+| `GameplayCue.Dragon.RushCombo` | 돌진 연속 공격의 시작을 알리는 짧은 불과 소리 큐. 입을 벌리고 있는 동안 켜져 있고, 꺼질 때 불이 끊기는 소리를 낸다. 목 안쪽에서 `Head` 본에 붙는다. 피해는 없다 |
+| `GameplayCue.Dragon.Fireball` | 날아가는 화염구의 불덩이와 소리 큐. 화염구 하나에 하나씩, 날아가는 동안 켜져 있고 불덩이를 따라간다 |
 | `GameplayCue.Dragon.FireballLaunch` | 화염구가 입을 떠날 때 입 둘레로 터지는 불과 소리 큐. 쏠 때마다 한 번 실행한다. 화염구가 나간 자리에서 시작해 `Jaw` 본을 따라간다 |
 | `GameplayCue.Dragon.FireballExplosion` | 화염구 착탄 폭발, 화면 흔들림, 소리 큐. 대상이나 월드의 물체(땅, 바위)에 닿는 순간 한 번 실행한다 |
 | `GameplayCue.Dragon.RearingFireballsLanding` | 일어서 화염구 끝에 앞발로 내려 짚을 때의 땅 먼지, 화면 흔들림, 소리 큐. 소리는 내려찍기의 첫 타와 같다. 착지 충격이 맞히는 넓이를 채운다. 몽타주가 켠다 |

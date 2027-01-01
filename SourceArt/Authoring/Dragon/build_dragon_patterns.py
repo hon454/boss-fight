@@ -1036,7 +1036,7 @@ def flame_cue(name):
     else:
         tag, flames, lifetime, origin, direction = RUSH_CUE, particle(RUSH_FLAME_SYSTEM, BACK_JUMP_BONE, True), RUSH_FLAME_LIFETIME, BACK_JUMP_ORIGIN, along(BACK_JUMP_FLAME_DOWN)
     return cue_notify('GC_Dragon_' + name, unreal.BFGameplayCueNotify_Looping, tag,
-                      lambda cue: looping(cue, flames, {'Lifetime': lifetime}, location=origin, rotation=unreal.MathLibrary.make_rot_from_x(direction), fan=fan, sounds=flame_sound()))
+                      lambda cue: looping(cue, flames, {'Lifetime': lifetime}, location=origin, rotation=unreal.MathLibrary.make_rot_from_x(direction), fan=fan, sounds=flame_sound(), ends=flame_end()))
 
 # --- GameplayCues. Effects are Fab Niagara systems used as they are; the cue assets set placement and user
 # parameters. The sizes are measured:
@@ -1064,14 +1064,15 @@ def particle(system, socket='None', attach=False, rule='SnapToTarget', scale=1.0
             'bOverrideScale=True,ScaleOverride=(X=%f,Y=%f,Z=%f)))') % (sysobj.get_path_name(), socket, 'AttachToTarget' if attach else 'DoNotAttach',
                                                                     rule, scale, scale, scale)
 
-def sound(path, socket='None', fade=None):
+def sound(path, socket='None', fade=None, attach=False):
     # A sound of Dragon/Audio for a cue's effects (Q-091). With a socket it rides that bone, without one it stays where the cue happens.
+    # attach: without a socket it rides the component that the cue is attached to, as a fireball in flight does.
     # fade: the seconds that it takes to die away when the cue of a looping sound ends.
     asset = unreal.load_asset(D + '/Audio/' + path)
     if not asset:
         raise RuntimeError('missing sound ' + path)
     text = 'Sound="%s"' % asset.get_path_name()
-    if socket != 'None':
+    if attach or socket != 'None':
         text += ',bOverridePlacementInfo=True,PlacementInfoOverride=(SocketName="%s",AttachPolicy=AttachToTarget,AttachmentRule=SnapToTarget)' % socket
     if fade is not None:
         text += ',LoopingFadeOutDuration=%f,LoopingFadeVolumeLevel=0.0' % fade
@@ -1091,10 +1092,22 @@ FLAME_FADE = 0.35
 def flame_sound():
     return sound('Fire/MS_Dragon_Breath', 'Head', FLAME_FADE)
 
-def looping(cdo, info, params, location=None, rotation=None, fan=None, sounds=''):
+def flame_end():
+    # As the flame stops, also when the attack is cut short: the fire breaks off and its embers scatter (Q-181).
+    return sound('Fire/MS_Dragon_BreathEnd', 'Head')
+
+# A fireball falls silent this long after it is gone (Q-181: within 0.1 s).
+FLIGHT_FADE = 0.05
+
+def looping(cdo, info, params, location=None, rotation=None, fan=None, sounds='', ends=''):
+    # sounds: for as long as the cue is on. ends: once, as it goes off.
     effects = unreal.GameplayCueNotify_LoopingEffects()
     effects.import_text('(LoopingParticles=(%s),LoopingSounds=(%s))' % (info, sounds))
     cdo.set_editor_property('looping_effects', effects)
+    removal = unreal.GameplayCueNotify_BurstEffects()
+    if ends:
+        removal.import_text('(BurstSounds=(%s))' % ends)
+    cdo.set_editor_property('removal_effects', removal)
     cdo.set_editor_property('niagara_float_parameters', params)
     if rotation is not None:
         cdo.set_editor_property('set_relative_transform', True)
@@ -1108,7 +1121,7 @@ def cues():
     looping_cls = unreal.BFGameplayCueNotify_Looping
     # The ball rides the flight anchor; its wake is in world space, so it stays behind the ball whichever way the anchor faces.
     cue_notify('GC_Dragon_Fireball', looping_cls, 'GameplayCue.Dragon.Fireball',
-               lambda c: looping(c, particle(FIREBALL, 'None', True), {}, rotation=unreal.Rotator(0, 0, 0)))
+               lambda c: looping(c, particle(FIREBALL, 'None', True), {}, rotation=unreal.Rotator(0, 0, 0), sounds=sound('Fire/MS_Dragon_FireballFlight', fade=FLIGHT_FADE, attach=True)))
 
     def burst(info, sounds, shake=''):
         def fill(c):

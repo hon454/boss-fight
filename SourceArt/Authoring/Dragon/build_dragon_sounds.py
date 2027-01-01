@@ -6,10 +6,12 @@
 #   build_dragon_ground_fx.py, build_dragon_patterns.py, build_dragon_landing_fx.py and build_dragon_dive_fx.py. build() runs their cue parts.
 # Run in the editor with Tools\Editor.ps1 python after the editor target is built:
 #   g = {}; exec(open(PATH, encoding='utf-8').read(), g); await g['build'](call_tool)
-# After a clip changes, run g['swings'](), g['mouths']() and g['bodies'](): they measure the clips again. g['check'](), g['check_voices']() and
-# g['check_bodies']() only compare the montages with the clips. await g['voice'](call_tool) builds the voice alone, and with names only those voices
+# After a clip changes, run g['swings'](), g['mouths'](), g['bodies'](), g['wings']() and g['fall'](): they measure the clips again. g['check'](), g['check_voices']() and
+# g['check_bodies']() and g['check_wings']() only compare the montages with the clips. await g['voice'](call_tool) builds the voice alone, and with names only those voices
 # and the montages that hold them. await g['tail'](call_tool) builds the sounds of the double tail swipe alone. await g['body'](call_tool) builds the sounds of the jump and of the rearing alone, and
-# await g['awakening'](call_tool) those of the awakening: its steps and its rearing.
+# await g['awakening'](call_tool) those of the awakening: its steps and its rearing. await g['rest'](call_tool) builds the sounds of Q-181 alone: the
+# wings, a fireball in flight, the end of a breath and the fall of the dying dragon.
+import asyncio
 import importlib
 import math
 import sys
@@ -22,10 +24,11 @@ for folder in (HERE, HERE + '/Dragon', HERE + '/HitSounds'):
         sys.path.insert(0, folder)
 import build_dragon_dive_fx as dive
 import build_dragon_ground_fx as ground
+import build_dragon_wind as wind
 import build_hit_sounds as hits
 import shared_sources
 
-for module in (shared_sources, dive, ground, hits):
+for module in (shared_sources, dive, wind, ground, hits):
     importlib.reload(module)
 landing, patterns, sfx = ground.landing, ground.patterns, hits.sfx
 EAL, LIB, D = unreal.EditorAssetLibrary, unreal.AnimationLibrary, patterns.D
@@ -55,15 +58,26 @@ SOUNDS = {
     'Fire/MS_Dragon_Breath': {'waves': ['SW_Dragon_Breath'], 'gain': 0.85, 'pitch': 0.0, 'stray': 0.3, 'far': False, 'loop': (66240, 119040)},
     'Fire/MS_Dragon_FireballLaunch': {'waves': ['SW_Dragon_FireballLaunch'], 'gain': 0.40, 'pitch': 0.0, 'stray': 0.7, 'far': True},
     'Fire/MS_Dragon_FireballExplosion': {'waves': ['SW_Dragon_FireballExplosion'], 'gain': 0.60, 'pitch': 0.0, 'stray': 0.7, 'far': True},
+    # Q-181. The gains are the levels at which the user chose the sounds, with OUTPUT_DB taken off. The flight is as loud as its gain just before the
+    # ball explodes at the player; FLIGHT_DISTANCE makes it softer before. The end of a breath fades over the distance as the breath does.
+    'Fire/MS_Dragon_FireballFlight': {'waves': ['SW_Dragon_FireballFlight'], 'gain': 3.2, 'pitch': 0.0, 'stray': 0.3, 'attenuation': 'ATT_Dragon_FireballFlight', 'loop': (1, 41907)},
+    'Fire/MS_Dragon_BreathEnd': {'waves': ['SW_Dragon_BreathEnd'], 'gain': 2.1, 'pitch': 0.0, 'stray': 0.3, 'far': False},
     'Slam/MS_Dragon_DiveSlam': {'waves': ['SW_Dragon_DiveSlam'], 'gain': 1.15, 'pitch': 0.0, 'stray': 0.5, 'far': True},
     'Body/MS_Dragon_TakeOff': {'waves': ['SW_Dragon_TakeOff'], 'gain': 1.41, 'pitch': 0.0, 'stray': 0.3, 'far': True},
     'Body/MS_Dragon_RearUp': {'waves': ['SW_Dragon_RearUp'], 'gain': 0.69, 'pitch': 0.0, 'stray': 0.3, 'far': True},
+    'Body/MS_Dragon_WingBeat': {'waves': ['SW_Dragon_WingBeat'], 'gain': 1.8, 'pitch': 0.0, 'stray': 0.3, 'far': True},
+    # The same wave, 7 dB softer and lower.
+    'Body/MS_Dragon_WingOpen': {'waves': ['SW_Dragon_WingBeat'], 'gain': 0.8, 'pitch': -1.5, 'stray': 0.3, 'far': True},
+    'Body/MS_Dragon_DeathFall': {'waves': ['SW_Dragon_DeathFall'], 'gain': 2.8, 'pitch': 0.0, 'stray': 0.0, 'far': True},
     'Body/MS_Dragon_AwakenRearUp': {'waves': ['SW_Dragon_RearUp'], 'gain': 0.69, 'pitch': 0.0, 'stray': 0.3, 'far': True},
 }
 # (full volume up to here, then fading over this distance), cm from the camera. At 30 m a step and the breath are 5 dB down and still heard. What
 # is 'far' carries as far as the claw slam does (ATT_Dragon_ClawSlam): it warns from far away, or it rides a limb whose way to the camera
 # changes by metres during the swing.
 BODY_DISTANCE = (1200.0, 4000.0)
+# A fireball in flight: full volume up to here, then this many dB softer over this distance, evenly (NaturalSound). FLIGHT_DISTANCE is explained at
+# _flight_attenuation().
+FLIGHT_DISTANCE = (450.0, 1800.0, -10.0)
 # A walk or a turn sets paws down 0.1 to 0.3 s apart, and a step rings for 0.8 s. A fifth step ends the oldest one, which is only its tail by then.
 MAX_STEPS, STEAL_SECONDS = 4, 0.08
 
@@ -131,15 +145,35 @@ def _release(paths):
         else:
             cue.set_editor_property('application_effects', unreal.GameplayCueNotify_BurstEffects())
             cue.set_editor_property('looping_effects', unreal.GameplayCueNotify_LoopingEffects())
+            cue.set_editor_property('removal_effects', unreal.GameplayCueNotify_BurstEffects())
         unreal.BlueprintEditorLibrary.compile_blueprint(blueprint)
+
+
+def _flight_attenuation():
+    """The camera is about 4.5 m from a ball that explodes at the player and, 18 m before, as the ball leaves the mouth, 22.5 m. Over that way the sound
+    grows by 10 dB, as the user heard it. A linear fade would hold it back at the end, so the fade is even in dB and goes on past that distance."""
+    near, distance, db = FLIGHT_DISTANCE
+    asset = hits._attenuation('ATT_Dragon_FireballFlight', AUDIO, (near, distance))
+    settings = asset.get_editor_property('attenuation')
+    settings.set_editor_property('distance_algorithm', unreal.AttenuationDistanceModel.NATURAL_SOUND)
+    settings.set_editor_property('falloff_mode', unreal.NaturalSoundFalloffMode.CONTINUES)
+    settings.set_editor_property('d_b_attenuation_at_max', db)
+    asset.set_editor_property('attenuation', settings)
+    sfx._save(asset)
+    return asset
 
 
 async def _metasound(call_tool, path, spec):
     folder, name = (AUDIO + '/' + path).rsplit('/', 1)
     if EAL.does_asset_exist(folder + '/' + name):
-        if not EAL.delete_asset(folder + '/' + name):
-            raise RuntimeError('could not delete ' + path)
+        # delete_asset() loads what is not in memory. In the frame of the load the engine takes the asset for one in use: it leaves the file and still
+        # returns True. So load it here and wait.
+        EAL.load_asset(folder + '/' + name)
+        await asyncio.sleep(0.5)
+        deleted = EAL.delete_asset(folder + '/' + name)
         unreal.SystemLibrary.collect_garbage()
+        if not deleted or EAL.does_asset_exist(folder + '/' + name):
+            raise RuntimeError('could not delete ' + path)
     call = lambda tool, **kwargs: call_tool(sfx.TOOLS + tool, builderName=BUILDER, **kwargs)
     loop = spec.get('loop')
     await call('CreateSourceBuilder', outputFormat='Mono', bIsOneShot=not loop)
@@ -187,16 +221,16 @@ async def assets(call_tool, sounds=SOUNDS):
     """The waves and the MetaSounds. Afterwards the cues that play them have to be filled again."""
     shared_sources.generated(_sound_sources(sounds))
     body, far = hits._attenuation('ATT_Dragon_Body', AUDIO, BODY_DISTANCE), EAL.load_asset(hits.SLAM + '/ATT_Dragon_ClawSlam')
-    concurrency = _concurrency()
+    concurrency, own = _concurrency(), {'ATT_Dragon_FireballFlight': _flight_attenuation()}
     if sounds is SOUNDS:
-        _release(['%s/GC_Dragon_%s' % (patterns.CUES, name) for name in ('Breath', 'FlameSweep', 'BackJumpBreath', 'RushCombo', 'FireballLaunch', 'FireballExplosion', 'DiveSlam', *CUES)]
+        _release(['%s/GC_Dragon_%s' % (patterns.CUES, name) for name in ('Breath', 'FlameSweep', 'BackJumpBreath', 'RushCombo', 'Fireball', 'FireballLaunch', 'FireballExplosion', 'DiveSlam', FALL_CUE, *WING_CUES, *CUES)]
                  + [ground.cue_path(strength) for strength in ground.TAGS])
     waves = {(path.rsplit('/', 1)[0], wave): spec['gain'] for path, spec in sounds.items() for wave in spec['waves']}
     for (folder, wave) in waves:
         # The MetaSound carries the volume: a wave player ignores that of the wave.
         await sfx._import_wave(call_tool, {'folder': AUDIO + '/' + folder, 'name': wave, 'source': SOURCE + wave + '.wav', 'volume': 1.0, 'loading': hits.LOADING})
     for path, spec in sounds.items():
-        await _placed_sound(call_tool, path, spec, far if spec['far'] else body, concurrency)
+        await _placed_sound(call_tool, path, spec, own[spec['attenuation']] if 'attenuation' in spec else far if spec['far'] else body, concurrency)
     return len(waves)
 
 
@@ -227,10 +261,12 @@ def cues():
     for name in ('Breath', 'FlameSweep', 'BackJumpBreath', 'RushCombo'):
         patterns.flame_cue(name)
     patterns.cues()
+    wing_cues()
+    fall_cue()
     landing.cue()
     dive.cue()
     # cue_notify() does not save.
-    for name in (*CUES, 'Breath', 'FlameSweep', 'BackJumpBreath', 'RushCombo', 'FireballLaunch', 'FireballExplosion'):
+    for name in (*CUES, 'Breath', 'FlameSweep', 'BackJumpBreath', 'RushCombo', 'Fireball', 'FireballLaunch', 'FireballExplosion'):
         sfx._save(EAL.load_asset('%s/GC_Dragon_%s' % (patterns.CUES, name)))
 
 
@@ -589,6 +625,121 @@ async def body(call_tool):
     return bodies()
 
 
+# --- The wings (Q-181). A beat sounds where build_dragon_wind.py finds it: both tips fall fastest against the body.
+# A beat is executed once and is not held on by a notify state. Half of the dives leave the section Loop out, and the second beat in the air crosses from
+# Start into the next section just as it is loudest: a state would end there, and the one of the same beat in End would start the sound late.
+# lead: the loudest moment of the sound. The sounds ride the chest, which lies between the wings.
+WING_CUES = {
+    'WingBeat': {'tag': 'GameplayCue.Dragon.Wing.Beat', 'sound': 'Body/MS_Dragon_WingBeat', 'lead': 0.424},
+    'WingOpen': {'tag': 'GameplayCue.Dragon.Wing.Open', 'sound': 'Body/MS_Dragon_WingOpen', 'lead': 0.462},
+}
+WING_BONE, WING_TRACK = 'Spine_03', 'Wing'
+# In the other montages the wings are silent: the sound of the jump holds the one beat of the back jump, and the awakening stays as it was.
+WINGS = ('AM_Dragon_RearingFireballs', 'AM_Dragon_DiveSlam')
+# The wings open as the dragon rears up, too slowly for beats(). This is when they are fastest (read from a video of the game, 2026-12-30).
+WINGS_OPEN = {'AM_Dragon_RearingFireballs': 1.60}
+
+
+def _wing_beats(name, montage):
+    """Before the fireballs the beat that throws each of them. In the dive every beat in the air but the first, which the sound of the jump holds. The
+    wings also fold fast as the dragon lands and gets up, which is no beat."""
+    beats = wind.beats(montage)
+    if name == 'AM_Dragon_DiveSlam':
+        impact = wind._cue(montage, patterns.DIVE_CUE)
+        return [time for time in beats if time < impact][1:]
+    return [max(time for time in beats if time < shot) for shot in _shots(montage)]
+
+
+def wing_plan(name):
+    """[(start, tag)] of the wings of one montage: the loudest moment of each sound falls on the fastest moment of its beat."""
+    moments = [('WingBeat', time) for time in _wing_beats(name, EAL.load_asset('%s/Montages/%s' % (D, name)))]
+    if name in WINGS_OPEN:
+        moments.append(('WingOpen', WINGS_OPEN[name]))
+    return sorted((time - WING_CUES[kind]['lead'], WING_CUES[kind]['tag']) for kind, time in moments)
+
+
+def wings():
+    for name in WINGS:
+        montage, wanted = EAL.load_asset('%s/Montages/%s' % (D, name)), wing_plan(name)
+        patterns.reset_track(montage, WING_TRACK)
+        for start, tag in wanted:
+            notify = LIB.add_animation_notify_event(montage, WING_TRACK, start, unreal.BFAnimNotify_GameplayCue)
+            notify.set_editor_property('cue_tag', patterns.tag_of(tag))
+        EAL.save_asset('%s/Montages/%s' % (D, name), only_if_is_dirty=False)
+    return check_wings()
+
+
+def check_wings():
+    """The sounds of the wings that the montages hold. Raises when one does not match its clips."""
+    tags, out = [spec['tag'] for spec in WING_CUES.values()], {}
+    for name in WINGS:
+        held = []
+        for event in LIB.get_animation_notify_events(EAL.load_asset('%s/Montages/%s' % (D, name))):
+            notify = event.get_editor_property('notify')
+            tag = str(notify.get_editor_property('cue_tag').get_editor_property('tag_name')) if isinstance(notify, unreal.BFAnimNotify_GameplayCue) else None
+            if tag in tags:
+                held.append((LIB.get_anim_notify_event_trigger_time(event), tag))
+        wanted = wing_plan(name)
+        if len(held) != len(wanted) or any(abs(a[0] - b[0]) > 0.002 or a[1] != b[1] for a, b in zip(sorted(held), wanted)):
+            raise RuntimeError('%s holds %s, its clips have %s' % (name, held, wanted))
+        out[name] = [(round(start, 3), tag.split('Dragon.')[-1]) for start, tag in sorted(held)]
+    return out
+
+
+def _once_cue(name, tag, sound):
+    """A cue that is executed once: its sound rings out."""
+    def fill(cue):
+        effects = unreal.GameplayCueNotify_BurstEffects()
+        effects.import_text('(BurstSounds=(%s))' % sound)
+        cue.set_editor_property('burst_effects', effects)
+    patterns.cue_notify('GC_Dragon_' + name, unreal.GameplayCueNotify_Burst, tag, fill)
+    sfx._save(EAL.load_asset('%s/GC_Dragon_%s' % (patterns.CUES, name)))
+
+
+def wing_cues():
+    for name, spec in WING_CUES.items():
+        _once_cue(name, spec['tag'], patterns.sound(spec['sound'], WING_BONE))
+
+
+# --- The fall of the dying dragon (Q-181). The cue is executed once and is not held on by a notify state: that would end with the montage at 7.08 s and cut
+# the sound, which rings for 5 s. The sound starts at FALL_START. The body hits 0.37 s into it, as the chest lands (5.73 s), and the neck
+# and the head 0.2 s later.
+FALL_CUE, FALL_TAG, FALL_TRACK, FALL_START = 'DeathFall', 'GameplayCue.Dragon.DeathFall', 'Fall', 5.36
+FALL_BONE = 'Spine_03'
+
+
+def fall_cue():
+    _once_cue(FALL_CUE, FALL_TAG, patterns.sound('Body/MS_Dragon_DeathFall'))
+
+
+def fall():
+    montage = EAL.load_asset(D + '/Montages/AM_Dragon_Death')
+    patterns.reset_track(montage, FALL_TRACK)
+    notify = LIB.add_animation_notify_event(montage, FALL_TRACK, FALL_START, unreal.BFAnimNotify_GameplayCue)
+    notify.set_editor_property('cue_tag', patterns.tag_of(FALL_TAG))
+    notify.set_editor_property('floor_bone', FALL_BONE)
+    EAL.save_asset(D + '/Montages/AM_Dragon_Death', only_if_is_dirty=False)
+    return FALL_START
+
+
+async def rest(call_tool):
+    """The sounds of Q-181 alone: the waves, the MetaSounds, the cues and their places."""
+    # patterns.cues() fills the last two again as well.
+    fires = ('Breath', 'FlameSweep', 'BackJumpBreath', 'RushCombo', 'Fireball', 'FireballLaunch', 'FireballExplosion')
+    sounds = {path: SOUNDS[path] for path in (*(spec['sound'] for spec in WING_CUES.values()), 'Fire/MS_Dragon_FireballFlight', 'Fire/MS_Dragon_BreathEnd', 'Body/MS_Dragon_DeathFall')}
+    shared_sources.generated(_sound_sources(sounds))
+    _release(['%s/GC_Dragon_%s' % (patterns.CUES, name) for name in (*WING_CUES, *fires, FALL_CUE)])
+    await assets(call_tool, sounds)
+    for name in fires[:4]:
+        patterns.flame_cue(name)
+    patterns.cues()
+    wing_cues()
+    fall_cue()
+    for name in fires:
+        sfx._save(EAL.load_asset('%s/GC_Dragon_%s' % (patterns.CUES, name)))
+    return {'wings': wings(), 'fall': fall()}
+
+
 async def tail(call_tool):
     """The sounds of the double tail swipe alone: the waves, the MetaSounds, the cues and their places."""
     names = (TAIL, SWEEP)
@@ -621,4 +772,4 @@ async def build(call_tool):
     shared_sources.generated(_sound_sources() + _voice_sources())
     waves = await assets(call_tool)
     cues()
-    return {'waves': waves, 'swings': swings(), 'voices': await voice(call_tool), 'bodies': bodies()}
+    return {'waves': waves, 'swings': swings(), 'voices': await voice(call_tool), 'bodies': bodies(), 'wings': wings(), 'fall': fall()}

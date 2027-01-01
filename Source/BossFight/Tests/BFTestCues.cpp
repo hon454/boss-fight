@@ -93,6 +93,13 @@ namespace BFTestCues
 		return Sounds;
 	}
 
+	TArray<const USoundBase*> ReadEndSounds(const FGameplayTag& CueTag)
+	{
+		const UClass* CueClass = LoadCueClass(CueTag);
+		const FStructProperty* Property = CueClass ? FindFProperty<FStructProperty>(CueClass, TEXT("RemovalEffects")) : nullptr;
+		return Property ? ReadSounds(*Property->ContainerPtrToValuePtr<FGameplayCueNotify_BurstEffects>(CueClass->GetDefaultObject())) : TArray<const USoundBase*>();
+	}
+
 	float ReadWaveSeconds(const FGameplayTag& CueTag)
 	{
 		const TArray<const USoundBase*> Sounds = ReadSounds(CueTag);

@@ -52,6 +52,9 @@ public:
 	UPROPERTY(EditDefaultsOnly, Category = "Floor Marks")
 	TObjectPtr<const UBFFloorMarkSettings> FloorMarks;
 
+	// The next removal leaves the removal effects out. The looping effects end as they always do. Coming on again forgets this.
+	void EndWithoutRemovalEffects() { bSkipRemovalEffects = true; }
+
 protected:
 	virtual bool WhileActive_Implementation(AActor* Target, const FGameplayCueParameters& Parameters) override;
 	virtual bool OnRemove_Implementation(AActor* Target, const FGameplayCueParameters& Parameters) override;
@@ -59,4 +62,6 @@ protected:
 private:
 	// SecondsSinceStart is how long before the end of this frame's movement the notify started.
 	void SetStartAhead(const AActor& Target, float SecondsSinceStart);
+
+	bool bSkipRemovalEffects = false;
 };
