@@ -27,6 +27,6 @@
   "items": [
     {"id": "Q-166", "work": ["PF-02"], "title": "1440p 성능을 다시 잰다", "stage": "4-1", "status": "needs-human", "spec": ["context/specs/Q-166-measure-performance.md"], "runIn": "session", "worktree": null, "blockedBy": [], "note": "사용자가 시작을 말했다(2026-12-31). 앞의 셋이 들어간 main을 잰다. 사용자가 자리를 비우고 측정을 허락했다. 쟀다. 결과는 G:/BossFightShared/Review/2026-12-31-Q-166-performance/RESULT.md"},
     {"id": "Q-178", "work": ["DB-21"], "title": "기사가 앞에 있을 때 꼬리 휘두르기가 나가는 것을 조사한다", "stage": "4-1", "status": "paused", "spec": ["context/specs/Q-178-no-turning-away-from-the-knight-in-front.md"], "runIn": "worker", "worktree": null, "blockedBy": [], "note": "사용자가 더 확인한 뒤에 말하기로 했다(2027-01-01). 그때까지 다루지 않는다. 사용자는 꼬리 공격이 분명히 나갔다고 했고, 조사에서는 재현하지 못했다. 스펙 초안의 원인(몸 돌리기)은 사용자가 아니라고 했다"},
-    {"id": "Q-180", "work": ["CA-17"], "title": "록온 중의 몸은 45도를 넘을 때만 제자리 스텝으로 돈다", "stage": "4-1", "status": "spec-draft", "spec": ["context/specs/Q-180-lock-on-step-turn.md"], "runIn": "worker", "worktree": null, "blockedBy": [], "note": "사용자가 규칙을 정했다(2027-01-01). Q-179의 시험판을 대신한다. 스펙은 승인을 기다린다"}
+    {"id": "Q-180", "work": ["CA-17"], "title": "록온 중의 몸은 45도를 넘을 때만 제자리 스텝으로 돈다", "stage": "4-1", "status": "in-progress", "spec": ["context/specs/Q-180-lock-on-step-turn.md"], "runIn": "worker", "worktree": "BossFightWorkTree2", "blockedBy": [], "note": "사용자가 규칙을 정했다(2027-01-01). Q-179의 시험판을 대신한다."}
   ]
 }
