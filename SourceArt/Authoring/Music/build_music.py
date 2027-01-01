@@ -54,8 +54,9 @@ BATTLE = {
     'owner': '/Game/_BossFight/Player/BP_GameMode', 'component': 'BattleMusic',
     'values': {
         **_loop(83246, 7735817),
-        # The user picked the volume with the dragon's sounds in (Q-092). The rest is Q-082's.
-        'Volume': 0.143,
+        # The user picked 4 dB over the 0.143 of Q-092 on 2027-01-01, from videos of 0, +4 and +7 dB (Q-184): the fight's sounds had grown
+        # louder since. The rest is Q-082's.
+        'Volume': 0.227,
         'PausedShare': 0.3,
         'FadeInSeconds': 0.0,
         'PauseFadeSeconds': 0.3,
@@ -73,8 +74,8 @@ TITLE = {
     # The title has no pause, victory or death.
     'values': {
         **_loop(144000, 2448000),
-        # The user picked 4 dB over the 0.129 of Q-084 (Q-104).
-        'Volume': 0.204,
+        # Sounds as loud as the battle music (Q-104), so it rose by the same 4 dB from 0.204 on 2027-01-01 (Q-184).
+        'Volume': 0.323,
         # The user picked it over 1.5 and 0.1 (Q-104): the music is up when the screen is, which clears in 0.6 s.
         'FadeInSeconds': 0.5,
         # As long as the title's screen closes to black (Q-104). BossFight.Music.EndsInTime checks that it is over before the fight shows.
