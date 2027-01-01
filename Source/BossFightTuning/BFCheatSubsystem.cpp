@@ -27,6 +27,7 @@
 #include "Player/BFIntroSubsystem.h"
 
 const TCHAR* const UBFCheatSubsystem::WaiveStaminaCost = TEXT("bf.Cheat.WaiveStaminaCost");
+const TCHAR* const UBFCheatSubsystem::StepTurn = TEXT("bf.LockOn.StepTurn");
 const TArray<const TCHAR*> UBFCheatSubsystem::HitOverlays = { TEXT("bf.Overlay.Sweeps"), TEXT("bf.Overlay.EnemySweeps"), TEXT("bf.Overlay.BossProjectiles") };
 
 namespace
@@ -72,6 +73,7 @@ void UBFCheatSubsystem::OnWorldBeginPlay(UWorld& InWorld)
 	Super::OnWorldBeginPlay(InWorld);
 	TArray<const TCHAR*> Names = HitOverlays;
 	Names.Add(WaiveStaminaCost);
+	Names.Add(StepTurn);
 	for (const TCHAR* Name : Names)
 	{
 		if (const IConsoleVariable* Variable = IConsoleManager::Get().FindConsoleVariable(Name))
@@ -271,6 +273,17 @@ bool UBFCheatSubsystem::AreHitsShown() const
 		const IConsoleVariable* Variable = IConsoleManager::Get().FindConsoleVariable(Overlay);
 		return Variable && Variable->GetBool();
 	});
+}
+
+void UBFCheatSubsystem::SetStepTurnOn(bool bOn)
+{
+	SetVariable(StepTurn, bOn ? TEXT("1") : TEXT("0"));
+}
+
+bool UBFCheatSubsystem::IsStepTurnOn() const
+{
+	const IConsoleVariable* Variable = IConsoleManager::Get().FindConsoleVariable(StepTurn);
+	return Variable && Variable->GetBool();
 }
 
 bool UBFCheatSubsystem::SkipIntro()

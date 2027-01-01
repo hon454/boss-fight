@@ -56,6 +56,10 @@ void UBFHitReactionAbility::ActivateAbility(const FGameplayAbilitySpecHandle Han
 	{
 		const float Yaw = BFHitReactionRules::GetYawToward(Avatar->GetActorLocation(), Attacker->GetActorLocation(), Avatar->GetActorRotation().Yaw);
 		Avatar->SetActorRotation(FRotator(0.f, Yaw, 0.f));
+		if (ABFPlayerCharacter* Player = Cast<ABFPlayerCharacter>(Avatar))
+		{
+			Player->ForgetLockOnFacingLag();
+		}
 	}
 	UAnimMontage* Montage = FindMontage(Reaction.Grade, Reaction.Direction);
 	UE_LOG(LogBossFight, Log, TEXT("BFHitReact activated ability=%s attacker=%s grade=%s hit_direction=%s direction=%s turned=%d yaw=%.2f montage=%s damage=%.2f frame=%llu time=%.4f"),

@@ -19,6 +19,11 @@
 # Run_Stop_01 slides to its last frame, so its curve reaches 0 at the end. A clip that already has the curve keeps it.
 # Distance matching reads the curve with FAnimCurveBufferAccess, which needs the UniformIndexable curve codec, so stop
 # clips use CCS_UniformIndexable (Lyra keeps the same kind of asset for its distance matched clips).
+# The source of a turn in place turns its root at one rate over the whole 1.333 s, with both steps inside. The game turns the
+# capsule in the first part and lets the body settle in the rest, so the root of the duplicate finishes at TURN_CLIPS' time. The
+# bones under the root keep their place in the world: a planted foot stays planted while the capsule turns with the root, and
+# the body trails the capsule by 20 to 30 degrees at that time and catches up as it settles. The feet are down by then, but for the last
+# small step of 180. Force Root Lock holds the root, so the capsule alone turns.
 import asyncio
 import math
 
@@ -72,10 +77,20 @@ CLIPS = [
     ('Knockdown', 'Knockdown_L'),
     ('Knockdown', 'Knockdown_R'),
     ('Knockdown', 'Knockdown_D'),
+    ('Turn-in-place', 'TurnInPlace_90_L'),
+    ('Turn-in-place', 'TurnInPlace_90_R'),
+    ('Turn-in-place', 'TurnInPlace_180_L'),
+    ('Turn-in-place', 'TurnInPlace_180_R'),
 ]
 
+# The degrees the root turns, and the time in seconds at which the root of the duplicate has finished.
+TURN_CLIPS = {'TurnInPlace_90_L': (-90.0, 1.0), 'TurnInPlace_90_R': (90.0, 1.0), 'TurnInPlace_180_L': (-180.0, 1.1), 'TurnInPlace_180_R': (180.0, 1.1)}
+TURN_TAG = 'BFTurn'
+ROOT = 'root'
+ROOT_CHILDREN = ['pelvis', 'ik_foot_root', 'ik_hand_root', 'interaction', 'center_of_mass']
+
 STOP_CLIPS = {'Walk_Stop_F': False, 'Jog_Stop_F': False, 'Run_Stop_01': True}
-ROOT_LOCKED_CLIPS = ['%s_Loop_%s' % (gait, direction) for gait in ('Walk', 'Jog') for direction in 'FBLR'] + ['Run_01'] + list(STOP_CLIPS)
+ROOT_LOCKED_CLIPS = ['%s_Loop_%s' % (gait, direction) for gait in ('Walk', 'Jog') for direction in 'FBLR'] + ['Run_01'] + list(STOP_CLIPS) + list(TURN_CLIPS)
 ROOT_MOTION_CLIPS = ['Guard_Hit_02', 'Knockdown_F', 'Knockdown_B', 'Knockdown_L', 'Knockdown_R']
 NO_ROOT_MOTION_CLIPS = ['Guard_Begin', 'Guard_Idle', 'Guard_End']
 RETIRED_CLIPS = ['Run_02']
@@ -91,7 +106,7 @@ SAMPLE_RATE = 30.0
 
 
 def source_path(folder, clip):
-    return '%s/%s/UE5_SSH_%s_Seq' % (PACK_ROOT, folder, clip)
+    return '%s/%s/UE5_SSH_%s_Seq' % (PACK_ROOT, folder, clip.replace('TurnInPlace', 'Turn-in-place'))
 
 
 def duplicate_path(clip):
@@ -151,6 +166,26 @@ def _find_or_create_curve_compression():
     return settings
 
 
+def _bake_turn(sequence, source, degrees, end_seconds):
+    anim = unreal.AnimationLibrary
+    keys = anim.get_num_keys(source)
+    seconds = [anim.get_time_at_frame(source, key) for key in range(keys)]
+    roots = [anim.get_bone_pose_for_frame(source, ROOT, key, False) for key in range(keys)]
+    new_roots = []
+    for time, root in zip(seconds, roots):
+        new = unreal.Transform()
+        new.translation = root.translation
+        new.rotation = unreal.Rotator(0.0, 0.0, degrees * min(time / end_seconds, 1.0)).quaternion()
+        new_roots.append(new)
+    tracks = {ROOT: new_roots}
+    for bone in ROOT_CHILDREN:
+        poses = [anim.get_bone_pose_for_frame(source, bone, key, False) for key in range(keys)]
+        tracks[bone] = [unreal.MathLibrary.make_relative_transform(pose * root, new) for pose, root, new in zip(poses, roots, new_roots)]
+    for bone, track in tracks.items():
+        if not sequence.controller.set_bone_track_keys(bone, [t.translation for t in track], [t.rotation for t in track], [t.scale3d for t in track], True):
+            raise RuntimeError('could not write %s of %s' % (bone, sequence.get_path_name()))
+
+
 def duplicate_player_clips():
     assets = unreal.EditorAssetLibrary
     curve_compression = _find_or_create_curve_compression()
@@ -190,6 +225,10 @@ def duplicate_player_clips():
             created = True
         if clip in STOP_CLIPS and sequence.get_editor_property('curve_compression_settings') != curve_compression:
             sequence.set_editor_property('curve_compression_settings', curve_compression)
+            created = True
+        if clip in TURN_CLIPS and assets.get_metadata_tag(sequence, TURN_TAG) != str(TURN_CLIPS[clip]):
+            _bake_turn(sequence, unreal.load_asset(source), *TURN_CLIPS[clip])
+            assets.set_metadata_tag(sequence, TURN_TAG, str(TURN_CLIPS[clip]))
             created = True
         if created or swapped:
             assets.save_loaded_asset(sequence, False)
@@ -257,6 +296,8 @@ async def compare_player_clips(call_tool):
     chain = [unreal.Name(bone) for bone in SHIELD_CHAIN]
     report = {'bones': len(names), 'clips': {}}
     for folder, clip in CLIPS:
+        if clip in TURN_CLIPS:
+            continue  # baked anew above; its bones under the root are not the source's
         source = unreal.load_asset(source_path(folder, clip))
         duplicate = unreal.load_asset(duplicate_path(clip))
         worst = {'translation_cm': 0.0, 'rotation_deg': 0.0, 'scale': 0.0, 'bone': ''}

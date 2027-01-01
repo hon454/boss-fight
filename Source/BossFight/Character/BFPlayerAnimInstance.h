@@ -37,6 +37,13 @@ public:
 	UPROPERTY(BlueprintReadOnly, Category = "Locomotion")
 	bool bIsStrafing = false;
 
+	// The share of the turn in place clip in the locked-on pose.
+	UPROPERTY(BlueprintReadOnly, Category = "Locomotion")
+	float TurnInPlaceWeight = 0.f;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Locomotion")
+	float TurnInPlaceTime = 0.f;
+
 	UPROPERTY(BlueprintReadOnly, Category = "Guard")
 	bool bGuardRaised = false;
 
@@ -100,14 +107,23 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Locomotion", meta = (BlueprintThreadSafe))
 	void OnStopUpdate(const FAnimUpdateContext& Context, const FAnimNodeReference& Node);
 
+	UFUNCTION(BlueprintCallable, Category = "Locomotion", meta = (BlueprintThreadSafe))
+	void OnTurnInPlaceUpdate(const FAnimUpdateContext& Context, const FAnimNodeReference& Node);
+
 private:
 	void UpdateFlaskMotion(const UAbilitySystemComponent* ASC);
 	void UpdateLockOnStrafeClip(const APawn* Pawn);
+	void UpdateTurnInPlace(const APawn* Pawn, float DeltaSeconds);
 	void UpdateLocomotionState(const APawn* Pawn);
 
 	UPROPERTY(Transient)
 	TObjectPtr<UAnimSequence> StopClip;
 
+	UPROPERTY(Transient)
+	TObjectPtr<UAnimSequence> TurnInPlaceClip;
+
+	bool bTurningInPlace = false;
+	bool bTurnInPlaceStarted = false;
 	float MoveStartPosition = 0.f;
 	float StopToIdleBlendSeconds = 0.f;
 };

@@ -38,6 +38,7 @@
 #include "Engine/World.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GameplayEffect.h"
+#include "HAL/IConsoleManager.h"
 #include "GameFramework/PlayerController.h"
 #include "Input/BFInputBinding.h"
 #include "Input/BFInputBufferRules.h"
@@ -47,6 +48,20 @@ namespace
 {
 	const FName WeaponSocketName(TEXT("weapon_r"));
 	const FName ShieldSocketName(TEXT("shield_l"));
+
+#if !UE_BUILD_SHIPPING
+	TAutoConsoleVariable<bool> CVarStepTurn(TEXT("bf.LockOn.StepTurn"), true,
+		TEXT("1 turns a standing locked-on body with a step once it is TurnInPlaceAngle off the lock-on point. 0 turns it with the point all the time, as before Q-180."));
+#endif
+
+	bool IsStepTurnOn()
+	{
+#if UE_BUILD_SHIPPING
+		return true;
+#else
+		return CVarStepTurn.GetValueOnGameThread();
+#endif
+	}
 
 	USkeletalMeshComponent* CreateEquipmentMesh(ACharacter& Owner, FName ComponentName, FName SocketName)
 	{
@@ -104,6 +119,9 @@ ABFPlayerCharacter::ABFPlayerCharacter(const FObjectInitializer& ObjectInitializ
 void ABFPlayerCharacter::BeginPlay()
 {
 	Super::BeginPlay();
+
+	// UBFPlayerAnimInstance poses a turn in place one tick ahead, for the yaw that this Tick sets after it.
+	AddTickPrerequisiteComponent(GetMesh());
 
 	UBFAbilitySystemComponent* ASC = GetBFAbilitySystemComponent();
 	ASC->FlushInputBufferBefore(GetCharacterMovement()->PrimaryComponentTick);
@@ -792,12 +810,68 @@ void ABFPlayerCharacter::LatchStopBraking(float Speed)
 
 void ABFPlayerCharacter::UpdateLockOnFacing(float DeltaSeconds)
 {
-	if (!bFacingLockOnTarget || !MovementSettings || IsPlayingRootMotion())
+	if (!MovementSettings)
 	{
 		return;
 	}
-	const float NewYaw = BFPlayerMovementRules::StepLockOnFacingYaw(GetActorRotation().Yaw, LockOn->GetFacingYaw(), MovementSettings->RotationRateYaw, DeltaSeconds);
+
+	using namespace BFPlayerMovementRules;
+	const bool bLockedOn = HasStateTag(BFGameplayTags::State_LockOn);
+	const bool bSprinting = HasStateTag(BFGameplayTags::State_Sprint);
+	const bool bStepTurn = IsStepTurnOn() && bLockedOn;
+	const bool bHasMoveInput = HasMoveInput(MoveInput);
+	const float BodyYaw = GetActorRotation().Yaw;
+	const TOptional<float> TargetYaw = LockOn->GetFacingYaw();
+	const FBFTurnInPlaceSettings TurnSettings = MovementSettings->GetTurnInPlaceSettings();
+
+	FBFSprintStopInput StopInput;
+	StopInput.bSprinting = bStepTurn && bSprinting;
+	StopInput.bCanTurn = bStepTurn && bFacingLockOnTarget;
+	StopInput.bHasMoveInput = bHasMoveInput;
+	StopInput.bGuarding = HasStateTag(BFGameplayTags::State_Guard);
+	StopInput.AngleOff = TargetYaw.IsSet() ? FMath::FindDeltaAngleDegrees(BodyYaw, TargetYaw.GetValue()) : 0.f;
+	AdvanceSprintStopHold(SprintStopHold, TurnSettings, StopInput, DeltaSeconds);
+
+	if (!bStepTurn || bSprinting || HasStateTag(BFGameplayTags::State_Dodge))
+	{
+		LockOnFacingLag = 0.f;
+	}
+	if (!StopInput.bCanTurn || bHasMoveInput || IsPlayingRootMotion())
+	{
+		TurnInPlace = FBFTurnInPlace();
+	}
+	if (!bFacingLockOnTarget || IsPlayingRootMotion())
+	{
+		return;
+	}
+
+	const float PromptYaw = StepLockOnFacingYaw(BodyYaw + LockOnFacingLag, TargetYaw, MovementSettings->RotationRateYaw, DeltaSeconds);
+	float NewYaw = 0.f;
+	if (bStepTurn && !bHasMoveInput)
+	{
+		const bool bWasTurning = TurnInPlace.bPlaying;
+		NewYaw = StepTurnInPlace(TurnInPlace, TurnSettings, BodyYaw, TargetYaw, SprintStopHold.SecondsLeft.IsSet(), DeltaSeconds);
+		if (TurnInPlace.bPlaying && !bWasTurning)
+		{
+			UE_LOG(LogBossFight, Log, TEXT("BFTurnInPlace start angle=%.1f turn_seconds=%.3f clip=%s guard=%d frame=%llu time=%.4f"), StopInput.AngleOff, TurnInPlace.TurnSeconds,
+				*GetNameSafe(MovementSettings->GetTurnInPlaceClip(TurnInPlace).Clip), StopInput.bGuarding ? 1 : 0, GFrameCounter, GetWorld()->GetTimeSeconds());
+		}
+	}
+	else
+	{
+		NewYaw = StepLockOnFacingYaw(BodyYaw, TargetYaw, MovementSettings->RotationRateYaw, DeltaSeconds);
+	}
+	LockOnFacingLag = FMath::FindDeltaAngleDegrees(NewYaw, PromptYaw);
 	SetActorRotation(FRotator(0.f, NewYaw, 0.f));
+}
+
+void ABFPlayerCharacter::CatchUpLockOnFacing()
+{
+	if (LockOnFacingLag != 0.f)
+	{
+		SetActorRotation(FRotator(0.f, GetActorRotation().Yaw + LockOnFacingLag, 0.f));
+		LockOnFacingLag = 0.f;
+	}
 }
 
 void ABFPlayerCharacter::UpdateDodgeTurn(float DeltaSeconds)
@@ -856,7 +930,13 @@ void ABFPlayerCharacter::UpdateAttackTurn(float DeltaSeconds)
 	{
 		return;
 	}
-	const float NewYaw = BFAttackRules::TurnTowardAttackFacing(GetActorRotation().Yaw, FacingYaw.GetValue(), CombatSettings->AttackTurnRateYaw, DeltaSeconds);
+	const auto Turn = [&](float Yaw)
+	{
+		return BFAttackRules::TurnTowardAttackFacing(Yaw, FacingYaw.GetValue(), CombatSettings->AttackTurnRateYaw, DeltaSeconds);
+	};
+	const float BodyYaw = GetActorRotation().Yaw;
+	const float NewYaw = Turn(BodyYaw);
+	LockOnFacingLag = FMath::FindDeltaAngleDegrees(NewYaw, Turn(BodyYaw + LockOnFacingLag));
 	SetActorRotation(FRotator(0.f, NewYaw, 0.f));
 }
 

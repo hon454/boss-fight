@@ -373,10 +373,29 @@ StateTree의 상위 상태가 전투 흐름을 이룬다. 지금 있는 상위 �
 - 플레이어의 `UBFLockOnComponent`가 모든 지점 가운데 하나를 고른다. 조건은 플레이어와의 거리와 시점 방향과의 각도다. 각도가 가장 작은 지점이 이긴다. 선택 규칙은 `BFLockOnTargeting`에 있고 자동화 테스트가 확인한다.
 - 록온하면 컴포넌트가 `State.LockOn` 태그를 붙이고 카메라 요청 컴포넌트에 대상과 지점을 넘긴다. 매 틱 컨트롤 yaw를 지점 쪽으로 돌린다(`BFLockOnTargeting::StepControlYaw`, 지수 보간 `YawTurnSpeed` 1). 대상 방향이 없거나(아래 100cm 문턱) 지점의 화면 x가 가로 상자 안이면 돌리지 않는다. 상자 반폭은 수평 거리 300cm 안에서 0.35, 600cm 밖에서 0.02이고 그 사이는 선형이다(`DA_LockOn`의 `YawDeadZone*`). `YawTurnSpeedFar`(8)가 0보다 크면 회전 속도도 상자 반폭과 같은 거리 비율로 그 값까지 오른다(`BFLockOnTargeting::BlendTowardFar`). `YawLeadFractionFar`(0.5)가 0보다 크면 플레이어가 지점 둘레를 도는 각속도(`BFLockOnTargeting::GetOrbitYawRate`)에 같은 거리 비율로 그 값까지 오르는 몫을 곱해 컨트롤 yaw를 먼저 돌린다. 옆걸음에서 카메라가 늦게 따라와 거리가 벌어지는 것을 막는다. `YawMaxAcceleration`이 0보다 크면 컨트롤 yaw와 카메라 노드의 yaw가 빨라지는 정도를 초당 그 값(°/s²)으로 제한한다(`BFLockOnTargeting::LimitYawRate`). 느려지는 것은 제한하지 않는다. 쌓인 차이를 한꺼번에 따라잡을 때 회전이 갑자기 붙지 않게 한다. 값은 1440이다. `YawMaxDegreesPerSecond`가 0보다 크면 컨트롤 yaw(이동 기준)만 그 속도로 제한한다. 지점 가까이를 빠르게 지날 때 이동 기준이 카메라를 따라 돌며 플레이어를 대상 둘레로 휘게 하는 것을 줄인다. 값은 카메라 노드의 상한과 같은 180이다(사용자, 2026-12-29). 두 값을 켜 본 처음의 비교는 2026-12-15 측정 기록에 있다(자료는 저장소에 없다). 상자 밖 완충 띠 안에서는 회전 속도가 경계의 0에서 띠 끝의 `YawTurnSpeed`까지 오른다. 띠가 없으면 지점이 경계를 오갈 때 카메라가 프레임마다 멈췄다 돌기를 되풀이한다(2026-12-15, 10m 옆걸음에서 6초에 247번, 회전 속도 0↔16°/s). 카메라 디렉터는 지점에 둔 보이지 않는 액터를 리그의 대상 정보로 넘긴다. 본 이름은 넘기지 않는다. 카메라 리그의 구도 노드는 화면 위치만 맞춘다.
 - 록온 중 대상 방향은 플레이어에서 록온한 지점의 위치로 가는 수평 방향 yaw다(`BFLockOnTargeting::GetFacingYaw`, `UBFLockOnComponent::GetFacingYaw`). 록온 이동, 공격의 방향 보정, 록온 구르기가 같은 값을 쓴다. 지점과 플레이어의 수평 거리가 `UBFLockOnSettings`의 `MinFacingHorizontalDistance`(100cm)보다 가까우면 대상 방향이 없다. 이때 공격은 록온이 없을 때처럼 이동 입력을 따르고(입력이 없으면 돌지 않는다) 이동 입력과 함께 구르면 앞구르기 클립을 입력 방향으로 돌려 재생한다. 이동은 몸의 방향을 그대로 둔다.
-- 록온 이동의 몸은 컨트롤 yaw가 아니라 대상 방향을 따른다. `ABFPlayerCharacter::UpdateLockOnFacing`이 매 틱 `RotationRateYaw`(720°/s)로 돌린다(`BFPlayerMovementRules::StepLockOnFacingYaw`). 록온 카메라는 컨트롤 yaw를 천천히 돌리므로 몸이 컨트롤 yaw를 따르면 대상에서 벗어난다. 질주, 구르기, 공격, 피격, 루트모션 몽타주 중에는 돌리지 않는다. 이동 입력의 기준은 여전히 컨트롤 yaw(카메라)다.
+- 록온 이동의 몸은 컨트롤 yaw가 아니라 대상 방향을 따른다. 이동 입력이 있는 동안 `ABFPlayerCharacter::UpdateLockOnFacing`이 매 틱 `RotationRateYaw`(720°/s)로 돌린다(`BFPlayerMovementRules::StepLockOnFacingYaw`). 록온 카메라는 컨트롤 yaw를 천천히 돌리므로 몸이 컨트롤 yaw를 따르면 대상에서 벗어난다. 질주, 구르기, 공격, 피격, 루트모션 몽타주 중에는 돌리지 않는다. 이동 입력의 기준은 여전히 컨트롤 yaw(카메라)다.
+- 이동 입력이 없으면 몸은 제자리 스텝으로만 돈다. 규칙은 [game-rules.md](../game-rules.md)의 "록온"에, 구현은 아래 "록온 중의 제자리 스텝"에 있다.
 - 대상이 사라지거나 해제 거리를 넘으면 록온이 풀린다. 거리, 각도, 회전 속도는 `UBFLockOnSettings` 에셋의 값이다.
 - 소리는 GameplayCue로 낸다. 걸 때 `GameplayCue.Player.LockOn.Acquire`, 지점을 바꿀 때 `.Switch`, 풀 때 `.Release`다. 플레이어가 풀 때와 거리나 대상 소멸로 저절로 풀릴 때는 `ReleaseLockOn`이 `.Release`를 낸다. 사망과 재도전은 소리가 없는 `ClearLockOn`을 부른다. 드래곤이 죽어도 록온은 풀리지 않아 소리가 나지 않는다.
 - 컴포넌트는 표시를 그리지 않는다. `GetPointLocation`이 록온한 지점의 월드 위치를 주고 HUD가 그 값을 읽어 조준점을 그린다. 아래 "조준점"에 있다.
+
+### 록온 중의 제자리 스텝
+
+록온한 채 선 몸은 대상 방향에서 `TurnInPlaceAngle`(45°) 이상 벗어나면 회전 클립을 틀며 돈다(Q-180). 값과 클립은 `UBFPlayerMovementSettings`(`DA_PlayerMovement`)에, 계산은 `BFPlayerMovementRules`의 순수 함수에 있다. 자동화 테스트 `BossFight.MovementAndCamera.TurnInPlace`가 확인한다.
+
+1. `StepTurnInPlace`가 스텝을 시작하고 몸의 yaw를 정한다. 도는 쪽은 시작할 때 정하고 끝까지 바꾸지 않는다. 도는 동안 지점이 움직이면 남은 시간 안에 지점을 마주 보도록 남은 각도를 나눈다. 회전이 끝난 뒤 스텝이 자리를 잡는 동안에는 돌지 않는다.
+2. 질주 뒤의 기다림은 `AdvanceSprintStopHold`가 센다. 가드, 이동 입력, 공격, 회피, 피격, 록온 해제가 기다림을 끝낸다.
+3. 이동 입력, 공격과 회피 같은 행동, 루트모션 몽타주, 질주, 록온 해제는 밟던 스텝을 끝낸다.
+4. 회피가 나가는 방향은 몸의 방향에 달렸다. 캐릭터는 몸이 계속 따라 돌았을 때의 방향과 지금 몸의 차이(`LockOnFacingLag`)를 센다. `UBFDodgeAbility`가 시작할 때 `CatchUpLockOnFacing`이 몸을 그만큼 돌린다. 공격 뒤의 회피와 일어나며 하는 회피도 이 길로 같은 방향이 된다.
+5. 콘솔 변수 `bf.LockOn.StepTurn`을 0으로 하면 서 있는 몸도 전처럼 지점을 계속 따라 돈다. 조정 패널의 "록온 중 45도부터 스텝으로 돌기"가 같은 변수를 바꾼다. Shipping 빌드에는 이 변수가 없고 늘 스텝으로 돈다.
+
+클립과 포즈는 다음과 같다.
+
+1. 클립은 90°와 180°의 좌우 넷이다(`AS_Player_TurnInPlace_*`). `HalfTurnClipAngle`(100°)부터 180° 클립을 쓴다. 원본은 1.333초 내내 루트가 같은 속도로 돈다. 복제본은 루트가 앞쪽(`TurnEndSeconds`, 1.0초와 1.1초)에서 다 돌게 다시 구웠다. 루트 아래 본은 월드의 자리를 지킨다(`duplicate_player_clips.py`의 `_bake_turn`).
+2. 몸이 도는 시간에 클립의 그 앞쪽을 맞추고, 남은 시간에 나머지를 느려지며 튼다(`GetTurnInPlaceClipTime`). 그래서 디딘 발이 미끄러지지 않는다.
+3. 도는 각도가 클립의 각도보다 작으면 그 비율만큼만 선 자세에 섞는다(`GetTurnInPlacePoseWeight`). 45°는 90° 클립의 절반이다. 발이 나가는 각도도 절반이 되어 캡슐의 회전과 맞는다.
+4. `ABP_Player`에서는 시퀀스 이밸류에이터가 록온 분기의 끝에 섞인다. 상체 레이어보다 앞이라 방패를 든 채로 다리만 움직인다. 노드 함수 `OnTurnInPlaceUpdate`가 클립과 시각을 넣는다.
+5. 메시가 캐릭터보다 먼저 틱한다(`BeginPlay`의 틱 순서). 그래서 애님 인스턴스는 이번 프레임의 시간을 더해 포즈를 정한다. 빼면 발이 한 프레임의 회전만큼 밀린다.
 
 ### 록온 지점 전환
 
@@ -485,7 +504,7 @@ Stride Warping 노드의 설정은 다음과 같다. 제작 스크립트의 `STR
    - `LockOnClipDirection`은 고를 클립의 방향이다. 0°(F), 90°(R), -90°(L), 180°(B) 가운데 하나다. `BFPlayerMovementRules::SelectLockOnStrafeClipDirection`이 정한다.
    - `OrientationWarpAngle`은 이동 방향과 클립 방향의 차이다. `BFPlayerMovementRules::GetOrientationWarpAngle`이 정한다.
 2. 클립을 바꾸는 각도는 `UBFPlayerMovementSettings`의 `LockOnStrafeSideClipAngle`(60°), `LockOnStrafeBackClipAngle`(120°)이다. `LockOnStrafeClipHysteresis`(10°)만큼 지금 클립 쪽으로 경계를 민다. 실제 전환 각도는 바깥으로 70°·130°, 안으로 50°·110°다.
-3. `ABP_Player`의 록온 분기는 `BS_LockOnLocomotion` → `LocalToComponent` → Stride Warping → `ComponentToLocal` → `LocalToComponent` → `OrientationWarping` → `ComponentToLocal` 순서다. 두 워핑 사이의 변환 두 개를 빼면 안 된다. 빼면 Stride Warping이 먼저 컴포넌트 공간으로 바꾼 골반과 다리가 Orientation Warping의 루트 회전을 따라가지 않아 대각 이동에서 발이 미끄러진다(2026-12-15, 달리기 약 330cm/s). 록온 분기와 스테이트 머신은 `IsStrafing`의 블렌드 바이 불이 고른다. 블렌드스페이스의 방향 축은 `LockOnClipDirection`을, Orientation Warping의 각도는 `OrientationWarpAngle`을 읽는다. 애님 그래프에는 각도 계산 노드가 없다.
+3. `ABP_Player`의 록온 분기는 `BS_LockOnLocomotion` → `LocalToComponent` → Stride Warping → `ComponentToLocal` → `LocalToComponent` → `OrientationWarping` → `ComponentToLocal` 순서다. 두 워핑 사이의 변환 두 개를 빼면 안 된다. 빼면 Stride Warping이 먼저 컴포넌트 공간으로 바꾼 골반과 다리가 Orientation Warping의 루트 회전을 따라가지 않아 대각 이동에서 발이 미끄러진다(2026-12-15, 달리기 약 330cm/s). 그 뒤에 제자리 스텝의 포즈가 섞인다(위 "록온 중의 제자리 스텝"). 록온 분기와 스테이트 머신은 `IsStrafing`의 블렌드 바이 불이 고른다. 블렌드스페이스의 방향 축은 `LockOnClipDirection`을, Orientation Warping의 각도는 `OrientationWarpAngle`을 읽는다. 애님 그래프에는 각도 계산 노드가 없다.
 4. 두 함수는 순수 함수이고 자동화 테스트(`BossFight.MovementAndCamera.LockOnStrafeClip`)가 확인한다.
 
 Orientation Warping 노드의 설정은 다음과 같다. 제작 스크립트 `build_player_locomotion.py`의 `ORIENTATION_WARPING`이 같은 값을 넣는다.
@@ -602,7 +621,7 @@ Orientation Warping은 엔진의 `AnimationWarping` 플러그인에 있다. 이 
 | `ABFPlayerCharacter` | `Character/` | 공용 전투 세트와 플레이어 세트를 갖는다. 매핑 컨텍스트를 더하고 입력 태그 매핑과 축 입력을 바인딩한다. 구르기 버튼을 판정하고 이동 속도와 회전 방식을 상태 태그에 맞춘다. 이동 입력을 놓을 때 땅 속도로 걸음새(`EBFLocomotionGait`)와 정지 제동을 정한다. Stamina가 줄면 회복 지연 이펙트를 다시 건다. 동작이 진행되는 동안 회복을 막고 끝나면 회복 지연을 다시 센다(아래 "Stamina 소모와 회복"). 전투 설정 에셋의 선입력 유효 시간을 ASC에 넘긴다. 무기 정의(`WeaponDefinition`)의 어빌리티를 `BeginPlay`에서 부여한다. `State.TurnWindow` 동안 몸을 공격 방향으로 돌리고, `State.CancelWindow.Move`에서 이동 입력이 있으면 공격, 구르기, 백스텝 어빌리티를 취소한다. `BeginPlay`에서 `DA_Combat`의 Stamina 소모 치트 기본값을 ASC에 넘긴다. 공격과 회피 중에는 이동 입력을 캡슐에 넣지 않는다. 검과 방패 메시 컴포넌트를 `weapon_r`, `shield_l` 소켓에 붙인다. 두 컴포넌트는 충돌이 없다. `UBFHitSweepComponent`를 갖고 `BeginPlay`에서 검 메시, 무기 정의의 스윕 형상, `DA_Combat`의 나누기 값을 넘긴다 |
 | `UBFPlayerMovementSettings` | `Character/` | 이동 데이터 에셋(`DA_PlayerMovement`)의 형식. 걷기, 달리기, 질주, 록온 걷기와 달리기 속도, 가속과 일반·회피 제동, 걷기 입력 경계, 회전 속도, 록온 구르기 경계 각도와 회전 속도, 록온 클립 방향 경계 각도와 이력 폭, Move 시작 위치, 이동과 정지 판정 속도 문턱, 다섯 전이의 블렌드 시간, 걸음새별 정지 설정(`FBFLocomotionStopSettings`)을 담는다 |
 | `BFPlayerMovementRules` | `Character/` | 이동 입력 유무, 걷기 판정(걷기 키 포함), 이동 판정, 상태 전이 불리언 선택, 걸음새 선택, 정지 제동 사용 여부와 보간, 질주 여부, 질주 소진, 구르기와 백스텝 선택, 록온 구르기 방향 선택, 록온 클립 방향 선택, Orientation Warping 각도의 순수 규칙 |
-| `UBFPlayerAnimInstance` | `Character/` | AnimBP의 C++ 부모. 속도, 방향, 록온, 질주, 회피, 스트레이프 여부와 록온 클립 방향, Orientation Warping 각도, 이동 의도, 상태 전이 불리언 넷, 예측 정지 거리, 정지 클립이 끝났는지를 매 프레임 채운다. 노드 함수 `OnMoveBecomeRelevant`, `OnStopBecomeRelevant`, `OnStopUpdate`를 갖는다. 적용한 시작 위치, 정지 클립과 시각, 상태에 들어간 횟수를 확인용으로 남긴다. 애님 그래프는 `ABP_Player`에 있다 |
+| `UBFPlayerAnimInstance` | `Character/` | AnimBP의 C++ 부모. 속도, 방향, 록온, 질주, 회피, 스트레이프 여부와 록온 클립 방향, Orientation Warping 각도, 이동 의도, 상태 전이 불리언 넷, 예측 정지 거리, 정지 클립이 끝났는지를 매 프레임 채운다. 록온 중의 제자리 스텝의 비율과 시각도 채운다. 노드 함수 `OnMoveBecomeRelevant`, `OnStopBecomeRelevant`, `OnStopUpdate`, `OnTurnInPlaceUpdate`를 갖는다. 적용한 시작 위치, 정지 클립과 시각, 상태에 들어간 횟수를 확인용으로 남긴다. 애님 그래프는 `ABP_Player`에 있다 |
 | `ABFTrainingDummy` | `Character/` | 록온과 공격 시험용 더미. `IBFTargetable`을 구현하고 지점 목록 에셋(`LockOnPoints`)을 가리킨다. 공용 전투 세트를 갖는다. 캡슐이 `HitDetection` 채널에 Overlap으로 반응한다. HP가 0이 되면 `HPRefillDelaySeconds` 뒤에 HP를 최대로 채운다. 히트스톱 때 흔들리는 것은 `Body` 메시다 |
 | `IBFTargetable`, `UBFLockOnPointSet`, `UBFLockOnComponent`, `BFLockOnTargeting`, `UBFLockOnSettings` | `Combat/` | 위 "록온"과 "록온 지점 전환"의 구성 |
 | `FBFPressDurationClassifier` | `Input/` | 버튼의 누름과 뗌 시각으로 "짧게 놓음"과 "길게 누르는 중"을 판정한다 |

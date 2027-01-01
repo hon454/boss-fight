@@ -3,6 +3,7 @@
 #include "ActiveGameplayEffectHandle.h"
 #include "Character/BFCharacterBase.h"
 #include "Character/BFLocomotionGait.h"
+#include "Character/BFPlayerMovementRules.h"
 #include "Input/BFPressDurationClassifier.h"
 #include "BFPlayerCharacter.generated.h"
 
@@ -49,6 +50,11 @@ public:
 	EBFLocomotionGait GetLocomotionGait() const { return LocomotionGait; }
 	FVector GetMoveInputWorldDirection() const;
 	void TurnDuringDodge(float Yaw);
+	const FBFTurnInPlace& GetTurnInPlace() const { return TurnInPlace; }
+	// Turns the body to where it would face had it kept turning to the lock-on point. A dodge starts from there.
+	void CatchUpLockOnFacing();
+	// For a turn of the body that does not come from the lock-on.
+	void ForgetLockOnFacingLag() { LockOnFacingLag = 0.f; }
 	void GrantWeaponAbilities();
 	UBFCameraRequestComponent* GetCameraRequest() const { return CameraRequest; }
 	UBFLockOnComponent* GetLockOn() const { return LockOn; }
@@ -182,6 +188,10 @@ private:
 	FBFPressDurationClassifier DodgeButton;
 	FVector2D MoveInput = FVector2D::ZeroVector;
 	TOptional<float> DodgeTurnYaw;
+	FBFTurnInPlace TurnInPlace;
+	FBFSprintStopHold SprintStopHold;
+	// In degrees, from the body to where it would face had it kept turning to the lock-on point.
+	float LockOnFacingLag = 0.f;
 	TArray<FGameplayAbilitySpecHandle> WeaponAbilityHandles;
 	EBFLocomotionGait LocomotionGait = EBFLocomotionGait::Run;
 	float StopBrakingDeceleration = 0.f;

@@ -7,6 +7,7 @@
 #include "AnimCharacterMovementLibrary.h"
 #include "AnimDistanceMatchingLibrary.h"
 #include "Animation/AnimNode_StateMachine.h"
+#include "AnimNodes/AnimNode_SequenceEvaluator.h"
 #include "Animation/AnimSequence.h"
 #include "BlendSpacePlayerLibrary.h"
 #include "Character/BFPlayerCharacter.h"
@@ -63,6 +64,7 @@ void UBFPlayerAnimInstance::NativeUpdateAnimation(float DeltaSeconds)
 
 	UpdateFlaskMotion(ASC);
 	UpdateLockOnStrafeClip(Pawn);
+	UpdateTurnInPlace(Pawn, DeltaSeconds);
 	UpdateLocomotionState(Pawn);
 }
 
@@ -169,6 +171,56 @@ void UBFPlayerAnimInstance::OnStopUpdate(const FAnimUpdateContext& Context, cons
 	const UAnimSequenceBase* Clip = USequenceEvaluatorLibrary::GetSequence(Evaluator);
 	AppliedStopTime = USequenceEvaluatorLibrary::GetAccumulatedTime(Evaluator);
 	bStopClipFinished = !Clip || AppliedStopTime >= Clip->GetPlayLength() - StopToIdleBlendSeconds;
+}
+
+void UBFPlayerAnimInstance::OnTurnInPlaceUpdate(const FAnimUpdateContext& Context, const FAnimNodeReference& Node)
+{
+	EAnimNodeReferenceConversionResult Result;
+	const FSequenceEvaluatorReference Evaluator = USequenceEvaluatorLibrary::ConvertToSequenceEvaluator(Node, Result);
+	if (Result != EAnimNodeReferenceConversionResult::Succeeded)
+	{
+		return;
+	}
+
+	USequenceEvaluatorLibrary::SetSequence(Evaluator, TurnInPlaceClip);
+	USequenceEvaluatorLibrary::SetExplicitTime(Evaluator, TurnInPlaceTime);
+	if (bTurnInPlaceStarted)
+	{
+		// The evaluator plays on from its last time to send the footsteps, and it would play the last step backward to the start of this one.
+		Evaluator.CallAnimNodeFunction<FAnimNode_SequenceEvaluator>(TEXT("OnTurnInPlaceUpdate"), [StartTime = TurnInPlaceTime](FAnimNode_SequenceEvaluator& Evaluated)
+		{
+			Evaluated.SetAccumulatedTime(StartTime);
+		});
+		bTurnInPlaceStarted = false;
+	}
+}
+
+void UBFPlayerAnimInstance::UpdateTurnInPlace(const APawn* Pawn, float DeltaSeconds)
+{
+	const ABFPlayerCharacter* Player = Cast<ABFPlayerCharacter>(Pawn);
+	const UBFPlayerMovementSettings* Settings = Player ? Player->MovementSettings.Get() : nullptr;
+	if (!Settings)
+	{
+		return;
+	}
+
+	// The character ticks after its mesh and turns the body by this frame's time as well.
+	FBFTurnInPlace Turn = Player->GetTurnInPlace();
+	Turn.Seconds += DeltaSeconds;
+	const FBFTurnInPlaceClip& TurnClip = Settings->GetTurnInPlaceClip(Turn);
+	const bool bWasTurning = bTurningInPlace;
+	bTurningInPlace = Turn.bPlaying && TurnClip.Clip;
+	if (bTurningInPlace)
+	{
+		bTurnInPlaceStarted |= !bWasTurning;
+		TurnInPlaceClip = TurnClip.Clip;
+		TurnInPlaceTime = BFPlayerMovementRules::GetTurnInPlaceClipTime(Turn, Settings->TurnInPlaceClipSeconds, TurnClip.TurnEndSeconds, TurnInPlaceClip->GetPlayLength());
+	}
+
+	const float TargetWeight = bTurningInPlace ? BFPlayerMovementRules::GetTurnInPlacePoseWeight(Turn) : 0.f;
+	const float StartBlendSeconds = GroundSpeed > Settings->MoveSpeedThreshold ? Settings->TurnInPlaceBlendInSeconds : 0.f;
+	const float BlendSeconds = bTurningInPlace ? StartBlendSeconds : Settings->TurnInPlaceBlendOutSeconds;
+	TurnInPlaceWeight = BlendSeconds > 0.f ? FMath::FInterpConstantTo(TurnInPlaceWeight, TargetWeight, DeltaSeconds, 1.f / BlendSeconds) : TargetWeight;
 }
 
 void UBFPlayerAnimInstance::UpdateLockOnStrafeClip(const APawn* Pawn)

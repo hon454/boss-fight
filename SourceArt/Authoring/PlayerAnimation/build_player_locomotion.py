@@ -31,6 +31,10 @@
 # Its Sequence and Explicit Time are Always Dynamic so the node functions can set them.
 # It does not loop, as in Lyra: the stop clip keeps advancing while Stop blends out to Idle, and a looping evaluator
 # wrapped to the running pose at the start of the clip (sprint distance matching reaches the clip end before the blend ends).
+# The turn in place of a standing locked-on body is a sequence evaluator blended over the lock-on pose, below the guard layer, so
+# the legs step under a raised shield. OnTurnInPlaceUpdate sets its clip and time. TurnInPlaceWeight is the share of the clip: a
+# 45 degree turn takes half of the 90 degree clip, so that the planted foot turns back as far as the capsule turns. It does not
+# teleport to the explicit time, so the footsteps of the clip fire.
 # The entry functions are Become Relevant, as in Lyra: Initial Update ran only on the first entry even with
 # Always Reset On Entry (MoveEntryCount and StopEntryCount stayed at 1 over several stops in one PIE session).
 # Run duplicate_player_clips.py first, then in the editor with Tools\Editor.ps1 python:
@@ -38,6 +42,7 @@
 #   result = await build_player_locomotion(call_tool)
 #   result = await apply_player_movement(call_tool)
 #   result = await build_player_anim_blueprint(call_tool)
+# insert_turn_in_place(call_tool) puts only the turn in place into the graph that is there.
 # Capsule speeds are the user's pick.
 # Walk and run use the mixed method: the clip plays at the square root of capsule speed / clip root speed and
 # Stride Warping (Graph mode) lengthens the stride for the rest. Clip root speeds are read from the duplicated clips.
@@ -75,6 +80,21 @@ STOP_SPEED_THRESHOLD = 50.0
 MOVE_TO_STOP_BLEND_SECONDS = 0.2
 STOP_TO_MOVE_BLEND_SECONDS = 0.2
 STOP_TO_IDLE_BLEND_SECONDS = 0.2
+TURN_IN_PLACE_ANGLE = 45.0
+QUARTER_TURN_SECONDS = 0.17
+HALF_TURN_SECONDS = 0.27
+TURN_IN_PLACE_CLIP_SECONDS = 0.8
+SPRINT_STOP_TURN_DELAY_SECONDS = 1.3
+# Above 90, since the 90 degree clip covers a little more at full weight with little slip.
+HALF_TURN_CLIP_ANGLE = 100.0
+TURN_IN_PLACE_BLEND_IN_SECONDS = 0.1
+TURN_IN_PLACE_BLEND_OUT_SECONDS = 0.2
+# The clip and the time at which its root has finished the turn, as duplicate_player_clips.py baked it (TURN_CLIPS).
+TURN_IN_PLACE_CLIPS = {'QuarterTurnLeft': ('TurnInPlace_90_L', 1.0), 'QuarterTurnRight': ('TurnInPlace_90_R', 1.0),
+                       'HalfTurnLeft': ('TurnInPlace_180_L', 1.1), 'HalfTurnRight': ('TurnInPlace_180_R', 1.1)}
+TURN_IN_PLACE_UPDATE = 'OnTurnInPlaceUpdate'
+TURN_IN_PLACE_WEIGHT = 'TurnInPlaceWeight'
+
 STOP_CLIPS = {'WalkStop': ('Walk_Stop_F', WALK_SPEED), 'RunStop': ('Jog_Stop_F', RUN_SPEED), 'SprintStop': ('Run_Stop_01', SPRINT_SPEED)}
 SPRINT_STOP_DISTANCE = 200.0
 DISTANCE_CURVE = 'Distance'
@@ -314,6 +334,15 @@ async def apply_player_movement(call_tool):
         'MoveToStopBlendSeconds': MOVE_TO_STOP_BLEND_SECONDS,
         'StopToMoveBlendSeconds': STOP_TO_MOVE_BLEND_SECONDS,
         'StopToIdleBlendSeconds': STOP_TO_IDLE_BLEND_SECONDS,
+        'TurnInPlaceAngle': TURN_IN_PLACE_ANGLE,
+        'QuarterTurnSeconds': QUARTER_TURN_SECONDS,
+        'HalfTurnSeconds': HALF_TURN_SECONDS,
+        'TurnInPlaceClipSeconds': TURN_IN_PLACE_CLIP_SECONDS,
+        'SprintStopTurnDelaySeconds': SPRINT_STOP_TURN_DELAY_SECONDS,
+        'HalfTurnClipAngle': HALF_TURN_CLIP_ANGLE,
+        'TurnInPlaceBlendInSeconds': TURN_IN_PLACE_BLEND_IN_SECONDS,
+        'TurnInPlaceBlendOutSeconds': TURN_IN_PLACE_BLEND_OUT_SECONDS,
+        **{name: {'Clip': _clip(clip), 'TurnEndSeconds': seconds} for name, (clip, seconds) in TURN_IN_PLACE_CLIPS.items()},
         **stop_settings(),
     })
     player = unreal.load_asset(PLAYER)
@@ -326,8 +355,14 @@ async def apply_player_movement(call_tool):
     names = ('walk_speed', 'run_speed', 'sprint_speed', 'lock_on_walk_speed', 'lock_on_run_speed', 'lock_on_strafe_side_clip_angle',
              'lock_on_strafe_back_clip_angle', 'lock_on_strafe_clip_hysteresis', 'move_speed_threshold', 'move_start_position',
              'idle_to_move_blend_seconds', 'move_to_idle_blend_seconds', 'stop_speed_threshold', 'move_to_stop_blend_seconds',
-             'stop_to_move_blend_seconds', 'stop_to_idle_blend_seconds')
+             'stop_to_move_blend_seconds', 'stop_to_idle_blend_seconds', 'turn_in_place_angle', 'quarter_turn_seconds', 'half_turn_seconds',
+             'turn_in_place_clip_seconds', 'sprint_stop_turn_delay_seconds', 'half_turn_clip_angle', 'turn_in_place_blend_in_seconds',
+             'turn_in_place_blend_out_seconds')
     values = {name: data.get_editor_property(name) for name in names}
+    for name in ('quarter_turn_left', 'quarter_turn_right', 'half_turn_left', 'half_turn_right'):
+        turn = data.get_editor_property(name)
+        clip = turn.get_editor_property('clip')
+        values[name] = {'clip': clip.get_name() if clip else None, 'turn_end_seconds': turn.get_editor_property('turn_end_seconds')}
     for name in ('walk_stop', 'run_stop', 'sprint_stop'):
         stop = data.get_editor_property(name)
         clip = stop.get_editor_property('clip')
@@ -624,6 +659,63 @@ async def insert_flask_chain_slot(call_tool):
     return report
 
 
+async def _insert_turn_in_place(call_tool, graph):
+    # Replaces its own nodes on a second run.
+    authoring = unreal.BFAnimationAuthoringLibrary
+
+    async def source(node, index):
+        info = (await call_tool(BLUEPRINT_TOOLS + 'GetNodeInfos', nodes=[_node_path(node)]))[0]
+        pins = next(pin for pin in info['inputPins'] if pin['pinId']['indexId'] == index)['connectedPins']
+        return pins[0] if pins else None
+
+    strafe = None
+    for node in await call_tool(BLUEPRINT_TOOLS + 'FindNodes', graph=graph):
+        if 'AnimGraphNode_BlendListByBool' in node['refPath']:
+            free = await source(node, 1)
+            if free and 'AnimGraphNode_StateMachine' in free['node']['refPath']:
+                strafe = node
+    if not strafe:
+        raise RuntimeError('found no blend of the locked-on and the free movement')
+    standing = await source(strafe, 0)
+    if 'AnimGraphNode_TwoWayBlend' in standing['node']['refPath']:
+        old = standing['node']
+        pins = await _input_pins(call_tool, old)
+        standing = await source(old, pins['A'])
+        for node in ((await source(old, pins['B']))['node'], (await source(old, pins['Alpha']))['node'], old):
+            await call_tool(BLUEPRINT_TOOLS + 'DeleteNode', node=_node_path(node))
+    else:
+        await call_tool(BLUEPRINT_TOOLS + 'DisconnectPins', outputPin=standing, inputPin=_pin(strafe, 0, 'EGPD_Input'))
+
+    turn = _create_anim_node(graph, unreal.AnimGraphNode_SequenceEvaluator, -650, 750)
+    await _set_node(call_tool, turn, {'Node': {'Sequence': _clip(TURN_IN_PLACE_CLIPS['QuarterTurnLeft'][0]), 'bTeleportToExplicitTime': False, 'bShouldLoop': False}})
+    evaluator = unreal.find_object(None, turn['refPath'])
+    for name in ('Sequence', 'ExplicitTime'):
+        if not authoring.set_node_property_always_dynamic(evaluator, name, True):
+            raise RuntimeError('could not make %s always dynamic' % name)
+    if not authoring.bind_node_function(evaluator, unreal.BFAnimNodeFunction.UPDATE, TURN_IN_PLACE_UPDATE):
+        raise RuntimeError('could not bind ' + TURN_IN_PLACE_UPDATE)
+    blend = _create_anim_node(graph, unreal.AnimGraphNode_TwoWayBlend, -350, 650)
+    found = await call_tool(BLUEPRINT_TOOLS + 'FindNodeReferences', graph=graph, query=TURN_IN_PLACE_WEIGHT)
+    reference = next(f['reference'] for f in found if f['reference'] == 'self.' + TURN_IN_PLACE_WEIGHT)
+    weight = await call_tool(BLUEPRINT_TOOLS + 'CreateNode', graph=graph, reference=reference, pos={'x': -650, 'y': 950})
+    pins = await _input_pins(call_tool, blend)
+    await call_tool(BLUEPRINT_TOOLS + 'ConnectPins', outputPin=standing, inputPin=_pin(blend, pins['A'], 'EGPD_Input'))
+    await _connect(call_tool, turn, 0, blend, pins['B'])
+    await _connect(call_tool, weight, 0, blend, pins['Alpha'])
+    await _connect(call_tool, blend, 0, strafe, 0)
+    info = [(await call_tool(BLUEPRINT_TOOLS + 'GetNodeInfos', nodes=[_node_path(node)]))[0] for node in (blend, strafe)]
+    return {'evaluator': evaluator.get_editor_property('node').export_text(),
+            'inputs': [[(pin['name'], [c['node']['refPath'].rsplit('.', 1)[-1] for c in pin['connectedPins']]) for pin in node['inputPins']] for node in info]}
+
+
+async def insert_turn_in_place(call_tool):
+    blueprint = unreal.load_asset(CLIP_FOLDER + '/' + ANIM_BLUEPRINT)
+    report = await _insert_turn_in_place(call_tool, {'refPath': blueprint.get_path_name() + ':AnimGraph'})
+    report['compiled'] = await call_tool(BLUEPRINT_TOOLS + 'CompileBlueprint', blueprint={'refPath': blueprint.get_path_name()}, bWarningsAsErrors=True)
+    report['saved'] = unreal.EditorAssetLibrary.save_loaded_asset(blueprint, False)
+    return report
+
+
 async def build_player_anim_blueprint(call_tool):
     blueprint = _find_or_create_anim_blueprint()
     movement = unreal.load_asset(MOVEMENT_DATA)
@@ -677,6 +769,7 @@ async def build_player_anim_blueprint(call_tool):
     await _connect(call_tool, slot, 0, inertialization, 0)
     await _connect(call_tool, inertialization, 0, root, 0)
     await _insert_flask_chain_slot(call_tool, graph)
+    await _insert_turn_in_place(call_tool, graph)
     for blend_time_pin in (2, 3):
         await call_tool(BLUEPRINT_TOOLS + 'SetPinValue', pin=_pin(strafe, blend_time_pin, 'EGPD_Input'), value=str(STRAFE_BLEND_SECONDS))
 

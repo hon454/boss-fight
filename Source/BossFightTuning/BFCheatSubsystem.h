@@ -27,6 +27,7 @@ class BOSSFIGHTTUNING_API UBFCheatSubsystem : public UTickableWorldSubsystem
 public:
 	// The cheats that are console variables of the game.
 	static const TCHAR* const WaiveStaminaCost;
+	static const TCHAR* const StepTurn;
 	static const TArray<const TCHAR*> HitOverlays;
 
 	virtual void OnWorldBeginPlay(UWorld& InWorld) override;
@@ -57,6 +58,9 @@ public:
 	float GetGameSpeed() const { return GameSpeed; }
 	void SetHitsShown(bool bShown);
 	bool AreHitsShown() const;
+	// Off, the locked-on knight turns with the lock-on point all the time.
+	void SetStepTurnOn(bool bOn);
+	bool IsStepTurnOn() const;
 	bool SkipIntro();
 
 	// The boss then does only this attack, with its usual rest between two. Null lets it fight again.

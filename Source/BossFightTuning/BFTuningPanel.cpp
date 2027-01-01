@@ -484,6 +484,11 @@ void FBFTuningPanel::DrawCheats(UBFCheatSubsystem& Cheats)
 	{
 		Cheats.SetHitsShown(bHits);
 	}
+	bool bStepTurn = Cheats.IsStepTurnOn();
+	if (CheckRow(TEXT("록온 중 45도부터 스텝으로 돌기"), bStepTurn))
+	{
+		Cheats.SetStepTurnOn(bStepTurn);
+	}
 	const UBFIntroSubsystem* Intro = Cheats.GetWorld()->GetSubsystem<UBFIntroSubsystem>();
 	bool bSkipped = !Intro || Intro->GetPhase() == EBFIntroPhase::Done;
 	if (CheckRow(TEXT("등장 장면 건너뛰기"), bSkipped) && bSkipped)

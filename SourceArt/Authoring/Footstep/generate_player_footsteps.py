@@ -33,6 +33,7 @@ STRENGTH_RULES = [
     ('Walk_Stop_F', 'LIGHT', False), ('Jog_Stop_F', 'MEDIUM', False), ('Run_Stop_01', 'HEAVY', False),
     ('Roll_F', LANDING, False), ('Roll_L', LANDING, False), ('Roll_R', LANDING, False), ('Roll_BL', LANDING, False), ('Roll_BR', LANDING, False),
     ('Dodge_03_B', LANDING, False),
+    ('TurnInPlace_90_L', 'LIGHT', False), ('TurnInPlace_90_R', 'LIGHT', False), ('TurnInPlace_180_L', 'LIGHT', False), ('TurnInPlace_180_R', 'LIGHT', False),
     ('Attack_01', 'MEDIUM', False), ('Attack_02', 'MEDIUM', False), ('Attack_03', 'MEDIUM', False),
 ]
 

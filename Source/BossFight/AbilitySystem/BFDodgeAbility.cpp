@@ -102,6 +102,10 @@ void UBFDodgeAbility::EndAbility(const FGameplayAbilitySpecHandle Handle, const 
 UAnimMontage* UBFDodgeAbility::PrepareDodge(AActor& Avatar) const
 {
 	ABFPlayerCharacter* Player = Cast<ABFPlayerCharacter>(&Avatar);
+	if (Player)
+	{
+		Player->CatchUpLockOnFacing();
+	}
 	if (Player && !LockOnDodgeRollMontages.IsEmpty() && Player->GetLockOn()->IsLockedOn())
 	{
 		if (UAnimMontage* LockOnMontage = PrepareLockOnDodgeRoll(*Player))

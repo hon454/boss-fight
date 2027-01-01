@@ -158,6 +158,100 @@ namespace BFPlayerMovementRules
 		return FRotator::NormalizeAxis(FMath::FixedTurn(CurrentYaw, TargetYaw.GetValue(), TurnRateYaw * DeltaSeconds));
 	}
 
+	float GetTurnInPlaceSeconds(float Angle, const FBFTurnInPlaceSettings& Settings)
+	{
+		return FMath::GetMappedRangeValueClamped(FVector2f(90.f, 180.f), FVector2f(Settings.QuarterTurnSeconds, Settings.HalfTurnSeconds), FMath::Abs(Angle));
+	}
+
+	void AdvanceSprintStopHold(FBFSprintStopHold& Hold, const FBFTurnInPlaceSettings& Settings, const FBFSprintStopInput& Input, float DeltaSeconds)
+	{
+		if (Input.bSprinting)
+		{
+			Hold.bFacesSprint = true;
+			Hold.SecondsLeft.Reset();
+			return;
+		}
+		if (!Input.bCanTurn || Input.bGuarding)
+		{
+			Hold = FBFSprintStopHold();
+			return;
+		}
+		if (Input.bHasMoveInput)
+		{
+			Hold.bFacesSprint = Hold.bFacesSprint && FMath::Abs(Input.AngleOff) >= Settings.StartAngle;
+			Hold.SecondsLeft.Reset();
+			return;
+		}
+		if (Hold.bFacesSprint)
+		{
+			Hold.bFacesSprint = false;
+			if (FMath::Abs(Input.AngleOff) >= Settings.StartAngle)
+			{
+				Hold.SecondsLeft = Settings.SprintStopDelaySeconds;
+			}
+			return;
+		}
+		if (Hold.SecondsLeft.IsSet())
+		{
+			Hold.SecondsLeft = Hold.SecondsLeft.GetValue() - DeltaSeconds;
+			if (Hold.SecondsLeft.GetValue() <= UE_KINDA_SMALL_NUMBER)
+			{
+				Hold.SecondsLeft.Reset();
+			}
+		}
+	}
+
+	float StepTurnInPlace(FBFTurnInPlace& Turn, const FBFTurnInPlaceSettings& Settings, float CurrentYaw, const TOptional<float>& TargetYaw, bool bHeld, float DeltaSeconds)
+	{
+		const float AngleOff = TargetYaw.IsSet() ? FMath::FindDeltaAngleDegrees(CurrentYaw, TargetYaw.GetValue()) : 0.f;
+		if (!Turn.bPlaying)
+		{
+			if (bHeld || !TargetYaw.IsSet() || FMath::Abs(AngleOff) < Settings.StartAngle)
+			{
+				return CurrentYaw;
+			}
+			Turn.bPlaying = true;
+			Turn.bRight = AngleOff > 0.f;
+			Turn.bHalfTurn = FMath::Abs(AngleOff) >= Settings.HalfTurnClipAngle;
+			Turn.Angle = FMath::Abs(AngleOff);
+			Turn.TurnSeconds = GetTurnInPlaceSeconds(AngleOff, Settings);
+			Turn.Seconds = 0.f;
+			return CurrentYaw;
+		}
+
+		float NewYaw = CurrentYaw;
+		const float TurnSecondsLeft = Turn.TurnSeconds - Turn.Seconds;
+		if (TurnSecondsLeft > 0.f)
+		{
+			// A target that passes behind the back does not turn the step round.
+			const bool bPassedBehind = FMath::Abs(AngleOff) > 90.f && (AngleOff > 0.f) != Turn.bRight;
+			const float AngleLeft = bPassedBehind ? AngleOff + (Turn.bRight ? 360.f : -360.f) : AngleOff;
+			NewYaw = FRotator::NormalizeAxis(CurrentYaw + AngleLeft * FMath::Min(DeltaSeconds / TurnSecondsLeft, 1.f));
+		}
+		Turn.Seconds += DeltaSeconds;
+		if (Turn.Seconds >= Settings.ClipSeconds - UE_KINDA_SMALL_NUMBER)
+		{
+			Turn = FBFTurnInPlace();
+		}
+		return NewYaw;
+	}
+
+	float GetTurnInPlaceClipTime(const FBFTurnInPlace& Turn, float ClipSeconds, float ClipTurnEnd, float ClipLength)
+	{
+		if (Turn.Seconds < Turn.TurnSeconds)
+		{
+			return ClipTurnEnd * Turn.Seconds / Turn.TurnSeconds;
+		}
+		const float SettleSeconds = ClipSeconds - Turn.TurnSeconds;
+		const float Settled = SettleSeconds > 0.f ? FMath::Min((Turn.Seconds - Turn.TurnSeconds) / SettleSeconds, 1.f) : 1.f;
+		return FMath::InterpEaseOut(ClipTurnEnd, ClipLength, Settled, 2.f);
+	}
+
+	float GetTurnInPlacePoseWeight(const FBFTurnInPlace& Turn)
+	{
+		return Turn.bPlaying ? FMath::Min(Turn.Angle / (Turn.bHalfTurn ? 180.f : 90.f), 1.f) : 0.f;
+	}
+
 	float SelectLockOnStrafeClipDirection(float MoveDirection, float CurrentClipDirection, float SideClipAngle, float BackClipAngle, float Hysteresis)
 	{
 		const float Angle = FMath::UnwindDegrees(MoveDirection);
