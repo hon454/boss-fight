@@ -85,6 +85,7 @@
 - 2027-01-01 | Q-177 | 싸우는 동안 드래곤의 두 눈이 함께 뜨고 감기는지 본다. 자는 얼굴을 가까이서 볼 때 주황색이 비치지 않는지도 본다 | `ec5d829` | `G:/BossFightShared/Review/2027-01-01-Q-177-dragon-eyes/Q-177-sleep-fixed.png`
 - 2027-01-01 | Q-184 | 싸우면서 4dB 커진 음악이 알맞은지, 발소리나 공격의 예고를 가리지 않는지 듣는다. 타이틀 음악도 같은 만큼 커졌는데 너무 크지 않은지 듣는다 | `9f8e2c1` | `G:/BossFightShared/Review/2027-01-01-bgm-level/bgm-compare.mp4`
 - 2027-01-01 | Q-181 | 싸우면서 쓰러지는 소리, 날갯짓, 날아오는 화염구, 브레스의 끝이 음악과 함께 알맞은지 듣는다. 브레스 도중에 `Restart`를 눌러 끝 소리가 나지 않는지 듣는다 | `e310ceb` | `G:/BossFightShared/Review/2027-01-01-Q-181-dragon-sounds/dragon-sounds.mp4`
+- 2027-01-01 | Q-183 | 드래곤이 쓰러질 때의 먼지가 움직이는 화면에서도 알맞은 때에 걷히는지 본다. 마지막에 줄인 값은 스틸로만 견줬다. 머리 옆에서 처치했을 때도 본다 | `d48f37f` | `G:/BossFightShared/Review/2027-01-01-Q-183-death-dust/final-vs-A.jpg`
 
 ## 결정
 
