@@ -1,18 +1,23 @@
 <#
 .SYNOPSIS
-  Checks the factory files in the main workspace: docs/queue.json, docs/worklist.md, docs/needs-human.md.
+  Checks the factory files in the main workspace: docs/queue.json, docs/worklist.md, docs/needs-human.md,
+  docs/play-check.md.
 
 .DESCRIPTION
   Reads the files through Tools\lib\BossFightPlanning.ps1, the parser SessionStart.ps1 uses.
   queue.json:
   - top-level mode is attended or autonomous, nextId is Q-NNN;
-  - every item has exactly the fields id, work, title, stage, status, spec, runIn, worktree, blockedBy, note;
+  - every item has exactly the fields id, work, title, stage, status, spec, runIn, worktree, blockedBy, scenes, note;
   - status is one of queued, spec-draft, approved, in-progress, needs-human, blocked, paused; runIn is worker or session;
   - work, spec and blockedBy are arrays of strings; ids are Q-NNN, unique and below nextId;
   - each spec path exists in the main workspace; worktree is set only while in-progress and names an existing worktree;
+  - scenes names scenes of play-check.md, [] when the item needs no play check;
   - warnings (not failures): work IDs missing from worklist.md, blockedBy IDs that left the queue.
   worklist.md: every table row has as many cells as its header.
-  needs-human.md: every item line is "- <yyyy-mm-dd> | <ID> | <what to do> | <`revision`> | <material>".
+  needs-human.md: every item line is "- <yyyy-mm-dd> | <ID> | <what to do> | <`revision`> | <material>",
+  under the heading for decisions or the one for approvals.
+  play-check.md: every scene has one heading, at most three item lines of the same form, and one line for each item.
+  It also prints the scenes that are full and the waiting items that each one holds back. That is not a problem.
   Prints one line per problem. Exit 0 when there is none, 1 otherwise.
 
 .EXAMPLE
@@ -81,6 +86,22 @@ if (Test-Path -LiteralPath $humanFile) {
     Write-Host ("needs-human.md: {0} item line(s)" -f @($nh.Items).Count)
 } else {
     Add-Problem 'needs-human.md' "$humanFile not found"
+}
+
+# play-check.md.
+$playFile = Join-Path $docs 'play-check.md'
+if (Test-Path -LiteralPath $playFile) {
+    $play = Read-BFPlayCheck -Text (Read-BFUtf8 $playFile)
+    foreach ($p in $play.Problems) { Add-Problem 'play-check.md' ($p -replace '^play-check\.md:? ', '') }
+    Write-Host ("play-check.md: {0} question(s)" -f @($play.Items).Count)
+    $started = @()
+    try { $started = @(Get-BFStartedItems -Repo $MainWorkspace -Queue $q) } catch { Add-Warning 'play-check.md' ("could not list item branches: {0}" -f $_.Exception.Message) }
+    foreach ($seat in @(Get-BFPlaySeats -PlayCheck $play -Queue $q -StartedIds $started | Where-Object { $_.Full })) {
+        $held = @(@($q.Items) | Where-Object { $_.Scenes -ccontains $seat.Scene -and $started -notcontains $_.Id } | ForEach-Object { $_.Id })
+        Write-Host ("  full  {0}{1}" -f (Format-BFPlaySeat $seat), $(if ($held.Count) { '; holds back ' + ($held -join ', ') } else { '' }))
+    }
+} else {
+    Add-Problem 'play-check.md' "$playFile not found"
 }
 
 foreach ($w in $warnings) { Write-Host ("  warn  " + $w) }

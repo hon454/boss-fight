@@ -35,7 +35,8 @@ BossFight는 UE 5.9로 만드는 소울라이크 드래곤 보스전 한 판이�
 | 애니메이션 클립 작업 | [animation-authoring.md](../../../docs/architecture/animation-authoring.md) |
 | 제품 범위와 목표 | [PRD.md](../../../docs/PRD.md) |
 | 할 일과 순서 | [worklist.md](../../../docs/worklist.md), [queue.json](../../../docs/queue.json) |
-| 사람이 할 일 | [needs-human.md](../../../docs/needs-human.md) |
+| 사람이 답해야 공장이 도는 일(결정, 승인) | [needs-human.md](../../../docs/needs-human.md) |
+| 사용자가 한 판을 플레이하며 볼 물음 | [play-check.md](../../../docs/play-check.md) |
 | 아이디어나 범위 밖 발견 | [inbox.md](../../../docs/inbox.md)에 한 줄 덧붙인다 |
 
 ## 작업 전
@@ -75,7 +76,7 @@ BossFight는 UE 5.9로 만드는 소울라이크 드래곤 보스전 한 판이�
 - 사람의 승인과 판정은 그 리비전에만 유효하다. 그 뒤에 바뀌면 다시 받는다.
 - 수용 기준을 낮추거나 지우려면 사용자 승인을 받는다.
 - 저장소의 파일과 커밋 메시지에 다른 상용 게임의 이름, AI 대화와 아티팩트의 주소, 생성 ID를 쓰지 않는다. 라이선스에 관해 확인하지 않은 판단을 적지 않는다. 궁금한 것은 사용자에게 묻는다.
-- 공장 파일(`queue.json`, `needs-human.md`, `inbox.md`, `factory-log.md`, `worklist.md`)은 `main`에서만 고친다. 공장장만 고치고, `inbox.md`는 누구든 덧붙인다.
+- 공장 파일(`queue.json`, `needs-human.md`, `play-check.md`, `inbox.md`, `factory-log.md`, `worklist.md`)은 `main`에서만 고친다. 공장장만 고치고, `inbox.md`는 누구든 덧붙인다.
 - 수락된 ADR의 본문은 고치지 않는다. 결정이 바뀌면 새 ADR을 쓴다.
 - stash, reset, 히스토리 수정은 사용자에게 먼저 묻는다.
 - 게임 로직은 C++에, 판단 구조는 StateTree 에셋에, 튜닝 값은 데이터 에셋에 둔다.

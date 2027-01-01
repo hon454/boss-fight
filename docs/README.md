@@ -13,7 +13,8 @@
 | [inbox.md](inbox.md) | 아이디어와 수정 요청의 수신함 | 누구든 덧붙인다. 공장장이 분류한다 |
 | [worklist.md](worklist.md) | 영역별 일감, 단계, 결정이 필요한 것, 버린 것 | 공장장만 고친다 |
 | [queue.json](queue.json) | 공장 대기열. 모드와 일감의 순서·상태 | 공장장만 고친다 |
-| [needs-human.md](needs-human.md) | 사람이 할 일(플레이테스트, 결정, 승인) | 늘 비운다. 답이 나오면 그 자리에서 지운다 |
+| [needs-human.md](needs-human.md) | 사람이 답해야 공장이 도는 일(결정, 승인) | 늘 비운다. 답이 나오면 그 자리에서 지운다 |
+| [play-check.md](play-check.md) | 플레이 확인표. 한 판을 플레이하며 볼 물음을 장면별로 셋까지 둔다 | 공장장만 고친다. 답이 나오면 그 자리에서 지운다 |
 | [factory-log.md](factory-log.md) | 공장장의 사건 기록. 한 줄에 사건 하나 | 공장장만 덧붙인다 |
 | [developing/](developing/README.md) | 일하는 방식. 작업 공간, 스펙 쓰는 법, 코드·문서 기준, ADR | 살아 있음. ADR은 불변이다 |
 | 스펙 | `context/`의 작업 문서. 저장소에 없다. 의도, 수용 기준, 판정 지점, 건드릴 에셋 폴더. 규칙은 [developing/specs.md](developing/specs.md) | 일감이 끝나면 `BossFightShared\Archive\Specs\`로 간다 |
@@ -21,7 +22,7 @@
 | [glossary.md](glossary.md) | 게임 용어와 작업 방식 용어 | 용어를 바꾸는 변경에서 함께 고친다 |
 | [references/](references/README.md) | 외부 자료와 엔진 소스를 조사한 결과, 출처와 신뢰도 | 조사 시점의 기록 |
 
-공장 파일 다섯(inbox, worklist, queue.json, needs-human, factory-log)의 근거는 [ADR 0027](developing/decisions/0027-one-factory-loop-runs-the-work-queue-in-two-modes.md)이다.
+공장 파일 여섯(inbox, worklist, queue.json, needs-human, play-check, factory-log)의 근거는 [ADR 0027](developing/decisions/0027-one-factory-loop-runs-the-work-queue-in-two-modes.md)과 [ADR 0043](developing/decisions/0043-play-checks-live-in-eight-scenes-with-three-questions-each.md)이다.
 
 ## 무엇을 어디에 쓰는가
 
@@ -29,7 +30,8 @@
 - 게임이 어떤 규칙과 수치로 도는가 → game-rules.
 - 떠오른 아이디어, 고치고 싶은 점 → inbox.
 - 할 일과 할 만한 일 → worklist. 순서는 queue.json.
-- 사람이 플레이하거나 고르거나 승인해야 하는 것 → needs-human.
+- 사람이 고르거나 승인해야 공장이 도는 것 → needs-human.
+- 사람이 플레이하며 볼 것 → play-check.
 - 이 일감이 무엇을 만족해야 끝나는가 → 스펙.
 - 코드가 어떤 구조와 규약을 따르는가 → architecture.
 - 어떻게 일하는가 → developing.

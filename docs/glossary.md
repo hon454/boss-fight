@@ -236,7 +236,9 @@
 | `Q-NNN` | 일감 | 프로젝트 | 할 일 하나. [worklist.md](worklist.md)에서는 영역 ID(예: `DB-12`)를 갖고, 대기열에 오르면 `Q-NNN`을 받는다. 코드 주석과 문서의 `Q-NNN`도 이 번호다. 스펙은 저장소에 없다 |
 | `queue.json` | 대기열 | 프로젝트 | 공장장이 도는 일감의 순서와 상태([queue.json](queue.json)). 최상위 `mode`가 지금의 모드다 |
 | `attended` | 동행 모드 | 프로젝트 | 사용자가 자리에 있는 모드. 공장장이 판정 지점에서 멈추고 묻는다 |
-| `autonomous` | 자율 모드 | 프로젝트 | 사용자가 자리를 비운 모드. 공장장이 사용자가 고른 범위 안에서 멈추지 않고 추천안으로 진행하고, 판정할 것을 [needs-human.md](needs-human.md)에 쌓는다 |
+| `autonomous` | 자율 모드 | 프로젝트 | 사용자가 자리를 비운 모드. 공장장이 사용자가 고른 범위 안에서 멈추지 않고 추천안으로 진행한다. 막는 것은 [needs-human.md](needs-human.md)에, 플레이에서 볼 것은 [play-check.md](play-check.md)에 올린다 |
+| `docs/play-check.md` | 플레이 확인표 | 프로젝트 | 사용자가 한 판을 플레이하며 볼 물음을 장면별로 모은 표. 공장을 막지 않는 확인만 둔다 |
+| `scenes` | 장면 | 프로젝트 | 플레이 확인표의 여덟 갈래. `queue.json`의 일감마다 바꾸는 장면을 적는다. 물음과 진행 중인 일감을 더해 3이면 찬 장면이고, 그 장면의 일감은 시작하지 않는다 |
 | | 판정 지점 | 프로젝트 | 스펙에서 사용자가 보고 정하는 자리. 설계가 갈리면 막는 지점, 조절할 값이면 안 막는 지점이다 |
 | `context/specs/Q-NNN-<slug>.md` | 스펙 | 프로젝트 | 일감 하나의 작업 문서. 의도, 수용 기준, 판정 지점, 건드릴 에셋 폴더를 담는다. 공장장이 쓰고, 일감을 닫으면 `BossFightShared\Archive\Specs\`로 옮긴다. 규칙은 [specs.md](developing/specs.md)에 있다 |
 | `context/` | context | 프로젝트 | git이 추적하지 않는 작업 문서 폴더. 메인의 `context/specs/`에 스펙을 두고, 작업 워크트리의 `context/`에 작업자 계획(`plan.md`), 스크립트 출력(`out/`), 테스트 기록(`test-results/`)을 둔다 |

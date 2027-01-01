@@ -26,7 +26,7 @@
   AA the merge record is lost and the merge is undone all the same. AB an undone item is released and its branch is made
   again, and a branch that was merged with -KeepBranch goes on. AC a message that the public guard refuses. AD a branch that
   adds what the public guard refuses, and an address that it refuses. AE without BOSSFIGHT_SHARED the tools use
-  BossFightShared beside the workspace.
+  BossFightShared beside the workspace. AF a full scene of docs/play-check.md holds back its items and no others.
 
   Prints "ok" or "FAIL" for each check and one line for each scene. Exit 0 when all pass, 1 otherwise.
   It deletes only -Root (default <repository>\context\out\content-tools-test), and only when this script made that folder.
@@ -242,7 +242,7 @@ function New-World([string]$Name, [switch]$Plain, [string]$SharedName = 'Shared'
     $items = foreach ($n in 1, 2, 3) {
         $id = "Q-00$n"
         Write-Text "$($script:main)\context\specs\$id.md" ("| {0} | ``Content/_BossFight/Item{1}/`` |`n" -f $script:BFWord.AssetFolders, $n)
-        [ordered]@{ id = $id; work = @('TL-01'); title = 'fake'; stage = $null; status = 'approved'; spec = @("context/specs/$id.md"); runIn = 'worker'; worktree = $null; blockedBy = @(); note = $null }
+        [ordered]@{ id = $id; work = @('TL-01'); title = 'fake'; stage = $null; status = 'approved'; spec = @("context/specs/$id.md"); runIn = 'worker'; worktree = $null; blockedBy = @(); scenes = @(); note = $null }
     }
     Write-Text "$($script:main)\docs\queue.json" ([ordered]@{ mode = 'attended'; nextId = 'Q-004'; items = @($items) } | ConvertTo-Json -Depth 5)
 
@@ -1646,7 +1646,71 @@ function Scene-AE {
     } finally { $env:BOSSFIGHT_SHARED = $shared }
 }
 
-$scenes = @('A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J', 'K', 'L', 'M', 'N', 'O', 'P', 'Q', 'R', 'S', 'T', 'U', 'V', 'W', 'X', 'Y', 'Z', 'AA', 'AB', 'AC', 'AD', 'AE')
+function Set-QueueField([string]$Id, [string]$Field, $Value) {
+    # Changes one field of a queue item. -Value $null takes the field away.
+    $f = "$main\docs\queue.json"
+    $q = Read-BFUtf8 $f | ConvertFrom-Json
+    $it = @($q.items | Where-Object { $_.id -eq $Id })[0]
+    if ($null -eq $Value) { $it.PSObject.Properties.Remove($Field) } else { $it | Add-Member -NotePropertyName $Field -NotePropertyValue $Value -Force }
+    Write-Text $f ($q | ConvertTo-Json -Depth 5)
+}
+function Write-PlayCheck([hashtable]$Questions) {
+    # docs/play-check.md with this many questions in each scene, from Q-901 on.
+    $text = "# Play checks`n`n## How`n`n- a note`n"
+    $n = 900
+    foreach ($s in 'title', 'intro', 'scenery', 'fire', 'body', 'look', 'camera', 'sound') {
+        $text += "`n## ``$s`` The scene $s`n`n"
+        for ($i = 0; $i -lt [int]$Questions[$s]; $i++) { $n++; $text += "- 2027-01-01 | Q-$n | look at it | ``0123abc`` | -`n" }
+    }
+    Write-Text "$main\docs\play-check.md" $text
+}
+
+function Scene-AF {
+    New-World 'AF' -Plain
+    $W = $script:BFWord
+    Write-Text "$main\docs\worklist.md" "| ID | x |`n|---|---|`n| TL-01 | fake |`n"
+    Write-Text "$main\docs\needs-human.md" "# x`n`n## $($W.Decisions)`n`n- 2027-01-01 | Q-001 | choose | - | -`n`n## $($W.Approvals)`n"
+    Write-PlayCheck @{ fire = 3; body = 2 }
+    Set-QueueField 'Q-001' 'scenes' @('sound', 'fire')
+    Set-QueueField 'Q-003' 'scenes' @('body')
+    $before = Rev $main
+    Expect 'the files are in order, and the full scene names the item it holds back' (Tool 'Check-Planning' @()) 0 'full  fire: 3 question\(s\) \(Q-901, Q-902, Q-903\); holds back Q-001' 'full  (body|sound)'
+    $env:CLAUDE_PROJECT_DIR = $main
+    try { Expect 'a new session sees it' (Tool 'SessionStart' @()) 0 'play-check: 5 question\(s\); full scenes: fire \(holds back Q-001\)' } finally { $env:CLAUDE_PROJECT_DIR = $null }
+    Expect 'an item of the full scene is not assigned' (Assign 'Q-001') 3 'Full in docs/play-check\.md: fire\.'
+    Expect '-AllowDraft does not pass the full scene' (Assign 'Q-001' @('-AllowDraft')) 3 'Full in docs/play-check\.md: fire\.'
+    Check 'nothing was made for it' ((Rev $main) -eq $before -and -not @(G $main @('branch', '--list', 'item/*')))
+    Expect 'an item that needs no play check is assigned' (Assign 'Q-002') 0 'needs no play check'
+    Expect 'an item of a scene with room is assigned' (Assign 'Q-003') 0 'scene body: 2 question\(s\)'
+
+    # Q-003 has started and brings the third question of its scene.
+    Set-QueueField 'Q-001' 'scenes' @('body')
+    Expect 'a started item takes the last place' (Assign 'Q-001') 3 'body: 2 question\(s\) \(Q-904, Q-905\), started Q-003(?s:.*)Full in docs/play-check\.md: body\.'
+    Write-PlayCheck @{ fire = 3; body = 1 }
+    Expect 'after the user answered one, only the worktrees are missing' (Assign 'Q-001') 3 'No work worktree is free' 'Full in'
+
+    Write-Text "$wt1\docs\play-check.md" "mine`n"
+    $null = G $wt1 @('add', '-A')
+    $null = G $wt1 @('commit', '-q', '-m', 'change a factory file')
+    Expect 'a branch that changes play-check.md is refused' (Merge 'Q-002') 2 'changes factory files: docs/play-check\.md'
+
+    Write-PlayCheck @{ fire = 4 }
+    Expect 'a fourth question is a problem' (Tool 'Check-Planning' @()) 1 "scene 'fire' has 4 questions, the limit is 3"
+    Write-PlayCheck @{}
+    Write-Text "$main\docs\play-check.md" ((Read-BFUtf8 "$main\docs\play-check.md").Replace('## `look`', '## `lokk`'))
+    Expect 'a scene with a wrong name is a problem' (Tool 'Check-Planning' @()) 1 "0 heading\(s\) for the scene 'look'"
+    Write-PlayCheck @{}
+    Write-Text "$main\docs\needs-human.md" "# x`n`n## Play`n`n- 2027-01-01 | Q-001 | look at it | - | -`n"
+    Expect 'a play check in needs-human.md is a problem' (Tool 'Check-Planning' @()) 1 'play checks go to play-check\.md'
+
+    Set-QueueField 'Q-001' 'scenes' @('fight')
+    Expect 'an unknown scene is refused' (Assign 'Q-001') 2 'unknown scene\(s\) fight'
+    Set-QueueField 'Q-001' 'scenes' $null
+    Expect 'an item without scenes is refused' (Assign 'Q-001') 2 'has no scenes'
+    Expect 'and is a problem in the queue' (Tool 'Check-Planning' @()) 1 "Q-001: field 'scenes' is missing"
+}
+
+$scenes = @('A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J', 'K', 'L', 'M', 'N', 'O', 'P', 'Q', 'R', 'S', 'T', 'U', 'V', 'W', 'X', 'Y', 'Z', 'AA', 'AB', 'AC', 'AD', 'AE', 'AF')
 if ($Scene) { $scenes = @($Scene.ToUpperInvariant() -split '[, ]+' | Where-Object { $_ }) }
 
 # The worlds must not see the user's git settings or the environment of a surrounding git or session.

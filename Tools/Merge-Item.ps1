@@ -16,8 +16,8 @@
      assets, Config, Tools), merge main into the branch, build, test, then retry.
   6. The branch has commits that main does not have.
   7. The branch's worktree has no tracked changes and no untracked files under the asset and code folders.
-  8. The branch does not change a factory file (docs/queue.json, docs/needs-human.md, docs/inbox.md,
-     docs/factory-log.md, docs/worklist.md) between its merge base with main and its tip. Only the factory
+  8. The branch does not change a factory file (docs/queue.json, docs/needs-human.md, docs/play-check.md,
+     docs/inbox.md, docs/factory-log.md, docs/worklist.md) between its merge base with main and its tip. Only the factory
      manager edits those, on main.
   9. The branch is checked out in a work worktree, and <worktree>\context\test-results\<branch tip>.json is a
      passing Run-Tests.ps1 record for that exact commit: the full hash matches, the worktree was clean, the run

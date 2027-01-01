@@ -26,7 +26,7 @@ disallowedTools: Agent
 - 촬영과 측정은 10번까지다. 넘기 전에 멈추고 보고한다. 기준은 `docs/developing/specs.md`의 "확인의 양"에 있다.
 - 기다릴 때는 정한 시간만큼 쉬지 않는다. 끝났는지를 짧은 간격으로 확인하고, 끝나는 즉시 이어 간다.
 - 프로세스는 자기가 띄울 때 받은 PID로만 끈다. 이름이나 명령줄 글자로 찾아 끄지 않는다.
-- 커밋은 `item/Q-NNN` 브랜치에 한다. 공장 파일(`docs/queue.json`, `needs-human.md`, `inbox.md`, `factory-log.md`, `worklist.md`)은 고치지 않는다. 범위 밖에서 발견한 것은 보고에 적는다.
+- 커밋은 `item/Q-NNN` 브랜치에 한다. 공장 파일(`docs/queue.json`, `needs-human.md`, `play-check.md`, `inbox.md`, `factory-log.md`, `worklist.md`)은 고치지 않는다. 범위 밖에서 발견한 것은 보고에 적는다.
 - `<워크트리>\Content`는 비공개 저장소의 서브모듈이다. 에셋을 고쳤으면 `git -C <워크트리>\Content`로 먼저 커밋한다. Content도 `item/Q-NNN` 브랜치에 있다. 이어서 `<워크트리>`에서 `Content`가 가리키는 커밋을 커밋한다. 순서는 `docs/developing/workspaces.md`의 "Content가 서브모듈일 때"에 있다.
 - Run-Tests를 돌리기 전에 `G:\BossFight\Tools\Check-Content.ps1 -Workspace <워크트리>`가 `ok`를 내는지 본다. Content에 커밋하지 않은 파일이 있으면 Run-Tests의 기록이 병합에 쓰이지 않는다.
 - 보고 전에 `G:\BossFight\Tools\Run-Tests.ps1 -Worktree <워크트리 폴더 이름>`을 돌려 통과시킨다. 통과하면 보고하고 멈춘다. 리뷰는 공장장이 돌린다.
@@ -41,5 +41,6 @@ disallowedTools: Agent
 - 수용 기준마다 확인한 방법과 결과. 실행한 명령과 출력의 요지를 붙인다
 - Run-Tests 결과 파일의 경로
 - 사용자가 볼 판정 지점과 후보(있으면)
+- 플레이에서 볼 것과 그 장면(있으면). 장면의 이름은 `docs/play-check.md`에 있다. 브리프의 장면 밖에서 바뀌는 것이 있으면 그것도 적는다
 - 범위 밖에서 발견한 것
 - 에디터 상태: 꺼짐. 켜 두었으면 PID와 까닭

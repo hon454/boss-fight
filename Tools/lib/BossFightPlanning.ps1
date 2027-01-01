@@ -1,5 +1,5 @@
 # Parsers for the factory files in the main workspace's docs/ folder:
-#   queue.json, worklist.md, needs-human.md, inbox.md.
+#   queue.json, worklist.md, needs-human.md, play-check.md, inbox.md.
 # Dot-source this file: . "$PSScriptRoot\lib\BossFightPlanning.ps1"
 # SessionStart.ps1 and Check-Planning.ps1 both read the files through these functions.
 # The functions never exit and never throw on bad content: they return what they read and a list of problems.
@@ -10,8 +10,11 @@
 $script:BFQueueModes = @('attended', 'autonomous')
 $script:BFQueueStatuses = @('queued', 'spec-draft', 'approved', 'in-progress', 'needs-human', 'blocked', 'paused')
 $script:BFQueueRunIn = @('worker', 'session')
-$script:BFQueueItemFields = @('id', 'work', 'title', 'stage', 'status', 'spec', 'runIn', 'worktree', 'blockedBy', 'note')
-$script:BFFactoryFiles = @('docs/queue.json', 'docs/needs-human.md', 'docs/inbox.md', 'docs/factory-log.md', 'docs/worklist.md')
+$script:BFQueueItemFields = @('id', 'work', 'title', 'stage', 'status', 'spec', 'runIn', 'worktree', 'blockedBy', 'scenes', 'note')
+$script:BFFactoryFiles = @('docs/queue.json', 'docs/needs-human.md', 'docs/play-check.md', 'docs/inbox.md', 'docs/factory-log.md', 'docs/worklist.md')
+# The scenes of docs/play-check.md, in the order of one fight, and how many questions one scene takes (ADR 0043).
+$script:BFPlayScenes = @('title', 'intro', 'scenery', 'fire', 'body', 'look', 'camera', 'sound')
+$script:BFPlaySceneLimit = 3
 
 function Get-BFProp {
     # Value of a property, or $null when the object does not have it (StrictMode-safe).
@@ -67,7 +70,7 @@ function Read-BFQueue {
             if (-not (Test-BFHasProp $raw $f)) { $r.Problems += ("{0}: field '{1}' is missing" -f $where, $f) }
         }
         # Arrays come back from ConvertFrom-Json as object[]; a single string would be a mistake.
-        foreach ($f in @('work', 'spec', 'blockedBy')) {
+        foreach ($f in @('work', 'spec', 'blockedBy', 'scenes')) {
             $v = $it[$f]
             if ($null -eq $v -and (Test-BFHasProp $raw $f)) { $r.Problems += ("{0}: {1} is null, use []" -f $where, $f); $it[$f] = @(); continue }
             if ($null -eq $v) { $it[$f] = @(); continue }
@@ -78,8 +81,8 @@ function Read-BFQueue {
         }
         $items += [pscustomobject]@{
             Id = $it['id']; Work = $it['work']; Title = $it['title']; Stage = $it['stage']; Status = $it['status']
-            Spec = $it['spec']; RunIn = $it['runIn']; Worktree = $it['worktree']; BlockedBy = $it['blockedBy']; Note = $it['note']
-            Where = $where
+            Spec = $it['spec']; RunIn = $it['runIn']; Worktree = $it['worktree']; BlockedBy = $it['blockedBy']; Scenes = $it['scenes']; Note = $it['note']
+            Where = $where; HasScenes = ((Test-BFHasProp $raw 'scenes') -and $null -ne (Get-BFProp $raw 'scenes'))
         }
     }
     $r.Items = $items
@@ -124,6 +127,8 @@ function Read-BFQueue {
             if ($b -eq $it.Id) { $r.Problems += ("{0}: blockedBy names the item itself" -f $w) }
             elseif ($ids -notcontains $b) { $r.Warnings += ("{0}: blockedBy '{1}' is not in the queue (finished?)" -f $w, $b) }
         }
+        foreach ($s in $it.Scenes) { if ($script:BFPlayScenes -cnotcontains $s) { $r.Problems += ("{0}: scene '{1}' is not one of: {2}" -f $w, $s, ($script:BFPlayScenes -join ', ')) } }
+        if (@($it.Scenes | Select-Object -Unique).Count -ne @($it.Scenes).Count) { $r.Problems += ("{0}: scenes names a scene twice" -f $w) }
         if ($it.Status -eq 'blocked' -and $it.BlockedBy.Count -eq 0) { $r.Warnings += ("{0}: status blocked but blockedBy is empty; say why in note" -f $w) }
         if ($null -ne $it.Note -and $it.Note -isnot [string]) { $r.Problems += ("{0}: note must be a string or null" -f $w) }
     }
@@ -192,22 +197,23 @@ function Get-BFDecisionRows {
     return $rows
 }
 
-function Read-BFNeedsHuman {
-    # Item lines of needs-human.md: "- <date> | <item or work ID> | <what to do> | <revision> | <material>".
+function Read-BFDatedLines {
+    # Item lines of needs-human.md and play-check.md: "- <date> | <item or work ID> | <what to do> | <revision> | <material>".
     # Lines under a "##" heading that start with "- " and a date are items; other bullets are usage notes.
-    # Returns Items (Section, Line, Fields) and Problems.
-    param([string]$Text)
+    # Returns Items (Section, Line, Fields), Sections (every "##" heading) and Problems. File is the name in the problems.
+    param([string]$Text, [string]$File)
+    $sections = @()
     $items = @(); $problems = @()
     $section = ''; $n = 0; $fence = $false
     foreach ($line in ($Text -split "`r?`n")) {
         $n++
         if ($line -match '^\s*```') { $fence = -not $fence; continue }
         if ($fence) { continue }
-        if ($line -match '^##\s+(.+?)\s*$') { $section = $Matches[1]; continue }
+        if ($line -match '^##\s+(.+?)\s*$') { $section = $Matches[1]; $sections += $section; continue }
         if (-not $section -or $line -notmatch '^-\s+\d{4}-\d{2}-\d{2}\b') { continue }
         $fields = @(($line -replace '^-\s+', '') -split '\s+\|\s+' | ForEach-Object { $_.Trim() })
         $items += [pscustomobject]@{ Section = $section; Line = $n; Fields = $fields }
-        $where = "needs-human.md line $n"
+        $where = "$File line $n"
         if ($fields.Count -ne 5) { $problems += ("{0}: {1} field(s), expected 5 (date | ID | what to do | revision | material)" -f $where, $fields.Count); continue }
         $d = [datetime]::MinValue
         if (-not [datetime]::TryParseExact($fields[0], 'yyyy-MM-dd', [Globalization.CultureInfo]::InvariantCulture, 'None', [ref]$d)) {
@@ -221,7 +227,73 @@ function Read-BFNeedsHuman {
             $problems += ("{0}: revision '{1}' is not a commit in backticks (or a dash when there is none)" -f $where, $fields[3])
         }
     }
+    return [pscustomobject]@{ Items = $items; Sections = $sections; Problems = $problems }
+}
+
+function Read-BFNeedsHuman {
+    # needs-human.md: what stops the factory until the user answers. Items are only under the headings for decisions and
+    # approvals; what the user looks at while playing belongs to play-check.md.
+    param([string]$Text)
+    $W = $script:BFWord
+    $r = Read-BFDatedLines -Text $Text -File 'needs-human.md'
+    foreach ($it in $r.Items) {
+        if (@($W.Decisions, $W.Approvals) -notcontains $it.Section) {
+            $r.Problems += ("needs-human.md line {0}: it is under '{1}', expected '{2}' or '{3}' (play checks go to play-check.md)" -f $it.Line, $it.Section, $W.Decisions, $W.Approvals)
+        }
+    }
+    return $r
+}
+
+function Read-BFPlayCheck {
+    # play-check.md: one "## `<scene>` <name>" heading for each scene, and under it at most three item lines.
+    # Returns Items (Scene, Id, Line, Fields) and Problems.
+    param([string]$Text)
+    $r = Read-BFDatedLines -Text $Text -File 'play-check.md'
+    $problems = @($r.Problems)
+    $found = @($r.Sections | ForEach-Object { if ($_ -match '^`([^`]+)`\s+\S') { $Matches[1] } })
+    foreach ($s in $script:BFPlayScenes) {
+        $n = @($found | Where-Object { $_ -ceq $s }).Count
+        if ($n -ne 1) { $problems += ("play-check.md: {0} heading(s) for the scene '{1}', expected 1" -f $n, $s) }
+    }
+    foreach ($s in $found) { if ($script:BFPlayScenes -cnotcontains $s) { $problems += ("play-check.md: scene '{0}' is not one of: {1}" -f $s, ($script:BFPlayScenes -join ', ')) } }
+    $items = @()
+    foreach ($it in $r.Items) {
+        $scene = if ($it.Section -match '^`([^`]+)`\s+\S') { $Matches[1] } else { $null }
+        if (-not $scene) { $problems += ("play-check.md line {0}: it is under '{1}', which is not a scene" -f $it.Line, $it.Section); continue }
+        $id = if ($it.Fields.Count -gt 1) { $it.Fields[1] } else { '' }
+        $items += [pscustomobject]@{ Scene = $scene; Id = $id; Line = $it.Line; Fields = $it.Fields }
+    }
+    foreach ($g in @($items | Group-Object -Property Scene)) {
+        if ($g.Count -gt $script:BFPlaySceneLimit) { $problems += ("play-check.md: scene '{0}' has {1} questions, the limit is {2}" -f $g.Name, $g.Count, $script:BFPlaySceneLimit) }
+        foreach ($d in @($g.Group | Group-Object -Property Id | Where-Object { $_.Count -gt 1 })) { $problems += ("play-check.md: {0} has {1} questions in scene '{2}', expected 1" -f $d.Name, $d.Count, $g.Name) }
+    }
     return [pscustomobject]@{ Items = $items; Problems = $problems }
+}
+
+function Get-BFStartedItems {
+    # IDs of the queue items that have started and not left: in progress, waiting on a judgment, or parked with a branch.
+    param([string]$Repo, $Queue, [string]$BranchPrefix = 'item/')
+    $branches = @(Invoke-BFGit -Repo $Repo -GitArgs @('for-each-ref', '--format=%(refname:short)', "refs/heads/$BranchPrefix"))
+    return @(@($Queue.Items) | Where-Object { @('in-progress', 'needs-human') -contains $_.Status -or $branches -contains ($BranchPrefix + $_.Id) } | ForEach-Object { $_.Id })
+}
+
+function Get-BFPlaySeats {
+    # One object for each scene: Questions (IDs), Started (IDs of started items that change the scene and have no question
+    # in it yet: each brings one when it closes), Full. Exclude is the item that asks for a seat.
+    param($PlayCheck, $Queue, [string[]]$StartedIds = @(), [string]$Exclude)
+    foreach ($s in $script:BFPlayScenes) {
+        $asked = @($PlayCheck.Items | Where-Object { $_.Scene -ceq $s } | ForEach-Object { $_.Id })
+        $started = @(@($Queue.Items) | Where-Object { $_.Id -ne $Exclude -and $StartedIds -contains $_.Id -and $_.Scenes -ccontains $s -and $asked -notcontains $_.Id } | ForEach-Object { $_.Id })
+        [pscustomobject]@{ Scene = $s; Questions = $asked; Started = $started; Full = (($asked.Count + $started.Count) -ge $script:BFPlaySceneLimit) }
+    }
+}
+
+function Format-BFPlaySeat {
+    param($Seat)
+    $text = "{0}: {1} question(s)" -f $Seat.Scene, $Seat.Questions.Count
+    if ($Seat.Questions.Count -gt 0) { $text += " ({0})" -f ($Seat.Questions -join ', ') }
+    if ($Seat.Started.Count -gt 0) { $text += ", started {0}" -f ($Seat.Started -join ', ') }
+    return $text
 }
 
 function Get-BFInboxLines {

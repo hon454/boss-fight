@@ -11,4 +11,4 @@
 | [doc-standards.md](doc-standards.md) | 문서와 문장 작성 규칙 |
 | [decisions/](decisions/README.md) | ADR(결정과 그 이유) |
 
-공장 파일(대기열, 사람이 할 일, 수신함, 공장 로그, 일감 목록)은 [docs/](../README.md) 바로 아래에 있다.
+공장 파일(대기열, 사람이 할 일, 플레이 확인표, 수신함, 공장 로그, 일감 목록)은 [docs/](../README.md) 바로 아래에 있다.

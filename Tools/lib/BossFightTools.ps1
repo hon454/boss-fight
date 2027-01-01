@@ -26,6 +26,8 @@ $script:BFWord = @{
     Inbox        = [regex]::Unescape('\uC218\uC2E0\uD568')                            # docs/inbox.md heading
     Backtick     = [regex]::Unescape('\uBC31\uD2F1')                                  # word in the TEMPLATE guidance
     Deferred     = [regex]::Unescape('\uBBF8\uB8F8')                                  # deferred (worklist status)
+    Decisions    = [regex]::Unescape('\uACB0\uC815')                                  # docs/needs-human.md heading
+    Approvals    = [regex]::Unescape('\uC2B9\uC778')                                  # docs/needs-human.md heading
 }
 
 function Get-BFSharedRoot {

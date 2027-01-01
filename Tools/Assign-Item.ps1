@@ -6,6 +6,7 @@
   The item is read from the main workspace's docs/queue.json. The script refuses (exit 2) when:
   - the item is not in the queue;
   - its status is not approved (-AllowDraft assigns anyway, for premise checks);
+  - it has no scenes field, or the field names an unknown scene;
   - the branch item/<Q-NNN> already exists.
   A work worktree is free when all of these hold:
   - HEAD is detached (no branch checked out);
@@ -23,6 +24,8 @@
   worktree, and of every item waiting on a judgment (status needs-human). Any prefix overlap stops the assignment (exit 3).
   When the folders of an occupied worktree's item, or of this item, are unknown (no spec, no row), the script stops
   unless -AllowUnknownOverlap. The same holds for an item waiting on a judgment. A missing spec file is a note, not an error.
+  Play checks (ADR 0043): the script stops (exit 3) when a scene of the item (queue.json "scenes") is full in docs/play-check.md.
+  A scene takes three questions. A started item that changes the scene takes one place too. An item with no scenes always passes.
   After the switch the script empties <worktree>\context\, except context\test-results\ (Run-Tests.ps1 records).
   It never touches the main workspace's context\.
   The script does not edit queue.json. The factory manager sets the item's status to in-progress and its worktree.
@@ -66,6 +69,22 @@ if ($me.Status -ne 'approved' -and -not $AllowDraft) {
     Exit-BF ("{0} has status '{1}', not approved. -AllowDraft assigns anyway (premise checks)." -f $id, $me.Status) 2
 }
 if ($me.RunIn -ne 'worker') { Write-Warning ("{0} has runIn '{1}': it is meant for a separate session, not a worker." -f $id, $me.RunIn) }
+
+# The scenes this item changes must have room for its question.
+if (-not $me.HasScenes) { Exit-BF ("{0} has no scenes in docs/queue.json. Name the scenes of docs/play-check.md that it changes, or []." -f $id) 2 }
+$unknown = @($me.Scenes | Where-Object { $script:BFPlayScenes -cnotcontains $_ })
+if ($unknown.Count -gt 0) { Exit-BF ("{0}: unknown scene(s) {1}. Use: {2}" -f $id, ($unknown -join ', '), ($script:BFPlayScenes -join ', ')) 2 }
+if (@($me.Scenes).Count -eq 0) { Write-Host ("{0}: needs no play check" -f $id) }
+else {
+    $playFile = Join-Path $MainWorkspace 'docs\play-check.md'
+    if (-not (Test-Path -LiteralPath $playFile)) { Exit-BF "$playFile not found." 2 }
+    $play = Read-BFPlayCheck -Text (Read-BFUtf8 $playFile)
+    if (@($play.Problems).Count -gt 0) { Exit-BF ("play-check.md is not in order: {0}" -f ($play.Problems -join '; ')) 2 }
+    $seats = @(Get-BFPlaySeats -PlayCheck $play -Queue $queue -StartedIds @(Get-BFStartedItems -Repo $MainWorkspace -Queue $queue -BranchPrefix $BranchPrefix) -Exclude $id | Where-Object { $me.Scenes -ccontains $_.Scene })
+    foreach ($seat in $seats) { Write-Host ("{0}: scene {1}" -f $id, (Format-BFPlaySeat $seat)) }
+    $full = @($seats | Where-Object { $_.Full } | ForEach-Object { $_.Scene })
+    if ($full.Count -gt 0) { Exit-BF ("Not assigned. Full in docs/play-check.md: {0}. Ask the user to play one fight, and take an item of another scene." -f ($full -join ', ')) 3 }
+}
 
 function Get-ItemFolders($it) {
     # Union of the asset folders in the item's specs. $null when unknown. Notes go to the host.

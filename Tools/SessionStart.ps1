@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-  Session-start hook. Prints about six lines of workspace state for the new session.
+  Session-start hook. Prints about seven lines of workspace state for the new session.
 
 .DESCRIPTION
   Registered in .claude/settings.json (SessionStart). Fails open: it never blocks a session and always exits 0.
@@ -10,7 +10,8 @@
   3. the factory queue in the main workspace's docs/queue.json (mode, items by status, items in progress and where,
      and how many problems Tools\Check-Planning.ps1 would report for the queue);
   4. items per section in docs/needs-human.md, and the open decisions (DQ rows not deferred) in docs/worklist.md;
-  5. inbox lines in docs/inbox.md.
+  5. questions in docs/play-check.md, the full scenes and the waiting items they hold back;
+  6. inbox lines in docs/inbox.md.
   When Content is a submodule and its state or the repository settings are off, or a merge left its record, one warning
   line follows line 2. It says what is off (a merge that runs, stopped halfway, landed only its Content pointer, or was undone
   while its branch is still there; a lock that a dead process left) and names
@@ -124,7 +125,25 @@ try {
         }
     } catch { Out-Line ("needs-human: error: {0}" -f $_.Exception.Message) }
 
-    # 5. Inbox lines.
+    # 5. Play checks. A full scene holds back the items that change it.
+    try {
+        $playFile = Join-Path $docs 'play-check.md'
+        if (Test-Path $playFile) {
+            $play = Read-BFPlayCheck -Text (Read-BFUtf8 $playFile)
+            $q = Read-BFQueue -Path $queueFile
+            $started = @(Get-BFStartedItems -Repo (Split-Path $docs -Parent) -Queue $q)
+            $full = @(Get-BFPlaySeats -PlayCheck $play -Queue $q -StartedIds $started | Where-Object { $_.Full } | ForEach-Object {
+                $scene = $_.Scene
+                $held = @(@($q.Items) | Where-Object { $_.Scenes -ccontains $scene -and $started -notcontains $_.Id } | ForEach-Object { $_.Id })
+                if ($held.Count) { "{0} (holds back {1})" -f $scene, ($held -join ', ') } else { $scene } })
+            $probText = if (@($play.Problems).Count -gt 0) { ("; {0} problem(s), see Tools\Check-Planning.ps1" -f @($play.Problems).Count) } else { '' }
+            Out-Line ("play-check: {0} question(s); full scenes: {1}{2}" -f @($play.Items).Count, $(if ($full.Count) { $full -join ', ' } else { 'none' }), $probText)
+        } else {
+            Out-Line ("play-check: {0} not found" -f $playFile)
+        }
+    } catch { Out-Line ("play-check: error: {0}" -f $_.Exception.Message) }
+
+    # 6. Inbox lines.
     try {
         $inboxFile = Join-Path $docs 'inbox.md'
         if (Test-Path $inboxFile) {

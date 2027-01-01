@@ -85,17 +85,18 @@ medium 작업자로 일감 다섯 개를 닫으면 공장 로그의 리뷰 줄�
 
 ### 공장 파일
 
-아래 다섯 파일은 메인 워크스페이스의 경로로 `main`에 바로 적는다. 커밋할 때 경로를 지정한다.
+아래 여섯 파일은 메인 워크스페이스의 경로로 `main`에 바로 적는다. 커밋할 때 경로를 지정한다.
 
 | 파일 | 고치는 쪽 |
 |---|---|
 | `docs/queue.json` | 공장장 |
 | `docs/needs-human.md` | 공장장 |
+| `docs/play-check.md` | 공장장 |
 | `docs/factory-log.md` | 공장장 |
 | `docs/worklist.md` | 공장장 |
 | `docs/inbox.md` | 누구든 덧붙인다 |
 
-- 작업자 브랜치는 이 다섯 파일을 바꾸지 않는다. `Merge-Item.ps1`은 브랜치 diff에 이 파일이 있으면 거절한다.
+- 작업자 브랜치는 이 여섯 파일을 바꾸지 않는다. `Merge-Item.ps1`은 브랜치 diff에 이 파일이 있으면 거절한다.
 - 다른 세션이 대기열이나 사람이 할 일을 바꿔야 하면 공장장에게 보고하거나 `docs/inbox.md`에 적는다.
 - 공장장은 일감을 닫을 때 공장 파일 밖의 문서(game-rules, ADR, architecture)도 `main`에 바로 고친다. 절차는 [specs.md](specs.md)의 "닫는 법"에 있다.
 - `docs/references/agent-limits.md`도 `main`에 바로 적는다. 스크립트가 막지 않는 약속이다.
@@ -130,7 +131,7 @@ medium 작업자로 일감 다섯 개를 닫으면 공장 로그의 리뷰 줄�
 | `Merge-Item.ps1` | 점검 뒤 `main`에 스쿼시 병합하고 워크트리를 비운다. 아래 "병합" | 공장장 |
 | `Release-Item.ps1` | 병합 없이 배정을 푼다. 아래 "배정 해제" | 공장장 |
 | `Start-Autonomous.ps1` | 자율 모드 시작 태그 `auto-<yyyy-MM-dd>-<HHmm>`을 `main`에 찍는다 | 공장장 |
-| `Check-Planning.ps1` | `queue.json`의 칸과 상태 낱말, worklist 표의 칸 수, needs-human 줄 형식을 검사한다 | 공장장 |
+| `Check-Planning.ps1` | `queue.json`의 칸과 상태 낱말, worklist 표의 칸 수, needs-human과 play-check의 줄 형식, 장면의 상한을 검사한다. 찬 장면과 거기에 걸린 일감도 보여 준다 | 공장장 |
 | `SessionStart.ps1` | 세션 시작 훅. 아래 "세션 시작 훅" | 훅 |
 | `Check-Content.ps1` | 작업 공간 하나의 Content 서브모듈 상태를 검사한다. 문제가 있으면 종료 코드 1이다. 아래 "Content가 서브모듈일 때" | 공장장. 공장을 멈출 때와 다시 돌릴 때 작업 공간마다 돌린다 |
 | `Update-PsoList.ps1` | 게임이 켤 때 미리 만들 PSO의 목록을 기록하고, 놓고, 패키지에서 확인한다 | 패키징하는 사람. 순서는 [testing.md](code-standards/testing.md)의 "PSO 목록"에 있다 |
@@ -154,6 +155,7 @@ medium 작업자로 일감 다섯 개를 닫으면 공장 로그의 리뷰 줄�
 
 - `queue.json`의 상태가 `approved`가 아니면 거절한다. `-AllowDraft`는 승인 전에 전제를 시험할 때만 쓴다.
 - 스펙 파일의 "건드릴 에셋 폴더"를 읽어 진행 중인 일감, 판정을 기다리는 일감과 겹치면 거절한다. 어느 한쪽의 폴더를 모르면 멈춘다. 공장장이 직접 겹치지 않음을 확인했을 때만 `-AllowUnknownOverlap`을 준다.
+- 일감의 `scenes`에 든 장면이 [play-check.md](../play-check.md)에서 차 있으면 거절한다. 물음과 진행 중인 일감을 더해 3이면 찬 것이다. `scenes`가 `[]`이면 보지 않는다. 건너뛰는 옵션은 없다. 까닭은 [ADR 0043](decisions/0043-play-checks-live-in-eight-scenes-with-three-questions-each.md)에 있다.
 - 에디터가 켜진 워크트리도 배정한다. 단 그 워크트리의 HEAD에서 `main`으로 바꿀 때 `Content/`, `Config/`, `Source/`, `Plugins/`, `BossFight.uproject` 아래 파일이 하나라도 달라지면 거절한다. 그때는 `Editor.ps1 stop`으로 끄고 배정한 뒤 필요하면 다시 켠다. 에디터가 읽는 파일이 그대로면 켠 채 둬도 안전하다.
 - 공장장은 배정한 워크트리를 `queue.json`의 `worktree`에 적는다.
 - `Content/`가 서브모듈이면 아래 "Content가 서브모듈일 때"의 조건이 더해진다.
@@ -652,7 +654,7 @@ BossFightShared\
 - 세션 시작 훅은 하나만 둔다. 저장소의 `.claude/settings.json`에 등록한다. 명령은 `powershell -NoProfile -ExecutionPolicy Bypass -File "$CLAUDE_PROJECT_DIR/Tools/SessionStart.ps1"`이다.
 - 훅은 오류가 나도 세션을 막지 않는다. 오류는 한 줄로 출력한다.
 - 훅은 지침을 넣지 않고 상태만 보여 준다([ADR 0028](decisions/0028-agents-md-loads-one-routing-skill-and-hooks-only-report-state.md)).
-- 출력하는 것은 다섯 가지다. 내 작업 공간과 에디터 포트(켜짐 여부), 일감 브랜치, 대기열의 모드와 상태별 개수, needs-human의 절별 개수, 수신함 줄 수다.
+- 출력하는 것은 여섯 가지다. 내 작업 공간과 에디터 포트(켜짐 여부), 일감 브랜치, 대기열의 모드와 상태별 개수, needs-human의 절별 개수, 확인표의 물음 수와 찬 장면, 수신함 줄 수다.
 - 일감 브랜치는 `git worktree list`에서 읽는다. 공장 파일은 메인 워크스페이스의 `docs/`에서 읽는다.
 - `Content/`가 서브모듈이고 상태나 Git 설정이 어긋나 있으면 경고를 한 줄 더한다. 멈췄거나 돌고 있는 병합이 있으면 그 줄에 일감 번호를 적는다. 할 일은 적지 않고 `Check-Content.ps1`의 이름만 적는다.
 - 유출 방지 검사의 훅이 걸려 있지 않거나 메인 저장소나 Content 복제본에 noreply 주소가 없으면 경고를 한 줄 더한다.
