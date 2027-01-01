@@ -86,6 +86,7 @@
 
 ## 결정
 - 2026-12-31 | Q-166 | 성능 측정의 결과를 보고 공개 문서에 적을 범위를 정한다. Q-174와 Q-175 뒤에 다시 볼 수 있다 | `db12ab0` | `G:/BossFightShared/Review/2026-12-31-Q-166-performance/RESULT.md`
+- 2027-01-01 | Q-181 | 드래곤의 새 소리 넷(날갯짓, 화염구 비행, 브레스 끝, 쓰러짐)의 크기와 시각이 맞는지 정한다. 마음에 안 드는 소리만 뺄 수 있다 | `ea0d7fb` | `G:/BossFightShared/Review/2027-01-01-Q-181-dragon-sounds/dragon-sounds.mp4`
 
 
 ## 승인
