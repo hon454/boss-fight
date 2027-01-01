@@ -211,7 +211,7 @@
 | `GameplayCue.Dragon.AwakenRearUp` | 깨어난 드래곤이 포효하려고 일어서며 앞발이 땅에서 떨어질 때의 소리 큐. 먼저 떨어지는 앞발의 때에 가장 크다 |
 | `GameplayCue.Dragon.Wing.Beat` | 드래곤이 날개를 내려치는 소리 큐. 화염구를 쏘기 직전의 날갯짓과 고속 낙하의 공중 날갯짓에 하나씩 난다. 날개가 가장 빨리 내려가는 때에 가장 크다 |
 | `GameplayCue.Dragon.Wing.Open` | 화염구를 쏘려고 일어서며 날개를 펼치는 소리 큐. `Wing.Beat`보다 7dB 작고 낮다 |
-| `GameplayCue.Dragon.DeathFall` | 죽는 드래곤의 몸이 바닥에 떨어지는 소리 큐. 가슴이 닿기 직전에 한 번 실행한다. 몸통의 충격 뒤에 목과 머리의 충격이 이어진다 |
+| `GameplayCue.Dragon.DeathFall` | 죽는 드래곤의 몸이 바닥에 떨어지는 소리와 먼지의 큐. 가슴이 닿기 직전에 한 번 실행한다. 몸통의 충격 뒤에 목과 머리의 충격이 이어진다 |
 | `GameplayCue.Dragon.Voice.Roar.Battle`, `Awaken`, `Rearing`, `AfterBreath`, `BeforeSweep` | 드래곤의 포효 소리 큐. 차례대로 전투 포효, 깨어나는 포효, 화염구 전, 직선 브레스 뒤, 화염 훑기 앞이다. 턱이 벌어져 있는 동안 켜져 있고, 화염 훑기 앞의 것은 저절로 잦아들 때까지 켜져 있다. 다른 목소리를 끊고, 사망 비명에만 끊긴다 |
 | `GameplayCue.Dragon.Voice.Breath`, `Fireball` | 불을 뿜기 시작할 때와 화염구를 한 발 쏠 때의 목소리 큐. 바로 앞의 변주를 피해서 고른다 |
 | `GameplayCue.Dragon.Voice.Windup`, `Strike`, `Rush`, `Dive`, `Death` | 드래곤의 목소리 큐. 차례대로 준비 으르렁, 때리는 외침, 돌진의 큰 외침, 고속 낙하의 큰 외침, 사망 비명이다. 몽타주가 켜고 머리를 따라간다. 한 번에 하나만 들린다 |

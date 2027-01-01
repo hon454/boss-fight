@@ -100,6 +100,15 @@ namespace BFTestCues
 		return Property ? ReadSounds(*Property->ContainerPtrToValuePtr<FGameplayCueNotify_BurstEffects>(CueClass->GetDefaultObject())) : TArray<const USoundBase*>();
 	}
 
+	TArray<FGameplayCueNotify_ParticleInfo> ReadBurstParticles(const FGameplayTag& CueTag)
+	{
+		const UClass* CueClass = LoadCueClass(CueTag);
+		const FStructProperty* Property = CueClass ? FindFProperty<FStructProperty>(CueClass, TEXT("BurstEffects")) : nullptr;
+		const FArrayProperty* Particles = Property ? FindFProperty<FArrayProperty>(Property->Struct, TEXT("BurstParticles")) : nullptr;
+		return Particles ? *Particles->ContainerPtrToValuePtr<TArray<FGameplayCueNotify_ParticleInfo>>(Property->ContainerPtrToValuePtr<void>(CueClass->GetDefaultObject()))
+			: TArray<FGameplayCueNotify_ParticleInfo>();
+	}
+
 	float ReadWaveSeconds(const FGameplayTag& CueTag)
 	{
 		const TArray<const USoundBase*> Sounds = ReadSounds(CueTag);

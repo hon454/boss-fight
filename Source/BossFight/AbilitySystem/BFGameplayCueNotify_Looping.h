@@ -55,6 +55,9 @@ public:
 	// The next removal leaves the removal effects out. The looping effects end as they always do. Coming on again forgets this.
 	void EndWithoutRemovalEffects() { bSkipRemovalEffects = true; }
 
+	// The effects that end with the cue. An effect that did not spawn leaves a null pointer.
+	const TArray<TObjectPtr<UFXSystemComponent>>& GetLoopingEffects() const { return LoopingSpawnResults.FxSystemComponents; }
+
 protected:
 	virtual bool WhileActive_Implementation(AActor* Target, const FGameplayCueParameters& Parameters) override;
 	virtual bool OnRemove_Implementation(AActor* Target, const FGameplayCueParameters& Parameters) override;

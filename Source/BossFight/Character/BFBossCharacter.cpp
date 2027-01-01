@@ -28,6 +28,7 @@
 #include "Components/StateTreeAIComponent.h"
 #include "Engine/CollisionProfile.h"
 #include "EngineUtils.h"
+#include "FXSystemComponent.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "MotionWarpingComponent.h"
 #include "Player/BFFightFlowSubsystem.h"
@@ -132,11 +133,28 @@ void ABFBossCharacter::ResetForRetry()
 	}
 
 	// The fight that a retry cuts off is gone: a flame of it goes out without the sound of its end. The montages take their cues off in the next frame.
+	TSet<const USceneComponent*> LoopingEffects;
 	for (TActorIterator<ABFGameplayCueNotify_Looping> It(GetWorld()); It; ++It)
 	{
 		if (It->GetOwner() == this)
 		{
 			It->EndWithoutRemovalEffects();
+			for (const UFXSystemComponent* Effect : It->GetLoopingEffects())
+			{
+				LoopingEffects.Add(Effect);
+			}
+		}
+	}
+
+	// The pause menu can restart while the dust of the fall is still in the air. The looping effects end with their cues. UNiagaraSystem::IsLooping
+	// cannot tell the two apart: it is always false. A copy of the list, because an effect that ends leaves the mesh.
+	const TArray<USceneComponent*> Attached = GetMesh()->GetAttachChildren();
+	for (USceneComponent* Child : Attached)
+	{
+		UFXSystemComponent* Effect = Cast<UFXSystemComponent>(Child);
+		if (Effect && !LoopingEffects.Contains(Effect))
+		{
+			Effect->DeactivateImmediate();
 		}
 	}
 

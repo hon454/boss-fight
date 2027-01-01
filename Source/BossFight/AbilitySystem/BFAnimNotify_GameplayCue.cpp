@@ -32,11 +32,11 @@ void UBFAnimNotify_GameplayCue::Notify(USkeletalMeshComponent* MeshComp, UAnimSe
 	Super::Notify(MeshComp, Animation, EventReference);
 	if (MeshComp)
 	{
-		Execute(*MeshComp, CueTag, FloorBone, Animation);
+		Execute(*MeshComp, CueTag, FloorBone, Animation, bTurnWithOwner);
 	}
 }
 
-void UBFAnimNotify_GameplayCue::Execute(USkeletalMeshComponent& Mesh, const FGameplayTag& CueTag, FName FloorBone, const UAnimSequenceBase* Animation)
+void UBFAnimNotify_GameplayCue::Execute(USkeletalMeshComponent& Mesh, const FGameplayTag& CueTag, FName FloorBone, const UAnimSequenceBase* Animation, bool bTurnWithOwner)
 {
 	if (!CanRun(&Mesh, CueTag))
 	{
@@ -48,6 +48,11 @@ void UBFAnimNotify_GameplayCue::Execute(USkeletalMeshComponent& Mesh, const FGam
 		// The mesh's origin is on the floor.
 		const FVector Bone = Mesh.GetSocketLocation(FloorBone);
 		Parameters.Location = FVector(Bone.X, Bone.Y, Parameters.Location.Z);
+	}
+	if (bTurnWithOwner)
+	{
+		// The effects of a cue take their rotation from its normal.
+		Parameters.Normal = Mesh.GetOwner()->GetActorForwardVector();
 	}
 	UE_LOG(LogBossFight, Log, TEXT("BFCue execute tag=%s owner=%s animation=%s location=%s frame=%llu time=%.4f"), *CueTag.ToString(), *GetNameSafe(Mesh.GetOwner()), *GetNameSafe(Animation),
 		*Parameters.Location.ToCompactString(), GFrameCounter, Mesh.GetWorld()->GetTimeSeconds());

@@ -16,7 +16,7 @@ public:
 	virtual FString GetNotifyName_Implementation() const override;
 
 	// What the notify does, for a cue that no animation times. Animation is only for the log.
-	static void Execute(USkeletalMeshComponent& Mesh, const FGameplayTag& CueTag, FName FloorBone, const UAnimSequenceBase* Animation);
+	static void Execute(USkeletalMeshComponent& Mesh, const FGameplayTag& CueTag, FName FloorBone, const UAnimSequenceBase* Animation, bool bTurnWithOwner = false);
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Cue", meta = (Categories = "GameplayCue"))
 	FGameplayTag CueTag;
@@ -24,6 +24,10 @@ public:
 	// The cue happens on the floor under this bone. Without a bone it happens at the mesh's origin.
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Cue")
 	FName FloorBone;
+
+	// The effects of the cue turn with the mesh owner: their X axis points where it faces. Without this it points along the X axis of the world.
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Cue")
+	bool bTurnWithOwner = false;
 };
 
 // Keeps CueTag active on the mesh owner, locally, while the notify is open, and logs its start and end. The cue gets the seconds that the

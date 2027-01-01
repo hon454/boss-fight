@@ -6,6 +6,7 @@
 #include "GameplayEffectTypes.h"
 
 struct FGameplayCueNotify_BurstEffects;
+struct FGameplayCueNotify_ParticleInfo;
 class USoundBase;
 
 namespace BFTestCues
@@ -22,6 +23,9 @@ namespace BFTestCues
 
 	// The sounds that the looping cue of the tag plays once as it goes off. Empty when no cue has the tag.
 	BOSSFIGHT_API TArray<const USoundBase*> ReadEndSounds(const FGameplayTag& CueTag);
+
+	// The particles of the cue of the tag that is executed once. Empty when no such cue has the tag.
+	BOSSFIGHT_API TArray<FGameplayCueNotify_ParticleInfo> ReadBurstParticles(const FGameplayTag& CueTag);
 
 	// How long the wave of a cue is that plays one sound with one wave. The MetaSound and its wave have the same name but for the first two letters. 0
 	// when it has none.

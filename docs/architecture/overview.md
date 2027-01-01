@@ -1172,6 +1172,7 @@ AttributeSet은 셋으로 나뉜다.
 11. 화염구 비행의 소리는 `GC_Dragon_Fireball`이 내고 불덩이를 따라간다. 다가올수록 커지는 것은 감쇠 에셋 `ATT_Dragon_FireballFlight`가 한다. 카메라에서 4.5m까지는 그대로이고 그 밖은 18m에 10dB씩 고르게 줄어든다. 큐가 꺼지면 0.05초에 멎는다.
 12. 불줄기의 네 큐는 꺼질 때 불이 끊기는 소리(`MS_Dragon_BreathEnd`)를 한 번 낸다. 엔진의 `RemovalEffects`가 내므로 그로기나 죽음으로 끊겨도 난다. 재도전으로 끊기면 나지 않는다. `ABFBossCharacter::ResetForRetry`가 켜져 있는 큐에 알린다(`EndWithoutRemovalEffects`).
 13. 쓰러지는 소리(`GameplayCue.Dragon.DeathFall`)는 `AM_Dragon_Death`의 5.36초에 한 번 실행한다. 가슴은 5.73초에 닿는다. 구간 노티파이로 켜 두면 몽타주의 끝(7.08초)에서 여운이 잘린다.
+14. 쓰러지는 큐는 몸이 닿는 자리의 먼지(`NS_Dragon_DeathFallDust`)도 낸다. 오른 앞발(5.58초), 가슴(5.73초), 목과 머리(5.90초)의 먼지가 차례로 인다. 시각은 `build_dragon_death_fx.py`의 `PLACES`에 있고, 자리는 그 시각의 사망 클립의 뼈에서 잰다. 소리의 둘째 충격은 5.93초에 가장 크다. 짙은 층(`Puff`, `Streak`)은 처음에 빨리, 나중에 천천히 옅어진다. 그 사이에 옅은 층(`Haze`)이 짙어져 두 층이 끊기지 않고 이어진다. `Haze`는 승리 띠에 가리지 않게 몸통 아래쪽 높이로, 짙은 층보다 넓게 퍼지며, 10초쯤까지 가라앉는다. 노티파이의 `bTurnWithOwner`가 먼지를 드래곤의 방향으로 돌린다. 재도전하면 `ABFBossCharacter::ResetForRetry`가 드래곤에 붙은 이펙트를 바로 지운다. 켜져 있는 되풀이 큐가 쥔 이펙트(`GetLoopingEffects`)는 건드리지 않고, 그 큐가 꺼질 때 함께 끝난다. `BossFight.Dragon.RetryClearsTheDustOfTheFall`이 이것을 잡는다.
 
 ### 걷기를 멈출 때의 발
 

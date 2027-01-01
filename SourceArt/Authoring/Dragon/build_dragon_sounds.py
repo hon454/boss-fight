@@ -686,11 +686,11 @@ def check_wings():
     return out
 
 
-def _once_cue(name, tag, sound):
+def _once_cue(name, tag, sound, particles=''):
     """A cue that is executed once: its sound rings out."""
     def fill(cue):
         effects = unreal.GameplayCueNotify_BurstEffects()
-        effects.import_text('(BurstSounds=(%s))' % sound)
+        effects.import_text('(BurstParticles=(%s),BurstSounds=(%s))' % (particles, sound))
         cue.set_editor_property('burst_effects', effects)
     patterns.cue_notify('GC_Dragon_' + name, unreal.GameplayCueNotify_Burst, tag, fill)
     sfx._save(EAL.load_asset('%s/GC_Dragon_%s' % (patterns.CUES, name)))
@@ -703,13 +703,14 @@ def wing_cues():
 
 # --- The fall of the dying dragon (Q-181). The cue is executed once and is not held on by a notify state: that would end with the montage at 7.08 s and cut
 # the sound, which rings for 5 s. The sound starts at FALL_START. The body hits 0.37 s into it, as the chest lands (5.73 s), and the neck
-# and the head 0.2 s later.
+# and the head 0.2 s later. The dust is that of build_dragon_death_fx.py: run that script first. It counts from FALL_START and turns with the dragon.
 FALL_CUE, FALL_TAG, FALL_TRACK, FALL_START = 'DeathFall', 'GameplayCue.Dragon.DeathFall', 'Fall', 5.36
-FALL_BONE = 'Spine_03'
+FALL_BONE, FALL_DUST = 'Spine_03', D + '/FX/NS_Dragon_DeathFallDust'
 
 
 def fall_cue():
-    _once_cue(FALL_CUE, FALL_TAG, patterns.sound('Body/MS_Dragon_DeathFall'))
+    # Attached, so that a restart finds the dust on the dragon and clears it (ABFBossCharacter::ResetForRetry).
+    _once_cue(FALL_CUE, FALL_TAG, patterns.sound('Body/MS_Dragon_DeathFall'), patterns.particle(FALL_DUST, 'Root', True, 'KeepWorld'))
 
 
 def fall():
@@ -718,6 +719,7 @@ def fall():
     notify = LIB.add_animation_notify_event(montage, FALL_TRACK, FALL_START, unreal.BFAnimNotify_GameplayCue)
     notify.set_editor_property('cue_tag', patterns.tag_of(FALL_TAG))
     notify.set_editor_property('floor_bone', FALL_BONE)
+    notify.set_editor_property('turn_with_owner', True)
     EAL.save_asset(D + '/Montages/AM_Dragon_Death', only_if_is_dirty=False)
     return FALL_START
 

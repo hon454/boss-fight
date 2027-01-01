@@ -322,6 +322,7 @@ bool FBFDragonDeathFallSoundTest::RunTest(const FString& Parameters)
 		{
 			Starts.Add(Notify.GetTriggerTime());
 			TestFalse(TEXT("The sound comes from under the body"), Cue->FloorBone.IsNone());
+			TestTrue(TEXT("The dust lies along the body whichever way the dragon faces"), Cue->bTurnWithOwner);
 		}
 	}
 	TestEqual(TEXT("A notify state would end with the montage and cut the sound"), FindActive(*Montage, Fall).Num(), 0);
