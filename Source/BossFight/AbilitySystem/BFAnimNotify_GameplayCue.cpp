@@ -30,20 +30,28 @@ namespace
 void UBFAnimNotify_GameplayCue::Notify(USkeletalMeshComponent* MeshComp, UAnimSequenceBase* Animation, const FAnimNotifyEventReference& EventReference)
 {
 	Super::Notify(MeshComp, Animation, EventReference);
-	if (!MeshComp || !CanRun(MeshComp, CueTag))
+	if (MeshComp)
+	{
+		Execute(*MeshComp, CueTag, FloorBone, Animation);
+	}
+}
+
+void UBFAnimNotify_GameplayCue::Execute(USkeletalMeshComponent& Mesh, const FGameplayTag& CueTag, FName FloorBone, const UAnimSequenceBase* Animation)
+{
+	if (!CanRun(&Mesh, CueTag))
 	{
 		return;
 	}
-	FGameplayCueParameters Parameters = MakeParameters(MeshComp);
+	FGameplayCueParameters Parameters = MakeParameters(&Mesh);
 	if (!FloorBone.IsNone())
 	{
 		// The mesh's origin is on the floor.
-		const FVector Bone = MeshComp->GetSocketLocation(FloorBone);
+		const FVector Bone = Mesh.GetSocketLocation(FloorBone);
 		Parameters.Location = FVector(Bone.X, Bone.Y, Parameters.Location.Z);
 	}
-	UE_LOG(LogBossFight, Log, TEXT("BFCue execute tag=%s owner=%s animation=%s location=%s frame=%llu time=%.4f"), *CueTag.ToString(), *GetNameSafe(MeshComp->GetOwner()), *GetNameSafe(Animation),
-		*Parameters.Location.ToCompactString(), GFrameCounter, MeshComp->GetWorld()->GetTimeSeconds());
-	UGameplayCueManager::ExecuteGameplayCue_NonReplicated(MeshComp->GetOwner(), CueTag, Parameters);
+	UE_LOG(LogBossFight, Log, TEXT("BFCue execute tag=%s owner=%s animation=%s location=%s frame=%llu time=%.4f"), *CueTag.ToString(), *GetNameSafe(Mesh.GetOwner()), *GetNameSafe(Animation),
+		*Parameters.Location.ToCompactString(), GFrameCounter, Mesh.GetWorld()->GetTimeSeconds());
+	UGameplayCueManager::ExecuteGameplayCue_NonReplicated(Mesh.GetOwner(), CueTag, Parameters);
 }
 
 FString UBFAnimNotify_GameplayCue::GetNotifyName_Implementation() const

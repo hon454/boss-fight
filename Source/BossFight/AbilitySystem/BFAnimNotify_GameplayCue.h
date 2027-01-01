@@ -15,6 +15,9 @@ public:
 	virtual void Notify(USkeletalMeshComponent* MeshComp, UAnimSequenceBase* Animation, const FAnimNotifyEventReference& EventReference) override;
 	virtual FString GetNotifyName_Implementation() const override;
 
+	// What the notify does, for a cue that no animation times. Animation is only for the log.
+	static void Execute(USkeletalMeshComponent& Mesh, const FGameplayTag& CueTag, FName FloorBone, const UAnimSequenceBase* Animation);
+
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Cue", meta = (Categories = "GameplayCue"))
 	FGameplayTag CueTag;
 

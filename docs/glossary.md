@@ -197,7 +197,7 @@
 | `GameplayCue.Dragon.ClawSlam` | 앞발 내려찍기의 첫 타가 땅에 닿을 때의 먼지, 화면 흔들림, 소리 큐. 치는 앞발 아래의 바닥에서 한 번 실행한다 |
 | `GameplayCue.Dragon.ClawSlamPress` | 앞발 내려찍기의 둘째 타가 땅을 누를 때의 먼지, 화면 흔들림, 소리 큐. 누르는 앞발 아래의 바닥에서 한 번 실행한다. 먼지가 맞는 넓이를 채운다 |
 | `GameplayCue.Dragon.Footfall.Heavy` | 드래곤의 발이 세게 땅을 디디거나 박찰 때의 먼지와 발소리 큐. 발 하나에 하나씩, 그 발 아래의 바닥에서 한 번 실행한다. 맞는 넓이를 뜻하지 않는다 |
-| `GameplayCue.Dragon.Footfall.Light` | 드래곤이 걷거나 제자리에서 돌 때, 자세를 바꾸려고 발을 옮길 때 발마다 나는 옅은 먼지와 발소리 큐. 발 하나에 하나씩, 그 발 아래의 바닥에서 한 번 실행한다 |
+| `GameplayCue.Dragon.Footfall.Light` | 드래곤이 걷거나 걷기를 멈출 때, 제자리에서 돌 때, 자세를 바꾸려고 발을 옮길 때 발마다 나는 옅은 먼지와 발소리 큐. 발 하나에 하나씩, 그 발 아래의 바닥에서 한 번 실행한다 |
 | `GameplayCue.Dragon.Footfall.Awaken` | 깨어난 드래곤이 일어서며 발을 디딜 때의 먼지와 발소리 큐. 먼지는 `Light`와 같고, 소리는 인트로의 먼 카메라에서 들리도록 크다. 발 하나에 하나씩, 그 발 아래의 바닥에서 한 번 실행한다 |
 | `GameplayCue.Dragon.Swing.ForeLeft`, `ForeRight` | 드래곤의 왼 앞발과 오른 앞발이 할퀼 때의 바람 소리 큐. 소리가 나는 동안 켜져 있고 그 앞발을 따라간다. 앞발이 가장 빠른 때에 가장 크다 |
 | `GameplayCue.Dragon.Swing.Tail` | 이중 꼬리 휘두르기 첫 타의 바람 소리 큐. 소리가 나는 동안 켜져 있고 꼬리를 따라간다 |

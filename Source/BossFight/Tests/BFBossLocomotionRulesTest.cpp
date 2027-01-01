@@ -95,6 +95,28 @@ bool FBFBossLocomotionRulesTest::RunTest(const FString& Parameters)
 		Seconds = AdvanceStay(StayPlace, Seconds, FVector(0.f, 900.f, 0.f), Radius, Second);
 		TestEqual(TEXT("The new stay is around the new place"), Seconds, 1.f, 0.01f);
 	}
+
+	{
+		constexpr float StepRise = 15.f;
+		constexpr float ContactGap = 6.f;
+		const auto CountLandings = [](bool bInTheAir, std::initializer_list<float> Rises)
+		{
+			int32 Landings = 0;
+			for (const float Rise : Rises)
+			{
+				Landings += LandsPaw(bInTheAir, Rise, StepRise, ContactGap) ? 1 : 0;
+			}
+			return Landings;
+		};
+		TestEqual(TEXT("A paw in the air lands once, also when it sinks and comes back up"), CountLandings(true, { 60.f, 7.f, 6.f, -20.f, -50.f, 0.f }), 1);
+		TestEqual(TEXT("A paw that rises from the floor lands too"), CountLandings(false, { 0.f, 16.f, 5.f }), 1);
+		TestEqual(TEXT("A standing paw that only shifts does not land"), CountLandings(false, { 0.f, 14.f, 0.f, -50.f, 0.f }), 0);
+		TestEqual(TEXT("A paw still in the air has not landed"), CountLandings(true, { 60.f, 20.f, 7.f }), 0);
+	}
+	TestTrue(TEXT("A step just ahead is due"), IsStepDue(0.8f, 0.875f, 2.25f, 0.1f));
+	TestFalse(TEXT("A step farther ahead is not due"), IsStepDue(0.7f, 0.875f, 2.25f, 0.1f));
+	TestFalse(TEXT("A step that has been played is not due"), IsStepDue(0.875f, 0.875f, 2.25f, 0.1f) || IsStepDue(0.9f, 0.875f, 2.25f, 0.1f));
+	TestTrue(TEXT("A step at the start of the next round is due"), IsStepDue(2.2f, 0.02f, 2.25f, 0.1f));
 	return true;
 }
 

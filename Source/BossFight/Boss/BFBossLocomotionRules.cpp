@@ -72,4 +72,21 @@ namespace BFBossLocomotionRules
 		StayPlace = Location;
 		return 0.f;
 	}
+
+	bool LandsPaw(bool& bInTheAir, float Rise, float StepRise, float ContactGap)
+	{
+		if (bInTheAir && Rise <= ContactGap)
+		{
+			bInTheAir = false;
+			return true;
+		}
+		bInTheAir |= Rise >= StepRise;
+		return false;
+	}
+
+	bool IsStepDue(float Position, float StepPosition, float Length, float Lead)
+	{
+		const float Ahead = StepPosition - Position;
+		return (Ahead > 0.f ? Ahead : Ahead + Length) <= Lead;
+	}
 }

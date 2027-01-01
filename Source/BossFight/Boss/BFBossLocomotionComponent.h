@@ -2,6 +2,7 @@
 
 #include "Boss/BFBossAim.h"
 #include "Boss/BFBossDive.h"
+#include "Boss/BFBossLocomotionSettings.h"
 #include "Boss/BFBossTurnCurve.h"
 #include "Components/ActorComponent.h"
 #include "BFBossLocomotionComponent.generated.h"
@@ -9,9 +10,9 @@
 class AAIController;
 class UAnimInstance;
 class UAnimMontage;
-class UBFBossLocomotionSettings;
 class UCharacterMovementComponent;
 class UMotionWarpingComponent;
+class USkeletalMeshComponent;
 
 UENUM(BlueprintType)
 enum class EBFBossMoveResult : uint8
@@ -88,6 +89,7 @@ private:
 	void ResetTurnTiming();
 	EBFBossMoveResult Walk(float DistanceLeft);
 	EBFBossMoveResult Turn(float SignedYaw);
+	USkeletalMeshComponent* GetMesh() const;
 	UAnimInstance* GetAnimInstance() const;
 	UCharacterMovementComponent* GetMovement() const;
 	UMotionWarpingComponent* GetMotionWarping() const;
@@ -100,6 +102,11 @@ private:
 	bool IsTurnMontage(const UAnimMontage* Montage) const;
 	void StartWalk();
 	void StopWalk();
+	// Until the stopped walk has blended out, a paw that it still held in the air makes the sound and the dust of a light step as it comes down.
+	void BeginPawWatch();
+	void EndPawWatch();
+	void UpdatePawWatch();
+	float GetPawRise(const FBFBossPaw& Paw) const;
 	bool StartTurn(float SignedYaw);
 	void UpdateTurnWarp();
 	void UpdateDiveWarp();
@@ -129,4 +136,11 @@ private:
 	float TurnStartYaw = 0.f;
 	// Set once when the turn montage starts. The target's later movement does not change it; a new turn is chosen after this one.
 	float TurnWarpYaw = 0.f;
+	struct FWatchedPaw
+	{
+		FBFBossPaw Paw;
+		bool bInTheAir = false;
+	};
+	TArray<FWatchedPaw, TInlineAllocator<4>> WatchedPaws;
+	FDelegateHandle PoseFinalizedHandle;
 };

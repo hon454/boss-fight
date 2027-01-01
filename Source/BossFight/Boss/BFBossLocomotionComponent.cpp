@@ -3,6 +3,7 @@
 #include "AIController.h"
 #include "AbilitySystemComponent.h"
 #include "AbilitySystemGlobals.h"
+#include "AbilitySystem/BFAnimNotify_GameplayCue.h"
 #include "AbilitySystem/BFGameplayTags.h"
 #include "Animation/AnimInstance.h"
 #include "Animation/AnimMontage.h"
@@ -123,6 +124,7 @@ void UBFBossLocomotionComponent::StopMoving()
 void UBFBossLocomotionComponent::ResetForRetry()
 {
 	StopWalk();
+	EndPawWatch();
 	bFacingLocked = false;
 	TrackingRate = 0.f;
 	HitTrackingRate = 0.f;
@@ -324,10 +326,16 @@ UMotionWarpingComponent* UBFBossLocomotionComponent::GetMotionWarping() const
 	return GetOwner() ? GetOwner()->FindComponentByClass<UMotionWarpingComponent>() : nullptr;
 }
 
-UAnimInstance* UBFBossLocomotionComponent::GetAnimInstance() const
+USkeletalMeshComponent* UBFBossLocomotionComponent::GetMesh() const
 {
 	const ACharacter* Character = Cast<ACharacter>(GetOwner());
-	return Character && Character->GetMesh() ? Character->GetMesh()->GetAnimInstance() : nullptr;
+	return Character ? Character->GetMesh() : nullptr;
+}
+
+UAnimInstance* UBFBossLocomotionComponent::GetAnimInstance() const
+{
+	const USkeletalMeshComponent* Mesh = GetMesh();
+	return Mesh ? Mesh->GetAnimInstance() : nullptr;
 }
 
 UCharacterMovementComponent* UBFBossLocomotionComponent::GetMovement() const
@@ -432,9 +440,73 @@ void UBFBossLocomotionComponent::StopWalk()
 	UAnimInstance* AnimInstance = GetAnimInstance();
 	if (AnimInstance && IsPlaying(Settings ? Settings->WalkMontage.Get() : nullptr))
 	{
+		BeginPawWatch();
 		AnimInstance->Montage_Stop(Settings->WalkBlendOut, Settings->WalkMontage);
 		UE_LOG(LogBossFight, Log, TEXT("BFBossLoco walk end yaw=%.2f frame=%llu time=%.4f"), GetOwner()->GetActorRotation().Yaw, GFrameCounter, GetWorld()->GetTimeSeconds());
 	}
+}
+
+void UBFBossLocomotionComponent::BeginPawWatch()
+{
+	EndPawWatch();
+	const UAnimMontage* Walk = Settings->WalkMontage;
+	const float Position = GetAnimInstance()->Montage_GetPosition(Walk);
+	for (const FBFBossPaw& Paw : Settings->Paws)
+	{
+		const bool bStepDue = Walk->Notifies.ContainsByPredicate([this, &Paw, Walk, Position](const FAnimNotifyEvent& Event)
+		{
+			const UBFAnimNotify_GameplayCue* Step = Cast<UBFAnimNotify_GameplayCue>(Event.Notify);
+			return Step && Step->FloorBone == Paw.FloorBone && BFBossLocomotionRules::IsStepDue(Position, Event.GetTriggerTime(), Walk->GetPlayLength(), Settings->PawStepLead);
+		});
+		WatchedPaws.Add({ Paw, bStepDue || GetPawRise(Paw) >= Settings->PawStepRise });
+	}
+	PoseFinalizedHandle = GetMesh()->RegisterOnBoneTransformsFinalizedDelegate(FOnBoneTransformsFinalizedMultiCast::FDelegate::CreateUObject(this, &ThisClass::UpdatePawWatch));
+}
+
+void UBFBossLocomotionComponent::EndPawWatch()
+{
+	WatchedPaws.Reset();
+	if (PoseFinalizedHandle.IsValid())
+	{
+		GetMesh()->UnregisterOnBoneTransformsFinalizedDelegate(PoseFinalizedHandle);
+		PoseFinalizedHandle.Reset();
+	}
+}
+
+void UBFBossLocomotionComponent::UpdatePawWatch()
+{
+	const UAnimInstance* AnimInstance = GetAnimInstance();
+	// The next move has steps of its own.
+	if (!AnimInstance || IsOwnerDead() || AnimInstance->GetActiveMontageInstance())
+	{
+		EndPawWatch();
+		return;
+	}
+	for (int32 Index = WatchedPaws.Num() - 1; Index >= 0; --Index)
+	{
+		FWatchedPaw& Watched = WatchedPaws[Index];
+		if (BFBossLocomotionRules::LandsPaw(Watched.bInTheAir, GetPawRise(Watched.Paw), Settings->PawStepRise, Settings->PawContactGap))
+		{
+			UBFAnimNotify_GameplayCue::Execute(*GetMesh(), BFGameplayTags::GameplayCue_Dragon_Footfall_Light, Watched.Paw.FloorBone, Settings->WalkMontage);
+			WatchedPaws.RemoveAt(Index);
+		}
+	}
+	if (WatchedPaws.IsEmpty() || !AnimInstance->GetInstanceForMontage(Settings->WalkMontage))
+	{
+		EndPawWatch();
+	}
+}
+
+float UBFBossLocomotionComponent::GetPawRise(const FBFBossPaw& Paw) const
+{
+	// The mesh's origin is on the floor.
+	const USkeletalMeshComponent* Mesh = GetMesh();
+	double Lowest = UE_BIG_NUMBER;
+	for (const FName Toe : Paw.ToeBones)
+	{
+		Lowest = FMath::Min(Lowest, Mesh->GetSocketLocation(Toe).Z - Mesh->GetComponentLocation().Z);
+	}
+	return static_cast<float>(Lowest) - Paw.StandingHeight;
 }
 
 bool UBFBossLocomotionComponent::StartTurn(float SignedYaw)

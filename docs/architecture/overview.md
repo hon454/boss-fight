@@ -658,7 +658,7 @@ Orientation Warping은 엔진의 `AnimationWarping` 플러그인에 있다. 이 
 | `UBFAnimationAuthoringLibrary` | `BossFightEditor` 모듈의 `Authoring/` | 에디터 전용 제작 함수. 복제한 애니메이션 에셋의 스켈레톤을 바꿔 단다. AnimBP의 스테이트 머신에 상태, 진입 연결, 전이, 전이 규칙의 불리언, 노드 함수를 넣는다. 상태의 Always Reset On Entry를 켠다. 애님 노드의 값을 Always Dynamic으로 바꾼다. 스테이트 머신의 구성을 글로 읽는다. 애니메이션 모디파이어를 클립에 적용한다. 스켈레톤에 슬롯을 그룹과 함께 등록하고(`AddSlotToGroup`, `GetSlotGroupName`), 스켈레톤을 지정한 미러 데이터 테이블을 만든다(`CreateMirrorDataTable`, 팩토리가 파이썬에 스켈레톤을 열지 않는다). 몽타주의 섹션을 이름, 시작 시각, 다음 섹션으로 다시 만든다(`SetMontageSections`). 파이썬으로 세그먼트를 바꾼 몽타주는 저장된 길이가 다시 열 때까지 그대로라서 섹션을 놓기 전에 길이를 다시 잰다. 스켈레톤에 그 이름의 소켓이 없을 때만 소켓을 더한다(`AddSkeletonSocketIfMissing`, 파이썬에는 스켈레톤의 소켓 목록이 열려 있지 않다). 내장 MCP 툴로는 상태와 전이를 만들 수 없기 때문이다 |
 | `ABFBossCharacter` | `Character/` | 공용 전투 세트와 보스 세트를 갖는다. `IBFTargetable`을 구현하고 지점 목록 에셋(`LockOnPoints`)을 가리킨다. 트리 에셋(`AIStateTree`)을 가리킨다. `bStartAIOnBeginPlay`가 켜져 있으면 `BeginPlay`에서 AI 컨트롤러의 트리를 시작한다. 기본값은 켜짐이다. 레벨에 놓은 인스턴스는 이 칸을 끌 수 있다. 끈 보스는 `bf.Cheat.BossAI on`이 시작한다. 피해와 사망을 트리에 이벤트로 보낸다 |
 | `ABFBossAIController` | `Boss/AI/` | 보스 AI 컨트롤러. `UStateTreeAIComponent`를 갖는다. 보스에 빙의할 때 보스의 `AIStateTree`를 넣는다. 트리는 보스가 시작한다. 레벨에 놓은 보스는 공격 어빌리티를 받기 전에 빙의되기 때문이다 |
-| `UBFBossLocomotionComponent`, `BFBossLocomotionRules`, `UBFBossLocomotionSettings` | `Boss/` | 보스의 걷기, 제자리 회전, 방향 제어. 걷기와 회전은 루트모션 몽타주다. 걷는 중 조향과 공격 준비의 추적은 AI 컨트롤러의 포커스와 회전 속도로 한다. `TurnToward`는 회전 속도 0으로 제자리 회전 몽타주를 한 번 재생한다. 각도가 `TurnSmallMaxAngle` 이하면 45° 몽타주(`TurnSmallLeft/RightMontage`), 넘으면 90° 몽타주를 고른다(`UseSmallTurn`). 45° 몽타주가 비어 있으면 90° 몽타주를 쓴다. 회전 몽타주는 Motion Warping(`TurnWarpTargetName`)으로 대상 방향까지 돈다. 그 방향은 몽타주가 시작될 때 한 번 정하고(`TurnWarpMaxAngle`까지) 대상이 움직여도 바꾸지 않는다. 공격 정의에 `Dive`가 있으면 고정할 때까지 틱마다 워핑 목표 셋을 다시 정하고 고정한 뒤에는 바꾸지 않는다(`BeginDive`). `MoveToward`는 받은 거리에서 멈출 때까지 걷는다. `LockFacing`이 회전 속도를 0으로 둔다. 걸을지 돌지는 트리가 정한다. 설정 형식은 `DA_Dragon_Locomotion`의 것이다 |
+| `UBFBossLocomotionComponent`, `BFBossLocomotionRules`, `UBFBossLocomotionSettings` | `Boss/` | 보스의 걷기, 제자리 회전, 방향 제어. 걷기와 회전은 루트모션 몽타주다. 걷는 중 조향과 공격 준비의 추적은 AI 컨트롤러의 포커스와 회전 속도로 한다. `TurnToward`는 회전 속도 0으로 제자리 회전 몽타주를 한 번 재생한다. 각도가 `TurnSmallMaxAngle` 이하면 45° 몽타주(`TurnSmallLeft/RightMontage`), 넘으면 90° 몽타주를 고른다(`UseSmallTurn`). 45° 몽타주가 비어 있으면 90° 몽타주를 쓴다. 회전 몽타주는 Motion Warping(`TurnWarpTargetName`)으로 대상 방향까지 돈다. 그 방향은 몽타주가 시작될 때 한 번 정하고(`TurnWarpMaxAngle`까지) 대상이 움직여도 바꾸지 않는다. 공격 정의에 `Dive`가 있으면 고정할 때까지 틱마다 워핑 목표 셋을 다시 정하고 고정한 뒤에는 바꾸지 않는다(`BeginDive`). `MoveToward`는 받은 거리에서 멈출 때까지 걷는다. `LockFacing`이 회전 속도를 0으로 둔다. 걷기를 멈추면 블렌드가 끝날 때까지 발을 지켜본다. 아래 "걷기를 멈출 때의 발"에 있다. 걸을지 돌지는 트리가 정한다. 설정 형식은 `DA_Dragon_Locomotion`의 것이다 |
 | `UBFBossDeathFallComponent` | `Boss/` | 위 "깨어남과 사망"의 컴포넌트. 공중에서 죽은 보스를 중력으로 바닥까지 내린다. 공중 판정, 한 틱의 낙하, 착지 판정은 `BFBossDeathFallRules`에 있다 |
 | `UBFBossBodyPushOutComponent`, `BFBossBodyPushOutRules`, `UBFBossBodyPushOutSettings`, `UBFAnimNotifyState_BossNoPush` | `Boss/` | 위 "드래곤의 몸 충돌"의 컴포넌트, 순수 규칙(겹친 깊이, 수평으로 미는 벡터, 속도 상한, 밀지 않는 구간), 데이터 에셋 형식, 밀지 않는 구간의 노티파이. 설정 형식은 `DA_Dragon_BodyPushOut`의 것이다. |
 | `UBFBossCombatComponent`, `UBFBossCombatSettings` | `Boss/` | 대상 얻기와 공격 시작. 상태나 패턴을 고르는 함수는 없다. 트리가 판단한다. 위 "보스의 공격 한 번"에 있다. 설정 형식은 `DA_Dragon_Combat`의 것이다 |
@@ -1169,6 +1169,16 @@ AttributeSet은 셋으로 나뉜다.
 8. 브레스의 웨이브는 앞부분을 한 번 낸 뒤 뒤쪽 1.1초를 되풀이한다. 불 길이가 공격마다 달라도 소리는 큐를 따라간다.
 9. 음량, 감쇠, 큐의 시각은 `SourceArt/Authoring/Dragon/build_dragon_sounds.py`에 있다. 클립을 바꾸면 그 스크립트의 `swings()`와 `bodies()`를 다시 돌린다. `BossFight.Dragon.Sound.EveryAttackIsHeard`가 소리 없는 공격과 도약을 잡는다.
 
+### 걷기를 멈출 때의 발
+
+걷기 몽타주는 `Montage_Stop`으로 끈다. 엔진은 끊긴 몽타주의 노티파이를 부르지 않는다. 그래서 그때 떠 있던 발의 디딤은 `UBFBossLocomotionComponent`가 낸다(Q-182).
+
+1. `StopWalk`가 발 넷을 적고 메시의 포즈 완료 델리게이트에 붙는다. 블렌드가 끝나면 뗀다. 걷는 동안과 서 있는 동안에는 보지 않는다.
+2. 발의 높이는 발가락 본 가운데 가장 낮은 것에서 선 높이를 뺀 값이다. `PawStepRise`(15cm) 이상이면 떠 있고, `PawContactGap`(6cm) 이하로 내려오면 닿은 것이다. 본과 값은 걷기의 노티파이를 놓는 `build_dragon_ground_fx.py`와 같다. 발목 쪽 본(`MetaCarpals_*`, `Ball_*`)은 쓰지 않는다. 발가락이 닿은 뒤에도 최대 0.17초 동안 내려오기 때문이다.
+3. 걷기의 노티파이는 24fps 키에 있어서 발이 닿고 몇 프레임 뒤에 난다. 그 사이에 멈추면 소리가 빠진다. 그래서 `PawStepLead`(0.1초) 안에 노티파이가 남은 발도 떠 있던 발로 센다.
+4. 닿은 발은 `UBFAnimNotify_GameplayCue::Execute`로 `GameplayCue.Dragon.Footfall.Light`를 한 번 낸다. 로그는 노티파이와 같은 `BFCue execute`이고 애니메이션은 `AM_Dragon_Walk`다.
+5. 다른 몽타주가 재생되거나 보스가 죽거나 재도전하면 바로 그만둔다.
+
 ### 드래곤의 목소리
 
 드래곤이 자고 깨고 공격하지 않을 때 숨 쉬고 그르렁거리고, 공격하고 죽을 때 소리를 지르고, 포효한다(Q-094, Q-097). 소리는 모두 `Head` 본에서 난다.
@@ -1494,6 +1504,7 @@ AttributeSet은 셋으로 나뉜다.
 - 보스 이동 설정(`DA_Dragon_Locomotion`)이 담는 값
   - 걷기와 왼쪽·오른쪽 회전 몽타주(90°와 45°)
   - 회전 시작 각도, 45° 회전을 쓰는 최대 각도, 회전을 끊을 수 있는 남은 시간, 걷기 조향 속도, 걷기 블렌드 아웃, 멈춘 뒤 다시 걷는 여유(`WalkStopTravel`)
+  - 걷기를 멈출 때 지켜볼 발(바닥 본, 발가락 본, 선 높이), 떠 있다고 볼 높이, 닿았다고 볼 높이, 멈춘 걷기가 내지 못한 디딤을 찾는 시간
 - 보스 밀어내기 설정(`DA_Dragon_BodyPushOut`)이 담는 값
   - 이동 속도 상한과 상한을 켜는 칸, 띄우는 간격, 한 프레임에 푸는 횟수
   - 미는 방향

@@ -23,4 +23,8 @@ namespace BFBossLocomotionRules
 	BOSSFIGHT_API float DistanceAhead(const FVector& Location, float FacingYaw, const FVector& Place);
 	// How long the boss has stayed within Radius of StayPlace. Farther away the count starts again from 0 and StayPlace becomes Location.
 	BOSSFIGHT_API float AdvanceStay(FVector& StayPlace, float StaySeconds, const FVector& Location, float Radius, float DeltaTime);
+	// True once a paw that was in the air is down. Rise is its height over where it stands. It is in the air from StepRise on and down within ContactGap.
+	BOSSFIGHT_API bool LandsPaw(bool& bInTheAir, float Rise, float StepRise, float ContactGap);
+	// True when a looping montage of Length reaches StepPosition at most Lead seconds after Position. A step at Position has been played.
+	BOSSFIGHT_API bool IsStepDue(float Position, float StepPosition, float Length, float Lead);
 }
