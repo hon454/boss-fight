@@ -84,6 +84,7 @@
 - 2027-01-01 | Q-174 | 백점프 브레스와 직선 브레스를 가까이에서 맞는다. 불이 켜지고 꺼진 뒤 4초쯤 지날 때 화면이 바뀌는 것이 보이는지 본다. 불 앞의 기사와 드래곤 윤곽도 본다. 병합은 미리 허락받았고 이 판의 모습은 아직 판정하지 않았다 | `18b7a2d` | `G:/BossFightShared/Review/2026-12-31-Q-174-half-translucency/`
 - 2027-01-01 | Q-177 | 싸우는 동안 드래곤의 두 눈이 함께 뜨고 감기는지 본다. 자는 얼굴을 가까이서 볼 때 주황색이 비치지 않는지도 본다 | `ec5d829` | `G:/BossFightShared/Review/2027-01-01-Q-177-dragon-eyes/Q-177-sleep-fixed.png`
 - 2027-01-01 | Q-184 | 싸우면서 4dB 커진 음악이 알맞은지, 발소리나 공격의 예고를 가리지 않는지 듣는다. 타이틀 음악도 같은 만큼 커졌는데 너무 크지 않은지 듣는다 | `9f8e2c1` | `G:/BossFightShared/Review/2027-01-01-bgm-level/bgm-compare.mp4`
+- 2027-01-01 | Q-181 | 싸우면서 쓰러지는 소리, 날갯짓, 날아오는 화염구, 브레스의 끝이 음악과 함께 알맞은지 듣는다. 브레스 도중에 `Restart`를 눌러 끝 소리가 나지 않는지 듣는다 | `e310ceb` | `G:/BossFightShared/Review/2027-01-01-Q-181-dragon-sounds/dragon-sounds.mp4`
 
 ## 결정
 - 2026-12-31 | Q-166 | 성능 측정의 결과를 보고 공개 문서에 적을 범위를 정한다. Q-174와 Q-175 뒤에 다시 볼 수 있다 | `db12ab0` | `G:/BossFightShared/Review/2026-12-31-Q-166-performance/RESULT.md`
