@@ -24,9 +24,10 @@
     "allowed": [],
     "selfApproval": false
   },
-  "nextId": "Q-192",
+  "nextId": "Q-193",
   "items": [
     {"id": "Q-178", "work": ["DB-21"], "title": "기사가 앞에 있을 때 꼬리 휘두르기가 나가는 것을 조사한다", "stage": "4-1", "status": "paused", "spec": ["context/specs/Q-178-no-turning-away-from-the-knight-in-front.md"], "runIn": "worker", "worktree": null, "blockedBy": [], "scenes": ["body"], "note": "사용자가 더 확인한 뒤에 말하기로 했다(2027-01-01). 그때까지 다루지 않는다. 사용자는 꼬리 공격이 분명히 나갔다고 했고, 조사에서는 재현하지 못했다. 스펙 초안의 원인(몸 돌리기)은 사용자가 아니라고 했다"},
+    {"id": "Q-192", "work": ["VX-47"], "title": "용의 앞발과 앞다리로 선명한 겉모습의 시안을 만든다", "stage": "3-0", "status": "in-progress", "spec": ["context/specs/Q-192-dragon-foreleg-detail-trial.md"], "runIn": "worker", "worktree": "BossFightWorkTree1", "blockedBy": [], "scenes": [], "note": "사용자가 아트 일감보다 먼저 하자고 했다(2027-01-01). 시안이라 병합하지 않는다"},
     {"id": "Q-185", "work": ["VX-40"], "title": "아트 손질의 기준 장면과 시작 전 성능을 남긴다", "stage": "3-1", "status": "approved", "spec": ["context/specs/Q-185-art-pass-baseline.md"], "runIn": "worker", "worktree": null, "blockedBy": [], "scenes": [], "note": "이 일감이 끝나야 나머지의 전후를 견줄 수 있다"},
     {"id": "Q-186", "work": ["VX-41"], "title": "불에 맞아도 기사가 보이게 한다", "stage": "3-2", "status": "blocked", "spec": ["context/specs/Q-186-fire-hit-shows-the-knight.md"], "runIn": "worker", "worktree": null, "blockedBy": ["Q-185"], "scenes": ["fire"], "note": null},
     {"id": "Q-187", "work": ["VX-42"], "title": "화염구 뒤 착지 먼지를 카메라 가까이에서 지운다", "stage": "3-3", "status": "blocked", "spec": ["context/specs/Q-187-landing-dust-near-camera.md"], "runIn": "worker", "worktree": null, "blockedBy": ["Q-185"], "scenes": ["fire"], "note": null},
